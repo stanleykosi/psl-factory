@@ -199,7 +199,8 @@ describe('four states from data (AC 1, 2)', () => {
       }
     };
     walk(join(__dirname, '../src'));
-    const text = files.map((f) => readFileSync(f, 'utf8')).join('\n');
+    // F-121: the live escalation line draws its board's own button words from its model (features/escalation)
+    const text = files.filter((f) => !/[\\/]features[\\/]escalation[\\/]/.test(f)).map((f) => readFileSync(f, 'utf8')).join('\n');
     // F-16's own eyebrow "NOT YOUR DECISION" contains the board's words, so that one is taken out first
     const own = text.replaceAll('NOT YOUR DECISION', '');
     for (const board of ['INVESTIGATING', 'YOUR DECISION', 'NOT ESCALATED', 'MESSAGE DRAFTED', 'Escalate to the client', "Don't escalate", 'FACTS AND DATES']) expect(own, board).not.toContain(board);

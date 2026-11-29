@@ -7,7 +7,7 @@
 // lock and error words are useWorkCommand's. A refused press keeps the typed note.
 import { useState } from 'react';
 
-import { Button, Callout, TextArea } from '@/components';
+import { Button, Callout, TextArea, useToastWhen } from '@/components';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
@@ -57,7 +57,7 @@ export function EscalationActions({ readback, ctx, commands, reload, onAccessLos
   };
 
   const failure = send.notice?.kind === 'error' ? send.notice : null;
-  const done = send.notice?.kind === 'success' ? send.notice : null;
+  useToastWhen(send.notice?.kind === 'success' ? send.notice.text : null);
 
   return (
     <div className="wr-actions">
@@ -116,7 +116,6 @@ export function EscalationActions({ readback, ctx, commands, reload, onAccessLos
           ))}
         </section>
       )}
-      {done && <Callout kind="success">{done.text}</Callout>}
       {failure && (
         <Callout kind="problem">
           {failure.text}
