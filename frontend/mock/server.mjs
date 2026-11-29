@@ -61,6 +61,8 @@ import { HYPERCARE_PATH, hypercareLive, resetHypercareLive } from './hypercare-l
 import { HANDOVER_PATH, handoverLive, resetHandoverLive } from './handover-live.mjs';
 import { ARCHIVE_PATH, archiveLive, resetArchiveLive } from './archive-live.mjs';
 import { CLOSURE_PATH, closureLive, resetClosureLive } from './closure-live.mjs';
+import { ACCOUNTS_PATH, accountsLive, accountsLog, accountsStart, isAccountsStart, resetAccountsLive } from './accounts.mjs';
+import { parseMultipart as parseAccountsMultipart } from './received-bids.mjs';
 import { COSTING_PATH, costingLive, resetCostingLive } from './costing-live.mjs';
 import { INCOME_SCHEDULES_PATH, incomeSchedulesLive, resetIncomeSchedulesLive } from './income-schedules-live.mjs';
 import { INVOICE_RELEASE_PATH, invoiceReleaseLive, resetInvoiceRelease } from './invoice-release-live.mjs';
@@ -326,6 +328,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         resetHandoverLive();
         resetArchiveLive();
         resetClosureLive();
+        resetAccountsLive();
         resetCommercialLive();
         resetCostingLive();
         resetIncomeSchedulesLive();
@@ -407,6 +410,18 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
         const reply = closureLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
+      // F-105: management accounts (work ids 7401 to 7410 and 7499, cases 7450 to 7453, accounts.mjs); every other id falls through.
+      if (method === 'get' && url.pathname === '/__mock/accounts-log') return send(res, 200, accountsLog());
+      if (ACCOUNTS_PATH.test(url.pathname) || (method === 'post' && url.pathname === '/api/v1/work' && isAccountsStart(raw))) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const csrfOk = req.headers['x-csrftoken'] === me[persona].csrf_token;
+        const reply = ACCOUNTS_PATH.test(url.pathname) ? accountsLive({ method, url, scenario, csrfOk, persona, rawBytes, contentType: req.headers['content-type'], parseMultipart: parseAccountsMultipart }) : accountsStart({ raw, scenario, csrfOk, persona });
         // a dropped connection: the answer never arrives
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
