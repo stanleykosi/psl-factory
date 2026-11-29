@@ -7,7 +7,7 @@
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 
-import { Breadcrumb, Button, Callout, PageTitle, Panel } from '@/components';
+import { Breadcrumb, Button, Callout, PageTitle, Panel, useToastWhen } from '@/components';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 
 import { newestFirst, TEXT } from './model';
@@ -21,6 +21,8 @@ export function AccountsIntakePage({ caseId }: { caseId: string }) {
   const intake = useIntake(caseId);
   // the currency the person last declared here: the units labels say "Naira" only for NGN
   const [currency, setCurrency] = useState<string | null>(null);
+  // what a press did is a toast, said only from the re-read (D-151)
+  useToastWhen(intake.notice?.kind === 'success' ? intake.notice.text : null);
 
   const header = (
     <>

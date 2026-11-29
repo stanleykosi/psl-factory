@@ -128,12 +128,12 @@ describe('the intake page', () => {
   });
   it('shows exactly "This record is unavailable." for a project the person cannot see', async () => {
     scenario = '404';
-    render(<AccountsIntakePage caseId={CASE} />);
+    render(<ToastProvider><AccountsIntakePage caseId={CASE} /></ToastProvider>);
     expect(await screen.findByText('This record is unavailable.')).toBeTruthy();
   });
   it('shows the signed-out state on a 401', async () => {
     scenario = '401';
-    render(<AccountsIntakePage caseId={CASE} />);
+    render(<ToastProvider><AccountsIntakePage caseId={CASE} /></ToastProvider>);
     expect(await screen.findByText(/signed out/i)).toBeTruthy();
   });
 });
@@ -255,7 +255,7 @@ describe('units and the line start', () => {
     await openIntake();
     const card = document.getElementById('submission-9003') as HTMLElement;
     fireEvent.click(within(card).getByRole('button', { name: 'Start management accounts' }));
-    await within(card).findByText('Started.');
+    await screen.findByText('Started.');
     const sent = await bodies();
     expect(sent).toHaveLength(1);
     expect(sent[0].body).toMatchObject({ line: 'finance-accounts/v1', case_id: CASE, case_revision: 7, intake: { source_id: 501, adjustment_ids: [] } });
@@ -346,7 +346,7 @@ describe('the accounting panel', () => {
     expect(request.headers.get('content-type')).toMatch(/^multipart\/form-data; boundary=/);
   });
   it('7499 reads exactly "This record is unavailable."', async () => {
-    render(<LiveWorkItemView id="7499" tab="overview" />);
+    render(<ToastProvider><LiveWorkItemView id="7499" tab="overview" /></ToastProvider>);
     expect(await screen.findByText('This record is unavailable.')).toBeTruthy();
   });
 });

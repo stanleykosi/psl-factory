@@ -78,7 +78,6 @@ export function SubmitForm({ caseId, intake, notice, busy, locked, onSubmit, onU
       <TextField label="Control total" optional hint="Not given if left empty." value={form.controlTotal} onChange={(ev) => set({ controlTotal: ev.target.value })} error={field('context.control_total') ?? field('control_total')} />
       <Select label="Source evidence" placeholder="Choose the source evidence" options={options} value={form.sourceEvidenceId || undefined} onChange={(v) => set({ sourceEvidenceId: v })} disabled={options.length === 0} error={field('context.source_evidence_id') ?? field('source_evidence_id')} />
       {mine && mine.kind === 'error' && <Callout kind="problem">{mine.text}</Callout>}
-      {mine && mine.kind === 'success' && <Callout kind="success">{mine.text}</Callout>}
       <div className="ai-buttons">
         <Button type="submit" busy={busy} busyLabel="Sending…" disabled={busy || reason !== null} reason={reason}>
           Submit trial balance

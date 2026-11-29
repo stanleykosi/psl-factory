@@ -55,7 +55,7 @@ function UnitsBlock({ s, intake, currency, ops }: { s: Submission; intake: Intak
       )}
       <TextArea label="Note" value={form.note} onChange={(ev) => setForm({ ...form, note: ev.target.value })} error={mine?.fields.note} />
       <p className="ai-note">{TEXT.unitsNote}</p>
-      {mine && <Callout kind={mine.kind === 'error' ? 'problem' : 'success'}>{mine.text}</Callout>}
+      {mine?.kind === 'error' && <Callout kind="problem">{mine.text}</Callout>}
       <div className="ai-buttons">
         <Button type="submit" busy={ops.busy === scope} busyLabel="Sending…" disabled={ops.busy !== null || locked || held !== null} reason={options.length === 0 ? TEXT.noEvidence : reason}>
           Confirm units
@@ -83,7 +83,7 @@ function StartBlock({ s, ops }: { s: Submission; ops: Ops }) {
       }}
     >
       {workId === null && <TextField label="Reference" maxLength={160} value={reference} onChange={(ev) => setReference(ev.target.value)} error={mine?.fields.reference} />}
-      {mine && <Callout kind={mine.kind === 'error' ? 'problem' : 'success'}>{mine.text}</Callout>}
+      {mine?.kind === 'error' && <Callout kind="problem">{mine.text}</Callout>}
       <div className="ai-buttons">
         {workId === null ? (
           <Button type="submit" busy={ops.busy === scope} busyLabel="Starting…" disabled={ops.busy !== null || locked || held !== null} reason={locked ? 'Check the page before trying again.' : held}>
@@ -120,7 +120,6 @@ export function SubmissionCard({ s, intake, currency, ops }: { s: Submission; in
           <p className="ai-line">{findingsLine(rows.length)}</p>
         </>
       )}
-      {replaced && ops.notice?.scope === `units-${s.id}` && ops.notice.kind === 'success' && <Callout kind="success">{ops.notice.text}</Callout>}
       <Findings submission={s} />
       {held && !replaced && (
         <div className="ai-buttons">

@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { useRef, useState } from 'react';
 
 import { call, liveApi } from '@/api/client';
-import { Button, Callout, DateField, FileUpload, RadioGroup, Select, TextArea, TextField } from '@/components';
+import { Button, Callout, useToastWhen, DateField, FileUpload, RadioGroup, Select, TextArea, TextField } from '@/components';
 import { newIdempotencyKey } from '@/features/start-work/intake';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand, WORK_COMMAND_TEXT, type CommandNotice } from '@/features/workspace/useWorkCommand';
@@ -177,6 +177,8 @@ function ReassessForm({ send, command }: { send: Send; command: CommandDescripto
 
 export function AccountingActions({ readback, ctx, commands, reload, onAccessLost }: LineActionsProps<Readback>) {
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
+  // what a press did is a toast, said only from the re-read (D-151)
+  useToastWhen(send.notice?.kind === 'success' ? send.notice.text : null);
   const w = readback.work;
   const recheck = commands.find((c) => c.id === IDS.recheck);
   const reassess = commands.find((c) => c.id === IDS.reassess);
@@ -215,7 +217,7 @@ export function AccountingActions({ readback, ctx, commands, reload, onAccessLos
           {reassess && <ReassessForm send={send} command={reassess} />}
         </section>
       )}
-      {send.notice && <Callout kind={send.notice.kind === 'error' ? 'problem' : 'success'}>{noticeText(send.notice)}</Callout>}
+      {send.notice?.kind === 'error' && <Callout kind="problem">{noticeText(send.notice)}</Callout>}
     </div>
   );
 }
