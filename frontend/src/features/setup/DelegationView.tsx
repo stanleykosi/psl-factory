@@ -1,294 +1,149 @@
 'use client';
 
-// /setup/delegation (SCR-13-desktop-delegation, SCR-13-mobile-delegation): E-DELEGATIONS, and E-DELEGATION when the
-// read says can_add and gives a revision. Every row is drawn from what was returned (from → to, dates, reason,
-// status); nothing is worked out from dates, roles or the persona, and nothing claims an effect beyond the status.
-// Add outcomes: 200 re-reads and focuses the new row; 409 re-reads and keeps the entries; 422 marks the named fields;
-// a network or server error re-reads once and never resends: an unchanged revision means not added, a moved one holds
-// Add until Start again, and a failed re-read holds it until Try again reads the list.
-import { useEffect, useReducer, useRef, useState } from 'react';
+// /setup/delegation (SCR-13-desktop-delegation, SCR-13-mobile-delegation), read through the company's authority workspace (F-74). Every
+// row is drawn from what was returned (role, from, to, dates, reason, status); nothing is worked out from dates or roles. Adding saves a
+// draft: the list does not gain the row until the draft has been reviewed and put in force, and the draft shows under "Waiting for review".
+import { Suspense, useRef, useState, type ReactNode } from 'react';
 
-import { ApiError } from '@/api/errors';
-import { Button, Drawer, EmptyState, PageTitle, Panel, Table, Tag, Unknown, VisuallyHidden, ShowMore, useToast } from '@/components';
+import { Button, Drawer, EmptyState, PageTitle, Panel, Table, Tag } from '@/components';
 
-import type { DelegationBody, DelegationRow, DelegationsPage } from './contract-proposal';
-import { CHANGED, DelegationForm, type Blocked, type FormFrame, type SendResult, type Summary } from './DelegationForm';
-import { boardDate, dateRange } from './format';
-import { OutcomeNotice, type Notice } from './SetRulePanel';
-import { RulesReadState, PagingNotes, useSetupPaging, useSetupPhoneBack, useSetupRead } from './SetupFrame';
-import { useDelegationAdd } from './useDelegationAdd';
-import { useDelegations } from './useDelegations';
+import { readDelegations, type DelegationItem } from './api';
+import { DRAFT_SAVED, personName, statusWord } from './delegation';
+import { DelegationForm } from './DelegationForm';
+import { boardDay } from './format';
+import { SetupReadState } from './ReadStates';
+import { useRead } from './read';
+import { ScopedPage } from './SetupScope';
+import { useSetupPhoneBack, useSetupRead } from './SetupFrame';
+import { VersionList } from './VersionList';
 
-const STATUS: Record<DelegationRow['status'], string> = { scheduled: 'Upcoming', active: 'Active', ended: 'Ended' };
-const CHECKING = 'We couldn’t confirm the delegation. Checking the list…';
-const NOT_ADDED = 'It was not added. You can add it again.';
-const UNCHECKED = 'We couldn’t check whether the delegation was added. Try again to read the list before adding again.';
-const STALE = 'This changed while you were working. The list has been reloaded; check it and add again.';
-const STALE_UNREAD = 'This changed while you were working, and we couldn’t reload the list. Reload the page before adding again.';
-const NOT_REFRESHED = 'The delegation was added. We couldn’t refresh the list.';
+export const NO_PERMISSION = 'You don’t have permission to change this setting.';
 
-type Focus = { kind: 'row'; id: string } | { kind: 'head' };
+export function DelegationPageView() {
+  return (
+    <Suspense>
+      <ScopedPage>{({ caseId, canConfigure }) => <DelegationBody caseId={caseId} canConfigure={canConfigure} />}</ScopedPage>
+    </Suspense>
+  );
+}
 
-const person = (p: { name: string; role?: string }) => (p.role ? `${p.name} · ${p.role}` : p.name);
+function DelegationBody({ caseId, canConfigure }: { caseId: string; canConfigure: boolean }) {
+  const { state, retry, refresh } = useRead(() => readDelegations(caseId));
+  useSetupPhoneBack();
+  useSetupRead(state.status === 'error' ? 'ready' : state.status);
+  const [panel, setPanel] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [saved, setSaved] = useState<number | null>(null);
+  if (state.status !== 'ready') return <SetupReadState state={state} retry={() => void retry()} what="the delegations" />;
 
-/** "18–25 Nov 2026"; a missing end is Unknown, never blank or open-ended. */
-function Dates({ row }: { row: DelegationRow }) {
-  if (row.ends) return <>{dateRange(row.starts, row.ends)}</>;
+  const items = state.data.items;
+  const empty = items.length === 0;
+  const onSaved = (configurationId: number) => {
+    setPanel(false);
+    setSheet(false);
+    setSaved(configurationId);
+    void refresh();
+  };
+
+  const emptyState = <EmptyState title="No delegations to show.">Delegations you may see will appear here.</EmptyState>;
+  const status = (row: DelegationItem) => <Tag tone="neutral">{statusWord(row.status)}</Tag>;
+
   return (
     <>
-      {boardDate(row.starts)} – <Unknown />
+      <h2 className="cmp-sr">Delegations</h2>
+      {saved !== null && (
+        <section className="setup-page setup-waiting" aria-label="Waiting for review">
+          <p className="setup-plain" role="status">{DRAFT_SAVED}</p>
+          <h3 className="setup-subhead">Waiting for review</h3>
+          <VersionList caseId={caseId} label="Delegation" only={saved} />
+        </section>
+      )}
+      <div className="setup-page setup-desktop">
+        <div className="setup-columns">
+          <section className="setup-main" aria-label="Delegations">
+            {empty ? (
+              emptyState
+            ) : (
+              <Table
+                caption="Delegations"
+                className="setup-table setup-table--deleg"
+                columns={[
+                  { key: 'role', header: 'ROLE', cell: (row) => row.role },
+                  { key: 'from', header: 'FROM', cell: (row) => personName(row.principal) },
+                  { key: 'to', header: 'TO', cell: (row) => personName(row.delegate) },
+                  { key: 'from-date', header: 'VALID FROM', cell: (row) => boardDay(row.valid_from) },
+                  { key: 'until', header: 'VALID UNTIL', cell: (row) => boardDay(row.valid_until) },
+                  { key: 'reason', header: 'REASON', cell: (row) => row.reason ?? '' },
+                  { key: 'state', header: 'STATE', cell: status },
+                ]}
+                rows={items}
+                rowKey={(row) => `${row.role}-${row.principal_id}-${row.delegate_id}-${row.valid_from}`}
+                empty="No delegations to show."
+              />
+            )}
+          </section>
+          <aside className="setup-aside" aria-label="Add a delegation">
+            <Panel head={<h2>Add a delegation</h2>}>
+              {panel ? (
+                <DelegationForm caseId={caseId} onSaved={onSaved} onCancel={() => setPanel(false)} />
+              ) : (
+                <Button size="lg" block disabled={!canConfigure} reason={canConfigure ? undefined : NO_PERMISSION} aria-haspopup="dialog" onClick={() => { setSaved(null); setPanel(true); }}>
+                  Add delegation
+                </Button>
+              )}
+            </Panel>
+          </aside>
+        </div>
+      </div>
+
+      <div className="setup-page setup-phone setup-deleg--bar">
+        <PageTitle phoneSize={22}>Delegation</PageTitle>
+        {empty ? (
+          emptyState
+        ) : (
+          // ARIA list roles on divs: the same list semantics as ul/li, laid out as the board's cards
+          <div role="list" className="setup-cards">
+            {items.map((row) => (
+              <div role="listitem" key={`${row.role}-${row.principal_id}-${row.delegate_id}-${row.valid_from}`} className="setup-card">
+                <strong>
+                  {personName(row.principal)} → {personName(row.delegate)}
+                </strong>
+                <span className="setup-card__line">
+                  {row.role} · {boardDay(row.valid_from)} – {boardDay(row.valid_until)}
+                  {row.reason && <> · {row.reason}</>}
+                </span>
+                {status(row)}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="psl-actionbar setup-deleg__bar">
+          <Button size="lg" block disabled={!canConfigure} reason={canConfigure ? undefined : NO_PERMISSION} aria-haspopup="dialog" onClick={() => { setSaved(null); setSheet(true); }}>
+            Add delegation
+          </Button>
+        </div>
+        {sheet && (
+          <DelegationForm
+            caseId={caseId}
+            onSaved={onSaved}
+            onCancel={() => setSheet(false)}
+            frame={(parts) => <SheetFrame {...parts} onClose={() => setSheet(false)} />}
+          />
+        )}
+      </div>
     </>
   );
 }
 
-const authorityText = (row: DelegationRow, page: DelegationsPage) =>
-  row.authority === undefined ? null : `Authority: ${page.authorities?.find((a) => a.value === row.authority)?.label ?? row.authority}`;
-
-const canAdd = (page: DelegationsPage): page is DelegationsPage & { revision: number } => page.can_add === true && typeof page.revision === 'number';
-
-export function DelegationPageView() {
-  const { state, retry, refresh, loadMore, signOut } = useDelegations();
-  const { items: pagedItems, paging, notes } = useSetupPaging(state, loadMore, 'delegations');
-  const { busy, add } = useDelegationAdd(refresh);
-  useSetupPhoneBack();
-  useSetupRead(state.status);
-  const [sheet, setSheet] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const [blocked, setBlocked] = useState<Blocked>(null);
-  // The revision an unconfirmed write was sent against, kept until a read settles whether it went through.
-  const sent = useRef<number | null>(null);
-  const toast = useToast();
-  const focus = useRef<Focus | null>(null);
-  const sheetStart = useRef<HTMLDivElement>(null);
-  const [, moveFocus] = useReducer((n: number) => n + 1, 0);
-
-  // Runs after every render: a requested focus lands once the re-read rows are on the page.
-  useEffect(() => {
-    const target = focus.current;
-    if (!target) return;
-    focus.current = null;
-    const selector = target.kind === 'row' ? '[data-row-for]' : '[data-list-head]';
-    const found = Array.from(document.querySelectorAll<HTMLElement>(selector))
-      .filter((el) => target.kind === 'head' || el.dataset.rowFor === target.id)
-      // The table marks a row with an empty marker in its first cell; the row itself takes focus.
-      .map((el) => (el.hidden ? el.closest('tr') : el))
-      .filter((el): el is HTMLElement => el !== null);
-    const into = found.find((el) => el.getClientRects().length > 0) ?? found[0];
-    // A row is not focusable by default (its tabIndex reads -1 without the attribute), so the attribute is set.
-    into?.setAttribute('tabindex', '-1');
-    into?.focus();
-  });
-
-  if (state.status !== 'ready') {
-    const closed = state.status === 'error' && (state.error.kind === 'forbidden' || state.error.kind === 'not_found');
-    return (
-      <>
-        {closed && (
-          <h1>
-            <VisuallyHidden>Setup</VisuallyHidden>
-          </h1>
-        )}
-        <RulesReadState state={state} retry={() => void retry()} what="delegations" />
-      </>
-    );
-  }
-
-  const { page } = state;
-  const items = pagedItems;
-  const empty = items.length === 0;
-
-  /** After an unconfirmed write: the same revision means nothing was written; a moved one may hold the new row. */
-  const settle = (fresh: DelegationsPage, revision: number) => {
-    sent.current = null;
-    if (fresh.revision === revision) {
-      setBlocked(null);
-      setNotice({ tone: 'warning', text: NOT_ADDED });
-    } else {
-      setBlocked('changed');
-      setNotice({ tone: 'warning', text: CHANGED });
-      // On a phone the sheet covers the list the person now has to check, so it closes and the warning shows above the cards.
-      setSheet(false);
-    }
-  };
-
-  const send = async (body: DelegationBody, summary: Summary): Promise<SendResult> => {
-    setNotice(null);
-    const outcome = await add(body, () => setNotice({ tone: 'warning', text: CHECKING }));
-    if (!outcome) return { kind: 'keep' };
-    switch (outcome.kind) {
-      case 'added': {
-        const fresh = outcome.page instanceof ApiError ? undefined : outcome.page;
-        const id = outcome.result.delegation_id;
-        const row = id ? fresh?.items.find((r) => r.delegation_id === id) : undefined;
-        const words = row
-          ? `${row.from.name} to ${row.delegate.name}, ${row.ends ? dateRange(row.starts, row.ends) : summary.dates}`
-          : `${summary.from ?? 'you'} to ${summary.to}, ${summary.dates}`;
-        toast.show(`Delegation added: ${words}.`);
-        setNotice(fresh ? null : { tone: 'warning', text: NOT_REFRESHED });
-        setSheet(false);
-        focus.current = row ? { kind: 'row', id: row.delegation_id } : { kind: 'head' };
-        moveFocus();
-        return { kind: 'clear' };
-      }
-      case 'rejected':
-        if (outcome.error.kind !== 'stale') setNotice({ tone: 'problem', text: outcome.error.message });
-        else setNotice({ tone: 'problem', text: outcome.page instanceof ApiError ? STALE_UNREAD : STALE });
-        return { kind: 'keep' };
-      case 'invalid':
-        return { kind: 'invalid', message: outcome.message, fields: outcome.fields };
-      case 'signed_out':
-        signOut(outcome.error);
-        return { kind: 'keep' };
-      case 'unconfirmed':
-        settle(outcome.page, body.expected_revision);
-        return { kind: 'keep' };
-      case 'unchecked':
-        sent.current = body.expected_revision;
-        setBlocked('locked');
-        setNotice({ tone: 'problem', text: UNCHECKED });
-        return { kind: 'keep' };
-    }
-  };
-
-  // Try again only reads; Add stays held until the read says whether the write went through.
-  const tryAgain = async () => {
-    const fresh = await refresh();
-    if (!(fresh instanceof ApiError) && sent.current !== null) settle(fresh, sent.current);
-  };
-
-  const startAgain = () => {
-    setBlocked(null);
-    setNotice(null);
-  };
-
-  const form = (onCancel?: () => void, frame?: FormFrame) =>
-    canAdd(page) ? (
-      <DelegationForm
-        page={page}
-        busy={busy}
-        blocked={blocked}
-        notice={notice}
-        onSend={send}
-        onStartAgain={startAgain}
-        onTryAgain={() => void tryAgain()}
-        onCancel={onCancel}
-        frame={frame}
-      />
-    ) : null;
-
-  const emptyState = <EmptyState title="No delegations to show.">Delegations you may see will appear here.</EmptyState>;
-  const status = (row: DelegationRow) => <Tag tone="neutral">{STATUS[row.status]}</Tag>;
-  const from = (row: DelegationRow) => (
-    <>
-      {person(row.from)}
-      <span hidden data-row-for={row.delegation_id} />
-    </>
-  );
-  const head = (
-    <h2 className="cmp-sr" tabIndex={-1} data-list-head="">
-      Delegations
-    </h2>
-  );
-
+/** The phone sheet: the fields scroll, the buttons stay in its footer. It opens on its form, not on the first control. */
+function SheetFrame({ fields, actions, note, onClose }: { fields: ReactNode; actions: ReactNode; note: ReactNode; onClose: () => void }) {
+  const start = useRef<HTMLDivElement>(null);
   return (
-    <>
-      <div className="setup-page setup-desktop">
-        <div className="setup-columns">
-          <section className="setup-main" aria-label="Delegations">
-            {head}
-            {empty ? (
-              emptyState
-            ) : (
-              <>
-                <Table
-                  caption="Delegations"
-                  className="setup-table setup-table--deleg"
-                  columns={[
-                    { key: 'from', header: 'FROM', cell: from },
-                    { key: 'to', header: 'TO', cell: (row) => person(row.delegate) },
-                    { key: 'dates', header: 'DATES', cell: (row) => <Dates row={row} /> },
-                    {
-                      key: 'reason',
-                      header: 'REASON',
-                      cell: (row) => (
-                        <>
-                          {row.reason}
-                          {row.authority !== undefined && <span className="setup-meta setup-deleg__line">{authorityText(row, page)}</span>}
-                        </>
-                      ),
-                    },
-                    { key: 'state', header: 'STATE', cell: status },
-                  ]}
-                  rows={items}
-                  rowKey={(row) => row.delegation_id}
-                  empty="No delegations to show."
-                  paging={paging}
-                />
-                <PagingNotes notes={notes} />
-              </>
-            )}
-          </section>
-          {canAdd(page) && (
-            <aside className="setup-aside" aria-label="Add a delegation">
-              <Panel head={<h2>Add a delegation</h2>}>{form()}</Panel>
-            </aside>
-          )}
-        </div>
+    <Drawer title="Add a delegation" initialFocus={start} onClose={onClose} footer={actions}>
+      <div ref={start} tabIndex={-1} className="setup-name setup-deleg__form">
+        {fields}
+        {note}
       </div>
-
-      <div className={canAdd(page) ? 'setup-page setup-phone setup-deleg--bar' : 'setup-page setup-phone'}>
-        <PageTitle phoneSize={22}>Delegation</PageTitle>
-        {head}
-        {/* the sheet closed so the list can be checked (UX-1-2); reopening it shows the held form and Start again */}
-        {!sheet && blocked === 'changed' && notice && <OutcomeNotice notice={notice} />}
-        {empty ? (
-          emptyState
-        ) : (
-          <>
-            {/* ARIA list roles on divs: the same list semantics as ul/li, laid out as the board's cards */}
-            <div role="list" className="setup-cards">
-              {items.map((row) => (
-                <div role="listitem" key={row.delegation_id} className="setup-card setup-name" tabIndex={-1} data-row-for={row.delegation_id}>
-                  <strong>
-                    {row.from.name} → {row.delegate.name}
-                  </strong>
-                  <span className="setup-card__line">
-                    {row.from.role && <>{row.from.role} · </>}
-                    <Dates row={row} />
-                    {row.reason && <> · {row.reason}</>}
-                    {row.authority !== undefined && <> · {authorityText(row, page)}</>}
-                  </span>
-                  {status(row)}
-                </div>
-              ))}
-            </div>
-            <ShowMore solo {...paging} />
-            <PagingNotes notes={notes} />
-          </>
-        )}
-        {canAdd(page) && (
-          <div className="psl-actionbar setup-deleg__bar">
-            <Button size="lg" block aria-haspopup="dialog" onClick={() => setSheet(true)}>
-              Add delegation
-            </Button>
-          </div>
-        )}
-        {sheet && canAdd(page) && (
-          form(
-            () => setSheet(false),
-            ({ fields, actions, note }) => (
-              // The sheet opens on its form, not on the first text field (Starts), so From and To come first; the buttons
-              // sit in the sheet's footer, which stays while the fields scroll.
-              <Drawer title="Add a delegation" initialFocus={sheetStart} onClose={() => setSheet(false)} footer={actions}>
-                <div ref={sheetStart} tabIndex={-1} className="setup-name setup-deleg__form">
-                  {fields}
-                  {note}
-                </div>
-              </Drawer>
-            ),
-          )
-        )}
-      </div>
-    </>
+    </Drawer>
   );
 }
