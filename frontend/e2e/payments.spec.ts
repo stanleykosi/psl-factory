@@ -153,7 +153,7 @@ for (const [label, viewport] of [
       await expect(page.getByText('BANK DATA TO')).toHaveCount(0);
       await expect(page.getByText(/Not available to you for this invoice/).first()).toBeVisible();
       const link = page.getByRole('link', { name: 'Open the reminder' }).first();
-      await expect(link).toHaveAttribute('href', '/work/new?invoice=398');
+      await expect(link).toHaveAttribute('href', '/finance/payments/00000000-0000-4000-8000-000000000101/invoices/41/reminder');
       if (phone) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       expect(invoiceReads()).toHaveLength(1);
       expect(requests.filter((r) => r.method !== 'GET' || r.url.pathname.includes('/finance/invoices'))).toEqual([]);
