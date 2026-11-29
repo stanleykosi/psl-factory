@@ -109,7 +109,7 @@ const LINES = [
   line('pmo-finance/v1', 'Prepare an invoice', 'Continue an exact Finance preparation or PMO completion through review, issuance and delivery.', true, 'pmo-finance', true),
   line('pmo-leadership-report/v1', 'Leadership report', 'Monthly report for leadership', true, 'pmo-leadership-report', true),
 ];
-const PROJECT_LINES = new Set([WEEKLY, 'pmo-issues/v1', 'pmo-escalation/v1', 'pmo-emergency/v1', 'pmo-change/v1', 'pmo-minutes/v1', 'finance-ppe/v1', 'pmo-finance/v1']);
+const PROJECT_LINES = new Set([WEEKLY, 'pmo-issues/v1', 'pmo-escalation/v1', 'pmo-emergency/v1', 'pmo-change/v1', 'pmo-minutes/v1', 'finance-ppe/v1', 'pmo-finance/v1', 'pmo-leadership-report/v1']);
 const PICKS = (n, text, extra = {}) => Array.from({ length: n }, (_, i) => ({ id: n - i, label: `${text} ${n - i}`, ...extra }));
 // Source rows by line and field, newest first. A row with `parent` belongs to the record chosen above it (parent_id).
 const SOURCE_ROWS = {
