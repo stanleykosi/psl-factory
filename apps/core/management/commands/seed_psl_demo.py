@@ -127,6 +127,8 @@ class Command(JourneyMixin, BaseCommand):
         # D-216: a placeholder escalation profile and request on Lagoon, and a placeholder change request on Lagoon and Delta.
         call_command('seed_demo_escalations', stdout=self.stdout)
         call_command('seed_demo_changes', stdout=self.stdout)
+        # One synthetic work item on every production line, so no screen of the full-product demo is empty.
+        call_command('seed_demo_lines', stdout=self.stdout)
         self.stdout.write('PSL demo seeded: ' + ', '.join(project['title'] for project in PROJECTS.values()))
 
     # -- people and workspaces -------------------------------------------------------------------------

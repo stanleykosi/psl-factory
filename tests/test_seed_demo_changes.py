@@ -30,7 +30,7 @@ class SeedDemoChangesTests(TestCase):
     def test_each_signed_project_offers_one_change_version_and_a_second_run_adds_nothing(self):
         call_command('seed_demo_changes', stdout=StringIO())
         call_command('seed_demo_changes', stdout=StringIO())
-        self.assertEqual(ChangeRequest.objects.count(), 2)
+        self.assertEqual(ChangeRequest.objects.filter(case__title__in=[LAGOON, DELTA]).count(), 2)
         for who, title in (('tunde.bello', LAGOON), ('chinedu.okeke', DELTA)):
             response = sources(who, title, field='version_id')
             self.assertEqual(response.status_code, 200, response.content)

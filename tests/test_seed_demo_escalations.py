@@ -43,8 +43,8 @@ class SeedDemoEscalationsTests(TestCase):
         request = EscalationRequest.objects.get(profile=profile)
         self.assertEqual((request.direction, request.target), ('escalate', 'PMO'))
         call_command('seed_demo_escalations', stdout=StringIO())
-        self.assertEqual(EscalationProfile.objects.count(), 1)
-        self.assertEqual(EscalationRequest.objects.count(), 1)
+        self.assertEqual(EscalationProfile.objects.filter(state__issue__case=self.lagoon).count(), 1)
+        self.assertEqual(EscalationRequest.objects.filter(profile__state__issue__case=self.lagoon).count(), 1)
         for who in ('tunde.bello', 'kemi.adebayo'):
             body = register(who, LAGOON).json()
             self.assertEqual((len(body['issues']), len(body['profiles']), len(body['requests'])), (1, 1, 1))

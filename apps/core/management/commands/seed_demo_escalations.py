@@ -45,7 +45,7 @@ class Command(BaseCommand):
             case.refresh_from_db()
             return case.revision
 
-        profile = EscalationProfile.objects.filter(state__issue=issue, state_id=issue.current_id).order_by('-pk').first()
+        profile = EscalationProfile.objects.filter(state__issue=issue).order_by('-pk').first()
         made_profile = made_request = 0
         if not profile:
             source = add_evidence(admin, case.pk, 'issue_impact', PLACEHOLDER, 'synthetic:psl-demo')
