@@ -62,6 +62,7 @@ import { HYPERCARE_PATH, hypercareLive, resetHypercareLive } from './hypercare-l
 import { HANDOVER_PATH, handoverLive, resetHandoverLive } from './handover-live.mjs';
 import { ARCHIVE_PATH, archiveLive, resetArchiveLive } from './archive-live.mjs';
 import { CLOSURE_PATH, closureLive, resetClosureLive } from './closure-live.mjs';
+import { SETUP_LIVE_PATH, resetSetupLive, setupLive, setupLiveReplacements } from './setup-live.mjs';
 import { LEADERSHIP_PATH, leadershipLive, resetLeadershipLive } from './leadership-live.mjs';
 import { COSTING_PATH, costingLive, resetCostingLive } from './costing-live.mjs';
 import { INCOME_SCHEDULES_PATH, incomeSchedulesLive, resetIncomeSchedulesLive } from './income-schedules-live.mjs';
@@ -329,6 +330,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         resetHandoverLive();
         resetArchiveLive();
         resetClosureLive();
+        resetSetupLive();
         resetLeadershipLive();
         resetCommercialLive();
         resetCostingLive();
@@ -402,6 +404,17 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
         const reply = handoverLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
         // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
+      if (method === 'get' && url.pathname === '/__mock/setup-live-replacements') return send(res, 200, setupLiveReplacements());
+      // F-74: Setup's rules, delegation and templates in the live shapes (ids 7301 to 7303, setup-live.mjs); every other id falls through.
+      if (SETUP_LIVE_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = setupLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes, cookies });
+        // a dropped connection: the write ran, the answer never arrives
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
       }
