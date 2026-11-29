@@ -20,6 +20,7 @@ import '@/features/delivery-handover/handoverAdapter'; // F-117: self-registers 
 import '@/features/delivery-archive/archiveAdapter'; // F-116: self-registers on import
 import '@/features/delivery-closure/closureAdapter'; // F-118: self-registers on import
 import '@/features/change-request/changeAdapter'; // F-112: self-registers on import
+import '@/features/finance/business-units/businessUnitsAdapter'; // F-107: self-registers on import
 
 registerLineAdapter(weeklyReportAdapter as LineAdapter);
 registerLineAdapter(bidAnswersAdapter as LineAdapter);
