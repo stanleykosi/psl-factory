@@ -1,0 +1,42 @@
+/* Management accounts (SCR-53): the intake page and the work page's accounting panel. Token variables only; one column below 720px. */
+
+.ai-page { display: flex; flex-direction: column; gap: var(--space-20px); min-width: 0; }
+.ai-sub-title { margin: 0; color: var(--ink-muted); }
+.ai-body { display: flex; flex-wrap: wrap; gap: var(--space-22px); align-items: flex-start; }
+.ai-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-14px); }
+.ai-aside { flex: 1 1 340px; max-width: 460px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-14px); }
+@media (max-width: 719.98px) { .ai-aside { max-width: none; flex-basis: 100%; } }
+
+.ai-stack { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.ai-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.ai-card { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); border: var(--rule-thin) solid var(--ink-subtle); min-width: 0; }
+.ai-cardhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.ai-title { margin: 0; font-size: var(--text-body-size); font-weight: 600; }
+.ai-sub { margin: 0; font-weight: 600; }
+.ai-line { margin: 0; overflow-wrap: anywhere; }
+.ai-note { margin: 0; color: var(--ink-muted); font-size: var(--text-small-size); overflow-wrap: anywhere; }
+.ai-form { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.ai-buttons { display: flex; flex-wrap: wrap; gap: var(--space-10px); align-items: center; }
+.ai-buttons .psl-btn { min-height: 44px; }
+.ai-card .psl-link, .ai-block .psl-link { display: inline-flex; align-items: center; min-height: 44px; }
+.ai-findings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.ai-findings li { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; padding: var(--space-2) 0; border-top: var(--rule-thin) solid var(--ink-subtle); overflow-wrap: anywhere; }
+.ai-code { font-family: var(--font-mono); font-size: var(--text-hint-size); color: var(--ink-muted); }
+.ai-msg { flex: 1 1 200px; min-width: 0; }
+.ai-where { font-family: var(--font-mono); font-size: var(--text-hint-size); }
+
+/* the work page's accounting panel */
+.ai-block { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; margin-top: var(--space-3); }
+.ai-links { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.ai-quote { margin: 0; padding: var(--space-2) var(--space-3); border-left: var(--rule-strong) solid var(--ink); overflow-wrap: anywhere; }
+.ai-scope { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-2) var(--space-4); margin: 0; }
+.ai-scope dt { color: var(--ink-muted); font-size: var(--text-small-size); }
+.ai-scope dd { margin: 0; overflow-wrap: anywhere; }
+.ai-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ai-row { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) 0; border-top: var(--rule-thin) solid var(--ink-subtle); min-width: 0; }
+.ai-account { font-weight: 600; overflow-wrap: anywhere; }
+.ai-num { font-family: var(--font-mono); }
+@media (max-width: 719.98px) { .ai-buttons .psl-btn { width: 100%; } }
+
+/* the crumb's links are underlined: colour alone does not set a link apart inside the text (WCAG 1.4.1) */
+.ai-crumb .psl-crumb a { text-decoration: underline; text-underline-offset: 2px; }
