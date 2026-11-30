@@ -2,8 +2,8 @@
 
 // F-114B: correct or withdraw the client's current recorded reply. Drawn on a reply only where the read's `corrections[]` has an entry
 // for it; the receipt, the reply being replaced and the roles come from that entry, the channels from the read. Every field starts
-// empty. The contract needs a recorded proof id even for a withdrawal and no read supplies one (F-114 holds the first reply the
-// same way), so the form is drawn but held with "Add a proof first". Nothing is sent to the client.
+// empty. The contract needs a recorded proof id even for a withdrawal: the person chooses one from the read's `proofs[]` (API 1.27).
+// A read that serves none (or no such field) leaves the form drawn but held with "Add a proof first". Nothing is sent to the client.
 import { useState } from 'react';
 
 import { Button, Checkbox, Select, TextArea, TextField, formatDayTime, type SelectOption } from '@/components';
@@ -17,8 +17,6 @@ const OUTCOMES: SelectOption[] = [
   { value: 'changes_requested', label: 'Changes requested' },
   { value: 'declined', label: 'Declined' },
 ];
-/** No read supplies a recorded proof id for a reply (F-114's open question), so none is offered. */
-const EVIDENCE_ID: number | null = null;
 
 function Form({ r, reply, entry, mode, send, command }: { r: Replies; reply: Reply; entry: Correction; mode: 'correct' | 'withdraw'; send: Send; command: CommandDescriptor }) {
   const [outcome, setOutcome] = useState<string | undefined>();
@@ -28,7 +26,10 @@ function Form({ r, reply, entry, mode, send, command }: { r: Replies; reply: Rep
   const [role, setRole] = useState<string | undefined>();
   const [note, setNote] = useState('');
   const [attested, setAttested] = useState(false);
-  const choice: CorrectionChoice = { mode, outcome, party, respondedAt, channel, role, note, attested, evidenceId: EVIDENCE_ID };
+  const [proof, setProof] = useState<string | undefined>();
+  const proofs = r.proofs ?? [];
+  const chosen = proofs.find((p) => String(p.id) === proof);
+  const choice: CorrectionChoice = { mode, outcome, party, respondedAt, channel, role, note, attested, evidenceId: chosen ? chosen.id : null };
   const held = correctionHeld(r, entry, choice);
   const quote = [reply.party, reply.responded_at === null ? null : formatDayTime(reply.responded_at), reply.note === null ? null : `“${reply.note}”`].filter((x) => x !== null);
   const label = mode === 'withdraw' ? 'Withdraw this reply' : 'Correct this reply';
@@ -44,6 +45,7 @@ function Form({ r, reply, entry, mode, send, command }: { r: Replies; reply: Rep
       <TextField label="Replied at" type="datetime-local" value={respondedAt} onChange={(ev) => setRespondedAt(ev.target.value)} />
       <Select label="Channel" placeholder="Choose a channel" options={r.channels.map((c) => ({ value: c, label: CHANNELS[c] ?? c }))} value={channel} onChange={setChannel} />
       <Select label="Your role" placeholder="Choose your role" options={entry.roles.map((x) => ({ value: x, label: x }))} value={role} onChange={setRole} />
+      {proofs.length > 0 && <Select label="Record of the client’s reply" placeholder="Choose a record" options={proofs.map((p) => ({ value: String(p.id), label: `${p.kind.replace(/_/g, ' ')} · version ${p.version}` }))} value={proof} onChange={setProof} />}
       <TextArea label={mode === 'withdraw' ? 'Why you are withdrawing it' : 'Note'} limit={NOTE_LIMIT} value={note} onChange={(ev) => setNote(ev.target.value)} />
       <Checkbox label="I attest this is what the client told us" checked={attested} onChange={(ev) => setAttested(ev.target.checked)} />
       <div className="wr-buttons">

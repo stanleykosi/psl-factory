@@ -234,6 +234,37 @@ describe('correct or withdraw a reply', () => {
     expect(screen.getByLabelText('Why you are withdrawing it')).toBeTruthy();
     expect(button('Withdraw this reply').disabled).toBe(true);
   });
+  it('4423: the read serves two proofs, none chosen; the correction is held until one is chosen, then one POST carries it and the new reply comes from the re-read', async () => {
+    await open(4423);
+    fireEvent.click(button('Correct'));
+    expect(optionsOf('Record of the client’s reply')).toEqual(['go live response · version 1', 'client feedback · version 1']);
+    cleanup();
+    await open(4423);
+    fireEvent.click(button('Correct'));
+    choose('What the client said now', /Declined/);
+    type('Client name', 'Ngozi Bello');
+    type('Replied at', '2026-11-25T11:00');
+    choose('Channel', /Email/);
+    choose('Your role', /PM/);
+    type('Note', 'Now declined');
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(screen.getByRole('combobox', { name: 'Record of the client’s reply' }).textContent).toMatch(/Choose a record/);
+    expect(button('Correct this reply').disabled).toBe(true);
+    choose('Record of the client’s reply', /client feedback/);
+    expect(button('Correct this reply').disabled).toBe(false);
+    press('Correct this reply');
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(((await sent())[0].body as Record<string, unknown>).evidence_id).toBe(9202);
+    await screen.findByText(/Reply 2/);
+    expect(writes()).toHaveLength(1);
+  });
+  it('8607 (an older read with no proofs field): no proof list is drawn and the correction stays held with its reason', async () => {
+    await open(8607);
+    fireEvent.click(button('Correct'));
+    expect(screen.queryByRole('combobox', { name: 'Record of the client’s reply' })).toBeNull();
+    expect(button('Correct this reply').disabled).toBe(true);
+    expect(screen.getAllByText('Add a proof first').length).toBeGreaterThan(0);
+  });
   it('8608 (a withdrawn reply) and a read with no corrections draw no control', async () => {
     await open(8608);
     expect(screen.queryByRole('button', { name: /^(Correct|Withdraw)/ })).toBeNull();
