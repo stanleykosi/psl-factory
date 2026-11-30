@@ -51,7 +51,9 @@ import { delegationsList, resetDelegations, saveDelegation } from './delegations
 import { isLiveWorkRequest, liveWorkCounts, liveWorkItem, liveWorkList, ownsLiveWorkItem } from './live-work.mjs';
 import { workList } from './work-list.mjs';
 import { FORECAST_PATH, forecastLive } from './forecast-live.mjs';
+import { FORECAST_ACTIONS_PATH, forecastActionsLive, resetForecastActionsLive } from './forecast-actions-live.mjs';
 import { ASSETS_PATH, assetsLive } from './assets-live.mjs';
+import { ASSETS_WRITE_PATH, assetsLog, assetsWritesLive, resetAssetsWrites } from './assets-reviews-live.mjs';
 import { COMMERCIAL_PATH, commercialLive, resetCommercialLive } from './commercial-live.mjs';
 import { ENGAGEMENT_PATH, engagementLive, resetEngagementLive } from './engagement-live.mjs';
 import { RELEASE_PATH, releaseLive, resetReleaseLive } from './delivery-release.mjs';
@@ -64,10 +66,12 @@ import { HYPERCARE_PATH, hypercareLive, resetHypercareLive } from './hypercare-l
 import { HANDOVER_PATH, handoverLive, resetHandoverLive } from './handover-live.mjs';
 import { ARCHIVE_PATH, archiveLive, resetArchiveLive } from './archive-live.mjs';
 import { CLOSURE_PATH, closureLive, resetClosureLive } from './closure-live.mjs';
+import { LEDGER_PATH, ledgerLive, ledgerLog, resetLedgerLive } from './ledger-source-live.mjs';
 import { ISSUE_UPDATES_PATH, issueUpdatesLive, resetIssueUpdates } from './issue-updates-live.mjs';
 import { REMINDER_PATH, reminderLive, resetReminderLive } from './reminders-live.mjs';
 import { BU_PATH, buLive, resetBuLive } from './work-bu.mjs';
 import { ACCOUNTS_PATH, accountsLive, accountsLog, accountsStart, isAccountsStart, resetAccountsLive } from './accounts.mjs';
+import { PUBLISH_PATH, publishLive, publishLog, resetPublishLive } from './accounts-publish.mjs';
 import { parseMultipart as parseAccountsMultipart } from './received-bids.mjs';
 import { SETUP_LIVE_PATH, resetSetupLive, setupLive, setupLiveReplacements } from './setup-live.mjs';
 import { LEADERSHIP_PATH, leadershipLive, resetLeadershipLive } from './leadership-live.mjs';
@@ -340,10 +344,14 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         resetHandoverLive();
         resetArchiveLive();
         resetClosureLive();
+        resetForecastActionsLive();
+        resetLedgerLive();
+        resetAssetsWrites();
         resetIssueUpdates();
         resetReminderLive();
         resetBuLive();
         resetAccountsLive();
+        resetPublishLive();
         resetSetupLive();
         resetLeadershipLive();
         resetCommercialLive();
@@ -493,6 +501,22 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
       }
+      if (method === 'get' && url.pathname === '/__mock/ledger-log') return send(res, 200, ledgerLog());
+      // F-104: the ledger source page (work ids 8101 to 8110, ledger-source-live.mjs); every other id falls through.
+      if (LEDGER_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = ledgerLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes, contentType: req.headers['content-type'] });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        // the proof download: a small PNG
+        if (reply[0] === 'file') {
+          res.writeHead(200, { 'content-type': 'image/png', 'content-disposition': `attachment; filename="${reply[1]}"` });
+          return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
+        }
+        return send(res, ...reply);
+      }
       // F-111B: the issue page's reads and writes (work ids 7901 to 7910, issue-updates-live.mjs); every other id falls through.
       if (ISSUE_UPDATES_PATH.test(url.pathname)) {
         const cookies = parseCookies(req.headers.cookie);
@@ -509,6 +533,17 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
         const reply = reminderLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
+      // F-106: management accounts reviews, publication and the verified result (work ids 8501 to 8509, tasks 8801 to 8804, accounts-publish.mjs); every other id falls through.
+      if (method === 'get' && url.pathname === '/__mock/accounts-publish-log') return send(res, 200, publishLog());
+      if (PUBLISH_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = publishLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
         // a dropped connection: the answer never arrives
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
@@ -579,6 +614,17 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
         return send(res, ...costingLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes }));
       }
+      // F-102B: the fixed asset reads and writes (ids 8301 to 8312, assets-reviews-live.mjs); every other id falls through.
+      if (method === 'get' && url.pathname === '/__mock/assets-log') return send(res, 200, assetsLog());
+      if (ASSETS_WRITE_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = assetsWritesLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes, contentType: req.headers['content-type'], parseMultipart: parseAccountsMultipart });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
       // F-102: the fixed asset schedule reads (ids 3901 to 3910, assets-live.mjs); every other id falls through.
       if (ASSETS_PATH.test(url.pathname)) {
         const cookies = parseCookies(req.headers.cookie);
@@ -590,6 +636,16 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
           return res.end(body);
         }
         return send(res, status, body);
+      }
+      // F-103B: the cash forecast's writes and the reads they change (work ids 8201 to 8212, forecast-actions-live.mjs); every other id falls through.
+      if (FORECAST_ACTIONS_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = forecastActionsLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
       }
       // F-103: the cash forecast reads (ids 4301 to 4308); every other id falls through to work-live.mjs.
       if (FORECAST_PATH.test(url.pathname)) {

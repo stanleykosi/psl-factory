@@ -55,3 +55,12 @@ export type LiveInvoice = LiveGet<'/api/v1/projects/{case_id}/billing-invoices/{
 export type LiveForecast = LiveGet<'/api/v1/work/{work_id}/forecast'>;
 export type LiveAssets = LiveGet<'/api/v1/work/{work_id}/assets'>; // F-102: the fixed asset schedule
 export type LiveForecastMonth = LiveGet<'/api/v1/work/{work_id}/forecast/actuals/{month}'>;
+
+/** F-104: the ledger source's own read, and the three bodies the page sends. */
+export type LiveIncumbentReference = LiveGet<'/api/v1/work/{work_id}/incumbent-reference'>;
+type LedgerCommandBody = livePaths['/api/v1/work/{work_id}/incumbent-reference']['post']['requestBody']['content']['application/json'];
+export type LedgerReviewBody = Extract<LedgerCommandBody, { action: 'review' }>;
+type EvidenceBody = livePaths['/api/v1/projects/{case_id}/incumbent-evidence']['post']['requestBody']['content']['application/json'];
+export type LedgerVerificationBody = Extract<EvidenceBody, { kind: 'quickbooks_verification' }>;
+export type LedgerSourceBody = Extract<EvidenceBody, { kind: 'ledger_source' }>;
+export type LedgerStartBody = Extract<livePaths['/api/v1/work']['post']['requestBody']['content']['application/json'], { line: 'finance-ledger/v1' }>;
