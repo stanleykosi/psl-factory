@@ -158,6 +158,7 @@ describe('the Django embed is gone', () => {
       'reminders-live.mjs',
       'accounts.mjs',
       'setup-live.mjs',
+      'staff.mjs',
       'leadership-live.mjs',
       'escalation-live.mjs',
       'emergency-live.mjs',

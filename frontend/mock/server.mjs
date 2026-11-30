@@ -72,6 +72,7 @@ import { REMINDER_PATH, reminderLive, resetReminderLive } from './reminders-live
 import { BU_PATH, buLive, resetBuLive } from './work-bu.mjs';
 import { ACCOUNTS_PATH, accountsLive, accountsLog, accountsStart, isAccountsStart, resetAccountsLive } from './accounts.mjs';
 import { parseMultipart as parseAccountsMultipart } from './received-bids.mjs';
+import { STAFF_PATH, staffLive } from './staff.mjs';
 import { SETUP_LIVE_PATH, resetSetupLive, setupLive, setupLiveReplacements } from './setup-live.mjs';
 import { LEADERSHIP_PATH, leadershipLive, resetLeadershipLive } from './leadership-live.mjs';
 import { COSTING_PATH, costingLive, resetCostingLive } from './costing-live.mjs';
@@ -446,6 +447,13 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         // a dropped connection: the write ran, the answer never arrives
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
+      }
+      // F-76: staff accounts, read-only (staff.mjs): GET /staff and /staff/{id}; the other routes under /staff are not mocked.
+      if (STAFF_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        return send(res, ...staffLive({ method, url, scenario, persona }));
       }
       // F-122: the leadership report (work ids 7101 to 7108 and the leadership intake, leadership-live.mjs); every other id falls through.
       if (LEADERSHIP_PATH.test(url.pathname)) {
