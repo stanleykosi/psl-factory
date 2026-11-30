@@ -61,7 +61,7 @@ export function PayrollRunActions({ readback, ctx, commands, reload, onAccessLos
           {ops.publication_id !== null && <Link href={`${base}/reports/${ops.publication_id}`}>Open the report</Link>}
         </div>
       )}
-      {cmd(IDS.review) && ctx.state !== 'cancelled' && ctx.state !== 'verified' && <ReviewCards ops={ops} review={cmd(IDS.review)!} canRevoke={ops.publication_id !== null} />}
+      {cmd(IDS.review) && ctx.state !== 'cancelled' && ctx.state !== 'verified' && <ReviewCards ops={ops} review={cmd(IDS.review)!} canRevoke={ops.publication_id !== null} p={forms} />}
       {run && <div className="wr-buttons">{press(run, next === 'match' && hrUnconfirmed(ops) ? NEED_HR : null, () => void send.run(run))}</div>}
       {canConfirm && (
         <section className="wr-block" aria-label="Confirm the HR snapshot">
@@ -77,7 +77,7 @@ export function PayrollRunActions({ readback, ctx, commands, reload, onAccessLos
         </section>
       )}
       {cmd(IDS.publish) && <PublishForm command={cmd(IDS.publish)!} p={forms} />}
-      {cmd(IDS.withdraw) && <WithdrawForm command={cmd(IDS.withdraw)!} />}
+      {cmd(IDS.withdraw) && <WithdrawForm command={cmd(IDS.withdraw)!} ops={ops} p={forms} />}
       {cmd(IDS.successor) && <SuccessorForm command={cmd(IDS.successor)!} caseId={ctx.caseId} p={forms} />}
       {cmd(IDS.correct) && <CorrectionForm command={cmd(IDS.correct)!} ops={ops} caseId={ctx.caseId} p={forms} />}
       {cmd(IDS.restart) && <RestartForm command={cmd(IDS.restart)!} p={forms} />}

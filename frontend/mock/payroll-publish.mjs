@@ -1,15 +1,16 @@
 // F-110B: the payroll run's decisions and follow-up (SCR-59 part 2) in the live shapes of contract 1.25: the publish, successor and
 // restart operations, corrections (finance-payroll/v1), the recipient's aggregate receipt, and the two reads the replace picker uses.
-// Integer ids 9401 to 9412 only; every other id falls through. Sample data, fictional names, no business rules.
+// Integer ids 9401 to 9414 only; every other id falls through. Sample data, fictional names, no business rules.
 // 9401 input review (no review evidence); 9402 match complete with unmatched rows (Ask HR); 9403 match with a null unmatched count;
 // 9404 aggregate complete, not published; 9405 published; 9406 publish refused 422 (small group); 9407 409 on the first write; 9408 withdrawn,
-// restart offered; 9409 withdrawn, no restart; 9410 recipient who can acknowledge; 9411 already acknowledged; 9412 effect_uncertain.
+// restart offered; 9409 withdrawn, no restart; 9410 recipient who can acknowledge; 9411 already acknowledged; 9412 effect_uncertain; 9413 review served (API 1.27: two input subjects and two proofs);
+// 9414 published, follow-up needed, withdrawal served (one publication, two proofs). 9401 and 9405 leave `review` and `withdrawal` absent (held).
 // Scenarios (cookie psl_mock_scenario or header x-mock-scenario): a status number answers every route here with it; w403, w403csrf, w409,
 // w422, w429, w503, w500 answer only the writes; wdrop (the write ran, the answer is lost).
 import { workLive } from './work-live.mjs';
 
-export const PAYROLL_FOLLOWUP_PATH = /^\/api\/v1\/work\/(94(?:0[1-9]|1[0-2]))(\/history|\/payroll-operations|\/payroll-recovery|\/reviews|\/corrections|\/aggregate-receipt)?$/;
-export const PAYROLL_FOLLOWUP_PROJECT_PATH = /^\/api\/v1\/projects\/(?:00000000-0000-4000-8000-0000000094|P-94)(0[1-9]|1[0-2])\/payroll\/(requests|requests\/\d+\/inputs|requests\/\d+\/start-choices|(?:input|run)\/\d+\/working-rows|reports\/\d+)$/;
+export const PAYROLL_FOLLOWUP_PATH = /^\/api\/v1\/work\/(94(?:0[1-9]|1[0-4]))(\/history|\/payroll-operations|\/payroll-recovery|\/reviews|\/corrections|\/aggregate-receipt)?$/;
+export const PAYROLL_FOLLOWUP_PROJECT_PATH = /^\/api\/v1\/projects\/(?:00000000-0000-4000-8000-0000000094|P-94)(0[1-9]|1[0-4])\/payroll\/(requests|requests\/\d+\/inputs|requests\/\d+\/start-choices|(?:input|run)\/\d+\/working-rows|reports\/\d+)$/;
 
 const NOW = '2026-11-28T09:00:00Z';
 const CASE = (id) => `00000000-0000-4000-8000-0000000094${String(id - 9400).padStart(2, '0')}`;
@@ -40,6 +41,7 @@ const AGGREGATE = run(403, 'aggregate', 'complete', [], { total: 139, held: 2, c
 const HR = { snapshot_id: 303, receipt_id: 9, can_acknowledge: false, proofs: [] };
 const base = (extra) => ({ stage: 'input_review', finding: 'Both provider files are in. Combine them next.', publication_id: null, working: [], hr_receipt: null, ...extra });
 const PUBLISHED = { stage: 'receipts', finding: 'Totals are published. Waiting for receipts.', working: [COMBINE, MATCH, AGGREGATE], hr_receipt: HR, publication_id: 501 };
+const REVIEW_PROOFS = [{ id: 9801, version: 1, kind: 'payroll_review' }, { id: 9802, version: 2, kind: 'payroll_review' }];
 const START = {
   9401: { state: 'action_needed', label: 'Action needed', ops: base({}) },
   9402: { state: 'action_needed', label: 'Action needed', ops: base({ stage: 'match_review', finding: 'The match is ready to review.', working: [COMBINE, MATCH], hr_receipt: HR }) },
@@ -52,6 +54,8 @@ const START = {
   9409: { state: 'cancelled', label: 'Cancelled', ops: base({ stage: 'withdrawn', finding: 'The published totals were withdrawn.', working: [COMBINE, MATCH, AGGREGATE], hr_receipt: HR }) },
   9410: { state: 'waiting', label: 'Waiting', ops: base(PUBLISHED) },
   9411: { state: 'waiting', label: 'Waiting', ops: base(PUBLISHED) },
+  9413: { state: 'action_needed', label: 'Action needed', ops: base({ review: { subjects: [{ subject: 'input', subject_id: 94131, kind: 'input', verdicts: ['approve', 'return'] }, { subject: 'input', subject_id: 94132, kind: 'input', verdicts: ['approve', 'return'] }], proofs: REVIEW_PROOFS } }) },
+  9414: { state: 'followup_needed', label: 'Follow-up needed', ops: base({ ...PUBLISHED, withdrawal: { publication_id: 501, proofs: REVIEW_PROOFS } }) },
   9412: { state: 'effect_uncertain', label: 'Effect uncertain', ops: base({ stage: 'aggregated', finding: 'The publication may not have finished.', working: [COMBINE, MATCH, AGGREGATE], hr_receipt: HR }) },
 };
 const REPORT = { id: 501, version: 1, period: '2026-10', entity: 'PSL', currency: 'NGN', by_business_unit: { Delivery: '61400000.00', Design: '19800000.00', Finance: '8100000.00', Other: '9900000.00' }, eligible_total: '99200000.00', receipt_id: null, can_acknowledge: false, revision: 3 };
@@ -165,7 +169,22 @@ function write(id, part, scenario, csrfOk, rawBytes) {
     if (scenario === 'wdrop') return ['drop'];
     return [200, { receipt_id: 9, publication_id: body.publication_id }];
   }
-  if (part === '/reviews') return refused('evidence_id');
+  if (part === '/reviews') {
+    const want = ['kind', 'expected_revision', 'case_revision', 'subject', 'subject_id', 'verdict', 'operation_key', 'evidence_id', 'note'];
+    if (!exact(body, want)) return refused(Object.keys(body).find((k) => !want.includes(k)) ?? want.find((k) => !(k in body)));
+    if (body.kind !== 'payroll' || !['input', 'run'].includes(body.subject) || !int(body.subject_id) || !int(body.evidence_id) || typeof body.operation_key !== 'string' || typeof body.note !== 'string') return refused('subject');
+    if (SCENARIO[scenario]) return SCENARIO[scenario];
+    if (body.expected_revision !== c.revision || body.case_revision !== c.caseRevision) return [409, BODIES[409]];
+    const served = c.ops.review;
+    const subject = served?.subjects.find((x) => x.subject === body.subject && x.subject_id === body.subject_id);
+    if (!subject || !subject.verdicts.includes(body.verdict)) return [422, { code: 'invalid', message: 'That decision is not offered.', fields: [{ name: 'verdict', message: 'That decision is not offered.' }] }];
+    if (!served.proofs.some((x) => x.id === body.evidence_id)) return [422, { code: 'invalid', message: 'Choose a listed proof.', fields: [{ name: 'evidence_id', message: 'Choose a listed proof.' }] }];
+    const verdicts = body.verdict === 'approve' ? ['return', 'revoke'] : ['approve', 'return'];
+    const ops = { ...c.ops, review: { ...served, subjects: served.subjects.map((x) => (x === subject ? { ...x, verdicts } : x)) } };
+    live[id] = { ...c, ops, revision: c.revision + 1, caseRevision: c.caseRevision + 1 };
+    if (scenario === 'wdrop') return ['drop'];
+    return [200, { work_id: id, state: c.state, revision: c.revision + 1, review_id: 9600 + c.revision }];
+  }
   const bad = part === '/corrections' ? correctionProblem(body) : operationProblem(body);
   if (bad) return refused(bad);
   if (SCENARIO[scenario]) return SCENARIO[scenario];
@@ -191,7 +210,8 @@ function write(id, part, scenario, csrfOk, rawBytes) {
     after.state = 'waiting';
     after.label = 'Waiting';
   } else if (body.action === 'withdraw') {
-    Object.assign(ops, { publication_id: null, stage: 'withdrawn', finding: 'The published totals were withdrawn.' });
+    if (c.ops.withdrawal !== undefined && !c.ops.withdrawal.proofs.some((x) => x.id === body.evidence_id)) return [422, { code: 'invalid', message: 'Choose a listed proof.', fields: [{ name: 'evidence_id', message: 'Choose a listed proof.' }] }];
+    Object.assign(ops, { publication_id: null, stage: 'withdrawn', finding: 'The published totals were withdrawn.', withdrawal: null });
     after.state = 'cancelled';
     after.label = 'Cancelled';
   } else {

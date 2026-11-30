@@ -89,6 +89,51 @@ describe('review and withdraw stay off', () => {
   });
 });
 
+describe('review and withdraw from the served lists (API 1.27)', () => {
+  it('9413: a card per served subject with its own verdicts; held until a proof is chosen and, for Return, a note; one POST; the re-read changes the verdicts', async () => {
+    await open(9413);
+    const cards = screen.getAllByRole('region', { name: /^Review input/ });
+    expect(cards).toHaveLength(2);
+    expect(screen.getAllByRole('combobox', { name: 'Proof to cite' })[0].textContent).toMatch(/Choose a proof record/);
+    expect((screen.getAllByRole('button', { name: 'Approve' }) as HTMLButtonElement[]).every((b) => b.disabled)).toBe(true);
+    fireEvent.click(screen.getAllByRole('combobox', { name: 'Proof to cite' })[0]);
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['payroll review · version 1', 'payroll review · version 2']);
+    fireEvent.click(screen.getByRole('option', { name: /version 2/ }));
+    expect((screen.getAllByRole('button', { name: 'Return' })[0] as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect((await sent())[0]).toMatchObject({ kind: 'payroll', subject: 'input', subject_id: 94131, verdict: 'approve', evidence_id: 9802, note: '', expected_revision: 8, case_revision: 41 });
+    await screen.findAllByRole('button', { name: 'Revoke approval' });
+    await quiet();
+    expect(writes()).toHaveLength(1);
+  });
+  it('9413: Return needs a note, and sends it as typed', async () => {
+    await open(9413);
+    fireEvent.click(screen.getAllByRole('combobox', { name: 'Proof to cite' })[1]);
+    fireEvent.click(screen.getByRole('option', { name: /version 1/ }));
+    const ret = screen.getAllByRole('button', { name: 'Return' })[1] as HTMLButtonElement;
+    expect(ret.disabled).toBe(true);
+    fireEvent.change(screen.getAllByLabelText('Note (needed to return)')[1], { target: { value: 'Fix the totals' } });
+    expect(ret.disabled).toBe(false);
+    fireEvent.click(ret);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect((await sent())[0]).toMatchObject({ subject_id: 94132, verdict: 'return', note: 'Fix the totals', evidence_id: 9801 });
+  });
+  it('9414: Withdraw is chosen from the served proofs with a reason; one POST, then the page reads Cancelled from the re-read', async () => {
+    await open(9414, 'Totals · version 1');
+    expect(button('Withdraw totals').disabled).toBe(true);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Proof to cite' }));
+    fireEvent.click(screen.getByRole('option', { name: /version 2/ }));
+    expect(button('Withdraw totals').disabled).toBe(true);
+    type('Why they are withdrawn', ' Wrong period ');
+    fireEvent.click(button('Withdraw totals'));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect((await sent())[0]).toEqual({ action: 'withdraw', expected_revision: 8, case_revision: 41, publication_id: 501, evidence_id: 9802, reason: 'Wrong period' });
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Proof to cite' })).toBeNull());
+    expect(writes()).toHaveLength(1);
+  });
+});
+
 describe('publish', () => {
   it('9404: Publish totals asks first, then sends exactly the three members once, and the report comes from the re-read', async () => {
     await open(9404);

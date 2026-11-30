@@ -30,6 +30,8 @@ export const NOT_YOURS = 'Not available to you.';
 export const HELD_NOTICE = 'Matching can’t start.';
 export const NO_SNAPSHOT = 'No HR staff snapshot is assigned to you.';
 export const NO_PROOF = 'No receipt proof is available yet.';
+/** A proof's words in a list: its kind and version, never the bare id. */
+export const proofWords = (p: { kind: string; version: number }) => `${p.kind.replace(/_/g, ' ')} · version ${p.version}`;
 export const NO_REVIEW_EVIDENCE = 'No review evidence is available yet.';
 export const NO_WITHDRAW_EVIDENCE = 'No evidence is available yet to withdraw these totals.';
 export const TOTALS_HIDDEN = 'The totals aren’t available to you.';
@@ -204,12 +206,12 @@ export function payrollCommands(r: Readback, ctx: Pick<LineContext, 'workId' | '
   const runs = STATIONS.map((kind) => makeCommand({ id: IDS[kind], label: RUN_WORDS[kind], url, tokens, action: 'working', fixed: { stage: kind }, successStatuses: [200], ...noToken }));
   const out = [...runs, makeCommand({ id: IDS.receive, label: 'Confirm I received it', url, tokens, action: 'receive_hr', fixed: { snapshot_id: hr?.snapshot_id ?? null }, successStatuses: [200], ...hold, ...noToken })];
   const work = `/api/v1/work/${ctx.workId}`;
-  // review decisions: every approve or return needs an evidence id and no payroll read supplies one, so they are drawn off
-  out.push(makeCommand({ id: IDS.review, label: 'Review', url: `${work}/reviews`, tokens, action: null, fixed: { kind: 'payroll', operation_key: reviewKey() }, successStatuses: [200], ...noToken, disabledReason: NO_REVIEW_EVIDENCE }));
+  // review decisions: every approve or return needs a proof the person chooses from `review.proofs` (API 1.27); a read without it keeps them off
+  out.push(makeCommand({ id: IDS.review, label: 'Review', url: `${work}/reviews`, tokens, action: null, fixed: { kind: 'payroll', operation_key: reviewKey() }, successStatuses: [200], ...(ops.review ? noToken : { disabledReason: NO_REVIEW_EVIDENCE }) }));
   const published = ops.publication_id;
   if (published === null && ops.working.some((w) => w.kind === 'aggregate' && w.status === 'complete')) out.push(makeCommand({ id: IDS.publish, label: 'Publish totals', url, tokens, action: 'publish', successStatuses: [200], ...noToken }));
   if (published !== null) {
-    out.push(makeCommand({ id: IDS.withdraw, label: 'Withdraw totals', url, tokens, action: 'withdraw', fixed: { publication_id: published }, successStatuses: [200], ...noToken, disabledReason: NO_WITHDRAW_EVIDENCE }));
+    out.push(makeCommand({ id: IDS.withdraw, label: 'Withdraw totals', url, tokens, action: 'withdraw', fixed: { publication_id: published }, successStatuses: [200], ...(ops.withdrawal ? noToken : { disabledReason: NO_WITHDRAW_EVIDENCE }) }));
     out.push(makeCommand({ id: IDS.successor, label: 'Replace these totals', url, tokens, action: 'successor', fixed: { publication_id: published }, successStatuses: [200], ...noToken }));
   }
   const match = ops.working.find((w) => w.kind === 'match' && w.status === 'complete');
