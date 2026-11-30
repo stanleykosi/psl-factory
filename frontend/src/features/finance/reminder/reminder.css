@@ -1,0 +1,35 @@
+/* SCR-32 Payment reminder, desktop and phone (one column on both: D-111). Token variables only; bundle classes are composed, not restyled. */
+
+.reminder { display: flex; flex-direction: column; gap: var(--space-20px); min-width: 0; max-width: 880px; line-height: normal; }
+.reminder__eyebrow { margin: 0; font-family: var(--font-mono); font-size: var(--text-eyebrow-size); color: var(--ink-muted); }
+.reminder .cmp-page-title { overflow-wrap: anywhere; }
+.reminder__state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+.reminder__facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); border: var(--rule-strong) solid var(--ink); background: var(--surface); }
+.reminder__fact { padding: var(--space-3) var(--space-14px); display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; border-right: var(--rule) solid var(--ink); }
+.reminder__fact dt { font-family: var(--font-mono); font-size: var(--text-label-size); letter-spacing: 0.06em; color: var(--ink-muted); text-transform: uppercase; }
+.reminder__fact dd { margin: 0; overflow-wrap: anywhere; }
+.reminder__main { display: flex; flex-direction: column; gap: var(--space-3); }
+.reminder__message { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-14px); border: var(--rule-strong) solid var(--ink); background: var(--surface); }
+.reminder__subject { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.reminder__body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.reminder__editor, .reminder__panel { display: flex; flex-direction: column; gap: var(--space-3); }
+.reminder__panel { padding: var(--space-3) var(--space-14px); border: var(--rule) solid var(--ink); }
+.reminder__row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3); }
+.reminder__send { display: flex; flex-direction: column; gap: var(--space-1); }
+.reminder__hint, .reminder__why { margin: 0; font-size: var(--text-hint-size); color: var(--ink-muted); }
+.reminder__delivery { display: flex; flex-direction: column; gap: var(--space-3); }
+.reminder__h2 { margin: 0; font-family: var(--font-display); font-size: var(--text-h3-size, 20px); }
+.reminder__status { margin: 0; }
+.reminder__timing { margin: 0; padding-left: var(--space-4); }
+.reminder__history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.reminder__item { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) 0; border-bottom: var(--rule) solid var(--ink); }
+
+@media (max-width: 719.98px) {
+  .reminder { gap: var(--space-3); }
+  .reminder__eyebrow { display: none; }
+  .reminder__facts { grid-template-columns: minmax(0, 1fr); }
+  .reminder__fact { border-right: none; border-bottom: var(--rule) solid var(--ink); }
+  .reminder__row { flex-direction: column; align-items: stretch; }
+  /* a 44px target on a phone */
+  .reminder .psl-btn { min-height: var(--control-md); width: 100%; }
+}
