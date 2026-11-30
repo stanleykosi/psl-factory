@@ -7,6 +7,7 @@ import type { FieldValue, Values } from '../intake';
 import type { MinutesPrepared } from '../engine/minutes';
 import type { Line, Project, StartBody } from '../types';
 import { financePpe } from './financePpe';
+import { leadershipReport, type LeadershipPrepared } from './leadershipReport';
 import { pmoChange } from './pmoChange';
 import { pmoEmergency } from './pmoEmergency';
 import { pmoEscalation } from './pmoEscalation';
@@ -31,7 +32,7 @@ export type LineFormProps = {
 };
 
 /** What a start sends: `POST /work`'s body, or (minutes) the multipart parts built once so a resend is the same file and key. */
-export type Prepared = StartBody | MinutesPrepared;
+export type Prepared = StartBody | MinutesPrepared | LeadershipPrepared;
 
 /** What a body needs from the shell: the chosen project and the one key for this body. */
 export type StartContext = { caseId: string; caseRevision: number; idempotencyKey: string };
@@ -75,7 +76,7 @@ export type OwnLine = {
   Own: ComponentType<OwnLineProps>;
 };
 
-const FORMS: LineForm[] = [weeklyReport, pmoIssues, pmoEscalation, pmoMinutes, pmoEmergency, pmoChange, financePpe, pmoFinance];
+const FORMS: LineForm[] = [weeklyReport, pmoIssues, pmoEscalation, pmoMinutes, pmoEmergency, pmoChange, financePpe, pmoFinance, leadershipReport];
 const OWN: OwnLine[] = [receivedBid];
 
 export function lineFormFor(key: string): LineForm | undefined {
