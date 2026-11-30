@@ -63,9 +63,9 @@ afterEach(() => {
   closureAdapter.read = realRead;
 });
 
-/** What a served read would add: the closure document version and decision proof, and the Finance proofs the person may attach. */
-const served = () => {
-  closureAdapter.read = async (ref, ctx) => ({ ...(await realRead(ref, ctx)), decision: { version_id: 9601, evidence_id: 9602 }, financeEvidence: [{ id: 9701, label: 'Receipt review' }] });
+/** An older server: the checklist has no `decision` and the Finance read no `proofs`, so the controls stay held with their reasons. */
+const unserved = () => {
+  closureAdapter.read = async (ref, ctx) => ({ ...(await realRead(ref, ctx)), decision: null, financeEvidence: [] });
 };
 const open = async (id: number, wait: RegExp | string = 'Before closure') => {
   render(
@@ -83,6 +83,7 @@ const choose = (label: string | RegExp, option: RegExp) => {
 };
 const DECIDE_NOTE = /^Note \(needed to return\)/;
 const FINANCE_NOTE = 'Note';
+const pick = () => choose('Proof to cite', /closure report · version 1/);
 const quiet = () => new Promise((r) => setTimeout(r, 30));
 
 describe('reading', () => {
@@ -115,7 +116,8 @@ describe('reading', () => {
     expect(screen.getAllByText('Receipt missing for milestone 3').length).toBeGreaterThan(0);
     expect(button('Confirm milestone notifications').disabled).toBe(true);
   });
-  it('6204 (decide): Close and Return are drawn from the task\'s verdicts but held with their reason, because no read serves the two ids', async () => {
+  it('6204 (decide): Close and Return are drawn from the task\'s verdicts but held with their reason, because an older server serves no version or proof', async () => {
+    unserved();
     await open(6204);
     expect(screen.getAllByText('Closure · Waiting for your decision').length).toBeGreaterThan(0);
     expect(button('Close the project').disabled).toBe(true);
@@ -128,6 +130,7 @@ describe('reading', () => {
     expect(document.body.textContent).not.toMatch(/debts? (are |is )?confirmed/i);
   });
   it('6204: the Finance block lists the milestones and says milestone notifications; with no proof served the form says so and stays held', async () => {
+    unserved();
     await open(6204);
     expect(screen.getByText('Finance confirmation: milestone notifications')).toBeTruthy();
     expect(screen.getByText('Milestone 31')).toBeTruthy();
@@ -180,9 +183,23 @@ describe('reading', () => {
 });
 
 describe('close or return', () => {
-  it('Close sends one request with the exact body and no claim, and "Closed" comes from the re-read', async () => {
-    served();
+  it('Close and Return stay held until a proof is chosen; nothing is preselected', async () => {
     await open(6204);
+    expect(screen.getByRole('combobox', { name: 'Proof to cite' }).textContent).toMatch(/Choose a proof record/);
+    expect(button('Close the project').disabled).toBe(true);
+    expect(screen.getAllByText('Choose a proof.').length).toBeGreaterThan(0);
+    pick();
+    expect(button('Close the project').disabled).toBe(false);
+  });
+  it('a checklist that serves no decision keeps Close and Return held with their reason', async () => {
+    unserved();
+    await open(6204);
+    expect(button('Close the project').disabled).toBe(true);
+    expect(screen.getAllByText('The closure report isn’t ready to decide yet').length).toBeGreaterThan(0);
+  });
+  it('Close sends one request with the exact body and no claim, and "Closed" comes from the re-read', async () => {
+    await open(6204);
+    pick();
     expect(button('Close the project').disabled).toBe(false);
     expect(button('Return with a note').disabled).toBe(true);
     expect(screen.getAllByText('Add a note to return the closure.').length).toBeGreaterThan(0);
@@ -193,8 +210,8 @@ describe('close or return', () => {
     expect(screen.queryByRole('button', { name: /Close the project|Return with a note/ })).toBeNull();
   });
   it('Return sends the note exactly as typed, then the page is returned from the re-read, with the note from history', async () => {
-    served();
     await open(6204);
+    pick();
     type(DECIDE_NOTE, '  Add the sign-off.  ');
     fireEvent.click(button('Return with a note'));
     await screen.findAllByText('Closure · Returned');
@@ -202,10 +219,10 @@ describe('close or return', () => {
     expect(screen.getByText(/Tunde Bello returned closure on 26 Nov: “\s+Add the sign-off\.\s+”/)).toBeTruthy();
   });
   it('a double click sends one request, and both buttons are off while it runs', async () => {
-    served();
     let release: () => void = () => undefined;
     gate = new Promise((resolve) => (release = resolve));
     await open(6204);
+    pick();
     const b = button('Close the project');
     fireEvent.click(b);
     fireEvent.click(b);
@@ -216,8 +233,8 @@ describe('close or return', () => {
     expect(writes()).toHaveLength(1);
   });
   it('409: the page re-reads, says "This changed. Review the latest report.", keeps the typed note and sends nothing more', async () => {
-    served();
     await open(6204);
+    pick();
     type(DECIDE_NOTE, 'My note');
     scenario = 'w409';
     fireEvent.click(button('Return with a note'));
@@ -227,8 +244,8 @@ describe('close or return', () => {
     expect(writes()).toHaveLength(1);
   });
   it('the two-reviewer sequence: the other person closes first, so the late press gets 409 and sees a lasting notice, the unsent note and no decide buttons', async () => {
-    served();
     await open(6204);
+    pick();
     type(DECIDE_NOTE, 'Return it please');
     expect(elsewhere(6204, '/reviews', { kind: 'closure', expected_revision: 8, case_revision: 41, version_id: 9601, evidence_id: 9602, verdict: 'approve', note: '' })[0]).toBe(200);
     fireEvent.click(button('Return with a note'));
@@ -241,8 +258,8 @@ describe('close or return', () => {
     expect(writes()).toHaveLength(1);
   });
   it('403 csrf refreshes the session once and says to press again; no second write happens by itself', async () => {
-    served();
     await open(6204);
+    pick();
     scenario = 'w403csrf';
     fireEvent.click(button('Close the project'));
     await screen.findByText('Press the button again.');
@@ -251,8 +268,8 @@ describe('close or return', () => {
     expect(sessionReads).toBe(1);
   });
   it('403 says "You can’t decide this closure." and never the server\'s reason', async () => {
-    served();
     await open(6204);
+    pick();
     scenario = 'w403';
     fireEvent.click(button('Close the project'));
     await screen.findByText('You can’t decide this closure.');
@@ -260,8 +277,8 @@ describe('close or return', () => {
     expect(writes()).toHaveLength(1);
   });
   it('422 shows the server\'s message and the first field message; 429 and 503 say try again shortly; each is one request and the note stays', async () => {
-    served();
     await open(6204);
+    pick();
     type(DECIDE_NOTE, 'Keep me');
     scenario = 'w422';
     fireEvent.click(button('Close the project'));
@@ -276,8 +293,8 @@ describe('close or return', () => {
     expect((screen.getByLabelText(DECIDE_NOTE) as HTMLTextAreaElement).value).toBe('Keep me');
   });
   it('a lost answer says so, locks both buttons and never sends again on its own', async () => {
-    served();
     await open(6204);
+    pick();
     scenario = 'wdrop0';
     fireEvent.click(button('Close the project'));
     await screen.findByText('We couldn’t confirm that this happened. Check the page before trying again.');
@@ -288,8 +305,8 @@ describe('close or return', () => {
     expect(writes()).toHaveLength(1);
   });
   it('a lost answer for a write that did run is told from the re-read, not from the press', async () => {
-    served();
     await open(6204);
+    pick();
     scenario = 'wdrop';
     fireEvent.click(button('Close the project'));
     await screen.findAllByText(/^Closed 26 Nov 2026$/);
@@ -354,23 +371,21 @@ describe('replace the report', () => {
 describe('confirm milestone notifications', () => {
   const ready = () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'These are all the milestone notifications' }));
-    choose('Finance proof', /Receipt review/);
+    choose('Finance proof', /receipt review · version 1/);
     type(FINANCE_NOTE, ' Checked each ');
   };
   it('stays off until the box is ticked, a served proof is chosen and a note is typed', async () => {
-    served();
     await open(6204);
     const b = () => button('Confirm milestone notifications');
     expect(b().disabled).toBe(true);
     fireEvent.click(screen.getByRole('checkbox', { name: 'These are all the milestone notifications' }));
     expect(b().disabled).toBe(true);
-    choose('Finance proof', /Receipt review/);
+    choose('Finance proof', /receipt review · version 1/);
     expect(b().disabled).toBe(true);
     type(FINANCE_NOTE, 'x');
     expect(b().disabled).toBe(false);
   });
   it('sends the Finance read\'s revision, every listed milestone and the proof once; the row becomes Confirmed from the re-read', async () => {
-    served();
     await open(6204);
     ready();
     fireEvent.click(button('Confirm milestone notifications'));
@@ -380,7 +395,6 @@ describe('confirm milestone notifications', () => {
     expect(document.body.textContent).not.toMatch(/debts? (are |is )?confirmed/i);
   });
   it('409 says the confirmation changed, keeps the typed note and sends nothing more; a lost answer locks it', async () => {
-    served();
     await open(6204);
     ready();
     scenario = 'w409';
@@ -395,7 +409,6 @@ describe('confirm milestone notifications', () => {
     expect(writes()).toHaveLength(2);
   });
   it('a double click sends one request', async () => {
-    served();
     await open(6204);
     ready();
     const b = button('Confirm milestone notifications');
