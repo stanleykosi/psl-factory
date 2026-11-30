@@ -11,8 +11,8 @@ import { workLive } from './work-live.mjs';
 
 export const ASSETS_PATH = /^\/api\/v1\/work\/(390[1-9]|3910)(\/assets|\/assets\/date-proofs\/(\d+))?$/;
 
-const NOW = '2026-11-23T09:00:00Z';
-const BODIES = {
+export const NOW = '2026-11-23T09:00:00Z';
+export const BODIES = {
   400: { code: 'bad_request', message: 'We could not read that request.' },
   401: { code: 'not_signed_in', message: 'Sign in to continue.' },
   403: { code: 'forbidden', message: 'Your role does not allow this.' },
@@ -22,12 +22,12 @@ const BODIES = {
   429: { code: 'rate_limited', message: 'Too many requests.' },
   503: { code: 'unavailable', message: 'A dependency is unavailable.' },
 };
-const CSRF_FAILED = { code: 'csrf_failed', message: 'Your session check failed. Reload and try again.' };
+export const CSRF_FAILED = { code: 'csrf_failed', message: 'Your session check failed. Reload and try again.' };
 
 const PDF = Buffer.from('%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
 
 const pad = (n) => String(n).padStart(3, '0');
-const asset = (n, patch = {}) => ({
+export const asset = (n, patch = {}) => ({
   asset_id: `FA-${pad(n)}`,
   category: n % 3 === 0 ? 'Vehicles' : n % 3 === 1 ? 'Computer-equipment' : 'Plant-machinery',
   capitalisation: 'capitalise',
@@ -40,13 +40,13 @@ const asset = (n, patch = {}) => ({
   dates: { contract: 'psl/ppe-asset-dates/v1', delivery_date: '2025-02-10', in_service_date: '2025-02-20', fraction_basis: 'explicit_supplied_fraction', support_evidence_id: 300 + n, evidence_id: 700 + n },
   ...patch,
 });
-const noDates = (n) => {
+export const noDates = (n) => {
   const a = asset(n);
   delete a.dates;
   return a;
 };
 const event = (n, assetId, kind, patch = {}) => ({ event_id: `EV-${pad(n)}`, asset_id: assetId, date: '2025-06-30', kind, cost_delta: '2500000.00', accumulated_delta: '0.00', evidence_id: 500 + n, ...patch });
-const register = (patch = {}) => ({
+export const register = (patch = {}) => ({
   entity: 'PSL-Technologies',
   provider: 'Sage-200',
   currency: 'NGN',
@@ -62,7 +62,7 @@ const register = (patch = {}) => ({
   closing_controls: { cost: '1000000000.00', accumulated: '250000000.00', book_value: '750000000.00' },
   ...patch,
 });
-const row = (n, patch = {}) => ({
+export const row = (n, patch = {}) => ({
   asset_id: `FA-${pad(n)}`,
   category: asset(n).category,
   closing_cost: `${14000000 + n * 1000}.00`,
@@ -74,7 +74,7 @@ const row = (n, patch = {}) => ({
   ...patch,
 });
 const SCOPE = { entity: 'PSL-Technologies', currency: 'NGN', unit: 'major_currency', period_start: '2025-01-01', period_end: '2025-12-31', label_as_of: '2025-12-31' };
-const schedule = (patch = {}) => ({
+export const schedule = (patch = {}) => ({
   status: 'ready',
   findings: [],
   rows: [row(1), row(2), row(3, { findings: ['The disposal in June is part-year.'], event_refs: ['EV-001'] })],
@@ -85,7 +85,7 @@ const schedule = (patch = {}) => ({
   ledger_posted: false,
   ...patch,
 });
-const ASSETS = (patch) => ({
+export const ASSETS = (patch) => ({
   expected_revision: 4,
   case_revision: 9,
   register_id: 31,
