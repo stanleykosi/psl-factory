@@ -131,7 +131,7 @@ export function assignCommand(r: Readback, ctx: Ctx, register: Pick<Register, 'c
     url: projectUrl(ctx, f, 'assignment'),
     tokens: { case_revision: register?.case_revision ?? null },
     action: null,
-    fixed: { state_id: f.issue.state_id, mode: 'internal', team_key: '', recorder_role: '', work_id: ctx.workId, source_id: f.source_id },
+    fixed: { state_id: f.issue.state_id, work_id: ctx.workId, source_id: f.source_id },
     successStatuses: [201],
     ...unusable(ctx, register?.case_revision),
   });
@@ -202,9 +202,16 @@ export const updateInputs = (form: UpdateForm, team: boolean): Record<string, un
 /** The reply route takes the same reply fields at the top of the body. */
 export const replyInputs = (form: UpdateForm): Record<string, unknown> => ({ ...updateFields(form), ...replyFields(form) });
 
-export type OwnerForm = { owner: string; reason: string; proof: string };
-export const emptyOwner = (): OwnerForm => ({ owner: '', reason: '', proof: '' });
-export function ownerHeld(form: OwnerForm, owners: number, proofs: number): string | null {
+/** `kind` and the two team fields matter only when the read serves `assignment` (API 1.27): the person says whether the owner is a person
+ *  in the factory or an external team, and for a team chooses the team and the role the coordinator records as. Nothing is preselected. */
+export type OwnerForm = { owner: string; reason: string; proof: string; kind: string; team: string; role: string };
+export const emptyOwner = (): OwnerForm => ({ owner: '', reason: '', proof: '', kind: '', team: '', role: '' });
+export function ownerHeld(form: OwnerForm, owners: number, proofs: number, assignment: Followup['assignment'] = null): string | null {
+  if (assignment) {
+    if (form.kind !== 'person' && form.kind !== 'team') return 'Choose who owns it.';
+    if (form.kind === 'team' && !assignment.teams.some((t) => t.key === form.team)) return 'Choose the team.';
+    if (form.kind === 'team' && !assignment.recorder_roles.includes(form.role as never)) return 'Choose the role they record as.';
+  }
   if (owners === 0) return NO_OWNERS;
   if (!form.owner) return 'Choose the follow-up coordinator.';
   if (blank(form.reason)) return 'Say why.';
@@ -212,7 +219,14 @@ export function ownerHeld(form: OwnerForm, owners: number, proofs: number): stri
   if (proofs === 0) return NO_PROOF;
   return form.proof ? null : 'Choose a proof.';
 }
-export const ownerInputs = (form: OwnerForm): Record<string, unknown> => ({ recorder_id: Number(form.owner), reason: form.reason.trim(), evidence_id: Number(form.proof) });
+export const ownerInputs = (form: OwnerForm): Record<string, unknown> => ({
+  mode: form.kind === 'team' ? 'team' : 'internal',
+  team_key: form.kind === 'team' ? form.team : '',
+  recorder_role: form.kind === 'team' ? form.role : '',
+  recorder_id: Number(form.owner),
+  reason: form.reason.trim(),
+  evidence_id: Number(form.proof),
+});
 
 const reasonHeld = (reason: string) => (blank(reason) ? 'Say why.' : reason.length > LIMITS.reason ? `The reason is over ${LIMITS.reason} characters.` : null);
 const roleHeld = (role: string) => ((ROLES as readonly string[]).includes(role) ? null : 'Choose who you are acting as.');

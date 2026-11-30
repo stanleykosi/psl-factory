@@ -64,7 +64,7 @@ export function IssueFollowupActions({ readback, ctx, commands, reload, onAccess
     <div className="wr-actions">
       {show.update && respond && <UpdateFormView mode="update" team={f.team.mode === 'team'} nextAction={f.next_action} panel={panel} command={respond} proofs={proofs} />}
       {show.reply && reply && <UpdateFormView mode="reply" team nextAction={f.next_action} panel={panel} command={reply} proofs={proofs} />}
-      {show.assign && assign && <OwnerFormView panel={panel} command={assign} owners={register.data?.owners ?? []} proofs={proofs} open={ownerOpen} onOpen={() => setOwnerOpen(true)} />}
+      {show.assign && assign && <OwnerFormView panel={panel} command={assign} owners={register.data?.owners ?? []} proofs={proofs} open={ownerOpen} onOpen={() => setOwnerOpen(true)} assignment={f.assignment} />}
       {show.message && messages && <MessagePanel messages={messages} commands={commands} panel={panel} uncertain={uncertain} />}
       {failure && (
         <Callout kind="problem">

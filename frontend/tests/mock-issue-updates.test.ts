@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 // @ts-expect-error plain ESM module without type declarations
 import { issueUpdatesLive, resetIssueUpdates } from '../mock/issue-updates-live.mjs';
-import { assignCommand, emptyUpdate, issueFollowupCommands, respondCommand, replyCommand, replyInputs, updateInputs } from '@/features/issue-followup/issueFollowupCommands';
+import { assignCommand, emptyOwner, emptyUpdate, issueFollowupCommands, respondCommand, ownerInputs, replyCommand, replyInputs, updateInputs } from '@/features/issue-followup/issueFollowupCommands';
 import type { Readback } from '@/features/issue-followup/model';
 
 // F-111B: the mock's reads and answers, and the bodies the page builds, against the live contract (1.26.0).
@@ -71,9 +71,20 @@ describe('the bodies the page builds are valid and accepted, and the re-read sho
     resetIssueUpdates();
     const reg = call('get', `/api/v1/projects/${caseOf(7903)}/issues`)[1] as { case_revision: number };
     const c = assignCommand(readback(7903), ctx(7903), reg)!;
-    const body = c.body({ recorder_id: 4, reason: 'r', evidence_id: 41 });
+    const body = c.body(ownerInputs({ ...emptyOwner(), owner: '4', reason: 'r', proof: '41' }));
     expect(call('post', c.url, body)[0]).toBe(201);
     expect(readback(7903).followup.team.label).toBe('Ada Okafor');
+  });
+  it('7911 serves the assignment lists; a team and role from them are accepted, others refused; 7903 serves none', () => {
+    resetIssueUpdates();
+    expect(readback(7903).followup.assignment).toBeUndefined();
+    expect(readback(7911).followup.assignment).toEqual({ teams: [{ key: 'engineering', label: 'Engineering' }, { key: 'vendor-support', label: 'Vendor support' }], recorder_roles: ['PM', 'Engineering Lead'] });
+    const reg = call('get', `/api/v1/projects/${caseOf(7911)}/issues`)[1] as { case_revision: number };
+    const c = assignCommand(readback(7911), ctx(7911), reg)!;
+    const mine = { ...emptyOwner(), owner: '4', reason: 'r', proof: '41', kind: 'team' };
+    expect(call('post', c.url, c.body(ownerInputs({ ...mine, team: 'nope', role: 'PM' })))[0]).toBe(422);
+    expect(call('post', c.url, c.body(ownerInputs({ ...mine, team: 'engineering', role: 'PM' })))[0]).toBe(201);
+    expect(readback(7911).followup.team.label).toBe('Engineering');
   });
   it('7906 release then lookup: no receipt until a read serves one', () => {
     resetIssueUpdates();
