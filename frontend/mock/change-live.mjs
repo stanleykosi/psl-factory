@@ -1,16 +1,19 @@
 // F-112: the change request (SCR-31, part 1) in the live shapes of contract 1.26.x: GET|POST /work/{id}/change (assess, decide, authorize)
-// and GET|POST /projects/{case_id}/ordinary-changes (capture). Integer ids 4901 to 4912 and 4999 only; every other id falls through.
+// and GET|POST /projects/{case_id}/ordinary-changes (capture). Integer ids 4901 to 4912, 4999 and (F-112B) 7701 to 7711 only; every other id falls through.
 // (The spec named 4201 to 4208; those are taken, so the fixtures are 4901 to 4912 in the same order.) Sample data; no business rules.
 // 4901 Normal, impact, 3 of 4 recorded, Security open; 4902 deciding (Client and Engineering Lead rows open); 4903 a Client rejection;
 // 4904 all approved, can authorise with two choices; 4905 read only for the caller; 4906 authorised; 4907 at the notice step; 4908 no
 // proof recorded; 4909 conflict (the first decision answers 409 and someone else has decided); 4910 a stage outside the eight codes (and no listed change has its version, so no reference);
 // 4911 two deciders only; 4912 no assessment recorded yet; 4999 not found.
+// F-112B (ids 7701 to 7711, steps 2 to 5): 7701 notice under review (queued job); 7702 notice delivered (receipt 501); 7703 a failed job that can
+// be retried; 7704 execution with three proofs; 7705 execution with none; 7706 go-live note under review; 7707 go-live note delivered (receipt 502);
+// 7708 can close (receipts 501 and 502); 7709 cannot close; 7710 closed (closure 77, can restart); 7711 closed, no restart; 7799 not found.
 // Scenarios (cookie psl_mock_scenario or header x-mock-scenario): a status number answers every route with it; w403, w403csrf, w409,
 // w422, w429, w503, w500 answer the writes; wdrop (the write ran, the answer is lost) and wdrop0 (the answer is lost, nothing ran).
 import { idOf } from './projects.mjs';
 import { workLive } from './work-live.mjs';
 
-export const CHANGE_PATH = /^\/api\/v1\/(?:work\/(49(?:0[1-9]|1[0-2]|99))(\/change)?|projects\/([^/]+)\/ordinary-changes)$/;
+export const CHANGE_PATH = /^\/api\/v1\/(?:work\/(49(?:0[1-9]|1[0-2]|99)|77\d\d)(\/change)?|projects\/([^/]+)\/ordinary-changes)$/;
 
 const NOW = '2026-11-26T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -67,7 +70,23 @@ const change = (patch = {}) => ({
   ...patch,
 });
 
+const DOC = (id, purpose, verdicts = [], receipt_ids = []) => ({ id, purpose, verdicts, receipt_ids });
+const THREE = ['approve', 'return', 'reject'];
+const PROOFS_3 = [...EVIDENCE, { id: 7903, version: 1, kind: 'signature' }];
+const later = (patch) => change({ impact: IMPACT_4, decisions: FIVE_APPROVED, authorization_id: 7001, evidence: PROOFS_3, ...patch });
+
 const START = {
+  7701: later({ change_version_id: 21, stage: 'notice', documents: [DOC(8101, 'notice', THREE)], jobs: [{ id: 9101, status: 'queued', can_retry: false }], next_action: 'Review the change notice.' }),
+  7702: later({ change_version_id: 22, stage: 'notice', documents: [DOC(8102, 'notice', [], [501])], jobs: [{ id: 9102, status: 'delivered', can_retry: false }], next_action: 'The change notice has a receipt.' }),
+  7703: later({ change_version_id: 23, stage: 'notice', documents: [DOC(8103, 'notice', [], [])], jobs: [{ id: 9103, status: 'failed', can_retry: true }], next_action: 'The notice job failed.' }),
+  7704: later({ change_version_id: 24, stage: 'execution', documents: [DOC(8104, 'notice', [], [501])], next_action: 'Record the execution evidence.' }),
+  7705: later({ change_version_id: 25, stage: 'execution', evidence: [], documents: [DOC(8105, 'notice', [], [501])], next_action: 'Record the execution evidence.' }),
+  7706: later({ change_version_id: 26, stage: 'go_live', documents: [DOC(8106, 'notice', [], [501]), DOC(8206, 'go_live', THREE)], next_action: 'Review the go-live note.' }),
+  7707: later({ change_version_id: 27, stage: 'go_live', documents: [DOC(8107, 'notice', [], [501]), DOC(8207, 'go_live', [], [502])], jobs: [{ id: 9107, status: 'delivered', can_retry: false }], next_action: 'The go-live note has a receipt.' }),
+  7708: later({ change_version_id: 28, stage: 'signatures', can_close: true, documents: [DOC(8108, 'notice', [], [501]), DOC(8208, 'go_live', [], [502])], next_action: 'Record the PM and client signatures.' }),
+  7709: later({ change_version_id: 29, stage: 'signatures', can_close: false, documents: [DOC(8109, 'notice', [], [501]), DOC(8209, 'go_live', [], [502])], next_action: 'Waiting for the signatures.' }),
+  7710: later({ change_version_id: 30, stage: 'complete', closure_id: 77, can_restart: true, documents: [DOC(8110, 'notice', [], [501]), DOC(8210, 'go_live', [], [502])], next_action: 'The change is closed.' }),
+  7711: later({ change_version_id: 31, stage: 'complete', closure_id: 77, can_restart: false, documents: [DOC(8111, 'notice', [], [501]), DOC(8211, 'go_live', [], [502])], next_action: 'The change is closed.' }),
   4901: change({ assessors: ['Security'], decisions: [decider('Product', 'Not yet'), decider('Client', 'Not yet'), decider('Engineering Lead', 'Not yet')] }),
   4902: change({
     change_version_id: 2,
@@ -99,7 +118,7 @@ export const resetChangeLive = () => {
   nextRecord = 900;
 };
 const current = (id) => live[id] ?? START[id];
-const strip = (c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== 'conflictOnce'));
+const strip = (c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== 'conflictOnce' && k !== 'recordedKinds' && k !== 'closedKeys'));
 
 const item = (id) => {
   const c = current(id);
@@ -136,7 +155,16 @@ const KEYS = {
   assess: ['action', 'expected_revision', 'case_revision', 'change_version_id', 'contributor', 'cost_impact', 'timeline_impact', 'client_facing', 'evidence', 'note', 'production_impact', 'scope_items', 'outputs', 'effort_person_days', 'proof_upload'],
   decide: ['action', 'expected_revision', 'case_revision', 'change_version_id', 'role', 'verdict', 'evidence', 'note'],
   authorize: ['action', 'expected_revision', 'case_revision', 'change_version_id', 'commercial'],
+  document_review: ['action', 'expected_revision', 'case_revision', 'change_version_id', 'version_id', 'verdict', 'note'],
+  execution: ['action', 'expected_revision', 'case_revision', 'change_version_id', 'kind', 'evidence', 'note', 'scope_items', 'dossier_id', 'candidate_id'],
+  close: ['action', 'expected_revision', 'case_revision', 'change_version_id', 'receipt_id', 'pm_signature_id', 'client_signature_id', 'note', 'operation_key', 'mode', 'pm_signature', 'client_signature'],
+  operate_delivery: ['action', 'expected_revision', 'case_revision', 'change_version_id', 'job_id', 'operation', 'reason'],
+  restart: ['action', 'expected_revision', 'case_revision', 'change_version_id', 'reason'],
 };
+const KINDS = ['plan_updated', 'implemented', 'testing_validated', 'documentation_updated'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SIGNED_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+const signature = (v) => v && typeof v === 'object' && ['source_system', 'source_reference', 'decision_id', 'decision_version', 'signer_reference'].every((k) => text(v[k], 4000)) && typeof v.signed_at === 'string' && SIGNED_AT.test(v.signed_at) && Object.keys(v).length === 6;
 
 /** A problem with the body (a field name), or null. The contract's exact keys and types; every key is required. */
 function problem(body) {
@@ -155,6 +183,31 @@ function problem(body) {
     if (o !== null && !(o && typeof o === 'object' && Object.keys(o).length === 5 && OUTPUTS.every((k) => k in o && (o[k] === null || text(o[k], 4000))))) return 'outputs';
     if (body.effort_person_days !== null && !(typeof body.effort_person_days === 'string' && body.effort_person_days.length <= 32)) return 'effort_person_days';
     if (body.proof_upload !== null && !int(body.proof_upload)) return 'proof_upload';
+  } else if (body.action === 'document_review') {
+    if (!int(body.version_id)) return 'version_id';
+    if (!['approve', 'return', 'reject'].includes(body.verdict)) return 'verdict';
+    if (!text(body.note, 4000)) return 'note';
+  } else if (body.action === 'execution') {
+    if (!KINDS.includes(body.kind)) return 'kind';
+    if (!int(body.evidence)) return 'evidence';
+    if (!text(body.note, 4000)) return 'note';
+    const s = body.scope_items;
+    if (s !== null && !(Array.isArray(s) && s.length <= 100 && s.every((x) => text(x, 240)))) return 'scope_items';
+    for (const k of ['dossier_id', 'candidate_id']) if (body[k] !== null && !int(body[k])) return k;
+  } else if (body.action === 'close') {
+    for (const k of ['receipt_id', 'pm_signature_id']) if (!int(body[k])) return k;
+    if (body.client_signature_id !== null && !int(body.client_signature_id)) return 'client_signature_id';
+    if (!text(body.note, 4000)) return 'note';
+    if (typeof body.operation_key !== 'string' || !UUID.test(body.operation_key)) return 'operation_key';
+    if (!['signed', 'owner_applicability'].includes(body.mode)) return 'mode';
+    if (!signature(body.pm_signature)) return 'pm_signature';
+    if (body.client_signature !== null && !signature(body.client_signature)) return 'client_signature';
+  } else if (body.action === 'operate_delivery') {
+    if (!int(body.job_id)) return 'job_id';
+    if (!['cancel', 'retry'].includes(body.operation)) return 'operation';
+    if (!text(body.reason, 4000)) return 'reason';
+  } else if (body.action === 'restart') {
+    if (!text(body.reason, 2000)) return 'reason';
   } else if (body.action === 'decide') {
     if (!ROLE.includes(body.role)) return 'role';
     if (!['approve', 'return', 'reject'].includes(body.verdict)) return 'verdict';
@@ -207,6 +260,42 @@ function write(id, scenario, csrfOk, rawBytes) {
       next.can_authorize = true;
       next.authorization_choices = [11, 12];
     }
+  } else if (body.action === 'document_review') {
+    const doc = c.documents.find((d) => d.id === body.version_id);
+    if (!doc || !doc.verdicts.includes(body.verdict)) return invalid('verdict', 'This review isn’t open to you.');
+    next.documents = c.documents.map((d) => (d === doc ? { ...d, verdicts: [] } : d));
+  } else if (body.action === 'execution') {
+    if (c.stage !== 'execution') return invalid('kind', 'Execution isn’t the current step.');
+    if (!c.evidence.some((e) => e.id === body.evidence)) return invalid('evidence', 'Choose a listed proof.');
+    next.recordedKinds = [...new Set([...(c.recordedKinds ?? []), body.kind])];
+    if (next.recordedKinds.length === KINDS.length) {
+      next.stage = 'go_live';
+      next.documents = [...c.documents, DOC(8300 + id, 'go_live', THREE)];
+    }
+  } else if (body.action === 'close') {
+    if ((c.closedKeys ?? []).includes(body.operation_key)) return [201, { work_id: id, state: 'action_needed', revision: c.expected_revision, record_id: 77 }];
+    if (!c.can_close || c.closure_id !== null) return invalid('mode', 'The change can’t be closed yet.');
+    if (!c.documents.some((d) => d.receipt_ids.includes(body.receipt_id))) return invalid('receipt_id', 'Choose a listed receipt.');
+    for (const k of ['pm_signature_id', 'client_signature_id']) if (body[k] !== null && !c.evidence.some((e) => e.id === body[k])) return invalid(k, 'Choose a listed proof.');
+    if (body.mode === 'signed' && (body.client_signature_id === null || body.client_signature === null)) return invalid('client_signature_id', 'A client signature is needed.');
+    next.closedKeys = [...(c.closedKeys ?? []), body.operation_key];
+    next.closure_id = 77;
+    next.can_close = false;
+    next.can_restart = true;
+    next.stage = 'complete';
+    next.next_action = 'The change is closed.';
+  } else if (body.action === 'operate_delivery') {
+    const job = c.jobs.find((j) => j.id === body.job_id);
+    if (!job) return invalid('job_id', 'This job isn’t listed.');
+    if (body.operation === 'retry' && !job.can_retry) return invalid('operation', 'This job can’t be retried.');
+    next.jobs = c.jobs.map((j) => (j === job ? { ...j, status: body.operation === 'retry' ? 'queued' : 'cancelled', can_retry: false } : j));
+  } else if (body.action === 'restart') {
+    if (!c.can_restart) return invalid('reason', 'The change can’t be restarted.');
+    next.stage = 'authorization';
+    next.closure_id = null;
+    next.can_restart = false;
+    next.can_close = false;
+    next.next_action = 'Record the decisions again.';
   } else {
     if (!c.can_authorize || c.authorization_id !== null) return invalid('commercial', 'The authorisation isn’t open to you.');
     if (body.commercial !== null && !c.authorization_choices.includes(body.commercial)) return invalid('commercial', 'Choose a listed commercial item.');
@@ -280,7 +369,7 @@ export function changeLive({ method, url, scenario, csrfOk, persona, rawBytes })
     return method === 'get' ? [200, register(caseId)] : [405, { code: 'method_not_allowed', message: 'Not allowed.' }];
   }
   const id = Number(found[1]);
-  if (id === 4999) return [404, BODIES[404]];
+  if (id === 4999 || !START[id]) return [404, BODIES[404]];
   if (method === 'post') return found[2] ? write(id, scenario, csrfOk, rawBytes) : [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (!found[2]) return [200, item(id)];

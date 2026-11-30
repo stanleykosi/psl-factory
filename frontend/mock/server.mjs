@@ -373,7 +373,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
       }
-      // F-112: the change request page and the project's change list (work ids 4901 to 4912 and 4999, change-live.mjs); every other id falls through.
+      // F-112: the change request page and the project's change list (work ids 4901 to 4912, 4999 and 7701 to 7711, change-live.mjs); every other id falls through.
       if (CHANGE_PATH.test(url.pathname)) {
         const cookies = parseCookies(req.headers.cookie);
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
