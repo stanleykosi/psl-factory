@@ -509,6 +509,8 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
           res.writeHead(200, { 'content-type': 'image/png', 'content-disposition': `attachment; filename="${reply[1]}"` });
           return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
         }
+        return send(res, ...reply);
+      }
       // F-111B: the issue page's reads and writes (work ids 7901 to 7910, issue-updates-live.mjs); every other id falls through.
       if (ISSUE_UPDATES_PATH.test(url.pathname)) {
         const cookies = parseCookies(req.headers.cookie);
