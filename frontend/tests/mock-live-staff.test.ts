@@ -136,7 +136,8 @@ describe('the staff fixtures and served bodies are in the live 1.24.0 shape', ()
     const row = people[0];
     expect(validRoster(page([row]))).toBe(true);
     for (const key of ['last_signed_in_at', 'deactivated_at']) {
-      const { [key]: _gone, ...rest } = row;
+      const rest = { ...row };
+      delete rest[key];
       expect(validRoster(page([rest])), key).toBe(false);
     }
     for (const key of ['people_total', 'invitations_total']) {
@@ -144,7 +145,8 @@ describe('the staff fixtures and served bodies are in the live 1.24.0 shape', ()
       delete body[key];
       expect(validRoster(body), key).toBe(false);
     }
-    const { created_at: _created, ...noCreated } = invitations[0];
+    const noCreated = { ...invitations[0] };
+    delete noCreated.created_at;
     expect(validRoster(page([row], { invitations: [noCreated] }))).toBe(false);
     expect(validRoster(page([{ ...row, extra: 1 }]))).toBe(false);
     expect(validRoster(page([row], { surprise: true }))).toBe(false);
