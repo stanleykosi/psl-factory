@@ -1,34 +1,56 @@
 'use client';
 
 // The parts every screen on the live work list draws the same way: the line filter, the error states and the footer
-// (Show more, Keep looking, Try again, and the coverage notes). No page-size control: the server's 8 is not a setting.
+// (the paging footer and the coverage notes).
 import { useState } from 'react';
 
 import type { ApiError } from '@/api/errors';
-import { Button, EmptyState, FilterPanel, Loading, RadioGroup, Skeleton } from '@/components';
+import { EmptyState, FilterPanel, Loading, RadioGroup, Select, Skeleton, DEFAULT_PAGE_SIZE, PAGE_SIZES, type PageSize, type ShowMoreProps } from '@/components';
 import { SignedOutState } from '@/shell/FrameStates';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 
 import { coverageNotes } from './coverage';
-import { asLineKey } from './labels';
-import type { LineKey, MoreState, WorkCoverage, WorkLine } from './types';
+import { asLineKey, stateTag } from './labels';
+import type { LineKey, MoreState, WorkCoverage, WorkLimit, WorkLine, WorkState } from './types';
 
 import './work-list.css';
 
 const ALL_LINES = '';
 
-/** CMP-22 filter panel with one choice, the line; it edits a draft and only "Show results" applies it. */
-export function LineFilter({ lines, applied, onApply, onClose }: { lines: WorkLine[]; applied?: LineKey; onApply: (line: LineKey | undefined) => void; onClose: () => void }) {
-  const [draft, setDraft] = useState<LineKey | undefined>(applied);
+/** What the filter panel edits: the line, and where the screen offers them a state or a verification month. */
+export type ListFilters = { line?: LineKey; state?: WorkState; verifiedMonth?: string };
+export type MonthChoice = { value: string; label: string };
+
+/** CMP-22 filter panel: the line, then a state and/or a verified month where the screen passes the choices. It edits a draft and only "Show results" applies it. */
+export function ListFilter({ lines, applied, states, months, onApply, onClose }: { lines: WorkLine[]; applied: ListFilters; states?: WorkState[]; months?: MonthChoice[]; onApply: (filters: ListFilters) => void; onClose: () => void }) {
+  const [draft, setDraft] = useState<ListFilters>(applied);
   return (
-    <FilterPanel applyLabel="Show results" onApply={() => onApply(draft)} onClear={() => setDraft(undefined)} onClose={onClose}>
+    <FilterPanel applyLabel="Show results" onApply={() => onApply(draft)} onClear={() => setDraft({})} onClose={onClose}>
       <RadioGroup
         legend="Line"
         name="work-line"
-        value={draft ?? ALL_LINES}
-        onChange={(value) => setDraft(value === ALL_LINES ? undefined : asLineKey(value))}
+        value={draft.line ?? ALL_LINES}
+        onChange={(value) => setDraft({ ...draft, line: value === ALL_LINES ? undefined : asLineKey(value) })}
         options={[{ value: ALL_LINES, label: 'All lines' }, ...lines.map((line) => ({ value: line.key, label: line.title }))]}
       />
+      {states && (
+        <Select
+          label="State"
+          placeholder="Any state"
+          value={draft.state ?? ''}
+          onChange={(value) => setDraft({ ...draft, state: (value || undefined) as WorkState | undefined })}
+          options={[{ value: '', label: 'Any state' }, ...states.map((key) => ({ value: key, label: stateTag(key).text }))]}
+        />
+      )}
+      {months && (
+        <Select
+          label="Verified"
+          placeholder="Any time"
+          value={draft.verifiedMonth ?? ''}
+          onChange={(value) => setDraft({ ...draft, verifiedMonth: value || undefined })}
+          options={[{ value: '', label: 'Any time' }, ...months]}
+        />
+      )}
     </FilterPanel>
   );
 }
@@ -50,24 +72,25 @@ export function WorkListError({ error, pathname, what, onRetry }: { error: ApiEr
   return <WorkErrorCard message={`We couldn’t load ${what}. Your work is safe; nothing was changed.`} error={error} onRetry={onRetry} />;
 }
 
-const MORE_LABEL: Record<Exclude<MoreState, 'done'>, string> = { idle: 'Show more', loading: 'Show more', failed: 'Try again', 'keep-looking': 'Keep looking' };
+/** The rows-per-page footer's props for a ready list: the server's total only when it marks it complete, "Keep looking" after empty pages. */
+export function listPaging(ready: { items: unknown[]; more: MoreState; total: number | null; totalComplete: boolean }, limit: WorkLimit | undefined, onMore: () => void, onSize: (size: PageSize) => void): ShowMoreProps {
+  return {
+    shown: ready.items.length,
+    total: ready.totalComplete && ready.total !== null ? ready.total : undefined,
+    hasMore: ready.more !== 'done',
+    busy: ready.more === 'loading',
+    failed: ready.more === 'failed',
+    onMore,
+    size: PAGE_SIZES.find((n) => n === limit) ?? DEFAULT_PAGE_SIZE,
+    onSize,
+    moreLabel: ready.more === 'keep-looking' ? 'Keep looking' : undefined,
+  };
+}
 
-/** Under the list: the more button (none once the list is complete) and the quiet coverage lines. */
-export function WorkListFooter({ more, onMore, coverage, asOf }: { more: MoreState; onMore: () => void; coverage: WorkCoverage; asOf: string }) {
+/** Under the list: the quiet coverage lines (as of, may be incomplete, still being checked). */
+export function WorkListNotes({ coverage, asOf }: { coverage: WorkCoverage; asOf: string }) {
   return (
     <div className="wl-footer">
-      {more !== 'done' && (
-        <div className="wl-more">
-          {more === 'failed' && (
-            <p className="wl-note" role="alert">
-              We couldn’t load more. The rows above are unchanged.
-            </p>
-          )}
-          <Button kind="secondary" busy={more === 'loading'} busyLabel="Loading…" onClick={onMore}>
-            {MORE_LABEL[more]}
-          </Button>
-        </div>
-      )}
       {coverageNotes(coverage, asOf).map((note) => (
         <p key={note} className="wl-note">
           {note}

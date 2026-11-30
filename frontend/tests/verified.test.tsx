@@ -26,25 +26,37 @@ const search = (text: string) => fireEvent.change(screen.getByRole('searchbox', 
 const rowLinks = () => within(screen.getByRole('table')).getAllByRole('link');
 
 describe('verified outputs', () => {
-  it('reads queue=verified only, and draws the columns, line titles, owner, Last updated and no "Verified at"', async () => {
-    serve(() => json(200, page([row(412), row(413, { owner: null, sample: true, line: 'pmo-minutes/v1' })])));
+  it('reads queue=verified only, and draws the columns, kind and reference, stations, owner, proof and the recorded verified time', async () => {
+    serve(() =>
+      json(200, page([
+        row(412, { reference: 'INV-0398', verified_at: '2026-11-23T10:24:00Z', queue_output_url: '/api/v1/work/412/invoice', station: { key: 'verified', index: 5, count: 5, name: 'Verified' } }),
+        row(413, { owner: null, sample: true, line: 'pmo-minutes/v1' }),
+      ])),
+    );
     render(<VerifiedPage />);
     await settled();
-    expect(urls().map((u) => `${u.pathname}${u.search}`)).toEqual(['/api/v1/work?queue=verified&page=1']);
+    expect(urls().map((u) => `${u.pathname}${u.search}`)).toEqual(['/api/v1/work?queue=verified&page=1&limit=10']);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Verified outputs');
     const table = screen.getByRole('table');
-    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['OUTPUT', 'LINE', 'OWNER', 'LAST UPDATED', 'Actions']);
+    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['OUTPUT', 'STATIONS', 'OWNER', 'PROOF', 'VERIFIED']);
     const [first, second] = within(table).getAllByRole('row').slice(1);
-    expect(within(first).getByText('Finance ledger')).toBeTruthy();
+    expect(within(first).getByText(/Finance ledger/)).toBeTruthy();
+    expect(within(first).getByText('INV-0398')).toBeTruthy();
+    expect(within(first).getByText('All 5 stations done')).toBeTruthy();
     expect(within(first).getByText('Chidi Okafor')).toBeTruthy();
-    expect(within(first).getByText('23 Nov 11:20').getAttribute('dateTime')).toBe('2026-11-23T10:20:00Z');
-    expect(within(second).getByText('PMO minutes')).toBeTruthy();
+    expect(within(first).getByText('23 Nov 11:24').getAttribute('dateTime')).toBe('2026-11-23T10:24:00Z');
+    expect(within(first).getByRole('button', { name: 'Open output' })).toBeTruthy();
+    expect(within(second).getByText(/PMO minutes/)).toBeTruthy();
     expect(within(second).getByText('Unassigned')).toBeTruthy();
     expect(within(second).getByText('SAMPLE DATA')).toBeTruthy();
+    // no recorded verification time and no output: unknown, never a guess from updated_at
+    expect(within(second).getByText('Unknown')).toBeTruthy();
+    expect(within(second).queryByText('23 Nov 11:20')).toBeNull();
+    expect(within(second).queryByRole('button', { name: 'Open output' })).toBeNull();
+    expect(within(second).getByText('No output file is attached. Open the item for its records.')).toBeTruthy();
     expect(within(first).queryByText('SAMPLE DATA')).toBeNull();
     expect(document.body.textContent).not.toMatch(/Verified at/);
-    expect(screen.queryByText(/Facts earned|Proof|This month/)).toBeNull();
-    expect(screen.queryByRole('radiogroup', { name: 'Rows per page' })).toBeNull();
+    expect(screen.getByRole('radiogroup', { name: 'Rows per page' })).toBeTruthy();
   });
 
   it('a line key the response does not list shows as received', async () => {
@@ -68,9 +80,10 @@ describe('verified outputs', () => {
     expect(rowLinks().map((a) => a.getAttribute('href'))).toEqual(['/work/9', '/work/3', '/work/7']);
     expect(screen.getByText('As of 23 Nov 12:00')).toBeTruthy();
     expect(screen.queryByText(/may be incomplete|still being checked/)).toBeNull();
-    expect(screen.getByText('3 shown')).toBeTruthy();
+    expect(screen.getByText('3 VERIFIED')).toBeTruthy();
+    expect(screen.getByText('3 showing')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Show more|Keep looking/ })).toBeNull();
-    expect(document.body.textContent).not.toMatch(/\d+ of \d+|\b0 shown|\b0 items/);
+    expect(document.body.textContent).not.toMatch(/\d+ of \d+|\b0 verified/i);
   });
 
   it('coverage: limited and deferred lines show, with "so far" while more pages exist', async () => {
@@ -79,7 +92,8 @@ describe('verified outputs', () => {
     await settled();
     expect(screen.getByText('This list may be incomplete. Some work could not be checked yet.')).toBeTruthy();
     expect(screen.getByText('1 more item is still being checked.')).toBeTruthy();
-    expect(screen.getByText('1 shown so far')).toBeTruthy();
+    expect(screen.getByText('1+ VERIFIED')).toBeTruthy();
+    expect(screen.getByText('1 showing')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/24/);
   });
 
@@ -134,6 +148,38 @@ describe('verified outputs', () => {
     expect(screen.getByRole('button', { name: 'Remove Line filter' })).toBeTruthy();
   });
 
+  it('a complete total from the server reads "6 OF 28"; an incomplete one never claims a total', async () => {
+    serve(() => json(200, page([row(1), row(2)], { next_page: 2, total: 28, total_coverage: 'complete' })));
+    const view = render(<VerifiedPage />);
+    await settled();
+    expect(screen.getByText('2 OF 28 VERIFIED')).toBeTruthy();
+    expect(screen.getByText('2 of 28 showing')).toBeTruthy();
+    view.unmount();
+    serve(() => json(200, page([row(1), row(2)], { next_page: 2, total: null, total_coverage: 'incomplete' })));
+    render(<VerifiedPage />);
+    await waitFor(() => expect(screen.getByText('2+ VERIFIED')).toBeTruthy());
+    expect(document.body.textContent).not.toMatch(/\d+ OF \d+/);
+  });
+
+  it('the filter has a verified month: this month sends verified_month from page 1 and shows a removable chip; rows per page sends limit', async () => {
+    serve(() => json(200, page([row(1)])));
+    render(<VerifiedPage />);
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    const dialog = screen.getByRole('dialog', { name: 'Filter' });
+    fireEvent.click(within(dialog).getByRole('combobox', { name: 'Verified' }));
+    expect(within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Any time', 'This month', 'October 2026', 'September 2026', 'August 2026', 'July 2026', 'June 2026']);
+    fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'This month' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Show results' }));
+    await waitFor(() => expect(urls().at(-1)!.searchParams.get('verified_month')).toBe('2026-11'));
+    expect(urls().at(-1)!.searchParams.get('page')).toBe('1');
+    await settled();
+    expect(screen.getByRole('button', { name: 'Remove Verified filter' })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Rows per page' })).getByRole('radio', { name: '20' }));
+    await waitFor(() => expect(urls().at(-1)!.searchParams.get('limit')).toBe('20'));
+    expect(urls().at(-1)!.searchParams.get('verified_month')).toBe('2026-11');
+  });
+
   describe('Open output', () => {
     const open = vi.fn();
     beforeEach(() => {
@@ -143,69 +189,43 @@ describe('verified outputs', () => {
     const press = (title: string) => {
       const tr = screen.getByRole('link', { name: title }).closest('tr')!;
       fireEvent.click(within(tr).getByRole('button', { name: 'Open output' }));
-      return tr;
     };
 
-    it('reads that one item and opens output_url in a new tab with noopener noreferrer; no other row changes', async () => {
-      serve((url) => (url.pathname === '/api/v1/work/412' ? json(200, { ...row(412), output_url: 'https://files.example/inv-0412.pdf', blocker: null, next_step: null }) : json(200, page([row(412), row(413)]))));
+    it('opens the row’s own output in a new tab with noopener noreferrer, with no extra read', async () => {
+      serve(() => json(200, page([row(412, { queue_output_url: 'https://files.example/inv-0412.pdf' }), row(413)])));
       render(<VerifiedPage />);
       await settled();
       press('Invoice INV-0412 · Lagoon Health');
-      await waitFor(() => expect(open).toHaveBeenCalledWith('https://files.example/inv-0412.pdf', '_blank', 'noopener,noreferrer'));
-      expect(urls().filter((u) => u.pathname.startsWith('/api/v1/work/'))).toHaveLength(1);
-      expect(screen.queryByRole('status')).toBeNull();
+      expect(open).toHaveBeenCalledWith('https://files.example/inv-0412.pdf', '_blank', 'noopener,noreferrer');
+      expect(urls().filter((u) => u.pathname.startsWith('/api/v1/work/'))).toHaveLength(0);
     });
 
-    it('a null output_url shows the note on that row only', async () => {
-      serve((url) => (url.pathname === '/api/v1/work/413' ? json(200, { ...row(413), output_url: null, blocker: null, next_step: null }) : json(200, page([row(412), row(413)]))));
+    it('a path from the server opens on this site; an address that is not http or https is refused (no button)', async () => {
+      serve(() => json(200, page([row(412, { queue_output_url: '/api/v1/work/412/invoice' }), row(413, { queue_output_url: 'javascript:alert(1)' })])));
       render(<VerifiedPage />);
       await settled();
-      const tr = press('Invoice INV-0413 · Lagoon Health');
-      await within(tr).findByText('No output file is attached to this item yet. Open the item to see its records.');
-      expect(open).not.toHaveBeenCalled();
-      expect(screen.getAllByRole('status')).toHaveLength(1);
-    });
-
-    it('a failed read shows the retry message on that row; the rest of the list is unchanged; pressing again retries', async () => {
-      let fail = true;
-      serve((url) => {
-        if (url.pathname === '/api/v1/work/412') return fail ? json(500, { code: 'server_error', message: 'Boom.' }) : json(200, { ...row(412), output_url: '/outputs/412.pdf', blocker: null, next_step: null });
-        return json(200, page([row(412), row(413)]));
-      });
-      render(<VerifiedPage />);
-      await settled();
-      const tr = press('Invoice INV-0412 · Lagoon Health');
-      await within(tr).findByText('We couldn’t open the output. Try again.');
-      expect(rowLinks()).toHaveLength(2);
-      fail = false;
       press('Invoice INV-0412 · Lagoon Health');
-      await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
-      expect(open.mock.calls[0][0]).toBe(`${window.location.origin}/outputs/412.pdf`);
-    });
-
-    it('refuses an address that is not http or https', async () => {
-      serve((url) => (url.pathname === '/api/v1/work/412' ? json(200, { ...row(412), output_url: 'javascript:alert(1)', blocker: null, next_step: null }) : json(200, page([row(412)]))));
-      render(<VerifiedPage />);
-      await settled();
-      const tr = press('Invoice INV-0412 · Lagoon Health');
-      await within(tr).findByText('We couldn’t open the output. Try again.');
-      expect(open).not.toHaveBeenCalled();
+      expect(open.mock.calls[0][0]).toBe(`${window.location.origin}/api/v1/work/412/invoice`);
+      const tr = screen.getByRole('link', { name: 'Invoice INV-0413 · Lagoon Health' }).closest('tr')!;
+      expect(within(tr).queryByRole('button', { name: 'Open output' })).toBeNull();
     });
   });
 
   it('phone: outlined cards with the title link, Open output and no table', async () => {
     asPhone();
-    serve(() => json(200, page([row(412), row(413, { owner: null })])));
+    serve(() => json(200, page([row(412, { verified_at: '2026-11-23T10:20:00Z', queue_output_url: '/api/v1/work/412/invoice' }), row(413, { owner: null })])));
     render(<VerifiedPage />);
     await settled();
     expect(screen.queryByRole('table')).toBeNull();
     const cards = within(screen.getByRole('list', { name: /Verified outputs/ })).getAllByRole('listitem');
     expect(cards).toHaveLength(2);
     expect(within(cards[0]).getByRole('link').getAttribute('href')).toBe('/work/412');
-    expect(within(cards[0]).getByText(/Finance ledger · Chidi Okafor/)).toBeTruthy();
-    expect(within(cards[1]).getByText(/Unassigned/)).toBeTruthy();
+    expect(within(cards[0]).getByText(/Finance ledger/)).toBeTruthy();
+    expect(within(cards[0]).getByText('Chidi Okafor')).toBeTruthy();
+    expect(within(cards[1]).getByText('Unassigned')).toBeTruthy();
     expect(within(cards[0]).getByText('23 Nov 11:20')).toBeTruthy();
     expect(within(cards[0]).getByRole('button', { name: 'Open output' })).toBeTruthy();
+    expect(within(cards[1]).getByText('No output file is attached. Open the item for its records.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Filter' })).toBeTruthy();
   });
 

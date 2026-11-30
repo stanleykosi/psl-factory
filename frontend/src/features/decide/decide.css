@@ -252,6 +252,10 @@
   .decide-strip__box:nth-child(-n + 3):nth-last-child(n + 4) { border-bottom: var(--rule-strong) solid var(--ink); }
   .decide-strip__box--phone { display: flex; }
   .decide-strip__box--waiting { grid-column: span 2; }
+  /* with a basis box: amount and basis fill the first row, the waiting cell the whole second row */
+  .decide-strip__box--basis { grid-column: span 2; border-right: none; }
+  .decide-strip__box--strong:has(+ .decide-strip__box--basis), .decide-strip__box--basis { border-bottom: var(--rule-strong) solid var(--ink); }
+  .decide-strip__box--basis + .decide-strip__box--waiting { grid-column: 1 / -1; }
   .decide-strip dd { overflow-wrap: normal; }
   .decide-strip dt { font-size: 10px; letter-spacing: 0; }
   .decide-strip dd { font-family: var(--font-sans); font-size: var(--text-body-phone-size); }

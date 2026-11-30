@@ -6,7 +6,7 @@
 // Tasks: 41 on work 17 is the deciding fixture (claimable by a Finance Lead); 42 on work 18 is not yours (cannot claim,
 // cannot decide); 43 on work 19 has no invoice packet (amount unknown). Cookie psl_mock_decide: "stale" answers the
 // first decision on task 41 with 409 and serves revision 4 (version 3, 4300000.00) afterwards; "no_evidence" serves
-// task 41 with no review evidence. The mock persona "none" cannot claim or decide anything. Scenario cookie or header
+// task 41 with no review evidence; "chain" gives task 41 review stations (GET /work/17/accounting) and a change list. The mock persona "none" cannot claim or decide anything. Scenario cookie or header
 // 401, 403, 404, 409, 422 answers every live decide route with that status. State is in memory; /__mock/reset clears it.
 const SHA = 'f3a9c1d27b6e4a58c09d1e2f3b4a5968778695a4b3c2d1e0f9a8b7c6d5e4f3a2';
 const SHA_B = '0b1c2d3e4f5061728394a5b6c7d8e9f00112233445566778899aabbccddeeff0';
@@ -47,7 +47,7 @@ const taskState = (taskId) => {
   return state.get(taskId);
 };
 
-const OWNED = /^\/api\/v1\/(work\/(\d+)(\/history)?|tasks\/(\d+)(\/(claim|decision|comments))?)$/;
+const OWNED = /^\/api\/v1\/(work\/(\d+)(\/history|\/accounting)?|tasks\/(\d+)(\/(claim|decision|comments))?)$/;
 
 /** True when the live decide mock answers this request. */
 export function ownsLiveDecide(method, url) {
@@ -155,13 +155,27 @@ function readBody(taskId, me, variant) {
     work_id: work,
     label: WORKS[work].title,
     invoice_packet: packetOf(taskId, variant, s),
-    decision_hold_code: null,
-    review_stations_url: null,
-    changes_from_previous: null,
+    decision_hold_code: taskId === 42 ? 'not_assigned' : null,
+    review_stations_url: variant === 'chain' && taskId === 41 ? '/api/v1/work/17/accounting' : null,
+    changes_from_previous: variant === 'chain' && taskId === 41
+      ? { invoice_id: 8, version: 1, changes: [{ field: 'amount', before: '4000000.00', after: '4250000.00' }, { field: 'due_date', before: null, after: '2026-12-15' }] }
+      : null,
     review_evidence: evidence,
     recipient_change: { earlier: null, current: taskId === 43 ? null : 'Lekki Estates Ltd' },
   };
 }
+
+// The review stations of the accounting read, as served: a label and the status of each subject.
+const stationsBody = () => ({
+  expected_revision: 1, case_revision: 1, state: 'action_needed', next_action: 'A reviewer decides.', finding: '', source_id: null, mapping_id: null,
+  allocation_id: null, formula_id: null, report_version_id: null, publication: null, tasks: [], calculated_at: null, delivery_jobs: [],
+  can_reassess: false, can_recheck_reviewers: false, can_reconcile: false, sources: [], setup_missing: [], correction: null,
+  predecessor_id: null, successor_id: null, review_evidence: [],
+  review_stations: [
+    { label: 'Preparer check', subjects: [{ id: 1, status: 'approved', review_id: 5, evidence_id: 88, reviewed_at: NOW }] },
+    { label: 'Finance review', subjects: [{ id: 2, status: 'waiting', review_id: null, evidence_id: null, reviewed_at: null }] },
+  ],
+});
 
 const invalid = (fields) => [422, { ...LIVE_ERRORS[422], fields: fields.map(([name, message]) => ({ name, message })) }];
 const isInt = (value) => Number.isInteger(value);
@@ -190,11 +204,12 @@ export function liveDecideRoute({ method, url, raw, cookies, scenario, token, me
     const items = [17, 18, 19].filter((id) => taskState(WORKS[id].taskId).decided === null).map((id) => listItem(id, me, variant));
     return [200, { items, page: 1, next_page: null, as_of: NOW, page_size: 20, total: items.length, limited: false, total_coverage: 'complete', lines: [], evaluated: items.length, deferred: [], payroll_questions: [] }];
   }
-  const workMatch = /^\/api\/v1\/work\/(\d+)(\/history)?$/.exec(pathname);
+  const workMatch = /^\/api\/v1\/work\/(\d+)(\/history|\/accounting)?$/.exec(pathname);
   if (workMatch) {
     const workId = Number(workMatch[1]);
     if (!WORKS[workId]) return [404, LIVE_ERRORS[404]];
     if (!workMatch[2]) return [200, workItem(workId, me, variant)];
+    if (workMatch[2] === '/accounting') return variant === 'chain' && workId === 17 ? [200, stationsBody()] : [404, LIVE_ERRORS[404]];
     const s = taskState(WORKS[workId].taskId);
     const items = s.decided
       ? [{ at: s.decided.at, station: 'Finance review', status: s.decided.verdict, task_id: WORKS[workId].taskId, actor: me.name, actor_kind: 'person', entry_id: 1, reason: s.decided.note, evidence_id: s.decided.evidenceId }]

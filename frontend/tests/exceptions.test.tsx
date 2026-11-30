@@ -33,11 +33,16 @@ const titles = () => within(screen.getByRole('table')).queryAllByRole('link').ma
 const search = (text: string) => fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: text } });
 
 describe('exceptions list', () => {
-  it('reads queue=exceptions only: heading without a count, four columns, tag with Last updated, status_label and who acts', async () => {
-    serve(() => json(200, page([row(377), row(378, { state: 'action_needed', status_label: 'A person needs to review', owner: 'Chidi Okafor' })])));
+  it('reads queue=exceptions only: four columns, tag with Since or Last updated, next step or status, kind, reference, station and who acts', async () => {
+    serve(() =>
+      json(200, page([
+        row(377),
+        row(378, { state: 'action_needed', status_label: 'A person needs to review', owner: 'Chidi Okafor', reference: 'INV-0412', exception_started_at: '2026-11-23T09:02:00Z', exception_next_step: 'Chidi reviews the draft by 14:00.', station: { key: 'decision', index: 3, count: 5, name: 'Decision' } }),
+      ])),
+    );
     render(<ExceptionsScreen />);
     await settled();
-    expect(urls().map((u) => `${u.pathname}${u.search}`)).toEqual(['/api/v1/work?queue=exceptions&page=1']);
+    expect(urls().map((u) => `${u.pathname}${u.search}`)).toEqual(['/api/v1/work?queue=exceptions&page=1&limit=10']);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('All exceptions');
     expect(screen.getByRole('searchbox', { name: 'Search' }).getAttribute('placeholder')).toBe('Search exceptions');
     expect(within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['WHAT HAPPENED', 'WORK', 'WHAT’S BEING DONE', 'WHO ACTS']);
@@ -48,9 +53,18 @@ describe('exceptions list', () => {
     expect(within(first).getByText('Unassigned')).toBeTruthy();
     expect(within(second).getByText('Action needed')).toBeTruthy();
     expect(within(second).getByText('Chidi Okafor')).toBeTruthy();
+    // 1.24: when it began, the recorded next step, the kind of work, the reference and the station
+    expect(within(second).getByText('Since 23 Nov 10:02').getAttribute('dateTime')).toBe('2026-11-23T09:02:00Z');
+    expect(within(second).getByText('Chidi reviews the draft by 14:00.')).toBeTruthy();
+    expect(within(second).queryByText('A person needs to review')).toBeNull();
+    expect(within(second).getByText('INV-0412')).toBeTruthy();
+    expect(within(second).getByText(/Finance ledger/)).toBeTruthy();
+    expect(within(second).getByText('Station 3 of 5 · Decision')).toBeTruthy();
+    expect(within(first).queryByText(/Station \d/)).toBeNull();
     expect(screen.getByText(/^The factory never resends after an unknown outcome/)).toBeTruthy();
-    expect(screen.queryByText(/OPEN|since|Leads only/)).toBeNull();
-    expect(screen.queryByRole('radiogroup', { name: 'Rows per page' })).toBeNull();
+    expect(screen.getByText('2 OPEN')).toBeTruthy();
+    expect(screen.queryByText(/Leads only/)).toBeNull();
+    expect(screen.getByRole('radiogroup', { name: 'Rows per page' })).toBeTruthy();
     expect(screen.queryByRole('table')?.textContent).not.toMatch(/INV-0\d+\s*$/);
   });
 
@@ -102,8 +116,8 @@ describe('exceptions list', () => {
     expect(screen.getByText('As of 23 Nov 12:00')).toBeTruthy();
     expect(screen.getByText('This list may be incomplete. Some work could not be checked yet.')).toBeTruthy();
     expect(screen.getByText('1 more item is still being checked.')).toBeTruthy();
-    expect(screen.getByText('1 shown so far')).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/\d+ of \d+|24/);
+    expect(screen.getByText('1+ OPEN')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\d+ OF \d+|24/);
   });
 
   it('a complete, checked list shows only the as-of line and no more button', async () => {
@@ -112,7 +126,7 @@ describe('exceptions list', () => {
     await settled();
     expect(screen.queryByText(/incomplete|still being checked/)).toBeNull();
     expect(screen.queryByRole('button', { name: /Show more|Keep looking/ })).toBeNull();
-    expect(screen.getByText('1 shown')).toBeTruthy();
+    expect(screen.getByText('1 OPEN')).toBeTruthy();
   });
 
   it('Show more skips empty pages; after ten empty pages it reads Keep looking and the rows stay', async () => {
@@ -133,9 +147,25 @@ describe('exceptions list', () => {
     render(<ExceptionsList />);
     await settled();
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
-    await screen.findByText('We couldn’t load more. The rows above are unchanged.');
+    await screen.findByText('We couldn’t load more. Choose Show more to try again.');
     expect(titles()).toEqual([row(1).title]);
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
+  });
+
+  it('a total the server marks complete reads "{n} OPEN"; the state filter sends state from page 1 and shows a removable chip', async () => {
+    serve(() => json(200, page([row(1), row(2)], { total: 2, total_coverage: 'complete' })));
+    render(<ExceptionsList />);
+    await settled();
+    expect(screen.getByText('2 OPEN')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    const dialog = screen.getByRole('dialog', { name: 'Filter' });
+    fireEvent.click(within(dialog).getByRole('combobox', { name: 'State' }));
+    fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Effect uncertain' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Show results' }));
+    await waitFor(() => expect(urls().at(-1)!.searchParams.get('state')).toBe('effect_uncertain'));
+    expect(urls().at(-1)!.searchParams.get('page')).toBe('1');
+    await settled();
+    expect(screen.getByRole('button', { name: 'Remove State filter' })).toBeTruthy();
   });
 
   it('empty: "No exceptions right now." with no table; a search that finds nothing says so and Clear search restarts', async () => {
@@ -180,7 +210,7 @@ describe('exceptions list', () => {
     expect(within(cards[0]).getByRole('link').getAttribute('href')).toBe('/work/377');
     expect(within(cards[0]).getByText('Awaiting reconciliation')).toBeTruthy();
     expect(within(cards[0]).getByText(/Unassigned/)).toBeTruthy();
-    expect(within(cards[0]).getByText('Last updated 23 Nov 10:02')).toBeTruthy();
+    expect(within(cards[0]).getByText('Last updated 23 Nov 10:02')).toBeTruthy(); // no recorded start: the honest wording
     expect(within(cards[1]).getByText('SAMPLE DATA')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Filter' })).toBeTruthy();
   });
