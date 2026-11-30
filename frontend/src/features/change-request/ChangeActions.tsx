@@ -12,6 +12,8 @@ import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
 import { AssessForm } from './AssessForm';
+import { FollowActions } from './FollowActions';
+import { FOLLOW_IDS } from './followSections';
 import { authorizeInputs, authorizeOffered, decideHeld, decideInputs, IDS, NOTE_LIMIT, proofLabel, TEXT, type Change, type Decider, type Readback, type Verdict } from './changeModel';
 
 const VERDICT_WORDS: Record<Verdict, string> = { approve: 'Approve', return: 'Return', reject: 'Reject' };
@@ -32,7 +34,7 @@ export function ChangeActions({ readback, ctx, commands, reload, onAccessLost }:
   const [commercial, setCommercial] = useState<string | undefined>();
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
-  const locked = IDS.some((id) => send.lockedReason(id) !== null);
+  const locked = [...IDS, ...FOLLOW_IDS].some((id) => send.lockedReason(id) !== null);
   const blocked = (id: string) => send.lockedReason(id) ?? (locked ? TEXT.locked : null) ?? (spent === c ? TEXT.reading : null);
   const run = async (id: string, inputs: Record<string, unknown>) => {
     const command = byId(id);
@@ -138,6 +140,16 @@ export function ChangeActions({ readback, ctx, commands, reload, onAccessLost }:
             })()}
           </div>
         </section>
+      )}
+
+      <FollowActions change={c} commands={commands} blocked={blocked} busy={send.busy} pending={send.pending} run={run} />
+
+      {locked && (
+        <div className="wr-buttons">
+          <Button kind="secondary" onClick={() => void reload()}>
+            Check again
+          </Button>
+        </div>
       )}
 
       {notice?.kind === 'error' && (

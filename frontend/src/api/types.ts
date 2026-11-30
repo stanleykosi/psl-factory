@@ -38,6 +38,9 @@ export type LiveHistoryRow = LiveWorkHistory['items'][number];
 export type LiveTracking = LiveGet<'/api/v1/work/{work_id}/tracking'>;
 export type LiveStation = LiveTracking['stations'][number];
 export type LiveWeeklyReport = LiveGet<'/api/v1/work/{work_id}/weekly-report'>;
+// F-122: the leadership report readback and the intake read that starts it.
+export type LiveLeadershipReport = LiveGet<'/api/v1/work/{work_id}/leadership-report'>;
+export type LeadershipIntakeOptions = LiveGet<'/api/v1/projects/{case_id}/leadership-report-intake'>;
 export type LiveBidAnswers = LiveGet<'/api/v1/work/{work_id}/bid-answers'>;
 export type LiveBidAnswerRow = LiveBidAnswers['rows'][number];
 // F-98: the bid pack, its submission and the send/review writes (contract 1.26.0).
