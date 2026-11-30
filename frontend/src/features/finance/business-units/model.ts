@@ -26,28 +26,51 @@ export const TEXT = {
   chooseProof: 'Choose the evidence this decision rests on.',
   locked: 'Check the page before trying again.',
   pending: 'Recorded. The page will update when the review is applied.',
-  sent: 'Sent. This is shown on the next screen.',
+  publishPending: 'Recorded. The page will update when the publication is applied.',
+  receiptPending: 'Recorded. The page will update when the receipt is applied.',
+  confirmed: 'You confirmed receipt.',
+  publishTo: 'The CEO and the business unit heads.',
+  next: 'Each recipient confirms receipt in the app. Only totals are sent; never names or pay.',
+  receiptNote: 'This records that you received these totals.',
   held: 'Publishing is blocked by small-group protection.',
   noTotals: 'No totals were served for this result.',
   nothingYet: 'Nothing has been published to you yet.',
 } as const;
 
-export type View = 'reduced' | 'source' | 'investigating' | 'held' | 'result' | 'sent' | 'plain';
+export type View = 'reduced' | 'source' | 'investigating' | 'held' | 'result' | 'publish' | 'waiting' | 'verified';
+/** What a recipient sees under the reduced view: the first row of the F-107B table that matches. */
+export type Receipt = 'verified' | 'confirmed' | 'receipt' | 'none';
 
 /** Which part is drawn: a pure function of the served read. */
 export function viewOf(bu: BuRead): View {
   if (bu.recipient_only) return 'reduced';
-  if (bu.publication_id !== null || bu.verified_at !== null || bu.receipt_id !== null || bu.receipt_ids.length > 0) return 'sent';
+  if (bu.verified_at !== null) return 'verified';
+  if (bu.publication_id !== null) return 'waiting';
   if (bu.result === null) return bu.review_subjects.length > 0 ? 'source' : 'investigating';
   if (bu.result.status === 'held') return 'held';
+  if (bu.result.status === 'complete' && bu.can_publish === true && bu.review_subjects.length === 0) return 'publish';
   return 'result';
 }
+
+/** A recipient's receipt state, from the served ids only. */
+export function receiptOf(bu: BuRead): Receipt {
+  if (bu.verified_at !== null) return 'verified';
+  if (bu.publication_id === null) return 'none';
+  return bu.receipt_id !== null ? 'confirmed' : 'receipt';
+}
+
+/** The viewer's local format of a served timestamp; an unreadable one is shown as served. */
+const whenText = (iso: string): string => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('en-GB');
+};
 
 const present = (v: string | null | undefined): v is string => typeof v === 'string' && v.trim() !== '';
 const COMPARED: Record<string, string> = { revenue: 'revenue', direct_cost: 'direct cost', staff_cost: 'staff cost', opex: 'operating expenses', other: 'other costs' };
 
 const NEEDS: Item['tag'] = { label: 'Needs you', tone: 'person' };
 const APPROVED: Item['tag'] = { label: 'Approved', tone: 'verified' };
+const VERIFIED: Item['tag'] = { label: 'Verified', tone: 'verified' };
 
 /** The purposes the person may decide in this view, once each, in the order served. Source and rule before a result; the rest after. */
 export function decidable(bu: BuRead, view: View): Purpose[] {
@@ -88,7 +111,8 @@ const inputsSection = (bu: BuRead, intake: Intake | null): Section[] => {
 /** The one-line status and the served sentence under it. */
 function statusSection(bu: BuRead, withFinding: boolean): Section {
   const items: Item[] = [];
-  if (present(bu.stage)) items.push({ id: 'stage', text: words(bu.stage) });
+  // a stage that says verified is a claim, not a fact: the word is drawn only for a served verified_at
+  if (present(bu.stage) && (bu.verified_at !== null || !/verified/i.test(bu.stage))) items.push({ id: 'stage', text: words(bu.stage) });
   if (withFinding && present(bu.finding)) items.push({ id: 'finding', text: bu.finding });
   return { key: 'status', kind: 'text', items };
 }
@@ -120,13 +144,42 @@ export function businessUnitSections(rb: Readback): Section[] {
   if (rb.unavailable) return [{ key: 'unavailable', kind: 'text', note: UNAVAILABLE, items: [] }];
   const { bu, intake } = rb;
   switch (viewOf(bu)) {
-    case 'reduced':
+    case 'reduced': {
+      const state = receiptOf(bu);
+      const line: Section[] =
+        state === 'verified' && bu.verified_at !== null
+          ? [{ key: 'receipt', kind: 'text', items: [{ id: 'verified', text: `Verified ${whenText(bu.verified_at)}`, tag: VERIFIED }] }]
+          : state === 'confirmed'
+            ? [{ key: 'receipt', kind: 'text', items: [{ id: 'confirmed', text: TEXT.confirmed }] }]
+            : [];
       return [
         { key: 'copy', kind: 'text', title: 'Your copy of the BU totals', ...(periodLine(bu) ? { coverage: periodLine(bu) } : {}), items: present(bu.finding) ? [{ id: 'finding', text: bu.finding }] : [] },
+        ...line,
         ...(bu.totals === null ? [{ key: 'none', kind: 'text' as const, items: [{ id: 'none', text: TEXT.nothingYet }] }] : [totalsSection(bu, 'Totals · aggregates only')]),
       ];
-    case 'sent':
-      return [statusSection(bu, true), { key: 'sent', kind: 'text', items: [{ id: 'sent', text: TEXT.sent }] }];
+    }
+    case 'publish':
+      return [
+        statusSection(bu, true),
+        { key: 'ready', kind: 'text', items: [{ id: 'ready', tag: { label: 'Ready to publish', tone: 'person' } }] },
+        { key: 'to', kind: 'text', title: 'Publish to', items: [{ id: 'to', text: TEXT.publishTo }] },
+        { key: 'next', kind: 'text', title: 'What happens next', items: [{ id: 'next', text: TEXT.next }] },
+        totalsSection(bu, 'Totals · aggregates only'),
+      ];
+    case 'waiting':
+      return [
+        statusSection(bu, true),
+        { key: 'waiting', kind: 'text', items: [{ id: 'waiting', tag: { label: 'Waiting for receipts', tone: 'uncertain' } }] },
+        { key: 'receipts', kind: 'text', title: 'Receipts', items: [{ id: 'count', text: `Receipts recorded: ${bu.receipt_ids.length}` }] },
+        totalsSection(bu, 'Totals · aggregates only'),
+      ];
+    case 'verified':
+      return [
+        statusSection(bu, true),
+        { key: 'verified', kind: 'text', items: [{ id: 'verified', text: bu.verified_at !== null ? `Verified ${whenText(bu.verified_at)}` : undefined, tag: VERIFIED }] },
+        { key: 'receipts', kind: 'text', title: 'Receipts', items: [{ id: 'count', text: `Receipts: ${bu.receipt_ids.length} recorded` }] },
+        totalsSection(bu, 'Totals · aggregates only'),
+      ];
     case 'source':
     case 'investigating':
       return [statusSection(bu, true), ...inputsSection(bu, intake)];
@@ -141,17 +194,16 @@ export function businessUnitSections(rb: Readback): Section[] {
     }
     case 'result':
       return [statusSection(bu, true), totalsSection(bu, 'Totals · aggregates only')];
-    default:
-      return [statusSection(bu, true)];
   }
 }
 
 // ---- the writes ----
 
-export const IDS = { review: 'business-units.review', prepareRule: 'business-units.prepare_rule', restart: 'business-units.restart' } as const;
+export const IDS = { review: 'business-units.review', prepareRule: 'business-units.prepare_rule', restart: 'business-units.restart', publish: 'business-units.publish', receipt: 'business-units.aggregate-receipt' } as const;
 
 /** The write descriptors, with the revisions of the read they were built from. A null token is unknown: the write is held, never sent as 0.
- *  Only the review has a form on this page; prepare_rule and restart are described and never drawn; publish is not described here. */
+ *  Review, publish and the recipient's receipt have controls on this page; prepare_rule and restart are described and never drawn.
+ *  Publish and the receipt carry no idempotency key (the contract has none): the revision pair, the re-read and the lock guard them. */
 export function businessUnitCommands(rb: Readback, ctx: Pick<LineContext, 'workId'>): CommandDescriptor[] {
   if (rb.unavailable) return [];
   const bu = rb.bu;
@@ -162,6 +214,17 @@ export function businessUnitCommands(rb: Readback, ctx: Pick<LineContext, 'workI
   const route = `/api/v1/work/${ctx.workId}`;
   return [
     makeCommand({ id: IDS.review, label: 'Review', url: `${route}/reviews`, tokens, keyField: 'operation_key', action: null, fixed: { kind: 'business_unit', work_id: ctx.workId }, successStatuses: [201], ...none, ...noToken }),
+    makeCommand({ id: IDS.publish, label: 'Publish totals', url: `${route}/business-units`, tokens, successStatuses: [201], ...noToken }),
+    makeCommand({
+      id: IDS.receipt,
+      label: 'Confirm I received it',
+      url: `${route}/aggregate-receipt`,
+      tokens: {},
+      action: null,
+      fixed: { publication_id: bu.publication_id },
+      successStatuses: [200],
+      ...(bu.publication_id === null ? { disabledReason: TEXT.nothingYet } : {}),
+    }),
     makeCommand({ id: IDS.prepareRule, label: 'Prepare exception rule', url: `${route}/business-units`, tokens, keyField: 'operation_key', successStatuses: [201], ...(bu.can_correct ? {} : { disabledReason: 'You can’t correct this.' }), ...noToken }),
     makeCommand({ id: IDS.restart, label: 'Restart', url: `${route}/business-units`, tokens, fixed: { instruction_key: newIdempotencyKey() }, successStatuses: [201], ...(bu.can_correct ? {} : { disabledReason: 'You can’t correct this.' }), ...noToken }),
   ];
