@@ -139,6 +139,7 @@ describe('the Django embed is gone', () => {
       'forecast-live.mjs',
       'forecast-actions-live.mjs',
       'assets-live.mjs',
+      'assets-reviews-live.mjs',
       'engagement-live.mjs',
       'clients.mjs',
       'clients-mock.test.ts',
@@ -151,6 +152,7 @@ describe('the Django embed is gone', () => {
       'handover-live.mjs',
       'archive-live.mjs',
       'closure-live.mjs',
+      'ledger-source-live.mjs',
       'work-bu.mjs',
       'change-live.mjs',
       'reminders-live.mjs',
@@ -158,6 +160,9 @@ describe('the Django embed is gone', () => {
       'setup-live.mjs',
       'leadership-live.mjs',
       'escalation-live.mjs',
+      'emergency-live.mjs',
+      'issue-updates-live.mjs',
+      'payroll-run.mjs',
     ];
     expect(hits.filter((file) => !allowed.some((name) => file.endsWith(name)) && !/mock\/fixtures\/me\.[a-z_]+\.json$/.test(file) && !/mock\/fixtures\/(projects\/(money\/|tabs\/)?[^/]+|E-PROJECT)\.json$/.test(file))).toEqual([]);
   });

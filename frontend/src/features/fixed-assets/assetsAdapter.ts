@@ -1,12 +1,13 @@
-// F-102: the fixed asset schedule panel, read only (GET /work/{id}/assets), through the shared line adapter. The panel key is
+// F-102: the fixed asset schedule panel (GET /work/{id}/assets), through the shared line adapter. The panel key is
 // 'assets'. The proof and accounting-note links are drawn by AssetsActions (the Actions slot). Every write on this page (register
-// capture, dates, opening proof, reviews) is F-102B: `commands()` is absent.
+// capture, dates, opening proof, reviews) is F-102B: `commands()` describes them and AssetsActions draws them.
 import { ApiError } from '@/api/errors';
 import type { LiveAssets } from '@/api/types';
 import { readPanel, registerLineAdapter, type LineAdapter } from '@/features/workspace/adapter';
 import type { Section } from '@/features/workspace/labels';
 
 import { AssetsActions } from './AssetsActions';
+import { assetsCommands } from './assetsModel';
 import { assetsSections, errorWords } from './labels';
 
 /** The read, or the page's own words for a read that failed in a way the person can act on (401, 403, 404, 409, 422, csrf).
@@ -32,6 +33,7 @@ export const assetsAdapter: LineAdapter<AssetsReadback> = {
   key: 'assets',
   read: readAssets,
   sections: (readback) => assetsReadSections(readback),
+  commands: (readback, ctx) => (readback.error ? [] : assetsCommands(readback.assets, ctx)),
   Actions: AssetsActions,
 };
 
