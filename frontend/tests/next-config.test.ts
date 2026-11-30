@@ -138,6 +138,7 @@ describe('the Django embed is gone', () => {
       'issues.mjs',
       'forecast-live.mjs',
       'assets-live.mjs',
+      'assets-reviews-live.mjs',
       'engagement-live.mjs',
       'clients.mjs',
       'clients-mock.test.ts',
