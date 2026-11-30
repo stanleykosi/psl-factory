@@ -308,7 +308,7 @@ describe('action links follow the API (AC 11)', () => {
   it('a returned link is a plain anchor; a null one is disabled with the reason and no anchor', async () => {
     await open();
     const first = rowOf('INV-0398');
-    expect(first.getByRole('link', { name: 'Open the reminder' }).getAttribute('href')).toBe('/work/new?invoice=398');
+    expect(first.getByRole('link', { name: 'Open the reminder' }).getAttribute('href')).toBe('/finance/payments/00000000-0000-4000-8000-000000000101/invoices/41/reminder');
     expect(first.getByRole('link', { name: 'Review the payment' }).getAttribute('href')).toBe('/finance/review/41');
     const record = first.getByText('Record a payment');
     expect(record.closest('a')).toBeNull();

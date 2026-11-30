@@ -6,7 +6,7 @@
 // uncertain one is settled by checking the mailbox or recording delivery, never by sending again.
 import { useState } from 'react';
 
-import { Button, Callout, Checkbox, DateField, formatDateTime, Link, PageTitle, RadioGroup, Select, Skeleton, TextArea, TextField, Unknown, UNKNOWN } from '@/components';
+import { Button, Callout, Checkbox, DateField, formatDateTime, Link, PageTitle, RadioGroup, Select, Skeleton, TextArea, TextField, Unknown, UNKNOWN, useToastWhen } from '@/components';
 import { PAYMENTS_PATH, linkOf } from '@/features/finance/payments/model';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { usePhoneBack } from '@/shell/AppShell';
@@ -364,6 +364,8 @@ function History({ history, now }: { history: HistoryItem[]; now: number }) {
 
 function Body({ read, hook }: { read: Reminder; hook: Hook }) {
   const [preparing, setPreparing] = useState(false);
+  // D-151: what a press did is a toast; a failure stays a callout
+  useToastWhen(hook.notice?.kind === 'success' ? hook.notice.text : null);
   const draft = activeDraft(read.history);
   const lines = timingLines(read.timing);
   const empty = read.history.length === 0;
@@ -384,9 +386,7 @@ function Body({ read, hook }: { read: Reminder; hook: Hook }) {
       {read.hold && <Callout kind="warning">{read.hold}</Callout>}
       {!read.recipient && <Callout kind="warning">{TEXT.noRecipient}</Callout>}
       <Facts read={read} />
-      {hook.notice && (
-        <Callout kind={hook.notice.kind === 'success' ? 'success' : 'problem'}>{hook.notice.text}</Callout>
-      )}
+      {hook.notice?.kind === 'error' && <Callout kind="problem">{hook.notice.text}</Callout>}
       <section className="reminder__main" aria-label="The reminder">
         {main}
       </section>
