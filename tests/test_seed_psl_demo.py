@@ -89,16 +89,27 @@ class SeedPslDemoTests(TestCase):
             self.assertTrue(Client().login(username=name, password=password), name)
             self.assertNotIn(password, self.out.getvalue())
 
+    def all_projects(self, client, key):
+        """Every project row, following next_cursor (the list serves 10 a page)."""
+        items, cursor = [], None
+        for _ in range(20):
+            page = client.get('/api/v1/projects', {'cursor': cursor} if cursor else {})
+            self.assertEqual(page.status_code, 200, key)
+            items += page.json()['items']
+            cursor = page.json()['next_cursor']
+            if not cursor:
+                return items
+        self.fail(f'{key}: more than 20 project pages')
+
     def test_each_person_sees_the_expected_projects_and_work(self):
         for key in SIGN_IN:
             client = self.client_for(key)
             me = client.get('/api/v1/me')
             self.assertEqual(me.status_code, 200, key)
             self.assertEqual([item['name'] for item in me.json()['positions']], POSITIONS[key], key)
-            projects = client.get('/api/v1/projects')
-            self.assertEqual(projects.status_code, 200, key)
-            self.assertTrue(PROJECTS_SEEN[key] <= {item['title'] for item in projects.json()['items']}, key)
-            self.assertTrue(all(item['sample'] for item in projects.json()['items']), key)
+            items = self.all_projects(client, key)
+            self.assertTrue(PROJECTS_SEEN[key] <= {item['title'] for item in items}, key)
+            self.assertTrue(all(item['sample'] for item in items), key)
             work = client.get('/api/v1/work?queue=needs_me')
             self.assertEqual(work.status_code, 200, key)
             active = client.get('/api/v1/work?queue=active')
@@ -107,7 +118,7 @@ class SeedPslDemoTests(TestCase):
     def test_project_managers_show_on_every_project_but_sabi(self):
         for key in ('kemi', 'tunde', 'chinedu'):
             expected = {LAGOON: 'Tunde Bello', DELTA: 'Chinedu Okeke', KORA: 'Tunde Bello', SABI: None}
-            rows = {item['title']: item['manager'] for item in self.client_for(key).get('/api/v1/projects').json()['items']
+            rows = {item['title']: item['manager'] for item in self.all_projects(self.client_for(key), key)
                     if item['title'] in expected}
             self.assertEqual(rows, {title: expected[title] for title in rows}, key)
             self.assertTrue(rows, key)
