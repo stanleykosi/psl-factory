@@ -1,267 +1,118 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
-// F-20 Setup templates against the contract mock: list, upload panel, the 422 and 409 outcomes, empty and not-open
-// states at 1440 and 390, keyboard order, targets, focus rings, reduced motion and the live announcements
-// (A-TEMPLATE-VERSION frontend half, A-ACCESSIBILITY). The mock is a proposal (D-TEMPLATES-VIEW r1), not a backend.
-const DESKTOP = { width: 1440, height: 900 };
-const PHONE = { width: 390, height: 844 };
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+import { choose } from './controls';
+
+// F-74: Setup templates on the live shapes (mock/setup-live.mjs): the catalogue and replacing a version with its proof, at 1440 and 390.
 const MOCK = `http://127.0.0.1:${process.env.MOCK_PORT ?? 3102}`;
-const UPLOAD = "Upload PSL's version";
-const FILE = { name: 'invoice-v2.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 template') };
-
-test.use({ timezoneId: 'Africa/Lagos' });
-
-async function setCookies(context: BrowserContext, cookies: Record<string, string>) {
-  const url = test.info().project.use.baseURL!;
-  await context.addCookies(Object.entries(cookies).map(([name, value]) => ({ name, value, url })));
-}
-
-async function expectNoAxeViolations(page: Page) {
-  // A control that has just turned on is mid-fade (120ms background transition); check the settled colours.
-  await page.waitForFunction(() => document.getAnimations().every((a) => !(a instanceof CSSTransition)));
-  const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
-  expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
-}
-
-async function openAs(page: Page, context: BrowserContext, cookies: Record<string, string> = {}, persona = 'admin') {
-  await setCookies(context, { psl_mock_persona: persona, ...cookies });
-  await page.goto('/setup/templates');
-  await expect(page.getByRole('status').filter({ hasText: 'Loading…' })).toHaveCount(0);
-}
-
-const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
-const desktopRow = (page: Page, name: string) => page.locator('.setup-desktop table tbody tr', { hasText: name }).first();
-const phoneCard = (page: Page, name: string) => page.locator('.setup-phone li', { hasText: name });
-const apiCalls = (page: Page) => {
-  const seen: { method: string; url: string }[] = [];
-  page.on('request', (r) => {
-    if (r.url().includes('/api/v1/setup/templates')) seen.push({ method: r.method(), url: r.url() });
-  });
-  return seen;
-};
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+const ALPHA = '00000000-0000-4000-8000-000000007301';
+const GAMMA = '00000000-0000-4000-8000-000000007303';
+const DOCX = { name: 'minutes.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('new template') };
+const PDF = { name: 'decision.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 signed decision') };
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post(`${MOCK}/__mock/reset`)).status()).toBe(204);
 });
 
-test.describe('desktop', () => {
-  test.use({ viewport: DESKTOP });
-
-  test('the frame, banner, count and eight rows as drawn, one h1 at 34px, Templates current, axe clean (AC 4, 5, 15, 16, 18)', async ({ page, context }) => {
-    await openAs(page, context);
-    await expect(page).toHaveTitle('Templates · Setup · PSL Factory');
-    const h1 = page.getByRole('heading', { level: 1 });
-    await expect(h1).toHaveText(['Roles, rules and delegation']);
-    expect(await h1.evaluate((el) => getComputedStyle(el).fontSize)).toBe('34px');
-    const tabs = page.getByRole('tablist', { name: 'Setup' }).getByRole('tab');
-    await expect(tabs).toHaveText(['Roles', 'Rules', 'Costing rule', 'Delegation', 'Payroll visibility', 'Staff accounts', 'Templates']);
-    await expect(tabs.nth(6)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('.setup-tabs .psl-badge')).toHaveCount(0);
-    await expect(page.getByText(/^Every document currently uses a test template\./)).toBeVisible();
-    await expect(page.getByText('8 TEMPLATES · 8 TEST')).toBeVisible();
-    await expect(page.locator('.setup-desktop').getByText('AS OF 12 NOV, 10:40')).toBeVisible();
-    await expect(page.locator('.setup-desktop table tbody tr strong')).toHaveText(['Invoice', 'Statement of work', 'Weekly client report', 'Minutes', 'RFP response', 'Go-live document', 'Support handover', 'Closure report']);
-    await expect(page.locator('.setup-desktop').getByText('TEST TEMPLATE', { exact: true })).toHaveCount(8);
-    await expect(page.locator('.setup-desktop').getByRole('button', { name: UPLOAD })).toHaveCount(8);
-    await expect(desktopRow(page, 'Closure report')).toContainText('3 versions · Changed by Ada Okafor, 12 Nov');
-    await expectNoAxeViolations(page);
+async function as(context: BrowserContext, cookies: Record<string, string> = {}) {
+  const url = test.info().project.use.baseURL!;
+  await context.addCookies(Object.entries({ psl_mock_persona: 'admin', ...cookies }).map(([name, value]) => ({ name, value, url })));
+}
+const track = (page: Page) => {
+  const log: { method: string; path: string; query: string }[] = [];
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (url.pathname.startsWith('/api/')) log.push({ method: r.method(), path: url.pathname, query: url.search });
   });
+  return log;
+};
+const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+const clean = async (page: Page) => {
+  const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+  expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
+};
+const main = (page: Page) => page.locator('main#main');
+for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }], ['phone 390', { width: 390, height: 844 }]] as const) {
+  test.describe(label, () => {
+    test.use({ viewport });
+    const phone = viewport.width < 720;
+    const scope = (page: Page) => main(page).locator(phone ? '.setup-phone' : '.setup-desktop');
+    const rowOf = (page: Page, name: string) => (phone ? scope(page).locator('.setup-card', { hasText: name }) : scope(page).locator('table tbody tr:not(.cmp-expanded)', { hasText: name }));
 
-  test('upload: the panel, keyboard order, Escape, one POST, the new version, focus and the announcement (AC 7, 8, 12, 18)', async ({ page, context }) => {
-    const seen = apiCalls(page);
-    let body: Record<string, unknown> = {};
-    let csrf: string | null = null;
-    page.on('request', (r) => {
-      if (r.method() === 'POST') {
-        body = r.postDataJSON();
-        csrf = r.headers()['x-csrftoken'] ?? null;
-      }
-    });
-    await openAs(page, context);
-    const button = desktopRow(page, 'Invoice').getByRole('button', { name: UPLOAD });
-    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await button.click();
-    const panel = page.getByRole('region', { name: 'Upload a version of Invoice' });
-    await panel.locator('input[type="file"]').setInputFiles(FILE);
-    await expect(panel.getByText('invoice-v2.pdf · 17 B')).toBeVisible();
-    await panel.getByLabel('Note (optional)').fill('Real template from PSL legal');
-    await expectNoAxeViolations(page);
-
-    await panel.locator('input[type="file"]').focus();
-    await page.keyboard.press('Tab');
-    await expect(panel.getByLabel('Note (optional)')).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(panel.getByRole('button', { name: 'Upload version' })).toBeFocused();
-    expect(await panel.getByRole('button', { name: 'Upload version' }).evaluate((el) => (getComputedStyle(el).outlineStyle !== 'none' ? getComputedStyle(el).outlineStyle : /rgb\(36, 89, 214\)|0px 0px 0px 2px inset/.test(getComputedStyle(el).boxShadow + getComputedStyle(el).borderTopColor + getComputedStyle(el).textDecorationColor) ? 'solid' : 'none'))).not.toBe('none');
-    await page.keyboard.press('Tab');
-    await expect(panel.getByRole('button', { name: 'Cancel' })).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(panel).toHaveCount(0);
-    await expect(button).toBeFocused();
-
-    await button.click();
-    await panel.locator('input[type="file"]').setInputFiles(FILE);
-    await panel.getByLabel('Note (optional)').fill('Real template from PSL legal');
-    await panel.getByRole('button', { name: 'Upload version' }).dblclick();
-    await expect(page.locator('.psl-toast')).toHaveText('Version 2 uploaded for Invoice');
-    expect(seen.filter((r) => r.method === 'POST')).toHaveLength(1);
-    expect(seen.filter((r) => r.method === 'GET')).toHaveLength(2);
-    expect(csrf).toBe('mock-csrf-admin');
-    expect(Object.keys(body).sort()).toEqual(['content_base64', 'expected_revision', 'filename', 'note']);
-    expect(body).toMatchObject({ expected_revision: 1, filename: 'invoice-v2.pdf', note: 'Real template from PSL legal' });
-    expect(Buffer.from(body.content_base64 as string, 'base64').toString()).toBe('%PDF-1.4 template');
-    await expect(panel).toHaveCount(0);
-    await expect(desktopRow(page, 'Invoice')).toContainText('Version 2');
-    await expect(desktopRow(page, 'Invoice')).toContainText('Changed by Ada Okafor');
-    await expect(desktopRow(page, 'Invoice').getByText('TEST TEMPLATE')).toBeVisible();
-    await expect(desktopRow(page, 'Invoice').locator('strong')).toBeFocused();
-    await expectNoAxeViolations(page);
-  });
-
-  test('invalid: the fields are marked, the alert shows and the entries stay, axe clean (AC 10, 18)', async ({ page, context }) => {
-    await openAs(page, context, { psl_mock_templates_save: 'invalid' });
-    await desktopRow(page, 'Invoice').getByRole('button', { name: UPLOAD }).click();
-    const panel = page.getByRole('region', { name: 'Upload a version of Invoice' });
-    await panel.locator('input[type="file"]').setInputFiles(FILE);
-    await panel.getByLabel('Note (optional)').fill('keep me');
-    await panel.getByRole('button', { name: 'Upload version' }).click();
-    await expect(panel.getByRole('alert')).toHaveText('Check these fields: filename, note.');
-    await expect(panel.locator('input[type="file"]')).toHaveAttribute('aria-invalid', 'true');
-    await expect(panel.getByLabel('Note (optional)')).toHaveAttribute('aria-invalid', 'true');
-    await expect(panel.getByLabel('Note (optional)')).toHaveValue('keep me');
-    await expect(panel.locator('input[type="file"]')).toHaveAccessibleDescription(/That file type isn’t accepted\./);
-    await expectNoAxeViolations(page);
-  });
-
-  test('stale: the message shows, the list reloads, the panel closes and the file is gone, axe clean (AC 9, 18)', async ({ page, context }) => {
-    const seen = apiCalls(page);
-    await openAs(page, context, { psl_mock_templates_save: 'stale' });
-    await desktopRow(page, 'Invoice').getByRole('button', { name: UPLOAD }).click();
-    const panel = page.getByRole('region', { name: 'Upload a version of Invoice' });
-    await panel.locator('input[type="file"]').setInputFiles(FILE);
-    await panel.getByRole('button', { name: 'Upload version' }).click();
-    const notice = page.locator('.setup-desktop').getByText('This template changed. Reload to see the newer version.');
-    await expect(notice).toBeVisible();
-    await expect(panel).toHaveCount(0);
-    await expect(desktopRow(page, 'Invoice')).toContainText('Version 2');
-    expect(seen.filter((r) => r.method === 'POST')).toHaveLength(1);
-    expect(seen.filter((r) => r.method === 'GET')).toHaveLength(2);
-    await expectNoAxeViolations(page);
-  });
-
-  test('read-only rows have no control; empty and not-open states are axe clean; pm makes no template call (AC 6, 11, 14, 18)', async ({ page, context }) => {
-    await openAs(page, context, { psl_mock_templates: 'readonly' });
-    await expect(page.locator('.setup-desktop table tbody tr')).toHaveCount(8);
-    await expect(page.getByRole('button', { name: /Upload/ })).toHaveCount(0);
-    await expectNoAxeViolations(page);
-    await openAs(page, context, { psl_mock_templates: 'empty' });
-    await expect(page.locator('.setup-desktop').getByText('No templates to show.')).toBeVisible();
-    await expect(page.locator('table')).toHaveCount(0);
-    await expectNoAxeViolations(page);
-    await openAs(page, context, { psl_mock_templates: 'forbidden' });
-    await expect(page.getByText('This section isn’t open to your role.')).toBeVisible();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
-    await expect(page.getByText('Invoice')).toHaveCount(0);
-    await expectNoAxeViolations(page);
-    const seen = apiCalls(page);
-    await openAs(page, context, { psl_mock_templates: 'desktop' }, 'pm');
-    await expect(page.getByText('This section isn’t open to your role.')).toBeVisible();
-    expect(seen).toEqual([]);
-  });
-
-  test('Tab order is the tabs, the search, then each row’s Upload button', async ({ page, context }) => {
-    await openAs(page, context);
-    await page.getByRole('tablist', { name: 'Setup' }).getByRole('tab', { name: 'Templates' }).focus();
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('searchbox', { name: 'Search' })).toBeFocused();
-    // The shared Table's frame takes focus so a keyboard can scroll it sideways.
-    await page.keyboard.press('Tab');
-    await expect(page.locator('.setup-desktop').getByRole('region', { name: 'Document templates' })).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(desktopRow(page, 'Invoice').getByRole('button', { name: UPLOAD })).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(desktopRow(page, 'Statement of work').getByRole('button', { name: UPLOAD })).toBeFocused();
-  });
-
-  test('many: Show more appends the next page', async ({ page, context }) => {
-    await openAs(page, context, { psl_mock_templates: 'many' });
-    await expect(page.locator('.setup-desktop table tbody tr')).toHaveCount(10);
-    await page.locator('.setup-desktop').getByRole('radio', { name: '50' }).click();
-    await expect(page.locator('.setup-desktop table tbody tr')).toHaveCount(50);
-    await expect(page.getByText('50 SHOWN · 50 TEST')).toBeVisible();
-    await expect(page.getByText(/^Every document currently uses a test template\./)).toHaveCount(0);
-    await page.locator('.setup-desktop').getByRole('button', { name: 'Show more' }).click();
-    await expect(page.locator('.setup-desktop table tbody tr')).toHaveCount(60);
-  });
-});
-
-test.describe('desktop with reduced motion', () => {
-  test.use({ viewport: DESKTOP, reducedMotion: 'reduce' });
-
-  test('nothing animates', async ({ page, context }) => {
-    await openAs(page, context);
-    await desktopRow(page, 'Invoice').getByRole('button', { name: UPLOAD }).click();
-    const durations = await page.locator('.setup-desktop button, .setup-desktop input, .setup-desktop textarea').evaluateAll((els) =>
-      els.map((el) => getComputedStyle(el).transitionDuration),
-    );
-    expect(durations.every((d) => d.split(',').every((part) => part.trim() === '0s'))).toBe(true);
-  });
-});
-
-test.describe('phone', () => {
-  test.use({ viewport: PHONE });
-
-  test('cards as drawn with the note, one h1 "Templates", the bar link, no side scroll, axe clean (AC 5, 15, 18)', async ({ page, context }) => {
-    await openAs(page, context, { psl_mock_templates: 'mobile' });
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(['Templates']);
-    expect(await page.getByRole('heading', { level: 1 }).evaluate((el) => getComputedStyle(el).fontSize)).toBe('22px');
-    await expect(page.locator('header.psl-phonebar').getByRole('link', { name: 'Back to Setup' })).toHaveText('← Setup');
-    await expect(page.locator('main#main').getByRole('link')).toHaveCount(0);
-    await expect(page.getByText('All 8 are test templates until PSL supplies its own.')).toBeVisible();
-    await expect(page.locator('.setup-phone li')).toHaveCount(8);
-    await expect(phoneCard(page, 'Invoice').getByText('TEST TEMPLATE')).toBeVisible();
-    await expect(phoneCard(page, 'Invoice').getByRole('button', { name: UPLOAD })).toBeVisible();
-    expect(await noSideScroll(page)).toBe(true);
-    await expectNoAxeViolations(page);
-  });
-
-  test('upload works inside the card; axe clean with the panel open and a file chosen (AC 18)', async ({ page, context }) => {
-    await openAs(page, context, { psl_mock_templates: 'mobile' });
-    const card = phoneCard(page, 'Minutes');
-    const button = card.getByRole('button', { name: UPLOAD });
-    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await button.click();
-    const panel = card.getByRole('region', { name: 'Upload a version of Minutes' });
-    await panel.locator('input[type="file"]').setInputFiles(FILE);
-    expect(await noSideScroll(page)).toBe(true);
-    await expectNoAxeViolations(page);
-    await panel.getByRole('button', { name: 'Upload version' }).click();
-    await expect(page.locator('.psl-toast')).toHaveText('Version 2 uploaded for Minutes');
-    await expect(card).toContainText('Version 2');
-    await expect(card.locator('strong')).toBeFocused();
-  });
-
-  test('invalid and stale outcomes, empty and not-open states pass axe with no side scroll', async ({ page, context }) => {
-    await openAs(page, context, { psl_mock_templates: 'mobile', psl_mock_templates_save: 'invalid' });
-    const card = phoneCard(page, 'Invoice');
-    await card.getByRole('button', { name: UPLOAD }).click();
-    await card.locator('input[type="file"]').setInputFiles(FILE);
-    await card.getByRole('button', { name: 'Upload version' }).click();
-    await expect(card.getByRole('alert')).toHaveText('Check these fields: filename, note.');
-    expect(await noSideScroll(page)).toBe(true);
-    await expectNoAxeViolations(page);
-    await openAs(page, context, { psl_mock_templates: 'mobile', psl_mock_templates_save: 'stale' });
-    await phoneCard(page, 'Invoice').getByRole('button', { name: UPLOAD }).click();
-    await phoneCard(page, 'Invoice').locator('input[type="file"]').setInputFiles(FILE);
-    await phoneCard(page, 'Invoice').getByRole('button', { name: 'Upload version' }).click();
-    await expect(page.locator('.setup-phone').getByText('This template changed. Reload to see the newer version.')).toBeVisible();
-    await expectNoAxeViolations(page);
-    for (const scenario of ['empty', 'forbidden']) {
-      await openAs(page, context, { psl_mock_templates: scenario, psl_mock_templates_save: '' });
+    test('the catalogue: name, version, kind, who and when, the test tag and banner, a download only where there is one; page two uses the first cursor', async ({ page, context }) => {
+      await as(context);
+      const log = track(page);
+      await page.goto('/setup/templates');
+      const minutes = rowOf(page, 'Minutes of meeting');
+      await expect(minutes).toContainText('Version 2 · Minutes');
+      await expect(minutes).toContainText('Updated by Ada Okafor, 20 Nov');
+      await expect(minutes.getByRole('link', { name: 'Download Minutes of meeting' })).toHaveAttribute('href', /download$/);
+      await expect(minutes.getByText('TEST TEMPLATE')).toHaveCount(0);
+      const report = rowOf(page, 'Weekly status report');
+      await expect(report).toContainText('Version 1 · Status report');
+      await expect(report).toContainText('Updated by Tunde Bello, 18 Nov');
+      await expect(report.getByText('TEST TEMPLATE')).toBeVisible();
+      await expect(report.getByRole('link', { name: /Download/ })).toHaveCount(0);
+      await expect(scope(page).getByText(/Some documents use a test template/)).toBeVisible();
+      await expect(main(page).getByText(/^USED BY LINE$|versions$/)).toHaveCount(0);
+      const reads = log.filter((l) => l.method === 'GET' && l.path.endsWith('/templates'));
+      expect(reads.map((l) => l.query)).toEqual(['', '?templates=t2']);
       expect(await noSideScroll(page)).toBe(true);
-      await expectNoAxeViolations(page);
-    }
+      await clean(page);
+    });
+
+    test('replace: the multipart fields, then the re-read shows the new version', async ({ page, context, request }) => {
+      await as(context);
+      await page.goto('/setup/templates');
+      await expect(rowOf(page, 'Minutes of meeting')).toBeVisible();
+      const log = track(page);
+      await rowOf(page, 'Minutes of meeting').getByRole('button', { name: 'Upload new version' }).click();
+      const section = main(page).locator('section.setup-upload:visible');
+      await section.locator('input[type=file]').first().setInputFiles(DOCX);
+      await choose(section, 'Proof', 'Upload a new signed decision');
+      await section.locator('input[type=file]').nth(1).setInputFiles(PDF);
+      await section.getByLabel('Decision reference').fill('MD-2026-11');
+      await section.getByLabel('I checked this is the signed decision.').check();
+      await section.getByRole('button', { name: 'Upload version' }).click();
+      await expect(rowOf(page, 'Minutes of meeting')).toContainText('Version 3 · Minutes');
+      const writes = log.filter((l) => l.method === 'POST');
+      expect(writes.map((l) => l.path)).toEqual([`/api/v1/cases/${ALPHA}/files`, `/api/v1/setup/${ALPHA}/decision-proofs`, `/api/v1/projects/${ALPHA}/templates/replacements`]);
+      // the mock read the multipart fields (the browser cannot read a streamed multipart body back)
+      const [sent, ...others] = (await (await request.get(`${MOCK}/__mock/setup-live-replacements`)).json()) as Record<string, string>[];
+      expect(others).toEqual([]);
+      expect(sent).toMatchObject({ previous: '301', proof: '41', revision: '12', file: 'minutes.docx' });
+      expect(sent.request_key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    });
+
+    test('a 409 on the replacement shows the message and re-reads, keeping the original', async ({ page, context }) => {
+      await as(context, { psl_mock_scenario: 'w409' });
+      await page.goto('/setup/templates');
+      const log = track(page);
+      await rowOf(page, 'Minutes of meeting').getByRole('button', { name: 'Upload new version' }).click();
+      const section = main(page).locator('section.setup-upload:visible');
+      await section.locator('input[type=file]').first().setInputFiles(DOCX);
+      await choose(section, 'Proof', 'Recorded decision 41');
+      await section.getByRole('button', { name: 'Upload version' }).click();
+      await expect(section.getByText('The workspace changed. Reload and try again.')).toBeVisible();
+      await expect.poll(() => log.filter((l) => l.method === 'GET' && l.path.endsWith('/templates')).length).toBeGreaterThan(0);
+      await expect(rowOf(page, 'Minutes of meeting')).toContainText('Version 2 · Minutes');
+    });
+  });
+}
+
+test.describe('no permission', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('Upload new version is disabled with its reason and sends nothing', async ({ page, context }) => {
+    await as(context, { psl_mock_setup: 'two' });
+    await page.goto(`/setup/templates?workspace=${GAMMA}`);
+    const log = track(page);
+    const button = main(page).locator('.setup-desktop').getByRole('button', { name: 'Upload new version' }).first();
+    await expect(button).toBeDisabled();
+    await expect(main(page).getByText('You don’t have permission to change templates.').first()).toBeVisible();
+    await button.click({ force: true });
+    expect(log.filter((l) => l.method === 'POST')).toEqual([]);
+    await expect(main(page).locator('section.setup-upload')).toHaveCount(0);
   });
 });

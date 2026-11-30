@@ -1,267 +1,183 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 
-// F-27 Setup delegation against the contract mock: the list, the add panel and the phone sheet, the 200, 422 and
-// uncertain outcomes (with the mock's own state read back), view-only, empty and not-open at 1440 and 390, targets,
-// focus, reduced motion and the live announcement (A-DELEGATIONS frontend half, A-ACCESSIBILITY). The mock is a
-// proposal (D-DELEGATION-VIEW), not a backend.
-const DESKTOP = { width: 1440, height: 900 };
-const PHONE = { width: 390, height: 844 };
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+import { choose } from './controls';
+
+// F-74: Setup delegation on the live shapes (mock/setup-live.mjs): the list, and adding a delegation as a draft with its proof, at 1440 and 390.
 const MOCK = `http://127.0.0.1:${process.env.MOCK_PORT ?? 3102}`;
-const NOTE = "Delegating can't give anyone authority they don't already have. Decisions made by the delegate are recorded under their own name.";
-const CHANGED = 'The list changed while we were checking. Look for your delegation before adding it again.';
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+const ALPHA = '00000000-0000-4000-8000-000000007301';
+const PDF = { name: 'decision.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 signed decision') };
+const DRAFT_TEXT = 'Saved as a draft. It does not take effect until it has been reviewed and put in force.';
 
 test.use({ timezoneId: 'Africa/Lagos' });
+test.beforeEach(async ({ request }) => {
+  expect((await request.post(`${MOCK}/__mock/reset`)).status()).toBe(204);
+});
 
-async function setCookies(context: BrowserContext, cookies: Record<string, string>) {
+async function as(context: BrowserContext, cookies: Record<string, string> = {}) {
   const url = test.info().project.use.baseURL!;
-  await context.addCookies(Object.entries(cookies).map(([name, value]) => ({ name, value, url })));
+  await context.addCookies(Object.entries({ psl_mock_persona: 'admin', ...cookies }).map(([name, value]) => ({ name, value, url })));
 }
-
-async function expectNoAxeViolations(page: Page) {
+const track = (page: Page) => {
+  const log: { method: string; path: string; body: string }[] = [];
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (url.pathname.startsWith('/api/') && r.method() !== 'GET') log.push({ method: r.method(), path: url.pathname, body: r.postData() ?? '' });
+  });
+  return log;
+};
+const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+const clean = async (page: Page) => {
   const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
-}
-
-async function openAs(page: Page, context: BrowserContext, cookies: Record<string, string> = {}, persona = 'admin') {
-  await setCookies(context, { psl_mock_persona: persona, ...cookies });
-  await page.goto('/setup/delegation');
-  await expect(page.getByRole('status').filter({ hasText: 'Loading…' })).toHaveCount(0);
-}
-
-/** The mock's own list for this persona and scenario, read straight from the mock. */
-async function mockList(request: APIRequestContext, scenario = 'default') {
-  const res = await request.get(`${MOCK}/api/v1/setup/delegations`, { headers: { Cookie: `psl_mock_persona=admin; psl_mock_delegations=${scenario}` } });
-  return (await res.json()) as { items: unknown[]; revision: number };
-}
-
-const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
-const desktopRows = (page: Page) => page.locator('.setup-desktop table tbody tr');
-const apiCalls = (page: Page) => {
-  const seen: { method: string; url: string }[] = [];
-  page.on('request', (r) => {
-    if (r.url().includes('/api/v1/setup/delegation')) seen.push({ method: r.method(), url: r.url() });
-  });
-  return seen;
 };
+const main = (page: Page) => page.locator('main#main');
 
-async function fill(form: Locator, page: Page) {
-  await form.getByRole('combobox', { name: 'From' }).click();
-  await page.getByRole('option', { name: 'Kemi Adebayo · PMO Lead' }).click();
-  await form.getByRole('combobox', { name: 'To' }).click();
-  await page.getByRole('option', { name: 'Femi Ade · PMO Lead' }).click();
+/** The add form, wherever this viewport draws it: the panel on desktop, the sheet on a phone. */
+async function fillForm(form: Locator, proof: 'upload' | 'existing') {
+  await choose(form, 'Role', 'Finance lead');
+  await expect(form.getByRole('combobox', { name: 'From' })).toBeEnabled();
+  await choose(form, 'From', 'Ada Okafor');
+  await choose(form, 'To', 'Tunde Bello');
   await form.getByLabel('Starts').fill('01 Dec 2026');
   await form.getByLabel('Starts').press('Tab');
   await form.getByLabel('Ends').fill('03 Dec 2026');
   await form.getByLabel('Ends').press('Tab');
   await form.getByLabel('Reason').fill('Training');
+  if (proof === 'existing') {
+    await choose(form, 'Proof', 'Recorded decision 41');
+    return;
+  }
+  await choose(form, 'Proof', 'Upload a new signed decision');
+  await form.locator('input[type=file]').setInputFiles(PDF);
+  await form.getByLabel('Decision reference').fill('MD-2026-11');
 }
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post(`${MOCK}/__mock/reset`)).status()).toBe(204);
-});
+for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }], ['phone 390', { width: 390, height: 844 }]] as const) {
+  test.describe(label, () => {
+    test.use({ viewport });
+    const phone = viewport.width < 720;
+    const open = async (page: Page) => {
+      await page.getByRole('button', { name: 'Add delegation' }).click();
+      return phone ? page.getByRole('dialog', { name: 'Add a delegation' }) : page.getByRole('complementary', { name: 'Add a delegation' });
+    };
 
-test.describe('desktop', () => {
-  test.use({ viewport: DESKTOP });
-  const panelOf = (page: Page) => page.getByRole('complementary', { name: 'Add a delegation' });
-
-  test('the frame, the two rows and the add panel as drawn, Delegation current, axe clean (AC 3, 19)', async ({ page, context }) => {
-    await openAs(page, context);
-    await expect(page).toHaveTitle('Delegation · Setup · PSL Factory');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(['Roles, rules and delegation']);
-    const tabs = page.getByRole('tablist', { name: 'Setup' }).getByRole('tab');
-    await expect(tabs.nth(3)).toHaveText('Delegation');
-    await expect(tabs.nth(3)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('.setup-desktop thead th')).toHaveText(['FROM', 'TO', 'DATES', 'REASON', 'STATE']);
-    await expect(desktopRows(page).nth(0).locator('td')).toHaveText(['Kemi Adebayo · PMO Lead', 'Femi Ade · PMO Lead', '18–25 Nov 2026', 'Annual leave', 'Upcoming']);
-    await expect(desktopRows(page).nth(1).locator('td')).toHaveText(['Ada Okafor · Finance Lead', 'Chika Obi · Finance Lead', '02–04 Nov 2026', 'Conference', 'Ended']);
-    const panel = panelOf(page);
-    await expect(panel.getByText('Only people who already hold the same role are listed')).toBeVisible();
-    await expect(panel.getByText(NOTE)).toBeVisible();
-    await expect(panel.getByRole('group', { name: 'Dates' })).toBeVisible();
-    await expectNoAxeViolations(page);
-  });
-
-  test('add: one PUT with the CSRF header and the body, the re-read row, the announcement and focus (AC 9, 11, 19)', async ({ page, context, request }) => {
-    const seen = apiCalls(page);
-    let body: Record<string, unknown> = {};
-    let csrf: string | null = null;
-    page.on('request', (r) => {
-      if (r.method() === 'PUT') {
-        body = r.postDataJSON();
-        csrf = r.headers()['x-csrftoken'] ?? null;
+    test('the list: role, from, to, dates, reason and status; a missing name and a missing reason are not invented', async ({ page, context }) => {
+      await as(context);
+      await page.goto('/setup/delegation');
+      await expect(page).toHaveURL(/company=PSL(\+|%20)Nigeria/);
+      if (phone) {
+        const cards = main(page).locator('.setup-phone .setup-card');
+        await expect(cards).toHaveCount(2);
+        await expect(cards.nth(0)).toContainText('Ada Okafor → Person not listed');
+        await expect(cards.nth(0)).toContainText('Upcoming');
+        await expect(cards.nth(1)).toContainText('Active');
+      } else {
+        const rows = main(page).locator('.setup-desktop table tbody tr');
+        await expect(rows).toHaveCount(2);
+        await expect(rows.nth(0).locator('td')).toHaveText(['Finance lead', 'Ada Okafor', 'Person not listed', '01 Dec', '08 Dec', 'Leave cover', 'Upcoming']);
+        await expect(rows.nth(1).locator('td')).toHaveText(['Head of PMO', 'Chidi Eze', 'Ada Okafor', '20 Nov', '30 Nov', '', 'Active']);
       }
-    });
-    await openAs(page, context);
-    const panel = panelOf(page);
-    await expect(panel.getByRole('combobox', { name: 'To' })).toBeDisabled();
-    await fill(panel, page);
-    await expectNoAxeViolations(page);
-    const add = panel.getByRole('button', { name: 'Add delegation' });
-    await add.focus();
-    expect(await add.evaluate((el) => (getComputedStyle(el).outlineStyle !== 'none' ? getComputedStyle(el).outlineStyle : /rgb\(36, 89, 214\)|0px 0px 0px 2px inset/.test(getComputedStyle(el).boxShadow + getComputedStyle(el).borderTopColor + getComputedStyle(el).textDecorationColor) ? 'solid' : 'none'))).not.toBe('none');
-    await add.dblclick();
-    await expect(page.locator('.psl-toast')).toHaveText('Delegation added: Kemi Adebayo to Femi Ade, 01–03 Dec 2026.');
-    await expect(desktopRows(page)).toHaveCount(3);
-    await expect(desktopRows(page).nth(2).locator('td')).toHaveText(['Kemi Adebayo · PMO Lead', 'Femi Ade · PMO Lead', '01–03 Dec 2026', 'Training', 'Upcoming']);
-    await expect(desktopRows(page).nth(2)).toBeFocused();
-    expect(seen.filter((r) => r.method === 'PUT')).toHaveLength(1);
-    expect(seen.filter((r) => r.method === 'GET')).toHaveLength(2);
-    expect(csrf).toBe('mock-csrf-admin');
-    expect(body).toEqual({ expected_revision: 2, from_person_id: 'P-KEMI', delegate: 'P-FEMI', starts: '2026-12-01', ends: '2026-12-03', reason: 'Training' });
-    await expect(panel.getByLabel('Reason')).toHaveValue('');
-    expect((await mockList(request)).items).toHaveLength(3);
-    await expectNoAxeViolations(page);
-  });
-
-  test('422: the top message and the messages under To and Ends, focus to To, entries kept, axe clean (AC 12, 19)', async ({ page, context }) => {
-    await openAs(page, context, { psl_mock_delegations_save: 'invalid' });
-    const panel = panelOf(page);
-    await fill(panel, page);
-    await panel.getByRole('button', { name: 'Add delegation' }).click();
-    await expect(panel.getByText('Check these fields: To, Ends.')).toBeVisible();
-    await expect(panel.getByRole('combobox', { name: 'To' })).toBeFocused();
-    await expect(panel.getByRole('combobox', { name: 'To' })).toHaveAttribute('aria-invalid', 'true');
-    await expect(panel.getByRole('combobox', { name: 'To' })).toHaveAccessibleDescription(/This person can’t take this delegation\./);
-    await expect(panel.getByLabel('Ends')).toHaveAccessibleDescription(/Choose an end date within the next 90 days\./);
-    await expect(panel.getByLabel('Reason')).toHaveValue('Training');
-    await expectNoAxeViolations(page);
-  });
-
-  test('uncertain: never added, nothing in the mock; uncertain_written: one row in the mock, the warning, Add held until Start again (AC 14, 19)', async ({ page, context, request }) => {
-    await openAs(page, context, { psl_mock_delegations_save: 'uncertain' });
-    let panel = panelOf(page);
-    await fill(panel, page);
-    await panel.getByRole('button', { name: 'Add delegation' }).click();
-    await expect(panel.getByText('It was not added. You can add it again.')).toBeVisible();
-    await expect(panel.getByRole('button', { name: 'Add delegation' })).toBeEnabled();
-    await expect(page.getByText(/Delegation added/)).toHaveCount(0);
-    expect(await mockList(request)).toMatchObject({ revision: 2, items: [{}, {}] });
-    await expectNoAxeViolations(page);
-
-    await openAs(page, context, { psl_mock_delegations_save: 'uncertain_written' });
-    panel = panelOf(page);
-    await fill(panel, page);
-    await panel.getByRole('button', { name: 'Add delegation' }).click();
-    await expect(panel.getByText(CHANGED)).toBeVisible();
-    await expect(desktopRows(page)).toHaveCount(3);
-    await expect(panel.getByRole('button', { name: 'Add delegation' })).toBeDisabled();
-    expect((await mockList(request)).items).toHaveLength(3);
-    await expectNoAxeViolations(page);
-    await panel.getByRole('button', { name: 'Start again' }).click();
-    await expect(panel.getByRole('button', { name: 'Add delegation' })).toBeEnabled();
-    await expect(panel.getByLabel('Reason')).toHaveValue('');
-    expect((await mockList(request)).items).toHaveLength(3);
-  });
-
-  test('readonly has no add control; empty and not-open are axe clean; pm makes no delegation call (AC 4, 15, 19)', async ({ page, context }) => {
-    await openAs(page, context, { psl_mock_delegations: 'readonly' });
-    await expect(desktopRows(page)).toHaveCount(2);
-    await expect(page.getByRole('button', { name: /Add delegation/ })).toHaveCount(0);
-    await expect(page.getByText(NOTE)).toHaveCount(0);
-    await expectNoAxeViolations(page);
-    await openAs(page, context, { psl_mock_delegations: 'empty' });
-    await expect(page.locator('.setup-desktop').getByText('No delegations to show.')).toBeVisible();
-    await expect(panelOf(page)).toBeVisible();
-    await expectNoAxeViolations(page);
-    await openAs(page, context, { psl_mock_delegations: 'forbidden' });
-    await expect(page.getByText('This section isn’t open to your role.')).toBeVisible();
-    await expect(page.getByText('Kemi Adebayo')).toHaveCount(0);
-    await expectNoAxeViolations(page);
-    const seen = apiCalls(page);
-    await openAs(page, context, { psl_mock_delegations: 'default' }, 'pm');
-    await expect(page.getByText('This section isn’t open to your role.')).toBeVisible();
-    expect(seen).toEqual([]);
-  });
-});
-
-test.describe('desktop with reduced motion', () => {
-  test.use({ viewport: DESKTOP, reducedMotion: 'reduce' });
-
-  test('nothing animates (AC 19)', async ({ page, context }) => {
-    await openAs(page, context);
-    const durations = await page.locator('.setup-desktop button, .setup-desktop input').evaluateAll((els) => els.map((el) => getComputedStyle(el).transitionDuration));
-    expect(durations.every((d) => d.split(',').every((part) => part.trim() === '0s'))).toBe(true);
-  });
-});
-
-test.describe('phone', () => {
-  test.use({ viewport: PHONE });
-
-  test('cards as drawn, one h1 "Delegation", the bottom Add delegation, 44px targets, no side scroll, axe clean (AC 3, 19)', async ({ page, context }) => {
-    await openAs(page, context);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(['Delegation']);
-    const cards = page.locator('.setup-phone [role="listitem"]');
-    await expect(cards).toHaveCount(2);
-    await expect(cards.nth(0)).toContainText('Kemi Adebayo → Femi Ade');
-    await expect(cards.nth(0)).toContainText('PMO Lead · 18–25 Nov 2026 · Annual leave');
-    await expect(cards.nth(0)).toContainText('Upcoming');
-    const add = page.getByRole('button', { name: 'Add delegation' });
-    expect((await add.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    expect(await noSideScroll(page)).toBe(true);
-    await expectNoAxeViolations(page);
-  });
-
-  test('the sheet: same fields, Escape and Cancel return focus, a 422 inside it, a success closes it and shows the new card (AC 12, 17, 19)', async ({ page, context }) => {
-    await openAs(page, context);
-    const add = page.getByRole('button', { name: 'Add delegation' });
-    await add.click();
-    let sheet = page.getByRole('dialog', { name: 'Add a delegation' });
-    await expect(sheet.getByRole('combobox', { name: 'From' })).toBeVisible();
-    await expect(sheet.getByText(NOTE)).toBeVisible();
-    for (const target of await sheet.getByRole('button').all()) {
-      if (await target.isVisible()) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    }
-    expect(await noSideScroll(page)).toBe(true);
-    await expectNoAxeViolations(page);
-    await page.keyboard.press('Escape');
-    await expect(sheet).toHaveCount(0);
-    await expect(add).toBeFocused();
-    await add.click();
-    await sheet.getByRole('button', { name: 'Cancel' }).click();
-    await expect(sheet).toHaveCount(0);
-    await expect(add).toBeFocused();
-
-    await openAs(page, context, { psl_mock_delegations_save: 'invalid' });
-    await add.click();
-    sheet = page.getByRole('dialog', { name: 'Add a delegation' });
-    await fill(sheet, page);
-    await sheet.getByRole('button', { name: 'Add delegation' }).click();
-    await expect(sheet.getByText('Check these fields: To, Ends.')).toBeVisible();
-    await expect(sheet.getByRole('combobox', { name: 'To' })).toBeFocused();
-    await expectNoAxeViolations(page);
-
-    await openAs(page, context, { psl_mock_delegations_save: '' });
-    await add.click();
-    await fill(sheet, page);
-    await sheet.getByRole('button', { name: 'Add delegation' }).click();
-    await expect(sheet).toHaveCount(0);
-    await expect(page.locator('.setup-phone [role="listitem"]')).toHaveCount(3);
-    await expect(page.locator('.setup-phone [role="listitem"]').nth(2)).toBeFocused();
-    await expect(page.locator('.psl-toast')).toHaveText('Delegation added: Kemi Adebayo to Femi Ade, 01–03 Dec 2026.');
-  });
-
-  test('uncertain warning, empty, readonly and not-open pass axe with no side scroll (AC 19)', async ({ page, context }) => {
-    await openAs(page, context, { psl_mock_delegations_save: 'uncertain_written' });
-    await page.getByRole('button', { name: 'Add delegation' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Add a delegation' });
-    await fill(sheet, page);
-    await sheet.getByRole('button', { name: 'Add delegation' }).click();
-    // The sheet closes so the list can be checked (UX-1-2); the warning shows above the cards.
-    await expect(sheet).toHaveCount(0);
-    await expect(page.locator('.setup-phone').getByText(CHANGED)).toBeVisible();
-    await expect(page.locator('.setup-phone [role="listitem"]')).toHaveCount(3);
-    await expectNoAxeViolations(page);
-    await page.getByRole('button', { name: 'Add delegation' }).click();
-    await expect(sheet.getByRole('button', { name: 'Start again' })).toBeVisible();
-    await expect(sheet.getByRole('button', { name: 'Add delegation' })).toBeDisabled();
-    expect(await noSideScroll(page)).toBe(true);
-    await expectNoAxeViolations(page);
-    for (const scenario of ['empty', 'readonly', 'forbidden']) {
-      await openAs(page, context, { psl_mock_delegations: scenario, psl_mock_delegations_save: '' });
       expect(await noSideScroll(page)).toBe(true);
-      await expectNoAxeViolations(page);
-    }
+      await clean(page);
+    });
+
+    test('add: the file, the proof, then the draft in order; it is a draft, waits for review and the list is unchanged', async ({ page, context }) => {
+      await as(context);
+      await page.goto('/setup/delegation');
+      const log = track(page);
+      const form = await open(page);
+      await fillForm(form, 'upload');
+      await form.getByRole('button', { name: 'Save as draft' }).click();
+      // the proof needs the person's own tick
+      await expect(form.getByText('Tick to confirm you checked it.')).toBeVisible();
+      expect(log).toEqual([]);
+      await form.getByLabel('I checked this is the signed decision.').check();
+      await form.getByRole('button', { name: 'Save as draft' }).click();
+      await expect(main(page).getByText(DRAFT_TEXT)).toBeVisible();
+      expect(log.map((l) => `${l.method} ${l.path}`)).toEqual([`POST /api/v1/cases/${ALPHA}/files`, `POST /api/v1/setup/${ALPHA}/decision-proofs`, `POST /api/v1/setup/${ALPHA}/delegations/drafts`]);
+      expect(JSON.parse(log[1].body)).toEqual({ revision: 11, upload_id: 8001, checked: true, decision_reference: 'MD-2026-11' });
+      const draft = JSON.parse(log[2].body);
+      expect(draft).toMatchObject({ revision: 12, source_configuration: 600, role: 'Finance lead', principal: 11, delegate: 12, evidence: 41, reason: 'Training' });
+      expect(draft.submission_key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+      expect(draft.effective).toBe(draft.starts);
+      expect(draft.starts).toBe('2026-12-01T00:00:00+01:00');
+      expect(draft.ends).toBe('2026-12-03T23:59:59+01:00');
+      const waiting = main(page).getByRole('region', { name: 'Waiting for review' });
+      await expect(waiting.getByRole('button', { name: 'Mark reviewed' })).toBeVisible();
+      await expect(waiting.getByRole('button')).toHaveCount(1);
+      // not in force: the list still has only the two rows it had
+      if (phone) await expect(main(page).locator('.setup-phone .setup-card')).toHaveCount(2);
+      else await expect(main(page).locator('.setup-desktop table tbody tr')).toHaveCount(2);
+      expect(await noSideScroll(page)).toBe(true);
+    });
+
+    test('a failed save and its retry carry the same submission key and make one draft; the proof is not recorded twice', async ({ page, context }) => {
+      await as(context);
+      await page.goto('/setup/delegation');
+      const log = track(page);
+      let failed = false;
+      await page.route(`**/api/v1/setup/${ALPHA}/delegations/drafts`, (route) => {
+        if (failed) return route.continue();
+        failed = true;
+        return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'server_error', message: 'Something broke.' }) });
+      });
+      const form = await open(page);
+      await fillForm(form, 'upload');
+      await form.getByLabel('I checked this is the signed decision.').check();
+      await form.getByRole('button', { name: 'Save as draft' }).click();
+      await expect(form.getByText('We couldn’t confirm that this happened. Check the page before trying again.').first()).toBeVisible();
+      // locked until the page has been read again
+      await expect(form.getByRole('button', { name: 'Save as draft' })).toBeDisabled();
+      await form.getByRole('button', { name: 'Check again' }).click();
+      await form.getByRole('button', { name: 'Save as draft' }).click();
+      await expect(main(page).getByText(DRAFT_TEXT)).toBeVisible();
+      const drafts = log.filter((l) => l.path.endsWith('/delegations/drafts'));
+      expect(drafts).toHaveLength(2);
+      expect(JSON.parse(drafts[0].body).submission_key).toBe(JSON.parse(drafts[1].body).submission_key);
+      expect(log.filter((l) => l.path.endsWith('/decision-proofs'))).toHaveLength(1);
+      expect(log.filter((l) => l.path.endsWith('/files'))).toHaveLength(1);
+    });
+
+    test('a 422 marks the named field and keeps the entries; an unsupported or oversized file shows the file message', async ({ page, context }) => {
+      await as(context);
+      await page.goto('/setup/delegation');
+      await page.route(`**/api/v1/setup/${ALPHA}/delegations/drafts`, (route) =>
+        route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ code: 'invalid_input', message: 'Check the delegation fields.', fields: [{ name: 'delegate', message: 'Choose a different person.' }] }) }),
+      );
+      const form = await open(page);
+      await fillForm(form, 'existing');
+      await form.getByRole('button', { name: 'Save as draft' }).click();
+      await expect(form.getByText('Check this field: To.')).toBeVisible();
+      await expect(form.getByText('Choose a different person.')).toBeVisible();
+      await expect(form.getByLabel('Reason')).toHaveValue('Training');
+      await expect(form.getByRole('combobox', { name: 'From' })).toContainText('Ada Okafor');
+      await page.unroute(`**/api/v1/setup/${ALPHA}/delegations/drafts`);
+      // a file the server refuses
+      await as(context, { psl_mock_scenario: '413' });
+      await choose(form, 'Proof', 'Upload a new signed decision');
+      await form.locator('input[type=file]').setInputFiles(PDF);
+      await form.getByLabel('Decision reference').fill('MD-2026-11');
+      await form.getByLabel('I checked this is the signed decision.').check();
+      await form.getByRole('button', { name: 'Save as draft' }).click();
+      await expect(form.getByText('That file can’t be used. Choose a PDF within the size limit.')).toBeVisible();
+    });
+  });
+}
+
+test.describe('no permission', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('Add delegation is disabled with its reason and sends nothing', async ({ page, context }) => {
+    await as(context, { psl_mock_setup: 'readonly' });
+    await page.goto('/setup/delegation');
+    const log = track(page);
+    const add = main(page).getByRole('button', { name: 'Add delegation' }).first();
+    await expect(add).toBeDisabled();
+    await expect(main(page).getByText('You don’t have permission to change this setting.').first()).toBeVisible();
+    await add.click({ force: true });
+    await expect(page.getByRole('combobox', { name: 'Role' })).toHaveCount(0);
+    expect(log).toEqual([]);
   });
 });

@@ -45,14 +45,13 @@ for (const [label, viewport, phone] of [
   test.describe(label, () => {
     test.use({ viewport });
 
-    test('the chooser offers the five engine lines and marks the leadership report as not available here', async ({ page, context }) => {
+    test('the chooser offers the five engine lines and the leadership report (F-122)', async ({ page, context }) => {
       await openMyWork(page, context);
       await chooserButton(page, phone).click();
       for (const title of ['Chase an open issue', 'Escalate an issue', 'Record an emergency', 'Start a change', 'Minutes after a meeting']) {
         await expect(dialog(page).getByRole('radio', { name: new RegExp(title) })).toBeVisible();
       }
-      await expect(dialog(page).getByText('Leadership report')).toBeVisible();
-      await expect(dialog(page).getByRole('link', { name: 'Open in the full form' }).last()).toHaveAttribute('href', '/lines/pmo-leadership-report/');
+      await expect(dialog(page).getByRole('radio', { name: /Leadership report/ })).toBeVisible();
     });
 
     test('Start with nothing chosen makes no request and names each missing control', async ({ page, context }) => {
