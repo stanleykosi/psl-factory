@@ -64,3 +64,19 @@ type EvidenceBody = livePaths['/api/v1/projects/{case_id}/incumbent-evidence']['
 export type LedgerVerificationBody = Extract<EvidenceBody, { kind: 'quickbooks_verification' }>;
 export type LedgerSourceBody = Extract<EvidenceBody, { kind: 'ledger_source' }>;
 export type LedgerStartBody = Extract<livePaths['/api/v1/work']['post']['requestBody']['content']['application/json'], { line: 'finance-ledger/v1' }>;
+
+// F-108: restricted payroll inputs, matching, reports and questions (contract 1.24+). Shapes come from the live schema only.
+export type PayrollRequests = LiveGet<'/api/v1/projects/{case_id}/payroll/requests'>;
+export type PayrollRequest = PayrollRequests['items'][number];
+export type PayrollInputs = LiveGet<'/api/v1/projects/{case_id}/payroll/requests/{request_id}/inputs'>;
+export type PayrollInput = PayrollInputs['inputs'][number];
+export type PayrollProviderOption = PayrollInputs['provider_options'][number];
+export type PayrollStartChoices = LiveGet<'/api/v1/projects/{case_id}/payroll/requests/{request_id}/start-choices'>;
+export type PayrollWorkingRows = LiveGet<'/api/v1/projects/{case_id}/payroll/{kind}/{record_id}/working-rows'>;
+export type PayrollRow = PayrollWorkingRows['rows'][number];
+export type PayrollOperations = LiveGet<'/api/v1/work/{work_id}/payroll-operations'>;
+export type PayrollReport = LiveGet<'/api/v1/projects/{case_id}/payroll/reports/{publication_id}'>;
+export type PayrollQuestions = LiveGet<'/api/v1/projects/{case_id}/payroll/questions'>;
+export type PayrollQuestion = PayrollQuestions['items'][number];
+export type PayrollNameChecks = LiveGet<'/api/v1/projects/{case_id}/payroll/name-checks'>;
+export type PayrollCreateBody = livePaths['/api/v1/projects/{case_id}/payroll/requests']['post']['requestBody']['content']['application/json'];

@@ -1,0 +1,29 @@
+/* Restricted payroll (SCR-09 inputs, SCR-18 matching). Token variables only; one column below 720px. */
+
+.pr-page { display: flex; flex-direction: column; gap: var(--space-20px); min-width: 0; }
+.pr-crumb .psl-crumb a { text-decoration: underline; text-underline-offset: 2px; }
+.pr-sub { margin: 0; color: var(--ink-muted); }
+.pr-body { display: flex; flex-wrap: wrap; gap: var(--space-22px); align-items: flex-start; }
+.pr-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-14px); }
+.pr-aside { flex: 1 1 340px; max-width: 460px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-14px); }
+@media (max-width: 719.98px) { .pr-aside { max-width: none; flex-basis: 100%; } }
+
+.pr-stack { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.pr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.pr-card { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: var(--rule-thin) solid var(--ink-subtle); min-width: 0; }
+.pr-cardhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.pr-title { margin: 0; font-size: var(--text-body-size); font-weight: 600; overflow-wrap: anywhere; }
+.pr-line { margin: 0; overflow-wrap: anywhere; }
+.pr-note { margin: 0; color: var(--ink-muted); font-size: var(--text-small-size); overflow-wrap: anywhere; }
+.pr-code { font-family: var(--font-mono); font-size: var(--text-hint-size); color: var(--ink-muted); }
+.pr-form { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.pr-buttons { display: flex; flex-wrap: wrap; gap: var(--space-10px); align-items: center; }
+.pr-buttons .psl-btn { min-height: 44px; }
+.pr-card .psl-link, .pr-stack .psl-link { display: inline-flex; align-items: center; min-height: 44px; }
+.pr-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-2) var(--space-4); margin: 0; }
+.pr-facts dt { color: var(--ink-muted); font-size: var(--text-small-size); }
+.pr-facts dd { margin: 0; overflow-wrap: anywhere; }
+.pr-table-wrap { overflow-x: auto; }
+.pr-num { font-family: var(--font-mono); text-align: right; }
+.pr-what { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+@media (max-width: 719.98px) { .pr-buttons .psl-btn { width: 100%; } }
