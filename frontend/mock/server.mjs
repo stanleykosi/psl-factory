@@ -59,10 +59,16 @@ import { GO_LIVE_PATH, goLiveLive, resetGoLiveLive } from './go-live.mjs';
 import { CHANGE_PATH, changeLive, resetChangeLive } from './change-live.mjs';
 import { ESCALATION_PATH, escalationLive, resetEscalationLive } from './escalation-live.mjs';
 import { EMERGENCY_PATH, emergencyLive, resetEmergencyLive } from './emergency-live.mjs';
+import { PAYROLL_PATH, PAYROLL_PROJECT_PATH, payrollRunLive, resetPayrollRun } from './payroll-run.mjs';
 import { HYPERCARE_PATH, hypercareLive, resetHypercareLive } from './hypercare-live.mjs';
 import { HANDOVER_PATH, handoverLive, resetHandoverLive } from './handover-live.mjs';
 import { ARCHIVE_PATH, archiveLive, resetArchiveLive } from './archive-live.mjs';
 import { CLOSURE_PATH, closureLive, resetClosureLive } from './closure-live.mjs';
+import { ISSUE_UPDATES_PATH, issueUpdatesLive, resetIssueUpdates } from './issue-updates-live.mjs';
+import { REMINDER_PATH, reminderLive, resetReminderLive } from './reminders-live.mjs';
+import { BU_PATH, buLive, resetBuLive } from './work-bu.mjs';
+import { ACCOUNTS_PATH, accountsLive, accountsLog, accountsStart, isAccountsStart, resetAccountsLive } from './accounts.mjs';
+import { parseMultipart as parseAccountsMultipart } from './received-bids.mjs';
 import { SETUP_LIVE_PATH, resetSetupLive, setupLive, setupLiveReplacements } from './setup-live.mjs';
 import { LEADERSHIP_PATH, leadershipLive, resetLeadershipLive } from './leadership-live.mjs';
 import { COSTING_PATH, costingLive, resetCostingLive } from './costing-live.mjs';
@@ -328,10 +334,15 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         resetChangeLive();
         resetEscalationLive();
         resetEmergencyLive();
+        resetPayrollRun();
         resetHypercareLive();
         resetHandoverLive();
         resetArchiveLive();
         resetClosureLive();
+        resetIssueUpdates();
+        resetReminderLive();
+        resetBuLive();
+        resetAccountsLive();
         resetSetupLive();
         resetLeadershipLive();
         resetCommercialLive();
@@ -379,7 +390,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
       }
-      // F-112: the change request page and the project's change list (work ids 4901 to 4912 and 4999, change-live.mjs); every other id falls through.
+      // F-112: the change request page and the project's change list (work ids 4901 to 4912, 4999 and 7701 to 7711, change-live.mjs); every other id falls through.
       if (CHANGE_PATH.test(url.pathname)) {
         const cookies = parseCookies(req.headers.cookie);
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
@@ -405,6 +416,16 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
         const reply = handoverLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
+      // F-107: the BU totals page (work ids 7601 to 7610, work-bu.mjs); every other id falls through.
+      if (BU_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = buLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
         // a dropped connection: the answer never arrives
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
@@ -450,12 +471,54 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
       }
+      // F-110: the payroll run (work ids 7801 to 7816, payroll-run.mjs) and the project reads behind it; every other id falls through.
+      if (PAYROLL_PATH.test(url.pathname) || PAYROLL_PROJECT_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = payrollRunLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
       // F-118: the closure page (work ids 6201 to 6209, closure-live.mjs); every other id falls through.
       if (CLOSURE_PATH.test(url.pathname)) {
         const cookies = parseCookies(req.headers.cookie);
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
         const reply = closureLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
+      // F-111B: the issue page's reads and writes (work ids 7901 to 7910, issue-updates-live.mjs); every other id falls through.
+      if (ISSUE_UPDATES_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = issueUpdatesLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
+      // F-100: the payment reminder page (invoices 7501 to 7510, reminders-live.mjs); every other invoice answers 404 there.
+      if (REMINDER_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = reminderLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
+      // F-105: management accounts (work ids 7401 to 7410 and 7499, cases 7450 to 7453, accounts.mjs); every other id falls through.
+      if (method === 'get' && url.pathname === '/__mock/accounts-log') return send(res, 200, accountsLog());
+      if (ACCOUNTS_PATH.test(url.pathname) || (method === 'post' && url.pathname === '/api/v1/work' && isAccountsStart(raw))) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const csrfOk = req.headers['x-csrftoken'] === me[persona].csrf_token;
+        const reply = ACCOUNTS_PATH.test(url.pathname) ? accountsLive({ method, url, scenario, csrfOk, persona, rawBytes, contentType: req.headers['content-type'], parseMultipart: parseAccountsMultipart }) : accountsStart({ raw, scenario, csrfOk, persona });
         // a dropped connection: the answer never arrives
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);

@@ -113,6 +113,12 @@ export const STATUS_TONE: Record<InvoiceRow['status'], string> = {
 /** A returned link when it is a path on this site; otherwise the action is not offered. */
 export const linkOf = (url: string | null | undefined): string | undefined => (typeof url === 'string' && /^\/(?![/\\])/.test(url) ? url : undefined);
 
+/** The reminder page for a row (F-100). Built from the row's ids, never by parsing `reminder_url`; a row the API gives no reminder for has none. */
+export function reminderLink(row: Pick<InvoiceRow, 'reminder_url' | 'case_id' | 'issue_id'>): string | undefined {
+  if (row.reminder_url === null || row.reminder_url === undefined || typeof row.case_id !== 'string' || row.case_id === '' || !Number.isInteger(row.issue_id)) return undefined;
+  return `${PAYMENTS_PATH}/${row.case_id}/invoices/${row.issue_id}/reminder`;
+}
+
 export const NOT_AVAILABLE = 'Not available to you for this invoice';
 
 /** q and status from the address; a blank or repeated value is not a filter, and a status outside the five is dropped. */

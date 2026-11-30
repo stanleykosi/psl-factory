@@ -150,11 +150,16 @@ describe('the Django embed is gone', () => {
       'handover-live.mjs',
       'archive-live.mjs',
       'closure-live.mjs',
+      'work-bu.mjs',
       'change-live.mjs',
+      'reminders-live.mjs',
+      'accounts.mjs',
       'setup-live.mjs',
       'leadership-live.mjs',
       'escalation-live.mjs',
       'emergency-live.mjs',
+      'issue-updates-live.mjs',
+      'payroll-run.mjs',
     ];
     expect(hits.filter((file) => !allowed.some((name) => file.endsWith(name)) && !/mock\/fixtures\/me\.[a-z_]+\.json$/.test(file) && !/mock\/fixtures\/(projects\/(money\/|tabs\/)?[^/]+|E-PROJECT)\.json$/.test(file))).toEqual([]);
   });
