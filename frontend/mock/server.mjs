@@ -62,6 +62,7 @@ import { HYPERCARE_PATH, hypercareLive, resetHypercareLive } from './hypercare-l
 import { HANDOVER_PATH, handoverLive, resetHandoverLive } from './handover-live.mjs';
 import { ARCHIVE_PATH, archiveLive, resetArchiveLive } from './archive-live.mjs';
 import { CLOSURE_PATH, closureLive, resetClosureLive } from './closure-live.mjs';
+import { LEDGER_PATH, ledgerLive, ledgerLog, resetLedgerLive } from './ledger-source-live.mjs';
 import { BU_PATH, buLive, resetBuLive } from './work-bu.mjs';
 import { ACCOUNTS_PATH, accountsLive, accountsLog, accountsStart, isAccountsStart, resetAccountsLive } from './accounts.mjs';
 import { parseMultipart as parseAccountsMultipart } from './received-bids.mjs';
@@ -333,6 +334,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         resetHandoverLive();
         resetArchiveLive();
         resetClosureLive();
+        resetLedgerLive();
         resetBuLive();
         resetAccountsLive();
         resetSetupLive();
@@ -461,6 +463,22 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const reply = closureLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
         // a dropped connection: the answer never arrives
         if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
+      if (method === 'get' && url.pathname === '/__mock/ledger-log') return send(res, 200, ledgerLog());
+      // F-104: the ledger source page (work ids 8101 to 8110, ledger-source-live.mjs); every other id falls through.
+      if (LEDGER_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = ledgerLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes, contentType: req.headers['content-type'] });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        // the proof download: a small PNG
+        if (reply[0] === 'file') {
+          res.writeHead(200, { 'content-type': 'image/png', 'content-disposition': `attachment; filename="${reply[1]}"` });
+          return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
+        }
         return send(res, ...reply);
       }
       // F-105: management accounts (work ids 7401 to 7410 and 7499, cases 7450 to 7453, accounts.mjs); every other id falls through.
