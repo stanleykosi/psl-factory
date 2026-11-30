@@ -48,13 +48,13 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       expect((await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map((v) => v.id)).toEqual([]);
     });
 
-    test('4302 review: roles as words, no decide controls', async ({ page }) => {
+    test('4302 review: roles as words; the verdict is F-103B (the review form is drawn, off until evidence and a note)', async ({ page }) => {
       await page.goto('/work/4302');
       await loaded(page);
       await expect(page.getByText('Reviewed by Finance')).toBeVisible();
       await expect(page.getByText('Waiting for the finance review.')).toBeVisible();
       await expect(page.getByText(/not set/i)).toHaveCount(0);
-      await noWriteButtons(page);
+      await expect(page.getByRole('region', { name: 'Finance review' }).getByRole('button', { name: 'Approve forecast' })).toBeDisabled();
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/4302-${viewport.width}.png`, fullPage: true });
       expect((await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map((v) => v.id)).toEqual([]);
     });
@@ -78,9 +78,10 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await loaded(page);
       const main = page.locator('main#main');
       await expect(main.getByRole('heading', { name: 'Rows shared with the group' })).toBeVisible();
-      for (const t of ['Recipient 3', 'Recipient 4']) await expect(main.getByText(t)).toBeVisible();
+      for (const t of ['Recipient 3', 'Recipient 4']) await expect(main.getByText(t).first()).toBeVisible();
       await expect(main.getByRole('heading', { name: 'Available' })).toBeVisible();
-      await expect(main.locator('input, select, [role=checkbox]')).toHaveCount(0);
+      // F-103B draws the group-rows form under the sections; the sections above it stay read only
+      await expect(main.getByRole('region', { name: 'Group rows' })).toBeVisible();
       await expect(main.getByRole('heading', { name: 'Expected items' })).toHaveCount(0);
       expect(seen.urls.filter((u) => /payroll/i.test(u))).toEqual([]);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/4304-${viewport.width}.png`, fullPage: true });
@@ -101,16 +102,17 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       expect(seen.urls.filter((u) => /payroll/i.test(u))).toEqual([]);
     });
 
-    test('4305 uncertain: raw job status, outcome not known, restart rule, nothing resent, no recovery buttons', async ({ page }) => {
+    test('4305 uncertain: raw job status, outcome not known, restart rule, nothing resent, no resend or restart button', async ({ page }) => {
       await page.goto('/work/4305');
       await loaded(page);
       const main = page.locator('main#main');
       await expect(main.getByText(/Job 2 · sent/)).toBeVisible();
-      await expect(main.getByText('Outcome not known')).toBeVisible();
+      await expect(main.getByText('Outcome not known', { exact: true })).toBeVisible();
       await expect(main.getByText('Restart allowed under rule 12')).toBeVisible();
-      await expect(main.getByText(/Nothing has been resent from this page\./)).toBeVisible();
+      await expect(main.getByText(/Nothing has been resent from this page\./).first()).toBeVisible();
       await expect(main.getByText(/No receipt yet/)).toBeVisible();
-      for (const name of [/retry/i, /cancel/i, /record what happened/i, /resend/i]) await expect(main.getByRole('button', { name })).toHaveCount(0);
+      // F-103B draws Retry, Cancel delivery and Record; nothing here resends or restarts
+      for (const name of [/resend/i, /restart/i]) await expect(main.getByRole('button', { name })).toHaveCount(0);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/4305-${viewport.width}.png`, fullPage: true });
       expect((await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations.map((v) => v.id)).toEqual([]);
     });

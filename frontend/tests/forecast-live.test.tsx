@@ -134,9 +134,10 @@ describe('errors and the adapter (AC5, AC17, AC18)', () => {
     expect(forecastReadSections({ error: { words: 'This record is unavailable.', signIn: false } })).toEqual([{ key: 'error', kind: 'text', note: 'This record is unavailable.', items: [] }]);
   });
 
-  it('registers under the live panel key, sends no command, and never renders a revision', () => {
+  it('registers under the live panel key, describes its writes for the Actions slot (F-103B), and never renders a revision', () => {
     expect(adapterFor('forecast')).toBe(forecastAdapter);
-    expect(forecastAdapter.commands).toBeUndefined();
+    expect(forecastAdapter.commands).toBeDefined();
+    expect(forecastAdapter.Actions).toBeDefined();
     const { container } = draw(forecastSections({ ...forecast(4301), expected_revision: null as never, case_revision: null as never }));
     expect(container.textContent).not.toMatch(/revision/i);
   });

@@ -51,6 +51,7 @@ import { delegationsList, resetDelegations, saveDelegation } from './delegations
 import { isLiveWorkRequest, liveWorkCounts, liveWorkItem, liveWorkList, ownsLiveWorkItem } from './live-work.mjs';
 import { workList } from './work-list.mjs';
 import { FORECAST_PATH, forecastLive } from './forecast-live.mjs';
+import { FORECAST_ACTIONS_PATH, forecastActionsLive, resetForecastActionsLive } from './forecast-actions-live.mjs';
 import { ASSETS_PATH, assetsLive } from './assets-live.mjs';
 import { ASSETS_WRITE_PATH, assetsLog, assetsWritesLive, resetAssetsWrites } from './assets-reviews-live.mjs';
 import { COMMERCIAL_PATH, commercialLive, resetCommercialLive } from './commercial-live.mjs';
@@ -341,6 +342,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         resetHandoverLive();
         resetArchiveLive();
         resetClosureLive();
+        resetForecastActionsLive();
         resetLedgerLive();
         resetAssetsWrites();
         resetIssueUpdates();
@@ -609,6 +611,16 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
           return res.end(body);
         }
         return send(res, status, body);
+      }
+      // F-103B: the cash forecast's writes and the reads they change (work ids 8201 to 8212, forecast-actions-live.mjs); every other id falls through.
+      if (FORECAST_ACTIONS_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = forecastActionsLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
       }
       // F-103: the cash forecast reads (ids 4301 to 4308); every other id falls through to work-live.mjs.
       if (FORECAST_PATH.test(url.pathname)) {
