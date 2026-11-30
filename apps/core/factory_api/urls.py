@@ -110,6 +110,7 @@ ROUTES = (
     ('work/<int:work_id>/go-live-signoff', delivery.go_live, delivery.record_go_live),
     ('work/<int:work_id>/go-live-signoff/proofs', delivery.go_live_proof),
     ('work/<int:work_id>/go-live-replies', go_live_replies.detail, go_live_replies.command),
+    ('work/<int:work_id>/go-live-replies/proofs', go_live_replies.reply_proof),
     ('work/<int:work_id>/go-live-replies/successor', go_live_replies.prepare_successor),
     ('work/<int:work_id>/go-live-replies/decline', go_live_replies.decline_options, go_live_replies.draft_rules),
     ('work/<int:work_id>/go-live-milestone', go_live_replies.milestone),
@@ -125,6 +126,7 @@ ROUTES = (
     ('work/<int:work_id>/assets/opening-proof', assets.opening_file, assets.attach_opening),
     ('work/<int:work_id>/assets/date-proofs/<int:fact_id>', assets.date_file),
     ('projects/<uuid:case_id>/accounting-intake', accounting.intake_options, accounting.submit),
+    ('projects/<uuid:case_id>/accounting-intake/files', accounting.extract_file),
     ('projects/<uuid:case_id>/accounting-intake/<int:receipt_id>', accounting.resume),
     ('projects/<uuid:case_id>/accounting-adjustments/<int:adjustment_id>', accounting.adjustment, accounting.review_adjustment),
     ('projects/<uuid:case_id>/accounting-sources/<int:source_id>/mappings', accounting.map_source),
@@ -228,6 +230,7 @@ ROUTES = (
     ('projects/<uuid:case_id>/invoices/<int:issue_id>/payments/<int:receipt_id>/allocations', bank_payments.allocate),
     ('projects/<uuid:case_id>/hr', workspaces.hr),
     ('projects/<uuid:case_id>/payroll/requests', payroll_sources.requests, payroll_sources.create_request),
+    ('projects/<uuid:case_id>/payroll/requests/needs', payroll_sources.need_file),
     ('projects/<uuid:case_id>/payroll/requests/<int:request_id>/inputs', payroll_sources.imports, payroll_sources.upload),
     ('projects/<uuid:case_id>/payroll/requests/<int:request_id>/template', payroll_sources.template),
     ('projects/<uuid:case_id>/payroll/requests/<int:request_id>/start-choices', payroll_sources.start_choices),
@@ -397,7 +400,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.26.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.27.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

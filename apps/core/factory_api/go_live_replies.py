@@ -1,10 +1,16 @@
 """Evidence and decisions following a delivered Go-live report."""
+import json
 from time import monotonic
 
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+
 from apps.core.evidence_access import public_evidence
+from apps.core.services import add_evidence, lock_case
 from apps.core.read_budget import limit_queries
 from apps.core.read_observation import read_observation
 from apps.pmo.go_live_reply_forms import panels
+from apps.pmo.go_live_replies import PROOF_KINDS
 from apps.pmo.issue_access import public_current_issues
 from apps.policy.go_live_reply_validators import CHANNELS, VALUE as RULE_VALUE
 from apps.workflows import factory_go_live as domain, factory_go_live_milestone as milestones
@@ -14,6 +20,7 @@ from .delivery import NOTE, PROOF, RESPONSE, proof_rows, recorded
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, array, choice, endpoint, nullable, obj
 from .reviews import VERSIONS
 from .work import WORK_RESULT, result
+from .work_proofs import owned_pdf
 
 
 OUTCOME = choice('changes_requested', 'declined', 'withdrawn')
@@ -23,6 +30,8 @@ REPLY = obj({'id': ID, 'receipt_id': ID, 'version_id': ID, 'number': REVISION, '
     'note': nullable(TEXT), 'evidence_id': nullable(ID)})
 CHOICE = obj({'receipt_id': ID, 'previous_id': nullable(ID), 'roles': array(ROLE)})
 DECLINE_OPTION = obj({'id': ID, 'label': TEXT})
+REPLY_PROOF_KINDS = {'response': 'go_live_response', 'correction': 'go_live_response_correction'}
+REPLY_PROOF_SOURCE = 'go-live-reply-copy/v1:'
 RULE_INPUT = obj({key: value for key, value in RULE_VALUE['properties'].items() if key not in {'kind', 'key'}})
 
 
@@ -88,11 +97,12 @@ def draft_rules(request, work_id, *, body):
     'capture': array(CHOICE), 'corrections': array(CHOICE), 'replies': array(REPLY),
     'linked_issues': array(obj({'reply_id': ID, 'issue_id': ID})),
     'reviewed_handoffs': array(obj({'reply_id': ID, 'review_id': ID, 'dossier_id': ID})),
+    'proofs': array(PROOF, limit=50),
     'milestone': obj({'recorded_id': nullable(ID), 'configuration_id': nullable(ID), 'name': nullable(TEXT),
         'acceptance_id': nullable(ID), 'proof_ids': array(ID, limit=100), 'owner_decision_ids': array(ID, limit=100),
         'can_confirm': BOOLEAN, 'confirmation': nullable(obj({'id': ID, 'actor_id': ID, 'at': DATETIME,
             'role': choice('PMO Lead'), 'name': TEXT, 'note': nullable(NOTE)}))}),
-}), summary='Read exact Go-live replies, current role controls and the evidenced milestone handoff')
+}, optional=('proofs',)), summary='Read exact Go-live replies, current role controls and the evidenced milestone handoff')
 @read_observation
 def detail(request, work_id):
     actor = request.user
@@ -112,13 +122,17 @@ def detail(request, work_id):
                               'previous_id': row['form'].initial['previous_id'],
                               'roles': [key for key, _ in row['form'].fields['role'].choices if key]}
                              for row in available[kind]]
+        proofs = []
+        if opening['capture'] or opening['corrections']:
+            proofs = public_evidence(work.case.evidence.filter(kind__in=PROOF_KINDS)
+                                     ).only('kind', 'version').order_by('-pk')[:50]
         activity = milestones.panel(actor, work, state)
         completion = activity.get('completion', {})
         direct = activity.get('direct_confirmation', {})
         confirmation = activity.get('confirmation')
     return {'expected_revision': work.revision, 'case_revision': work.case.revision,
             'channels': response['rules']['channels'] if response['rules'] else CHANNELS, 'finding': response['finding'],
-            **opening, 'replies': replies, 'linked_issues': [{'reply_id': row.reply_id, 'issue_id': row.issue_id}
+            **opening, 'proofs': proof_rows(proofs), 'replies': replies, 'linked_issues': [{'reply_id': row.reply_id, 'issue_id': row.issue_id}
                                                             for row in response['issues']],
             'reviewed_handoffs': response['destinations'],
             'milestone': {'recorded_id': activity['recorded'].pk if 'recorded' in activity else None,
@@ -183,3 +197,25 @@ def milestone(request, work_id, *, body):
     else:
         row = milestones.record(*args, body['configuration_id'], body['acceptance_id'], body['evidence_id'])
     return recorded(work, row)
+
+
+@endpoint(method='POST', request=obj({'case_revision': REVISION, 'upload_id': ID, 'checked': {'const': True},
+    'purpose': choice(*REPLY_PROOF_KINDS)}), response=obj({'evidence_id': ID, 'case_revision': REVISION}), status=201,
+    summary='Retain a checked PDF copy of the client response, or of its correction, to cite when recording it')
+@transaction.atomic
+def reply_proof(request, work_id, *, body):
+    actor = request.user
+    work = require_line(actor, work_id, domain.DEFINITION)
+    state = domain.reply_state(actor, work)
+    available = panels(actor, work, state)
+    if not available['capture' if body['purpose'] == 'response' else 'corrections']:
+        raise PermissionDenied('This response action requires current project authority and its configured role.')
+    case = lock_case(actor, work.case_id, 'evidence.add')
+    proof = owned_pdf(actor, case, body['upload_id'])
+    source = f"{REPLY_PROOF_SOURCE}{work.request['dossier']}:{body['purpose']}:{proof['upload_id']}"
+    text = json.dumps(proof, sort_keys=True)
+    row = case.evidence.filter(kind=REPLY_PROOF_KINDS[body['purpose']], source=source, created_by=actor, body=text).first()
+    if not row:
+        row = add_evidence(actor, case.pk, REPLY_PROOF_KINDS[body['purpose']], text, source, body['case_revision'])
+        case.refresh_from_db(fields=['revision'])
+    return {'evidence_id': row.pk, 'case_revision': case.revision}
