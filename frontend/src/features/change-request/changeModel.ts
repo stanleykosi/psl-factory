@@ -2,8 +2,7 @@
 // project's ordinary-changes read) into the Section objects the workspace renderer draws, and describes the writes (assess, decide,
 // authorize). Presentation only: which controls exist comes from the read (`assessors`, each decider's `verdicts`, `can_authorize`),
 // what may be chosen comes from the served lists, and nothing here decides who may act. A value the read does not give reads
-// "Not recorded" or "Not given yet", never 0. Notice, execution, go-live note, closure, retry and restart are F-112B: no command for
-// them is described here.
+// "Not recorded" or "Not given yet", never 0. Notice, execution, go-live note, closure, retry and restart are F-112B (followSections.ts).
 import type { operations } from '@/api/live-schema';
 import { makeCommand, type CommandDescriptor, type LineContext } from '@/features/workspace/adapter';
 import type { Item, Section } from '@/features/workspace/labels';
@@ -253,7 +252,7 @@ export const authorizeInputs = (c: Change, commercial: string | undefined): Reco
 export const IDS = ['change.assess', 'change.decide', 'change.authorize'];
 
 /** The three descriptors, from the read. The body carries `action`, both revisions from the read and `change_version_id` whatever the
- *  inputs say. A null revision is unknown: the write is disabled. No command for notice, execution, closure, retry or restart exists. */
+ *  inputs say. A null revision is unknown: the write is disabled. */
 export function changeCommands(rb: Readback, ctx: Pick<LineContext, 'workId' | 'revision'>): CommandDescriptor[] {
   const c = rb.change;
   const url = `/api/v1/work/${ctx.workId}/change`;
