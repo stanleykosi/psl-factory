@@ -24,6 +24,7 @@ import '@/features/finance/business-units/businessUnitsAdapter'; // F-107: self-
 import '@/features/accounts-intake/accountingAdapter'; // F-105: self-registers on import
 import '@/features/leadership-report/leadershipAdapter'; // F-122: self-registers on import
 import '@/features/escalation/escalationAdapter'; // F-121: self-registers on import
+import '@/features/emergency/emergencyAdapter'; // F-69: self-registers on import
 import '@/features/payroll-run/payrollRunAdapter'; // F-110: self-registers on import
 
 registerLineAdapter(weeklyReportAdapter as LineAdapter);
