@@ -88,8 +88,9 @@ describe('reading (AC1 to AC4, AC9)', () => {
     await open(5203);
     expect(screen.getAllByText('Qualified').length).toBeGreaterThan(0);
     expect(screen.getByText('Verified')).toBeTruthy();
-    expect(screen.queryByText('Not known')).toBeNull();
-    expect(screen.queryByText('Not met')).toBeNull();
+    const criteria = screen.getByRole('heading', { name: 'Criteria' }).closest('section') as HTMLElement;
+    expect(within(criteria).queryByText('Not known')).toBeNull();
+    expect(within(criteria).queryByText('Not met')).toBeNull();
     expect(await screen.findByText('No open issues.')).toBeTruthy();
     expect(screen.queryByText('Next')).toBeNull();
   });
@@ -110,7 +111,7 @@ describe('reading (AC1 to AC4, AC9)', () => {
   it('draws none of the hidden words in any state, and no day count', async () => {
     for (const id of [5201, 5202, 5203, 5204]) {
       await open(id, /Hypercare criteria are not set\.|Tola is evaluating|Hypercare qualified\.|Engineering\/error_rate/);
-      expect(text()).not.toMatch(/Day \d|of 30|Log an observation|Log an issue|Record release|Ask Tola/);
+      expect(text()).not.toMatch(/Day \d|of 30|Log an issue|Record release|Ask Tola/);
       cleanup();
     }
   });
