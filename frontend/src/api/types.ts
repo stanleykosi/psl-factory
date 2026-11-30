@@ -47,6 +47,8 @@ export type LiveBidAnswerRow = LiveBidAnswers['rows'][number];
 export type LiveBidPack = LiveGet<'/api/v1/work/{work_id}/bid-pack'>;
 export type LiveBidSubmission = LiveGet<'/api/v1/work/{work_id}/bid-submission'>;
 export type LiveSchedule = LiveGet<'/api/v1/work/{work_id}/finance-schedule'>; // F-101
+export type LiveAdjustment = LiveGet<'/api/v1/projects/{case_id}/accounting-adjustments/{adjustment_id}'>; // F-101B
+export type ScheduleWriteBody = livePaths['/api/v1/work/{work_id}/finance-schedule']['post']['requestBody']['content']['application/json']; // F-101B
 
 // F-103: the cash forecast reads (contract 1.25.0). The four result arrays and the disclosure arrays are untyped in the contract.
 export type LiveInvoice = LiveGet<'/api/v1/projects/{case_id}/billing-invoices/{invoice_id}'>; // F-90
