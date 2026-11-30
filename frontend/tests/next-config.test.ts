@@ -148,6 +148,7 @@ describe('the Django embed is gone', () => {
       'delivery-release.mjs',
       'go-live.mjs',
       'hypercare-live.mjs',
+      'hypercare-record-live.mjs',
       'handover-live.mjs',
       'archive-live.mjs',
       'closure-live.mjs',

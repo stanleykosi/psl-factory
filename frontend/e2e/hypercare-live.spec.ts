@@ -22,7 +22,7 @@ const clean = async (page: Page) => {
   const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
 };
-const HIDDEN = /Day \d|of 30|Log an observation|Log an issue|Record release|Ask Tola/;
+const HIDDEN = /Day \d|of 30|Log an issue|Record release|Ask Tola/;
 
 for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }], ['phone 390', { width: 390, height: 844 }]] as const) {
   test.describe(label, () => {
@@ -71,7 +71,7 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await expect(main.getByText('Hypercare qualified.')).toBeVisible();
       await expect(main.getByText('Verified', { exact: true })).toBeVisible();
       await expect(main.getByText('No open issues.')).toBeVisible();
-      await expect(main.getByText('Not known')).toHaveCount(0);
+      await expect(main.locator('section', { has: page.getByRole('heading', { name: 'Criteria' }) }).getByText('Not known')).toHaveCount(0);
       await expect(main.getByText('Next', { exact: true })).toHaveCount(0);
       expect(await noSideScroll(page)).toBe(true);
       await clean(page);
