@@ -88,7 +88,7 @@ describe('reading', () => {
     expect(screen.getByText('Passed')).toBeTruthy();
     expect(screen.getByText(/Both provider files are in/)).toBeTruthy();
     expect(button('Run combine').disabled).toBe(false);
-    expect(document.body.textContent).not.toMatch(/Approve|Publish|Withdraw|Ask HR|corrected run|Needs you|Receipts 2 of 2|Written to HR records|Posted to the ledger/);
+    expect(document.body.textContent).not.toMatch(/Publish|Withdraw|Ask HR|corrected run|Needs you|Receipts 2 of 2|Written to HR records|Posted to the ledger/);
   });
   it('7802 combined: Complete, 140 and 2, Not recorded for matched and unmatched', async () => {
     await open(7802, 'Combined');
@@ -117,10 +117,10 @@ describe('reading', () => {
     expect(screen.getByText('Recorded')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/Receipts 2 of 2|Written to HR records|Posted to the ledger/);
   });
-  it('7807 cancelled: the earlier receipt, no corrected-run button', async () => {
+  it('7807 cancelled: the earlier receipt, no station button (the corrected run is F-110B)', async () => {
     await open(7807, /Totals version 1 were withdrawn/);
     expect(screen.getByText(/Receipt recorded/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /corrected run|Run /i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Run /i })).toBeNull();
   });
   it('7814 report refused: only the totals are hidden', async () => {
     await open(7814, 'The totals aren’t available to you.');

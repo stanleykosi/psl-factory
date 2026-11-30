@@ -10,7 +10,7 @@ export const payrollRunAdapter: LineAdapter<Readback> = {
   key: 'payroll-operations',
   read: async (_ref, ctx) => {
     if (!ctx) throw new Error('The payroll page needs its work item.');
-    return readPayrollRun(ctx.workId, ctx.caseId);
+    return readPayrollRun(ctx.workId, ctx.caseId, ctx.state);
   },
   sections: payrollSections,
   commands: payrollCommands,

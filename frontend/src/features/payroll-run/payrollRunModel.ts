@@ -8,6 +8,8 @@ import { formatAmount, formatDate, formatDayTime, UNKNOWN } from '@/components';
 import { makeCommand, type CommandDescriptor, type LineContext } from '@/features/workspace/adapter';
 import type { Item, Section } from '@/features/workspace/labels';
 
+import { restartKey, reviewKey } from './payrollRunWrites';
+
 export type Ops = paths['/api/v1/work/{work_id}/payroll-operations']['get']['responses'][200]['content']['application/json'];
 export type Report = paths['/api/v1/projects/{case_id}/payroll/reports/{publication_id}']['get']['responses'][200]['content']['application/json'];
 export type Recovery = paths['/api/v1/work/{work_id}/payroll-recovery']['get']['responses'][200]['content']['application/json'];
@@ -19,7 +21,7 @@ export type InputRow = { id: number; provider: string | null; version: number | 
 export type ReportRead = Report | 'unavailable' | 'failed';
 export type Readback =
   | { kind: 'unavailable' }
-  | { kind: 'run'; ops: Ops; request: { period: string; reference: string } | null; inputs: InputRow[]; inputsFailed: boolean; report: ReportRead | null }
+  | { kind: 'run'; ops: Ops; request: { period: string; reference: string } | null; inputs: InputRow[]; inputsFailed: boolean; report: ReportRead | null; restart?: Recovery['restart'] }
   | { kind: 'recovery'; previous: Recovery['previous_receipt']; failed: boolean };
 
 export const UNAVAILABLE = 'This record is unavailable.';
@@ -28,6 +30,8 @@ export const NOT_YOURS = 'Not available to you.';
 export const HELD_NOTICE = 'Matching can’t start.';
 export const NO_SNAPSHOT = 'No HR staff snapshot is assigned to you.';
 export const NO_PROOF = 'No receipt proof is available yet.';
+export const NO_REVIEW_EVIDENCE = 'No review evidence is available yet.';
+export const NO_WITHDRAW_EVIDENCE = 'No evidence is available yet to withdraw these totals.';
 export const TOTALS_HIDDEN = 'The totals aren’t available to you.';
 const NO_TOKEN = 'This can’t be changed right now.';
 const UNSETTLED = 'We couldn’t confirm that this ran. Check the page before trying again.';
@@ -39,7 +43,19 @@ const RUN_WORDS: Record<Kind, string> = { combine: 'Run combine', match: 'Run ma
 export const CODE_WORDS: Record<string, string> = { hr_receipt_missing: 'The HR staff snapshot has not been confirmed.' };
 export const codeText = (code: string) => (Object.hasOwn(CODE_WORDS, code) ? CODE_WORDS[code] : code);
 
-export const IDS = { combine: 'payroll.run_combine', match: 'payroll.run_match', aggregate: 'payroll.run_aggregate', receive: 'payroll.receive_hr' } as const;
+export const IDS = {
+  combine: 'payroll.run_combine',
+  match: 'payroll.run_match',
+  aggregate: 'payroll.run_aggregate',
+  receive: 'payroll.receive_hr',
+  publish: 'payroll.publish',
+  withdraw: 'payroll.withdraw',
+  successor: 'payroll.successor',
+  restart: 'payroll.restart',
+  correct: 'payroll.correct',
+  review: 'payroll.review',
+  acknowledge: 'payroll.acknowledge',
+} as const;
 export const ALL_IDS: string[] = Object.values(IDS);
 
 const text = (id: string, value: string, extra: Partial<Item> = {}): Item => ({ id, text: value, ...extra });
@@ -177,7 +193,7 @@ export function payrollSections(r: Readback): Section[] {
 const tokenOk = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0;
 
 /** The writes from the read, each carrying the read's own two revisions. A missing token disables the write; it is never sent as 0 or null. */
-export function payrollCommands(r: Readback, ctx: Pick<LineContext, 'workId' | 'revision'>): CommandDescriptor[] {
+export function payrollCommands(r: Readback, ctx: Pick<LineContext, 'workId' | 'revision'> & { state?: string }): CommandDescriptor[] {
   if (r.kind !== 'run') return [];
   const { ops } = r;
   const url = `/api/v1/work/${ctx.workId}/payroll-operations`;
@@ -186,5 +202,27 @@ export function payrollCommands(r: Readback, ctx: Pick<LineContext, 'workId' | '
   const hr = ops.hr_receipt;
   const hold = hr === null ? { disabledReason: NO_SNAPSHOT } : {};
   const runs = STATIONS.map((kind) => makeCommand({ id: IDS[kind], label: RUN_WORDS[kind], url, tokens, action: 'working', fixed: { stage: kind }, successStatuses: [200], ...noToken }));
-  return [...runs, makeCommand({ id: IDS.receive, label: 'Confirm I received it', url, tokens, action: 'receive_hr', fixed: { snapshot_id: hr?.snapshot_id ?? null }, successStatuses: [200], ...hold, ...noToken })];
+  const out = [...runs, makeCommand({ id: IDS.receive, label: 'Confirm I received it', url, tokens, action: 'receive_hr', fixed: { snapshot_id: hr?.snapshot_id ?? null }, successStatuses: [200], ...hold, ...noToken })];
+  const work = `/api/v1/work/${ctx.workId}`;
+  // review decisions: every approve or return needs an evidence id and no payroll read supplies one, so they are drawn off
+  out.push(makeCommand({ id: IDS.review, label: 'Review', url: `${work}/reviews`, tokens, action: null, fixed: { kind: 'payroll', operation_key: reviewKey() }, successStatuses: [200], ...noToken, disabledReason: NO_REVIEW_EVIDENCE }));
+  const published = ops.publication_id;
+  if (published === null && ops.working.some((w) => w.kind === 'aggregate' && w.status === 'complete')) out.push(makeCommand({ id: IDS.publish, label: 'Publish totals', url, tokens, action: 'publish', successStatuses: [200], ...noToken }));
+  if (published !== null) {
+    out.push(makeCommand({ id: IDS.withdraw, label: 'Withdraw totals', url, tokens, action: 'withdraw', fixed: { publication_id: published }, successStatuses: [200], ...noToken, disabledReason: NO_WITHDRAW_EVIDENCE }));
+    out.push(makeCommand({ id: IDS.successor, label: 'Replace these totals', url, tokens, action: 'successor', fixed: { publication_id: published }, successStatuses: [200], ...noToken }));
+  }
+  const match = ops.working.find((w) => w.kind === 'match' && w.status === 'complete');
+  if (match?.counts && ((match.counts.unmatched ?? 0) > 0 || match.counts.conflict > 0)) out.push(makeCommand({ id: IDS.correct, label: 'Ask HR to correct', url: `${work}/corrections`, tokens, action: null, fixed: { line: 'finance-payroll/v1' }, successStatuses: [200], ...noToken }));
+  const restart = r.restart;
+  if (restart && (ctx.state === 'cancelled' || ctx.state === 'followup_needed')) {
+    const own = { expected_revision: restart.expected_revision, case_revision: restart.case_revision };
+    const held = !tokenOk(own.expected_revision) || !tokenOk(own.case_revision) || ctx.revision === null ? { disabledReason: NO_TOKEN } : {};
+    out.push(makeCommand({ id: IDS.restart, label: 'Start a corrected run', url, tokens: own, action: 'restart', fixed: { request_id: restart.request_id, inputs: { input_ids: restart.selected.input_ids, hr_snapshot_id: restart.selected.hr_snapshot_id }, configuration_id: restart.configuration_id, instruction_key: restartKey() }, successStatuses: [200], ...held }));
+  }
+  const report = r.report;
+  if (published !== null && report !== null && typeof report === 'object' && report.can_acknowledge && report.receipt_id === null) {
+    out.push(makeCommand({ id: IDS.acknowledge, label: 'Confirm I received it', url: `${work}/aggregate-receipt`, tokens: {}, action: null, fixed: { publication_id: published }, successStatuses: [200] }));
+  }
+  return out;
 }
