@@ -41,7 +41,7 @@ beforeEach(async () => {
 type Reply = { status: number; body: any };
 async function call(method: string, path: string, init: { persona?: string; body?: unknown; csrf?: string | null } = {}): Promise<Reply> {
   const persona = init.persona ?? 'pm';
-  const headers: Record<string, string> = { Cookie: `psl_mock_persona=${persona}` };
+  const headers: Record<string, string> = { Cookie: `psl_mock_persona=${persona}; psl_mock_assistant=v7` };
   if (method !== 'GET' && init.csrf !== null) headers['X-CSRFToken'] = init.csrf ?? `mock-csrf-${persona}`;
   if (init.body !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(base + path, { method, headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) });
@@ -314,7 +314,7 @@ describe('images (proposal)', () => {
   const upload = async (persona: string, name: string, type: string, size = 3, csrf: string | null = `mock-csrf-${persona}`) => {
     const form = new FormData();
     form.append('file', new File([new Uint8Array(size)], name, { type }));
-    const headers: Record<string, string> = { Cookie: `psl_mock_persona=${persona}` };
+    const headers: Record<string, string> = { Cookie: `psl_mock_persona=${persona}; psl_mock_assistant=v7` };
     if (csrf) headers['X-CSRFToken'] = csrf;
     const response = await fetch(`${base}/api/v1/assistant/uploads`, { method: 'POST', headers, body: form });
     return { status: response.status, body: (await response.json()) as any };
