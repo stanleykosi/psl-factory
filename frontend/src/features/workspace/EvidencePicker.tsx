@@ -29,7 +29,7 @@ export function EvidencePicker({ caseId, value, onChange, disabledReason, accept
     setFailed(null);
     setBusy({ file });
     try {
-      onChange(await uploadCaseFile(caseId, file));
+      onChange(await uploadCaseFile(caseId, file, accept));
     } catch (error) {
       setFailed({ file, message: describeError(error) });
     } finally {

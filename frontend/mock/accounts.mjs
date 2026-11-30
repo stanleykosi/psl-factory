@@ -11,7 +11,7 @@
 // w409, w413, w422, w429, w503, w500 answer only the writes; wdrop (the write ran, the answer is lost) and wdrop0 (nothing ran).
 import { workLive } from './work-live.mjs';
 
-export const ACCOUNTS_PATH = /^\/api\/v1\/(?:work\/(74\d\d)(\/accounting|\/accounting\/corrected-extract)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(74\d\d)\/(accounting-intake|accounting-intake\/(\d+)|accounting-mappings\/(\d+)))$/;
+export const ACCOUNTS_PATH = /^\/api\/v1\/(?:work\/(74\d\d)(\/accounting|\/accounting\/corrected-extract)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(74\d\d)\/(accounting-intake|accounting-intake\/files|accounting-intake\/(\d+)|accounting-mappings\/(\d+)))$/;
 
 const NOW = '2026-11-29T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -71,7 +71,7 @@ export const resetAccountsLive = () => {
 };
 export const accountsLog = () => log;
 const nextId = (book) => Math.max(9004, ...book.submissions.map((x) => x.id)) + 1;
-const intakeOf = (no) => (intakes[no] ??= { revision: 7, submissions: no === 7450 ? SUBMISSIONS() : [] });
+const intakeOf = (no) => (intakes[no] ??= { revision: 7, submissions: no === 7450 ? SUBMISSIONS() : [], recorded: [] });
 
 const MAP_ROWS_1 = [
   { account: '4100 Service revenue', amount: '1250000.00', source_line: 12, source_evidence_id: 301, report_line: 'Revenue', origin: 'source' },
@@ -213,6 +213,28 @@ function writeScenario(scenario, csrfOk) {
   return SCENARIO[scenario] ?? null;
 }
 
+// API 1.27: POST .../accounting-intake/files turns an uploaded CSV into the evidence a submission cites (the same file gives the same evidence)
+function fileWrite(no, scenario, csrfOk, rawBytes) {
+  const early = writeScenario(scenario, csrfOk);
+  if (early) return early;
+  const body = parse(rawBytes);
+  if (body === null || typeof body !== 'object') return [400, BODIES[400]];
+  if (exact(body, ['case_revision', 'upload_id'])) return refused(exact(body, ['case_revision', 'upload_id']));
+  if (!int(body.case_revision) || !int(body.upload_id)) return refused('upload_id');
+  if (no === 7451) return [409, BODIES[409]];
+  const book = intakeOf(no);
+  log.push({ route: 'file', case: no, body });
+  if (scenario === 'wdrop0') return ['drop'];
+  const evidence = 600 + body.upload_id;
+  if (!book.recorded.some((e) => e.id === evidence)) {
+    if (body.case_revision !== book.revision) return [409, BODIES[409]];
+    book.recorded.push({ id: evidence, version: 1, kind: 'financial_input' });
+    book.revision += 1;
+  }
+  if (scenario === 'wdrop') return ['drop'];
+  return [201, { evidence_id: evidence, case_revision: book.revision }];
+}
+
 function intakeWrite(no, receipt, scenario, csrfOk, rawBytes) {
   const early = writeScenario(scenario, csrfOk);
   if (early) return early;
@@ -347,8 +369,8 @@ export function accountsLive({ method, url, scenario, csrfOk, persona, rawBytes,
     const after = url.searchParams.get('after_row');
     return [200, mapping(after === null ? null : Number(after))];
   }
-  if (method === 'post') return intakeWrite(no, found[5], scenario, csrfOk, rawBytes);
+  if (method === 'post') return found[4] === 'accounting-intake/files' ? fileWrite(no, scenario, csrfOk, rawBytes) : intakeWrite(no, found[5], scenario, csrfOk, rawBytes);
   if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
   const book = intakeOf(no);
-  return [200, { case_revision: book.revision, sources: no === 7450 ? [{ id: 501, version: 1, kind: 'trial_balance' }] : [], extracts: EXTRACTS, submissions: book.submissions }];
+  return [200, { case_revision: book.revision, sources: no === 7450 ? [{ id: 501, version: 1, kind: 'trial_balance' }] : [], extracts: [...EXTRACTS, ...book.recorded], submissions: book.submissions }];
 }

@@ -104,9 +104,10 @@ export function AccountsIntakePage({ caseId }: { caseId: string }) {
               caseId={caseId}
               intake={data}
               notice={intake.notice}
-              busy={submitScope}
-              locked={intake.locked.has('submit')}
+              busy={submitScope || intake.pending === 'file'}
+              locked={intake.locked.has('submit') || intake.locked.has('file')}
               onUploaded={() => void intake.reload()}
+              onRecord={intake.recordFile}
               onSubmit={async (form) => {
                 const outcome = await intake.submit(form);
                 if (outcome === 'sent') setCurrency(form.currency.trim());

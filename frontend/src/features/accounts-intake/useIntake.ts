@@ -131,6 +131,22 @@ export function useIntake(caseId: string) {
       (made, fresh) => (fresh.submissions.some((s) => s.id === made.id) ? 'Submitted.' : null),
     );
 
+  /** API 1.27: records the uploaded file as the evidence a submission cites. One press, one request; the id is given back only when the re-read lists it. */
+  const recordFile = async (uploadId: number): Promise<{ outcome: Outcome; evidenceId: number | null }> => {
+    let evidenceId: number | null = null;
+    const outcome = await write(
+      'file',
+      (rev) => call(liveApi.POST('/api/v1/projects/{case_id}/accounting-intake/files', { params: { path: { case_id: caseId }, ...csrfHeader }, body: { case_revision: rev, upload_id: uploadId } })),
+      (made, fresh) => {
+        const listed = fresh.extracts.some((e) => e.id === made.evidence_id);
+        evidenceId = listed ? made.evidence_id : null;
+        return listed ? 'The file is recorded as evidence.' : null;
+      },
+      { changed: TEXT.changedTry, csrf: TEXT.csrfPress },
+    );
+    return { outcome, evidenceId };
+  };
+
   const confirmUnits = (receiptId: number, form: UnitsForm) =>
     write(
       `units-${receiptId}`,
@@ -151,5 +167,5 @@ export function useIntake(caseId: string) {
       { changed: TEXT.changedTry, csrf: TEXT.csrfPress },
     );
 
-  return { read, notice, pending, locked, signedOut, started, reload, submit, confirmUnits, startLine, clearNotice: () => setNotice(null) };
+  return { read, notice, pending, locked, signedOut, started, reload, submit, recordFile, confirmUnits, startLine, clearNotice: () => setNotice(null) };
 }
