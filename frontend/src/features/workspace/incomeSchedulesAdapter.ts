@@ -3,16 +3,18 @@
 // and drawn by IncomeScheduleReview; sent by useWorkCommand. Presentation only: which verdicts are offered is the read's
 // `review_verdicts`, and whether a review can start is its `review_hold_code`. A null amount reads Unknown, never 0; amounts are the
 // server's strings, shown as given with their unit, and nothing is added, subtracted or counted. Not drawn: "posted to the
-// ledger" (no field), exports, correct and resubmit, settling a duplicate (F-101B).
+// ledger" (no field). F-101B adds three descriptors (correct and resubmit a returned row, settle duplicates, export as an
+// adjustment), offered only when the read says so and drawn by IncomeSchedulesActions.
 import type { LiveSchedule } from '@/api/types';
 import { formatAmount } from '@/components';
 
 import { makeCommand, readPanel, registerLineAdapter, type CommandDescriptor, type LineAdapter } from './adapter';
-import { IncomeScheduleReview } from './IncomeScheduleReview';
+import { IncomeSchedulesActions } from './IncomeSchedulesActions';
 import type { Item, Section } from './labels';
 
 export const UNKNOWN = 'Unknown';
 export const NO_TOKEN = 'We don’t have this schedule’s current version yet. Reload and try again.';
+export const NO_EVIDENCE_REASON = 'There is no evidence on this schedule to cite yet.';
 export const NO_SCHEDULE = 'There is no schedule to review yet.';
 export const HOLD_TEXT = {
   reviewer_missing: 'Nobody is set to review schedules yet. The review starts when an admin sets who reviews schedules.',
@@ -150,10 +152,14 @@ export function scheduleSections(s: LiveSchedule): Section[] {
   return out;
 }
 
+const WRITE = (id: number) => `/api/v1/work/${id}/finance-schedule`;
+
+/** The review decision and, only where the read offers them, the three F-101B writes (all POST the finance-schedule route, no key field). */
 export function scheduleCommands(s: LiveSchedule, ctx: { workId: number }): CommandDescriptor[] {
   const tokens = { expected_revision: s.expected_revision, case_revision: s.case_revision };
-  const disabledReason = tokens.expected_revision == null || tokens.case_revision == null ? NO_TOKEN : s.schedule_id === null ? NO_SCHEDULE : undefined;
-  return [
+  const noToken = tokens.expected_revision == null || tokens.case_revision == null;
+  const disabledReason = noToken ? NO_TOKEN : s.schedule_id === null ? NO_SCHEDULE : undefined;
+  const out: CommandDescriptor[] = [
     makeCommand({
       id: 'income-schedules.review',
       label: 'Record a decision',
@@ -166,6 +172,21 @@ export function scheduleCommands(s: LiveSchedule, ctx: { workId: number }): Comm
       successStatuses: [200],
     }),
   ];
+  if (s.schedule_id === null) return out;
+  const write = (id: string, label: string, action: string, noEvidence: boolean) =>
+    makeCommand({
+      id: `income-schedules.${id}`,
+      label,
+      url: WRITE(ctx.workId),
+      tokens,
+      action,
+      ...(noToken ? { disabledReason: NO_TOKEN } : noEvidence ? { disabledReason: NO_EVIDENCE_REASON } : {}),
+      successStatuses: [201],
+    });
+  if (s.returned) out.push(write('resubmit', 'Correct and resubmit', 'resubmit_row', false));
+  if (s.kind === 'income' && s.income?.rows.some((r) => r.duplicate_state === 'not_assessed')) out.push(write('resolve-duplicates', 'Save and prepare again', 'resolve_duplicates', s.evidence.length === 0));
+  if (s.can_export) out.push(write('export', 'Export adjustment', 'export_adjustment', s.evidence.length === 0));
+  return out;
 }
 
 export const incomeSchedulesAdapter: LineAdapter<LiveSchedule> = {
@@ -173,7 +194,7 @@ export const incomeSchedulesAdapter: LineAdapter<LiveSchedule> = {
   read: (ref) => readPanel<LiveSchedule>(ref),
   sections: (s) => scheduleSections(s),
   commands: (s, ctx) => scheduleCommands(s, ctx),
-  Actions: IncomeScheduleReview,
+  Actions: IncomeSchedulesActions,
 };
 
 registerLineAdapter(incomeSchedulesAdapter as LineAdapter);

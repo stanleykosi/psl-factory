@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // F-101: the income schedule (SCR-54 part 1) on the live work item, against the live-shaped mock (mock/income-schedules-live.mjs).
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020';
@@ -60,8 +60,10 @@ const open = async (id: number, wait: RegExp | string = /What was found/) => {
 };
 const btn = (name: string) => screen.queryByRole('button', { name }) as HTMLButtonElement | null;
 const ALL = ['Approve', 'Return', 'Reject', 'Withdraw approval'];
+// F-101B: the page also draws the duplicate form's own Evidence choice, so the decision's is found inside its block
+const evidenceBox = () => within(screen.getByRole('region', { name: 'Your decision' })).getByRole('combobox', { name: /Evidence/ });
 const choose = () => {
-  fireEvent.click(screen.getByRole('combobox', { name: /Evidence/ }));
+  fireEvent.click(evidenceBox());
   fireEvent.click(screen.getByRole('option', { name: /^document/ }));
 };
 const note = (text: string) => fireEvent.change(screen.getByLabelText(/Note/), { target: { value: text } });
@@ -142,13 +144,14 @@ describe('the verdicts and the command', () => {
   });
   it('describes one review command with the exact body, no action and no key', () => {
     const [c, ...rest] = scheduleCommands(schedule(4203), ctx);
-    expect(rest).toEqual([]);
+    // F-101B: 4203 also has a row not assessed for duplicates, so the settle command is described beside it
+    expect(rest.map((r) => r.id)).toEqual(['income-schedules.resolve-duplicates']);
     expect(c!.id).toBe('income-schedules.review');
     expect(c!.url).toBe('/api/v1/work/4203/reviews');
     expect(c!.idempotency.field).toBeNull();
     expect(c!.successStatuses).toEqual([200]);
     expect(c!.body({ verdict: 'approve', evidence_id: 61, note: 'ok' })).toEqual({ kind: 'schedule', expected_revision: 5, case_revision: 12, target_id: 9, verdict: 'approve', evidence_id: 61, note: 'ok' });
-    expect(incomeSchedulesAdapter.commands!(schedule(4203), ctx)).toHaveLength(1);
+    expect(incomeSchedulesAdapter.commands!(schedule(4203), ctx)).toHaveLength(2);
   });
   it('a null token stays null and holds the command; no schedule holds it', () => {
     const [c] = scheduleCommands(schedule(4203, { expected_revision: null, case_revision: null }), ctx);
@@ -162,7 +165,7 @@ describe('the page', () => {
   it('4203 shows the stage, rows, result and exactly Approve, Return and Reject', async () => {
     await open(4203);
     expect(screen.getByText('The rows add up to the parent amount.')).toBeTruthy();
-    expect(screen.getByText('row-12')).toBeTruthy();
+    expect(screen.getAllByText('row-12').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Unknown').length).toBeGreaterThan(0);
     expect(btn('Approve')).toBeTruthy();
     expect(btn('Return')).toBeTruthy();
@@ -187,11 +190,12 @@ describe('the page', () => {
   it('4202 shows the duplicates read only; 4204 the returned rows; 4207 the inventory with no button', async () => {
     await open(4202);
     expect(screen.getByText('Possible duplicates')).toBeTruthy();
-    expect(screen.getAllByText('row-7').length).toBe(2);
+    expect(screen.getAllByText('row-7').length).toBe(3);
     cleanup();
     await open(4204);
     expect(screen.getByText('Returned for correction')).toBeTruthy();
-    expect(screen.queryByText(/Correct and resubmit/i)).toBeNull();
+    // F-101B: a returned schedule gets its correction form
+    expect(screen.getAllByRole('button', { name: 'Correct and resubmit' })).toHaveLength(1);
     cleanup();
     await open(4207, /Coverage/);
     expect(screen.getAllByText('Partial').length).toBeGreaterThan(0);
@@ -217,7 +221,7 @@ describe('the page', () => {
   });
   it('evidence only from evidence[]; none shows the message and no buttons', async () => {
     await open(4203);
-    fireEvent.click(screen.getByRole('combobox', { name: /Evidence/ }));
+    fireEvent.click(evidenceBox());
     expect(screen.getAllByRole('option')).toHaveLength(1);
     expect(document.querySelector('input[type=file]')).toBeNull();
   });
@@ -250,7 +254,7 @@ describe('the page', () => {
     fireEvent.click(btn('Return')!);
     await screen.findByText(/This schedule changed while you were reading it, so nothing was recorded\./);
     expect((screen.getByLabelText(/Note/) as HTMLTextAreaElement).value).toBe('keep me');
-    expect(screen.getByRole('combobox', { name: /Evidence/ }).textContent).toMatch(/document/);
+    expect(evidenceBox().textContent).toMatch(/document/);
     expect(posts()).toHaveLength(1);
   });
   it('a dropped connection or a 503 never sends twice and says it could not confirm', async () => {
