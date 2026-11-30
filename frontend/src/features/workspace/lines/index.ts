@@ -27,6 +27,7 @@ import '@/features/escalation/escalationAdapter'; // F-121: self-registers on im
 import '@/features/ledger-source/ledgerSourceAdapter'; // F-104: self-registers on import
 import '@/features/emergency/emergencyAdapter'; // F-69: self-registers on import
 import '@/features/payroll-run/payrollRunAdapter'; // F-110: self-registers on import
+import '@/features/ledger-source-resolution/ledgerResolutionAdapter'; // F-104B: replaces F-104's Actions, self-registers on import
 
 registerLineAdapter(weeklyReportAdapter as LineAdapter);
 registerLineAdapter(bidAnswersAdapter as LineAdapter);

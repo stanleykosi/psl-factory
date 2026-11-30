@@ -64,3 +64,11 @@ type EvidenceBody = livePaths['/api/v1/projects/{case_id}/incumbent-evidence']['
 export type LedgerVerificationBody = Extract<EvidenceBody, { kind: 'quickbooks_verification' }>;
 export type LedgerSourceBody = Extract<EvidenceBody, { kind: 'ledger_source' }>;
 export type LedgerStartBody = Extract<livePaths['/api/v1/work']['post']['requestBody']['content']['application/json'], { line: 'finance-ledger/v1' }>;
+
+/** F-104B: the duplicate claims and resolution packets, and the bodies of the resolution, its evidence and the re-check or restart. */
+export type LiveResolutions = LiveGet<'/api/v1/projects/{case_id}/incumbent-resolutions'>;
+type ResolveBody = livePaths['/api/v1/projects/{case_id}/incumbent-resolutions']['post']['requestBody']['content']['application/json'];
+export type ResolutionProposeBody = Extract<ResolveBody, { action: 'propose' }>;
+export type ResolutionReviewBody = Extract<ResolveBody, { action: 'review' }>;
+export type ResolutionEvidenceBody = Exclude<EvidenceBody, { kind: 'ledger_source' | 'quickbooks_verification' }>;
+export type LedgerRecheckBody = Exclude<LedgerCommandBody, { action: 'observe' | 'review' }>;
