@@ -39,3 +39,9 @@ Each feature below was built, passed the GitHub Actions checks (lint, typecheck,
 | F-122 | #159 | leadership report: Start work form + work item review/edit/send | no reviews; null item revision disables decide; start 403 shows server text (shared) |
 | F-74 | #160 | Setup reads live (scopes, rules, delegation, templates) + rule version review, delegation draft, template replacement; v7 setup writes removed | no reviews; 403 reason hidden vs spec; date→datetime mapping (Lagos) is ours |
 | F-105 | #161 | management accounts intake page + accounting work item; success as toasts | no reviews; evidence id for uploads held (LD-1); project page has no link to the accounts page yet |
+| F-107 | #162 | BU totals review on the work item (approve/return/withdraw); Open Finance rules link held | no reviews; restricted read — check recipients only |
+| F-100 | #163 | payment reminder page from Payments (draft, send, schedule, not now, delivery check) | no reviews; external send — review uncertain-send lock first |
+| F-112B | #164 | change notice, execution evidence, go-live note, jobs, closure, restart | no reviews; high-risk writes |
+| F-110 | #165 | payroll run: combine/match/aggregate, confirm receipt; row values never on page | no reviews; restricted payroll — security review first |
+| F-111B | #166 | issue owner updates, replies, set owner, message owner | no reviews; set owner sends empty team_key/recorder_role (B2) |
+| F-69 | #167 | emergency change line on the work item | no reviews; high-risk writes |
