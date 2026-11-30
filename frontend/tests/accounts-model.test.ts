@@ -205,9 +205,9 @@ describe('the accounting boards', () => {
     expect(out[0].items.map((i) => i.text)).toEqual(['F', 'Next: N']);
     expect(JSON.stringify(accountingSections(readback({ calculated_at: null }), { state: 'processing' }))).not.toMatch(/Calculated/);
   });
-  it('draws no review, delivery or publish text from the F-106 parts', () => {
-    const r = readback({ review_stations: [{ label: 'Station', subjects: [] }], delivery_jobs: [{ id: 1, status: 'sent' }], review_evidence: [{ id: 1, version: 1, kind: 'x' }] });
-    expect(JSON.stringify(accountingSections(r, { state: 'processing' }))).not.toMatch(/Station|sent|Publish/);
+  it('hands a read with no review subject, task or job to these boards (F-106 draws the rest)', () => {
+    const r = readback({ review_stations: [{ label: 'Station', subjects: [] }], review_evidence: [{ id: 1, version: 1, kind: 'x' }] });
+    expect(JSON.stringify(accountingSections(r, { state: 'processing' }))).not.toMatch(/Station|Publish/);
   });
 });
 
@@ -218,7 +218,9 @@ describe('the accounting commands', () => {
     expect(none).toEqual(['accounting.upload']);
     const some = accountingCommands(readback({ can_recheck_reviewers: true, can_reassess: true, source_id: 501 }), ctx).map((c) => c.id);
     expect(some).toEqual(['accounting.recheck_reviewers', 'accounting.reassess', 'accounting.upload']);
-    expect(accountingCommands(readback({ can_reassess: true, source_id: null }), ctx).map((c) => c.id)).not.toContain('accounting.reassess');
+    // without a source the command is described but held, with the reason (F-106)
+    const held = accountingCommands(readback({ can_reassess: true, source_id: null }), ctx).find((c) => c.id === 'accounting.reassess');
+    expect(held?.disabledReason).toBe('No source to reassess');
   });
   it('carries the revisions, an empty adjustment list and the reason; describes and sends nothing', () => {
     const [recheck, reassess] = accountingCommands(readback({ can_recheck_reviewers: true, can_reassess: true, source_id: 501 }), ctx);
