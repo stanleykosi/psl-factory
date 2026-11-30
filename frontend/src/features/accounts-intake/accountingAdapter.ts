@@ -2,13 +2,15 @@
 // (GET /work/{id}/accounting). This adapter reads it, the current mapping when one is named, and, for a returned run, the evidence
 // the intake read supplies. The board is chosen by the work item's served state, except a returned run, which `correction` decides
 // (A8). It describes three writes (recheck reviewers, reassess, upload the corrected extract) and sends none; AccountingActions draws
-// them. Review stations, tasks, delivery jobs, publication and review evidence are typed here and not drawn (F-106).
+// them. F-106 adds the five boards the read names (reviews, drafting, publishing, uncertain, verified: publishModel.ts) and the claim
+// and decide of each review task; "Check what happened" stays the work item's own control.
 import { call, liveApi } from '@/api/client';
 import { formatDayTime } from '@/components';
 import { makeCommand, readPanel, registerLineAdapter, type CommandDescriptor, type LineAdapter, type LineContext } from '@/features/workspace/adapter';
 import type { Item, Section } from '@/features/workspace/labels';
 
 import { AccountingActions } from './AccountingActions';
+import { PUBLISH_TEXT, accountingBoard, publishSections, taskCommands } from './publishModel';
 import { IDS, type AccountingRead, type ExtractRef, type MappingRead } from './model';
 
 export type Readback = { work: AccountingRead; caseId: string; mapping: MappingRead | null; mappingFailed: boolean; extracts: ExtractRef[] };
@@ -44,6 +46,7 @@ export function accountingSections(r: Readback, ctx: Pick<LineContext, 'state'>)
       },
     ];
   }
+  if (accountingBoard(w) !== 'other') return publishSections(w);
   switch (ctx.state) {
     case 'processing':
       return [
@@ -80,7 +83,7 @@ export function accountingCommands(r: Readback, ctx: Pick<LineContext, 'workId'>
   if (w.can_recheck_reviewers) {
     out.push(makeCommand({ id: IDS.recheck, label: 'Recheck reviewers', url, tokens: { expected_revision: expected }, successStatuses: [200], disabledReason: expected === null ? noToken : undefined }));
   }
-  if (w.can_reassess && w.source_id !== null) {
+  if (w.can_reassess) {
     out.push(
       makeCommand({
         id: IDS.reassess,
@@ -90,10 +93,11 @@ export function accountingCommands(r: Readback, ctx: Pick<LineContext, 'workId'>
         // adjustments belong to SCR-54 and are not chosen here (A4)
         fixed: { source_id: w.source_id, adjustment_ids: [] },
         successStatuses: [200],
-        disabledReason: expected === null || caseRevision === null ? noToken : undefined,
+        disabledReason: w.source_id === null ? PUBLISH_TEXT.noSource : expected === null || caseRevision === null ? noToken : undefined,
       }),
     );
   }
+  out.push(...taskCommands(w));
   const c = w.correction;
   out.push(
     makeCommand({
