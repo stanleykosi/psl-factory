@@ -22,7 +22,8 @@ const clean = async (page: Page) => {
   const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
 };
-const NEVER = /Approve|Publish|Withdraw|Ask HR|corrected run|Needs you|Receipts 2 of 2|Written to HR records|Posted to the ledger|Gross pay|Merge rule|paid after leaving/;
+// the decision, publish and follow-up controls are F-110B's (payroll-publish.mjs, e2e/payroll-run-publish.spec.ts)
+const NEVER = /Needs you|Receipts 2 of 2|Written to HR records|Posted to the ledger|Gross pay|Merge rule|paid after leaving/;
 
 for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }], ['phone 390', { width: 390, height: 844 }]] as const) {
   test.describe(label, () => {
@@ -41,7 +42,7 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       expect(await noSideScroll(page)).toBe(true);
       await clean(page);
       await main.getByRole('button', { name: 'Run combine' }).click();
-      await expect(main.getByRole('heading', { name: 'Combined' })).toBeVisible();
+      await expect(main.getByRole('heading', { name: 'Combined', exact: true })).toBeVisible();
       expect(t.writes().map((w) => [w.path, w.body])).toEqual([['/api/v1/work/7801/payroll-operations', { action: 'working', stage: 'combine', expected_revision: 8, case_revision: 41 }]]);
     });
 
@@ -102,7 +103,7 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await page.goto('/work/7807');
       await expect(main.getByText(/Totals version 1 were withdrawn/)).toBeVisible();
       await expect(main.getByText(/Receipt recorded/)).toBeVisible();
-      await expect(main.getByRole('button')).toHaveCount(0);
+      await expect(main.getByRole('button', { name: 'Run combine' })).toHaveCount(0);
       await expect(main.getByText(NEVER)).toHaveCount(0);
       expect(await noSideScroll(page)).toBe(true);
       await clean(page);
