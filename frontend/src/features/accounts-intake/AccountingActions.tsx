@@ -14,6 +14,8 @@ import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/a
 import { useWorkCommand, WORK_COMMAND_TEXT, type CommandNotice } from '@/features/workspace/useWorkCommand';
 
 import type { Readback } from './accountingAdapter';
+import { ReviewPanels } from './ReviewPanels';
+import { PUBLISH_TEXT, NOTE_MAX } from './publishModel';
 import { amountWord, correctedHeld, correctedInputs, emptyCorrected, extractLabel, IDS, ledgerWord, nextAfterRow, TEXT, unitWord, type CorrectedForm, type MappingRead, type MappingRow } from './model';
 import './accounts.css';
 
@@ -150,7 +152,7 @@ function CorrectedForm({ readback, send, command }: { readback: Readback; send: 
 
 function ReassessForm({ send, command }: { send: Send; command: CommandDescriptor }) {
   const [reason, setReason] = useState('');
-  const held = reason.trim() === '' ? 'Write the reason.' : null;
+  const held = reason.trim() === '' ? 'Write the reason.' : reason.length > NOTE_MAX ? PUBLISH_TEXT.reasonLong : null;
   const why = command.disabledReason ?? send.lockedReason(command.id) ?? held;
   async function press() {
     if (why !== null || send.busy) return;
@@ -180,6 +182,8 @@ export function AccountingActions({ readback, ctx, commands, reload, onAccessLos
   // what a press did is a toast, said only from the re-read (D-151)
   useToastWhen(send.notice?.kind === 'success' ? send.notice.text : null);
   const w = readback.work;
+  // the note of the last decision pressed, shown back when the record changed and the task is gone
+  const [lastNote, setLastNote] = useState('');
   const recheck = commands.find((c) => c.id === IDS.recheck);
   const reassess = commands.find((c) => c.id === IDS.reassess);
   const upload = commands.find((c) => c.id === IDS.upload);
@@ -204,6 +208,8 @@ export function AccountingActions({ readback, ctx, commands, reload, onAccessLos
       </ul>
       {readback.mapping && <MappingBlock key={`${ctx.revision}-${readback.mapping.id}`} mapping={readback.mapping} caseId={readback.caseId} />}
       {readback.mappingFailed && <Callout kind="warning">We couldn’t load the mapped rows.</Callout>}
+      <ReviewPanels work={w} commands={commands} send={send} onNote={setLastNote} />
+      {lastNote.trim() !== '' && send.notice?.kind === 'error' && send.notice.text === WORK_COMMAND_TEXT.changed && !w.tasks.some((t) => t.can_decide) && <TextArea label="Your unsent note" readOnly value={lastNote} onChange={() => undefined} />}
       {returned && <CorrectedForm readback={readback} send={send} command={upload} />}
       {(recheck || reassess) && (
         <section className="ai-block" aria-label="Reviewers">

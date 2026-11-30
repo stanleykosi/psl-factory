@@ -63,6 +63,7 @@ import { ESCALATION_PATH, escalationLive, resetEscalationLive } from './escalati
 import { EMERGENCY_PATH, emergencyLive, resetEmergencyLive } from './emergency-live.mjs';
 import { PAYROLL_PATH, PAYROLL_PROJECT_PATH, payrollRunLive, resetPayrollRun } from './payroll-run.mjs';
 import { HYPERCARE_PATH, hypercareLive, resetHypercareLive } from './hypercare-live.mjs';
+import { HYPERCARE_RECORD_PATH, hypercareRecordLive, hypercareRecordLog, resetHypercareRecordLive } from './hypercare-record-live.mjs';
 import { HANDOVER_PATH, handoverLive, resetHandoverLive } from './handover-live.mjs';
 import { ARCHIVE_PATH, archiveLive, resetArchiveLive } from './archive-live.mjs';
 import { CLOSURE_PATH, closureLive, resetClosureLive } from './closure-live.mjs';
@@ -71,12 +72,14 @@ import { ISSUE_UPDATES_PATH, issueUpdatesLive, resetIssueUpdates } from './issue
 import { REMINDER_PATH, reminderLive, resetReminderLive } from './reminders-live.mjs';
 import { BU_PATH, buLive, resetBuLive } from './work-bu.mjs';
 import { ACCOUNTS_PATH, accountsLive, accountsLog, accountsStart, isAccountsStart, resetAccountsLive } from './accounts.mjs';
+import { PUBLISH_PATH, publishLive, publishLog, resetPublishLive } from './accounts-publish.mjs';
 import { parseMultipart as parseAccountsMultipart } from './received-bids.mjs';
 import { STAFF_PATH, staffLive } from './staff.mjs';
 import { SETUP_LIVE_PATH, resetSetupLive, setupLive, setupLiveReplacements } from './setup-live.mjs';
 import { LEADERSHIP_PATH, leadershipLive, resetLeadershipLive } from './leadership-live.mjs';
 import { COSTING_PATH, costingLive, resetCostingLive } from './costing-live.mjs';
 import { INCOME_SCHEDULES_PATH, incomeSchedulesLive, resetIncomeSchedulesLive } from './income-schedules-live.mjs';
+import { SCHEDULE_ACTIONS_PATH, scheduleActionsLive, resetScheduleActionsLive } from './income-schedules-actions-live.mjs';
 import { INVOICE_RELEASE_PATH, invoiceReleaseLive, resetInvoiceRelease } from './invoice-release-live.mjs';
 import { issuesLog, issuesRoute, resetIssues } from './issues.mjs';
 import { issueRecord, RECORD_PATH, resetIssueRecord } from './issue-record.mjs';
@@ -340,6 +343,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         resetEmergencyLive();
         resetPayrollRun();
         resetHypercareLive();
+        resetHypercareRecordLive();
         resetHandoverLive();
         resetArchiveLive();
         resetClosureLive();
@@ -350,11 +354,13 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         resetReminderLive();
         resetBuLive();
         resetAccountsLive();
+        resetPublishLive();
         resetSetupLive();
         resetLeadershipLive();
         resetCommercialLive();
         resetCostingLive();
         resetIncomeSchedulesLive();
+        resetScheduleActionsLive();
         resetInvoiceRelease();
         resetInvitations();
         resetIssues();
@@ -413,6 +419,16 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
         const reply = hypercareLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
+      // F-115B: the hypercare write forms (ids 8901 to 8914, hypercare-record-live.mjs); every other id falls through.
+      if (HYPERCARE_RECORD_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = hypercareRecordLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
         // a dropped connection: the answer never arrives
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
@@ -541,6 +557,17 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
       }
+      // F-106: management accounts reviews, publication and the verified result (work ids 8501 to 8509, tasks 8801 to 8804, accounts-publish.mjs); every other id falls through.
+      if (method === 'get' && url.pathname === '/__mock/accounts-publish-log') return send(res, 200, publishLog());
+      if (PUBLISH_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = publishLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
       // F-105: management accounts (work ids 7401 to 7410 and 7499, cases 7450 to 7453, accounts.mjs); every other id falls through.
       if (method === 'get' && url.pathname === '/__mock/accounts-log') return send(res, 200, accountsLog());
       if (ACCOUNTS_PATH.test(url.pathname) || (method === 'post' && url.pathname === '/api/v1/work' && isAccountsStart(raw))) {
@@ -586,6 +613,16 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
         const reply = incomeSchedulesLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
+      // F-101B: income schedule writes (ids 8410 to 8415 and 8499, income-schedules-actions-live.mjs); every other id falls through.
+      if (SCHEDULE_ACTIONS_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = scheduleActionsLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
         // a dropped connection: the answer never arrives
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
@@ -729,6 +766,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         return send(res, ...receivedBids({ method, url, raw, rawBytes, contentType: req.headers['content-type'], scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona }));
       }
       if (method === 'get' && url.pathname === '/__mock/work-live-log') return send(res, 200, workLiveLog());
+      if (method === 'get' && url.pathname === '/__mock/hypercare-record-log') return send(res, 200, hypercareRecordLog());
       if (method === 'get' && url.pathname === WORKSPACE_LOG_PATH) return send(res, 200, workspaceLog());
       if (method === 'get' && url.pathname === ASSISTANT_LOG_PATH) return send(res, 200, assistant.log());
       // D-161 (proposal, not in v7): the assistant's image upload and its read-back.

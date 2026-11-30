@@ -79,6 +79,11 @@ def me(request):
     }
 
 
+# Each project row costs about 60 reads (manager, next milestone, review counts); 10 rows keep a page well inside
+# the project list's read budget and 8-second deadline. Show more follows next_cursor.
+PROJECT_PAGE = 10
+
+
 @endpoint(response=obj({'items': array(PROJECT_ROW), 'next_cursor': nullable(TEXT), 'as_of': DATETIME,
                         'totals': obj(dict.fromkeys(('all', 'active', 'closed'), {'type': 'integer', 'minimum': 0}))}),
           query={'q': {'type': 'string', 'maxLength': 120}, 'status': choice('all', 'active', 'closed'),
@@ -89,7 +94,8 @@ def projects(request):
     if status not in {'all', 'active', 'closed'}:
         raise Problem(422, 'invalid_filter', 'Choose a valid project status.')
     value = workbench.discover(request.user, kind='project', q=request.GET.get('q', ''),
-                               cursor=request.GET.get('cursor'), lifecycle='' if status == 'all' else status, include_counts=True)
+                               cursor=request.GET.get('cursor'), lifecycle='' if status == 'all' else status, include_counts=True,
+                               page_size=PROJECT_PAGE)
     return {'items': [
         {**workspace(row['case']), 'manager': row['manager'], 'lifecycle': row['lifecycle'],
          'phase': row['phase'], 'reviews': row['reviews'], 'exceptions': row['exceptions'],

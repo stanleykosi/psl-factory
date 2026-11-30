@@ -180,7 +180,7 @@ describe('the evidence types and the routes (AC21, AC22)', () => {
     expect(routes).toEqual(['GET /api/v1/work/{work_id}/go-live-replies', 'GET /api/v1/work/{work_id}/go-live-replies/decline', 'GET /api/v1/work/{work_id}/go-live-signoff']);
     // the writes go through the descriptors, to these urls only
     const urls = [...source.matchAll(/url: `\$\{route\}([^`]*)`/g)].map((m) => m[1]).sort();
-    expect(urls).toEqual(['/go-live-replies', '/go-live-replies/successor', '/go-live-signoff', '/go-live-signoff/proofs']);
+    expect(urls).toEqual(['/go-live-milestone', '/go-live-replies', '/go-live-replies/successor', '/go-live-signoff', '/go-live-signoff/proofs']);
     expect(source).not.toMatch(/\/(emails?|messages?|notifications?)\b|sendMail|notify/i);
   });
 });
