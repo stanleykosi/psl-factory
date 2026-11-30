@@ -37,6 +37,7 @@ import type { LiveTracking, LiveWorkItem } from '@/api/types';
 
 import { ACTOR_TAGS, nextStepKind, STATE_TAGS } from '../labels';
 import { NoAccessState, WorkErrorCard } from '../WorkItemStates';
+import { DeliveryObservationPanel } from './DeliveryObservationPanel';
 import { ItemControls } from './ItemControls';
 import { decisionHref, activityOf, factsOf, historyCaption, historyLine, HISTORY_FILTERS, lineName, safeHref, stationsOf, words } from './model';
 import { useLiveHistory } from './useLiveHistory';
@@ -319,6 +320,7 @@ function Overview({
         <TrackingBlock item={item} tracking={tracking} error={trackingError} onRetry={retryTracking} />
         <AgentCard item={item} tracking={tracking} />
         <ItemControls item={item} reload={reload} onAccessLost={lose} />
+        <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />
         {item.blocker && (
           <Callout kind="warning" announce={false} className="work-next">
             <strong>Why it is stuck.</strong> {item.blocker}

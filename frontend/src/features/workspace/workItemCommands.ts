@@ -3,9 +3,10 @@
 // F-90: `release_invoice` is listed by the same rule, with the body's `action` set by name (the id's last part is not it).
 // None of these bodies has a key field or a case_revision (the contract forbids both), so there is no key; duplicates are
 // stopped by the press lock, the uncertain lock and the revision check. A null revision stays null and holds every command.
-import type { LiveWorkItem } from '@/api/types';
+import type { LiveTracking, LiveWorkItem } from '@/api/types';
 
 import { makeCommand, type CommandDescriptor } from './adapter';
+import { observationUrl, sameOriginUrl, type Effect } from './deliveryObservation';
 
 export const NO_VERSION = 'We don’t have this item’s current version yet. Reload and try again.';
 
@@ -33,4 +34,16 @@ export function workItemCommands(item: Item): CommandDescriptor[] {
     }
   }
   return out;
+}
+
+/** F-93: one `work.observe.<job id>` per uncertain effect the tracking read serves, when it says this person may record and gives this
+ *  work item's own observations URL; otherwise none (no panel). The body has no key; both tokens are copied as loaded, and a null holds the button. */
+export function observeCommands(item: Pick<LiveWorkItem, 'id' | 'revision' | 'case_revision'>, tracking: LiveTracking | null): { effect: Effect; command: CommandDescriptor }[] {
+  const url = tracking && tracking.can_record_delivery_observation === true ? sameOriginUrl(tracking.delivery_observation_url, observationUrl(item.id)) : null;
+  if (!tracking || !url) return [];
+  const hold = item.revision === null || item.case_revision === null ? { disabledReason: NO_VERSION } : {};
+  return tracking.uncertain_effects.map((effect) => ({
+    effect,
+    command: makeCommand({ id: `work.observe.${effect.job_id}`, label: 'Record and continue', url, tokens: { expected_revision: item.revision, case_revision: item.case_revision }, action: null, fixed: { effect }, successStatuses: [201], ...hold }),
+  }));
 }
