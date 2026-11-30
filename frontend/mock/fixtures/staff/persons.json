@@ -1,0 +1,915 @@
+{
+ "11": {
+  "person": {
+   "id": 11,
+   "name": "Ada Okafor",
+   "username": "ada.okafor",
+   "email": "ada.okafor@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009430",
+    "name": "Lagoon Health",
+    "access": "Finance Lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009431",
+    "name": "Harmattan Bank",
+    "access": "Finance Lead",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   }
+  ]
+ },
+ "12": {
+  "person": {
+   "id": 12,
+   "name": "Tunde Bello",
+   "username": "tunde.bello",
+   "email": "tunde.bello@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009460",
+    "name": "Lagoon Health",
+    "access": "PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009461",
+    "name": "Harmattan Bank",
+    "access": "PMO",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009462",
+    "name": "Savanna Telecom",
+    "access": "PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009463",
+    "name": "Delta Foods",
+    "access": "PMO",
+    "primary_role": null,
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009464",
+    "name": "Lagoon Health 2",
+    "access": "PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009465",
+    "name": "Harmattan Bank 2",
+    "access": "PMO",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009466",
+    "name": "Savanna Telecom 2",
+    "access": "PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009467",
+    "name": "Delta Foods 2",
+    "access": "PMO",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009468",
+    "name": "Lagoon Health 3",
+    "access": "PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009469",
+    "name": "Harmattan Bank 3",
+    "access": "PMO",
+    "primary_role": null,
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009470",
+    "name": "Savanna Telecom 3",
+    "access": "PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009471",
+    "name": "Delta Foods 3",
+    "access": "PMO",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009472",
+    "name": "Lagoon Health 4",
+    "access": "PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009473",
+    "name": "Harmattan Bank 4",
+    "access": "PMO",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009474",
+    "name": "Savanna Telecom 4",
+    "access": "PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009475",
+    "name": "Delta Foods 4",
+    "access": "PMO",
+    "primary_role": null,
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009476",
+    "name": "Lagoon Health 5",
+    "access": "PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009477",
+    "name": "Harmattan Bank 5",
+    "access": "PMO",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009478",
+    "name": "Savanna Telecom 5",
+    "access": "PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009479",
+    "name": "Delta Foods 5",
+    "access": "PMO",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009480",
+    "name": "Lagoon Health 6",
+    "access": "PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "13": {
+  "person": {
+   "id": 13,
+   "name": "Chidi Eze",
+   "username": "chidi.eze",
+   "email": "chidi.eze@psl.example",
+   "active": true
+  },
+  "workspaces": []
+ },
+ "14": {
+  "person": {
+   "id": 14,
+   "name": "Ngozi Adeyemi",
+   "username": "ngozi.adeyemi",
+   "email": "ngozi.adeyemi@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009520",
+    "name": "Lagoon Health",
+    "access": "Finance",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "15": {
+  "person": {
+   "id": 15,
+   "name": "Emeka Obi",
+   "username": "emeka.obi",
+   "email": "emeka.obi@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009550",
+    "name": "Lagoon Health",
+    "access": "HR",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009551",
+    "name": "Harmattan Bank",
+    "access": "HR",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   }
+  ]
+ },
+ "16": {
+  "person": {
+   "id": 16,
+   "name": "Funke Alade",
+   "username": "funke.alade",
+   "email": "funke.alade@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009580",
+    "name": "Lagoon Health",
+    "access": "Delivery lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009581",
+    "name": "Harmattan Bank",
+    "access": "Delivery lead",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009582",
+    "name": "Savanna Telecom",
+    "access": "Delivery lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "17": {
+  "person": {
+   "id": 17,
+   "name": "Kunle Bakare",
+   "username": "kunle.bakare",
+   "email": "kunle.bakare@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009610",
+    "name": "Lagoon Health",
+    "access": "Finance Lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "18": {
+  "person": {
+   "id": 18,
+   "name": "Zainab Musa",
+   "username": "zainab.musa",
+   "email": "zainab.musa@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009640",
+    "name": "Lagoon Health",
+    "access": "PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009641",
+    "name": "Harmattan Bank",
+    "access": "PMO",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   }
+  ]
+ },
+ "19": {
+  "person": {
+   "id": 19,
+   "name": "Yusuf Danjuma",
+   "username": "yusuf.danjuma",
+   "email": "yusuf.danjuma@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009670",
+    "name": "Lagoon Health",
+    "access": "Head of PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009671",
+    "name": "Harmattan Bank",
+    "access": "Head of PMO",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009672",
+    "name": "Savanna Telecom",
+    "access": "Head of PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "20": {
+  "person": {
+   "id": 20,
+   "name": "Amaka Nwosu",
+   "username": "amaka.nwosu",
+   "email": "amaka.nwosu@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009700",
+    "name": "Lagoon Health",
+    "access": "Finance",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "21": {
+  "person": {
+   "id": 21,
+   "name": "Ife Johnson",
+   "username": "ife.johnson",
+   "email": "ife.johnson@psl.example",
+   "active": false
+  },
+  "workspaces": []
+ },
+ "22": {
+  "person": {
+   "id": 22,
+   "name": "Bisi Coker",
+   "username": "bisi.coker",
+   "email": "bisi.coker@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009760",
+    "name": "Lagoon Health",
+    "access": "Delivery lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009761",
+    "name": "Harmattan Bank",
+    "access": "Delivery lead",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009762",
+    "name": "Savanna Telecom",
+    "access": "Delivery lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "23": {
+  "person": {
+   "id": 23,
+   "name": "Dayo Lawal",
+   "username": "dayo.lawal",
+   "email": "dayo.lawal@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009790",
+    "name": "Lagoon Health",
+    "access": "Finance Lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "24": {
+  "person": {
+   "id": 24,
+   "name": "Efe Idowu",
+   "username": "efe.idowu",
+   "email": "efe.idowu@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009820",
+    "name": "Lagoon Health",
+    "access": "PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009821",
+    "name": "Harmattan Bank",
+    "access": "PMO",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   }
+  ]
+ },
+ "25": {
+  "person": {
+   "id": 25,
+   "name": "Femi Ojo",
+   "username": "femi.ojo",
+   "email": "femi.ojo@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009850",
+    "name": "Lagoon Health",
+    "access": "Head of PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009851",
+    "name": "Harmattan Bank",
+    "access": "Head of PMO",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009852",
+    "name": "Savanna Telecom",
+    "access": "Head of PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "26": {
+  "person": {
+   "id": 26,
+   "name": "Gbenga Ade",
+   "username": "gbenga.ade",
+   "email": "gbenga.ade@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009880",
+    "name": "Lagoon Health",
+    "access": "Finance",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "27": {
+  "person": {
+   "id": 27,
+   "name": "Hauwa Sani",
+   "username": "hauwa.sani",
+   "email": "hauwa.sani@psl.example",
+   "active": false
+  },
+  "workspaces": []
+ },
+ "28": {
+  "person": {
+   "id": 28,
+   "name": "Ibrahim Lawan",
+   "username": "ibrahim.lawan",
+   "email": "ibrahim.lawan@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009940",
+    "name": "Lagoon Health",
+    "access": "Delivery lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009941",
+    "name": "Harmattan Bank",
+    "access": "Delivery lead",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000009942",
+    "name": "Savanna Telecom",
+    "access": "Delivery lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "29": {
+  "person": {
+   "id": 29,
+   "name": "Jide Cole",
+   "username": "jide.cole",
+   "email": "jide.cole@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000009970",
+    "name": "Lagoon Health",
+    "access": "Finance Lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "30": {
+  "person": {
+   "id": 30,
+   "name": "Kemi Balogun",
+   "username": "kemi.balogun",
+   "email": "kemi.balogun@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000010000",
+    "name": "Lagoon Health",
+    "access": "PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000010001",
+    "name": "Harmattan Bank",
+    "access": "PMO",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   }
+  ]
+ },
+ "31": {
+  "person": {
+   "id": 31,
+   "name": "Lola Fashola",
+   "username": "lola.fashola",
+   "email": "lola.fashola@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000010030",
+    "name": "Lagoon Health",
+    "access": "Head of PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000010031",
+    "name": "Harmattan Bank",
+    "access": "Head of PMO",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000010032",
+    "name": "Savanna Telecom",
+    "access": "Head of PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "32": {
+  "person": {
+   "id": 32,
+   "name": "Musa Garba",
+   "username": "musa.garba",
+   "email": "musa.garba@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000010060",
+    "name": "Lagoon Health",
+    "access": "Finance",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "33": {
+  "person": {
+   "id": 33,
+   "name": "Nneka Eze",
+   "username": "nneka.eze",
+   "email": "nneka.eze@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000010090",
+    "name": "Lagoon Health",
+    "access": "HR",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000010091",
+    "name": "Harmattan Bank",
+    "access": "HR",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   }
+  ]
+ },
+ "34": {
+  "person": {
+   "id": 34,
+   "name": "Obinna Uche",
+   "username": "obinna.uche",
+   "email": "obinna.uche@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000010120",
+    "name": "Lagoon Health",
+    "access": "Delivery lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000010121",
+    "name": "Harmattan Bank",
+    "access": "Delivery lead",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000010122",
+    "name": "Savanna Telecom",
+    "access": "Delivery lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "35": {
+  "person": {
+   "id": 35,
+   "name": "Peter Akin",
+   "username": "peter.akin",
+   "email": "peter.akin@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000010150",
+    "name": "Lagoon Health",
+    "access": "Finance Lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "36": {
+  "person": {
+   "id": 36,
+   "name": "Queen Ibe",
+   "username": "queen.ibe",
+   "email": "queen.ibe@psl.example",
+   "active": false
+  },
+  "workspaces": []
+ },
+ "37": {
+  "person": {
+   "id": 37,
+   "name": "Rotimi Ojo",
+   "username": "rotimi.ojo",
+   "email": "rotimi.ojo@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000010210",
+    "name": "Lagoon Health",
+    "access": "Head of PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000010211",
+    "name": "Harmattan Bank",
+    "access": "Head of PMO",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000010212",
+    "name": "Savanna Telecom",
+    "access": "Head of PMO",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "38": {
+  "person": {
+   "id": 38,
+   "name": "Sade Williams",
+   "username": "sade.williams",
+   "email": "sade.williams@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000010240",
+    "name": "Lagoon Health",
+    "access": "Finance",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "39": {
+  "person": {
+   "id": 39,
+   "name": "Tola Briggs",
+   "username": "tola.briggs",
+   "email": "tola.briggs@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000010270",
+    "name": "Lagoon Health",
+    "access": "HR",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000010271",
+    "name": "Harmattan Bank",
+    "access": "HR",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   }
+  ]
+ },
+ "40": {
+  "person": {
+   "id": 40,
+   "name": "Uche Okoro",
+   "username": "uche.okoro",
+   "email": "uche.okoro@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000010300",
+    "name": "Lagoon Health",
+    "access": "Delivery lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000010301",
+    "name": "Harmattan Bank",
+    "access": "Delivery lead",
+    "primary_role": null,
+    "can_edit_profile": false,
+    "can_assign_primary_role": true
+   },
+   {
+    "case_id": "00000000-0000-4000-8000-000000010302",
+    "name": "Savanna Telecom",
+    "access": "Delivery lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": false,
+    "can_assign_primary_role": false
+   }
+  ]
+ },
+ "41": {
+  "person": {
+   "id": 41,
+   "name": "Wale Adebayo",
+   "username": "wale.adebayo",
+   "email": "wale.adebayo@psl.example",
+   "active": true
+  },
+  "workspaces": [
+   {
+    "case_id": "00000000-0000-4000-8000-000000010330",
+    "name": "Lagoon Health",
+    "access": "Finance Lead",
+    "primary_role": "finance-lead",
+    "can_edit_profile": true,
+    "can_assign_primary_role": false
+   }
+  ]
+ }
+}
