@@ -154,6 +154,7 @@ describe('the Django embed is gone', () => {
       'archive-live.mjs',
       'closure-live.mjs',
       'ledger-source-live.mjs',
+      'ledger-resolution.mjs',
       'work-bu.mjs',
       'change-live.mjs',
       'reminders-live.mjs',

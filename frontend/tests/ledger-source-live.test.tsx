@@ -233,7 +233,7 @@ describe('reading', () => {
     await open(8105, /rejected it/);
     expect(screen.getByText('Ada Okafor rejected it: “The screenshot shows JE-7714, not JE-7741.”')).toBeTruthy();
     expect(button('Record observation')).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/Correct|re-check|recheck/i);
+    expect(document.body.textContent).not.toMatch(/Correct\b(?! it with the right evidence)|re-check|recheck/i); // F-104B adds the sentence, not a button
   });
 
   it('8106 verified: Posting performed No, Authenticity certified No, Reference recorded Yes with the date, no amount', async () => {
