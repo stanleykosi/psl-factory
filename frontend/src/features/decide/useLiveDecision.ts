@@ -374,3 +374,23 @@ export function useDecision(id: string, taskId: string | undefined) {
 
   return { view, claim, submit, uncertain, queue, commentState, comment, retry: load, retryClaim, decide, recheck, reviewCurrent };
 }
+
+/** The review steps the task read points to (review_stations_url); null while unread, absent or when the read fails (then nothing is drawn). */
+export function useReviewSteps(read: LiveTaskRead | null): { label: string; subjects: { id: number; status: string }[] }[] | null {
+  const workId = read?.work_id;
+  const url = read?.review_stations_url;
+  const [steps, setSteps] = useState<{ key: string; stations: { label: string; subjects: { id: number; status: string }[] }[] } | null>(null);
+  const key = workId !== undefined && url ? `${workId}:${url}` : null;
+  useEffect(() => {
+    if (key === null || workId === undefined) return;
+    let live = true;
+    call(liveApi.GET('/api/v1/work/{work_id}/accounting', { params: { path: { work_id: workId } } })).then(
+      (data) => live && setSteps({ key, stations: data.review_stations }),
+      () => live && setSteps(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [key, workId]);
+  return key !== null && steps?.key === key ? steps.stations : null;
+}

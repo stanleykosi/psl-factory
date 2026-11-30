@@ -67,6 +67,17 @@ describe('GET /tasks/{id}, /work/{id}, /work/{id}/history and /work?queue=decisi
     expect(body.recipient_change).toEqual({ earlier: null, current: 'Lekki Estates Ltd' });
   });
 
+  it('task 42 says why in its hold code; cookie chain gives task 41 a change list and review steps that match the contract', async () => {
+    expect((await readTask(42)).body.decision_hold_code).toBe('not_assigned');
+    expect((await readTask(41)).body).toMatchObject({ review_stations_url: null, changes_from_previous: null });
+    const chain = await get('/api/v1/tasks/{task_id}', '/api/v1/tasks/41', '; psl_mock_decide=chain');
+    expect(chain.body.review_stations_url).toBe('/api/v1/work/17/accounting');
+    expect(chain.body.changes_from_previous.changes).toHaveLength(2);
+    const steps = await get('/api/v1/work/{work_id}/accounting', '/api/v1/work/17/accounting', '; psl_mock_decide=chain');
+    expect(steps.body.review_stations.map((s: { label: string }) => s.label)).toEqual(['Preparer check', 'Finance review']);
+    expect((await get('/api/v1/work/{work_id}/accounting', '/api/v1/work/17/accounting')).status).toBe(404);
+  });
+
   it('task 42 cannot be claimed or decided; task 43 has no packet; an unknown task is 404', async () => {
     expect((await readTask(42)).body.task).toMatchObject({ can_claim: false, can_decide: false });
     expect((await readTask(43)).body.invoice_packet).toBeNull();

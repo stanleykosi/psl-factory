@@ -97,7 +97,7 @@ const workOf = (tasks: LiveTask[] = [task()], over: Partial<LiveWork> = {}): Liv
 type Call = { method: string; path: string; query: string; body: unknown; csrf: string | null };
 type Answer = (n: number, call: Call) => Response | Promise<Response>;
 let calls: Call[];
-let answers: { work: Answer; task: Answer; claim: Answer; decide: Answer; comment: Answer; history: Answer; queue: Answer };
+let answers: { stations: Answer; work: Answer; task: Answer; claim: Answer; decide: Answer; comment: Answer; history: Answer; queue: Answer };
 
 const only = (suffix: string) => calls.filter((c) => c.method === 'POST' && c.path.endsWith(suffix));
 const counts = () => ({
@@ -114,6 +114,7 @@ const claimed = () => readOf({ claimed_by_you: true, can_claim: false, can_decid
 beforeEach(() => {
   calls = [];
   answers = {
+    stations: () => json(404, { code: 'not_found', message: 'We could not find that record.' }),
     work: () => json(200, workOf()),
     task: () => json(200, readOf()),
     claim: (_, c) => json(200, { task_id: 41, revision: (c.body as { expected_revision: number }).expected_revision, claimed_by: 'Ada Okafor' }),
@@ -134,6 +135,7 @@ beforeEach(() => {
       calls.push(c);
       if (url.pathname === '/api/v1/me') return json(200, me);
       if (url.pathname === '/api/v1/work') return answers.queue(n.queue++, c);
+      if (url.pathname.endsWith('/accounting')) return answers.stations(0, c);
       if (url.pathname.endsWith('/history')) return answers.history(n.history++, c);
       if (url.pathname.endsWith('/claim')) return answers.claim(n.claim++, c);
       if (url.pathname.endsWith('/decision')) return answers.decide(n.decide++, c);
@@ -480,10 +482,11 @@ describe('phone stale and not-yours (UI-1-2, UI-1-3)', () => {
   it('not-yours: the Waiting cell spans the rest of the strip so no empty cell is left', async () => {
     answers.task = () => json(200, readOf({ can_claim: false, can_decide: false }));
     await open();
-    expect(document.querySelectorAll('.decide-strip__box')).toHaveLength(2);
+    expect(document.querySelectorAll('.decide-strip__box')).toHaveLength(3);
     expect(document.querySelector('.decide-strip__box--waiting')).toBeTruthy();
     const css = readFileSync(join(__dirname, '../src/features/decide/decide.css'), 'utf8');
     expect(css).toMatch(/\.decide-strip__box--waiting \{ grid-column: span 2; \}/);
+    expect(css).toMatch(/\.decide-strip__box--basis \+ \.decide-strip__box--waiting \{ grid-column: 1 \/ -1; \}/);
   });
 });
 
@@ -546,7 +549,7 @@ describe('who can act (criterion 7)', () => {
     expect(screen.getByText('NOT YOUR DECISION')).toBeTruthy();
     expect(screen.getByText('This decision needs a finance reviewer.')).toBeTruthy();
     expect(screen.getByText('You can’t approve, return or reject it.')).toBeTruthy();
-    expect(text()).not.toMatch(/prepared by you|not your turn|You hold|was alerted|Basis/i);
+    expect(text()).not.toMatch(/prepared by you|not your turn|You hold|was alerted/i);
     expect(decisionControls()).toHaveLength(0);
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
     expect(counts().claims).toHaveLength(0);
@@ -820,5 +823,79 @@ describe('comment on the not-yours board (criterion 12)', () => {
     answers.task = () => json(200, claimed());
     await open();
     expect(screen.queryByRole('button', { name: 'Add comment' })).toBeNull();
+  });
+});
+
+describe('details the API now serves (F-124)', () => {
+  const stations = { review_stations: [{ label: 'Preparer check', subjects: [{ id: 1, status: 'approved', review_id: 5, evidence_id: 88, reviewed_at: null }] }, { label: 'Finance review', subjects: [{ id: 2, status: 'waiting_on_someone', review_id: null, evidence_id: null, reviewed_at: null }] }] };
+
+  it('the default board shows basis, preparer and the change list as served, and no invented values', async () => {
+    answers.task = () => json(200, readOf({}, { changes_from_previous: { invoice_id: 8, version: 1, changes: [{ field: 'amount', before: '4000000.00', after: '4250000.00' }, { field: 'due_date', before: null, after: '2026-12-15' }] } }));
+    await openReady();
+    for (const value of ['Basis', 'Milestone 3 certificate', 'Prepared by', 'Chidi', 'Changed since v1', 'Amount: ₦4,000,000.00 to ₦4,250,000.00', 'Due date: Not given to 2026-12-15']) expect(text(), value).toContain(value);
+    expect(text()).not.toMatch(/Finance Lead/);
+  });
+
+  it('with no change list the row is not drawn', async () => {
+    await openReady();
+    expect(text()).not.toContain('Changed since');
+  });
+
+  it('review steps are drawn from the read the task points to, exactly as served, and not when there is no link', async () => {
+    answers.task = () => json(200, readOf({}, { review_stations_url: '/api/v1/work/17/accounting' }));
+    answers.stations = () => json(200, { ...stations, expected_revision: 1, case_revision: 1, state: 'action_needed', next_action: 'x', finding: '', source_id: null, mapping_id: null, allocation_id: null, formula_id: null, report_version_id: null, publication: null, tasks: [], calculated_at: null, delivery_jobs: [], can_reassess: false, can_recheck_reviewers: false, can_reconcile: false, sources: [], setup_missing: [], correction: null, predecessor_id: null, successor_id: null, review_evidence: [] });
+    await openReady();
+    const region = await screen.findByRole('region', { name: 'Review steps' });
+    expect(region.textContent).toBe('1Preparer checkapproved2Finance reviewwaiting on someone');
+  });
+
+  it('a failed steps read draws no steps and the board still works', async () => {
+    answers.task = () => json(200, readOf({}, { review_stations_url: '/api/v1/work/17/accounting' }));
+    await openReady();
+    expect(screen.queryByRole('region', { name: 'Review steps' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Approve v2/ })).toBeTruthy();
+  });
+
+  it.each([
+    ['not_assigned', 'It is assigned to other people.'],
+    ['claimed_by_other', 'Someone else is already working on this decision.'],
+    ['review_needs_update', 'This review needs to be updated before it can be decided.'],
+    ['decision_unavailable', 'It is not open for your decision right now.'],
+    ['task_closed', 'This decision has already been made, so it is closed.'],
+  ] as const)('the cannot-act reason for %s is the served code in plain words', async (code, sentence) => {
+    answers.task = () => json(200, readOf({ can_claim: false, can_decide: false }, { decision_hold_code: code }));
+    await open();
+    expect(text()).toContain(sentence);
+    expect(decisionControls()).toHaveLength(0);
+    expect(counts().claims).toHaveLength(0);
+  });
+
+  it('with no hold code the not-yours board gives no reason, and the preparer and basis show', async () => {
+    answers.task = () => json(200, readOf({ can_claim: false, can_decide: false }));
+    await open();
+    expect(text()).toContain('You can’t approve, return or reject it.Prepared by Chidi');
+    expect(text()).not.toMatch(/assigned to other|already working|closed/);
+  });
+
+  it('who may act still comes only from the task flags: a hold code never opens the controls', async () => {
+    answers.task = () => json(200, readOf({ can_claim: false, can_decide: false }, { decision_hold_code: null }));
+    await open();
+    expect(decisionControls()).toHaveLength(0);
+  });
+
+  it('the stale board says when the current version was drafted, from the served time', async () => {
+    answers.decide = () => json(409, CONFLICT);
+    answers.task = (n) => json(200, n === 0 ? readOf() : readOf({ revision: 4 }, { invoice_packet: { ...readOf().invoice_packet!, version: 3, amount: '4300000.00', prepared_at: '2026-11-23T09:46:00Z' } }));
+    await openReady();
+    choose(/client email/);
+    fireEvent.click(button('Approve v2'));
+    await screen.findByText('A newer version arrived while you were reading.');
+    expect(text()).toMatch(/Version 3 was drafted at 23 Nov 10:46\. Version 2 can no longer be approved\./);
+  });
+
+  it('evidence stays unchosen and decisions are said only from the re-read', async () => {
+    await openReady();
+    expect(screen.getAllByRole('radio').every((r) => !(r as HTMLInputElement).checked)).toBe(true);
+    expect(button(/^Approve v2/).disabled).toBe(true);
   });
 });
