@@ -97,7 +97,9 @@ describe('the list and the start form', () => {
     fill('Currency', 'ngn');
     fill('First provider', 'Payroll provider');
     fill('Second provider', 'HR system');
-    fill('Evidence number', '12');
+    fireEvent.click(within(form).getByRole('combobox', { name: 'Payroll need' }));
+    fireEvent.click(screen.getByRole('option', { name: /version 1/ }));
+    expect(within(form).queryByLabelText('Evidence number')).toBeNull();
     fireEvent.click(button('Start a payroll request'));
     await waitFor(() => expect(push).toHaveBeenCalled());
     expect(posts()).toHaveLength(1);
@@ -107,12 +109,32 @@ describe('the list and the start form', () => {
     expect(push.mock.calls[0][0]).toMatch(/\/payroll\/\d+$/);
   });
 
+  it('is held until a need is chosen; nothing is preselected', async () => {
+    wrap(<RequestsPage caseId={CASE} />);
+    await screen.findByText('PAY-0010');
+    const form = screen.getByRole('form', { name: 'New payroll request' });
+    expect(within(form).getByRole('combobox', { name: 'Payroll need' }).textContent).toMatch(/Choose a recorded need/);
+    for (const [l, v] of [['Reference', 'PAY-0011'], ['Entity', 'PSL'], ['Period', '2026-11'], ['Currency', 'NGN'], ['First provider', 'A'], ['Second provider', 'B']]) fireEvent.change(within(form).getByLabelText(l), { target: { value: v } });
+    expect((button('Start a payroll request') as HTMLButtonElement).disabled).toBe(true);
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('a read that serves no needs keeps the typed evidence number', async () => {
+    wrap(<RequestsPage caseId="00000000-0000-4000-8000-000000009202" />);
+    await screen.findByText('PAY-0010');
+    const form = screen.getByRole('form', { name: 'New payroll request' });
+    expect(within(form).getByLabelText('Evidence number')).toBeTruthy();
+    expect(within(form).queryByRole('combobox', { name: 'Payroll need' })).toBeNull();
+  });
+
   it('keeps what was typed on a 409 and sends nothing again', async () => {
     scenario = 'w409';
     wrap(<RequestsPage caseId={CASE} />);
     await screen.findByText('PAY-0010');
     const form = screen.getByRole('form', { name: 'New payroll request' });
-    for (const [l, v] of [['Reference', 'PAY-0011'], ['Entity', 'PSL'], ['Period', '2026-11'], ['Currency', 'NGN'], ['First provider', 'A'], ['Second provider', 'B'], ['Evidence number', '12']]) fireEvent.change(within(form).getByLabelText(l), { target: { value: v } });
+    for (const [l, v] of [['Reference', 'PAY-0011'], ['Entity', 'PSL'], ['Period', '2026-11'], ['Currency', 'NGN'], ['First provider', 'A'], ['Second provider', 'B']]) fireEvent.change(within(form).getByLabelText(l), { target: { value: v } });
+    fireEvent.click(within(form).getByRole('combobox', { name: 'Payroll need' }));
+    fireEvent.click(screen.getByRole('option', { name: /version 1/ }));
     fireEvent.click(button('Start a payroll request'));
     await screen.findByText(/This changed while you were working/);
     expect((within(form).getByLabelText('Reference') as HTMLInputElement).value).toBe('PAY-0011');

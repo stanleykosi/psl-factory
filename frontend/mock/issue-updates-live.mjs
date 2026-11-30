@@ -1,6 +1,6 @@
 // F-111B: the issue page's writes (SCR-30 part 2) in the live shapes of contract 1.26.0: GET /work/{id}, GET and POST
 // /work/{id}/issue-followup (respond), GET /projects/{case}/issues, GET /projects/{case}/issues/{id} and .../messages, and POST
-// .../team-replies, .../assignment and .../messages. Work ids 7901 to 7910 only (the spec named 5111 to 5119; 51xx is part 1's); the
+// .../team-replies, .../assignment and .../messages. Work ids 7901 to 7911 only (the spec named 5111 to 5119; 51xx is part 1's); the
 // issue id is the work id plus 100 and the project is 00000000-0000-4000-8000-00000000<work id> (or P-<work id>). Every other id falls
 // through. Sample data; no business rules: the writes change the sample so the page's re-read shows it.
 // 7901 internal owner with a response task (update form); 7902 team owner, no task (reply form); 7903 no owner (Set an owner);
@@ -8,7 +8,7 @@
 // (every flag false); 7910 team owner with a response task (update form with the reply fields).
 // Scenarios (cookie psl_mock_scenario or header x-mock-scenario): a status number answers every route here with it; w403, w403csrf,
 // w409, w422, w429, w503, w500 answer only the writes; wdrop (the write ran, the answer is lost) and wdrop0 (nothing ran).
-export const ISSUE_UPDATES_PATH = /^\/api\/v1\/(?:work\/(79(?:0[1-9]|10))(\/issue-followup)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(79(?:0[1-9]|10))\/issues(?:\/(\d+)(?:\/(messages|team-replies|assignment))?)?)$/;
+export const ISSUE_UPDATES_PATH = /^\/api\/v1\/(?:work\/(79(?:0[1-9]|1[01]))(\/issue-followup)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(79(?:0[1-9]|1[01]))\/issues(?:\/(\d+)(?:\/(messages|team-replies|assignment))?)?)$/;
 
 const NOW = '2026-11-27T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -36,6 +36,7 @@ const ROLES = ['HR', 'PM', 'Head of PMO', 'CEO', 'PMO Lead', 'Product', 'Product
 const OWNERS = [{ id: 4, name: 'Ada Okafor' }, { id: 5, name: 'Tunde Bello' }];
 const PROOFS = [{ id: 41, version: 1, kind: 'document' }, { id: 42, version: 2, kind: 'support_message' }, { id: 43, version: 1, kind: 'project_artifact' }];
 const EVIDENCE = [{ id: 51, version: 1, kind: 'document' }, { id: 52, version: 1, kind: 'issue_delivery_source' }];
+const ASSIGNMENT = { teams: [{ key: 'engineering', label: 'Engineering' }, { key: 'vendor-support', label: 'Vendor support' }], recorder_roles: ['PM', 'Engineering Lead'] };
 const MILESTONE = { id: 31, name: 'Go-live', url: '/api/v1/projects/x/milestones/31' };
 
 const draft = (patch) => ({ draft_id: 70, version: 1, kind: 'request', body: 'Please update this issue.', status: 'Review needed', review_id: null, verdict: null, dispatch_id: null, receipt: null, finding: '', ...patch });
@@ -51,6 +52,7 @@ const START = {
   7907: { title: 'Alerts arrive twice', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: false }, task: null, can: true, messages: [draft({ draft_id: 73, status: 'Sent', review_id: 3, verdict: 'approve', dispatch_id: 8 })] },
   7908: { title: 'Timeouts on the supplier portal', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: false }, task: null, can: true, messages: [draft({ draft_id: 74, status: 'Delivered', review_id: 3, verdict: 'approve', dispatch_id: 8, receipt: RECEIPT })] },
   7909: { title: 'Menu hidden on small screens', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: false }, task: null, can: false, messages: [] },
+  7911: { title: 'Export fails for large projects (lists served)', assignment: true, team: { mode: 'team', status: 'unassigned', assignment_id: null, label: 'No owner', can_record: false, finding: 'This issue has no owner.' }, task: null, can: true, status: 'Open', next: 'Choose an owner for this issue.', messages: [] },
   7910: { title: 'Search ignores accents', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: true }, task: { id: 89, revision: 1 }, can: true, messages: [] },
 };
 
@@ -63,6 +65,7 @@ const fresh = (id) => {
     team: { finding: '', can_resolve: false, ...s.team },
     task: s.task,
     can: s.can,
+    assignment: s.assignment === true,
     timeline: [{ kind: 'state', id: 1, status: s.status ?? 'In Progress', at: '2026-11-20T08:30:00Z' }],
     messages: s.messages,
     next: s.next ?? 'Wait for the owner to update the issue.',
@@ -94,6 +97,7 @@ const work = (id, s) => ({
 const followup = (id, s) => ({
   expected_revision: s.revision, case_revision: s.caseRevision, issue: s.issue, team: s.team, source_id: 700 + s.issue.id, can_request_update: s.can,
   blocked_milestone: MILESTONE, blocked_planned_milestone: null, response_task: s.task, next_action: s.next, finding: '',
+  ...(s.assignment ? { assignment: ASSIGNMENT } : {}),
 });
 const detail = (id, s) => ({
   case_revision: s.caseRevision, issue: s.issue, team: s.team, blocked_milestone: MILESTONE, blocked_planned_milestone: null, history: [],
@@ -181,7 +185,9 @@ function assign(s, b, id) {
   if (!sameKeys(b, keys)) return refused(Object.keys(b).find((k) => !keys.includes(k)) ?? keys.find((k) => !(k in b)));
   if (!s.can && s.team.assignment_id !== null) return [403, BODIES[403]];
   if (b.case_revision !== s.caseRevision || b.state_id !== s.issue.state_id) return [409, BODIES[409]];
-  if (b.mode !== 'internal' || b.team_key !== '' || b.recorder_role !== '') return refused('mode');
+  if (b.mode === 'team') {
+    if (!s.assignment || !ASSIGNMENT.teams.some((t) => t.key === b.team_key) || !ASSIGNMENT.recorder_roles.includes(b.recorder_role)) return invalid('team_key', 'Choose a currently configured team.');
+  } else if (b.mode !== 'internal' || b.team_key !== '' || b.recorder_role !== '') return refused('mode');
   const owner = OWNERS.find((o) => o.id === b.recorder_id);
   if (!owner) return invalid('recorder_id', 'Choose a person from the list.');
   if (!PROOFS.some((p) => p.id === b.evidence_id)) return invalid('evidence_id', 'Choose a proof from the list.');
@@ -189,7 +195,7 @@ function assign(s, b, id) {
   if (b.work_id !== id || b.source_id !== 700 + s.issue.id) return invalid('work_id', 'That is not this issue’s follow-up.');
   return {
     effect: () => {
-      s.team = { ...s.team, mode: 'internal', status: 'assigned', assignment_id: 11, label: owner.name, can_record: true, finding: '' };
+      s.team = { ...s.team, mode: b.mode, status: 'assigned', assignment_id: 11, label: b.mode === 'team' ? ASSIGNMENT.teams.find((t) => t.key === b.team_key).label : owner.name, can_record: true, finding: '' };
       s.task = { id: 9100 + id, revision: 1 };
       s.issue = { ...s.issue, owner_id: owner.id, next_action: 'Wait for the owner to update the issue.' };
       s.next = 'Wait for the owner to update the issue.';

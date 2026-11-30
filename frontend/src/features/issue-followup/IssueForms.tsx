@@ -5,7 +5,7 @@
 // clears the form. One press sends one request, and the result is told from the re-read, never from the answer to the press.
 import { useState } from 'react';
 
-import { Button, Select, TextArea } from '@/components';
+import { Button, RadioGroup, Select, TextArea } from '@/components';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 
 import { ProofSelect, TeamFields, type ProofList } from './IssueFields';
@@ -24,6 +24,7 @@ import {
   type ReplyFields,
   type UpdateForm,
 } from './issueFollowupCommands';
+import type { Followup } from './model';
 import { Press, type Panel } from './Press';
 
 type ProofState = { proofs: ProofList; loading: boolean; failed: boolean };
@@ -61,10 +62,10 @@ export function UpdateFormView({ mode, team, nextAction, panel, command, proofs 
 }
 
 /** Set an owner: opened by a button (so the register is read only then); the coordinators and proofs are the register's own lists. */
-export function OwnerFormView({ panel, command, owners, proofs, open, onOpen }: { panel: Panel; command: CommandDescriptor; owners: { id: number; name: string }[]; proofs: ProofState; open: boolean; onOpen: () => void }) {
+export function OwnerFormView({ panel, command, owners, proofs, open, onOpen, assignment }: { panel: Panel; command: CommandDescriptor; owners: { id: number; name: string }[]; proofs: ProofState; open: boolean; onOpen: () => void; assignment?: Followup['assignment'] }) {
   const [form, setForm] = useState<OwnerForm>(emptyOwner);
   const set = (key: keyof OwnerForm, value: string) => setForm((f) => ({ ...f, [key]: value }));
-  const held = proofs.loading ? 'Loading.' : proofs.failed ? 'We couldn’t load the owners. Reload the page to try again.' : ownerHeld(form, owners.length, proofs.proofs.length);
+  const held = proofs.loading ? 'Loading.' : proofs.failed ? 'We couldn’t load the owners. Reload the page to try again.' : ownerHeld(form, owners.length, proofs.proofs.length, assignment);
   const chosen = owners.some((o) => String(o.id) === form.owner) ? form.owner : undefined;
   const press = async () => {
     if (held !== null) return;
@@ -83,7 +84,27 @@ export function OwnerFormView({ panel, command, owners, proofs, open, onOpen }: 
   return (
     <section className="wr-block" aria-label="Set an owner">
       <h3 className="wr-head">Set an owner</h3>
-      <p className="wr-line">The owner is a person in the factory. Choose who follows this issue up.</p>
+      <p className="wr-line">{assignment ? 'Choose who owns this issue and who follows it up.' : 'The owner is a person in the factory. Choose who follows this issue up.'}</p>
+      {assignment && (
+        <>
+          <RadioGroup
+            legend="Who owns it"
+            options={[
+              { value: 'person', label: 'A person in the factory' },
+              { value: 'team', label: 'An external team' },
+            ]}
+            value={form.kind || undefined}
+            onChange={(v) => set('kind', v)}
+            disabled={panel.busy}
+          />
+          {form.kind === 'team' && (
+            <>
+              <Select label="Team" placeholder="Choose a team" options={assignment.teams.map((t) => ({ value: t.key, label: t.label }))} value={form.team || undefined} onChange={(v) => set('team', v)} disabled={panel.busy} />
+              <Select label="Role they record as" placeholder="Choose a role" options={assignment.recorder_roles.map((r) => ({ value: r, label: r }))} value={form.role || undefined} onChange={(v) => set('role', v)} disabled={panel.busy} />
+            </>
+          )}
+        </>
+      )}
       {owners.length === 0 && !proofs.loading && !proofs.failed ? (
         <p className="wr-line">{NO_OWNERS}</p>
       ) : (

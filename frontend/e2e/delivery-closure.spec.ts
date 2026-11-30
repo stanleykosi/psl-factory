@@ -43,17 +43,21 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await clean(page);
     });
 
-    test('6204: Close and Return are shown from the task and held with a reason; the Finance form is held without a served proof; nothing is sent', async ({ page }) => {
+    test('6204: the version and proofs are served; Close and Return are held until a proof is chosen (nothing preselected); the Finance form lists its served proof; nothing is sent', async ({ page }) => {
       const t = track(page);
       const main = page.locator('main#main');
       await page.goto('/work/6204');
       await expect(main.getByText('Closure · Waiting for your decision').first()).toBeVisible();
       await expect(main.getByRole('button', { name: 'Close the project' })).toBeDisabled();
       await expect(main.getByRole('button', { name: 'Return with a note' })).toBeDisabled();
-      await expect(main.getByText('The closure report isn’t ready to decide yet').first()).toBeVisible();
+      await expect(main.getByRole('combobox', { name: 'Proof to cite' })).toContainText('Choose a proof record');
+      await expect(main.getByText('Choose a proof.').first()).toBeVisible();
+      await main.getByRole('combobox', { name: 'Proof to cite' }).click();
+      await page.getByRole('option', { name: 'closure report · version 1' }).click();
+      await expect(main.getByRole('button', { name: 'Close the project' })).toBeEnabled();
       await expect(main.getByText('Finance confirmation: milestone notifications')).toBeVisible();
       await expect(main.getByText('Milestone 31')).toBeVisible();
-      await expect(main.getByText('No Finance evidence available to attach')).toBeVisible();
+      await expect(main.getByRole('combobox', { name: 'Finance proof' })).toBeVisible();
       await expect(main.getByRole('button', { name: 'Confirm milestone notifications' })).toBeDisabled();
       await expect(main.getByText(GONE)).toHaveCount(0);
       expect(await noSideScroll(page)).toBe(true);

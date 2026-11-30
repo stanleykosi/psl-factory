@@ -21,6 +21,7 @@ export const TEXT = {
   restrictedNote: 'Individual pay is restricted.',
   nothingChanged: 'Nothing was imported and nothing was changed.',
   noCounts: 'Counts aren’t available yet.',
+  noNeeds: 'No payroll need is recorded yet.',
   referenceUsed: 'A request with this reference already exists.',
 } as const;
 
@@ -154,10 +155,10 @@ export type CreateForm = { reference: string; entity: string; period: string; cu
 export const emptyCreate = (): CreateForm => ({ reference: '', entity: '', period: '', currency: '', providerA: '', providerB: '', evidenceId: '' });
 
 /** Why the request cannot be sent yet, or null. */
-export function createHeld(f: CreateForm): string | null {
+export function createHeld(f: CreateForm, listed = false): string | null {
   if ([f.reference, f.entity, f.period, f.currency, f.providerA, f.providerB].some((v) => v.trim() === '')) return 'Fill in every field first.';
   if (f.providerA.trim() === f.providerB.trim()) return 'Name two different providers.';
-  if (!/^[1-9]\d*$/.test(f.evidenceId.trim())) return 'Give the number of the evidence record first.';
+  if (!/^[1-9]\d*$/.test(f.evidenceId.trim())) return listed ? 'Choose a payroll need first.' : 'Give the number of the evidence record first.';
   return null;
 }
 

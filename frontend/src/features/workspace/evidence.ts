@@ -13,16 +13,16 @@ const CSRF_HEADER = { 'X-CSRFToken': '' };
 export type UploadedFile = { upload_id: UploadId; name: string; size: number; sha256: string; download_url: string };
 
 /** The reason a file is refused before any request is sent, or null. The service stays the final rule. */
-export function refuseFile(file: Pick<File, 'name' | 'size'>): string | null {
+export function refuseFile(file: Pick<File, 'name' | 'size'>, types: readonly string[] = PROOF_TYPES): string | null {
   const lower = file.name.toLowerCase();
-  if (!PROOF_TYPES.some((t) => lower.endsWith(t))) return 'That file type isn’t accepted.';
+  if (!types.some((t) => lower.endsWith(t))) return 'That file type isn’t accepted.';
   if (file.size > PROOF_MAX_BYTES) return 'That file is too large.';
   return null;
 }
 
 /** POST /cases/{case_id}/files (multipart `file`). Not retried here; the case is only ever the loaded item's. */
-export async function uploadCaseFile(caseId: string, file: File): Promise<UploadedFile> {
-  const refused = refuseFile(file);
+export async function uploadCaseFile(caseId: string, file: File, types?: readonly string[]): Promise<UploadedFile> {
+  const refused = refuseFile(file, types);
   if (refused) throw new ApiError(0, 'invalid', 'refused_before_sending', refused);
   const body = new FormData();
   body.append('file', file);

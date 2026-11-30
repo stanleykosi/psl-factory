@@ -26,7 +26,7 @@ const fakeParts = () => ({ fields: { case_revision: '7', head_id: '77', decision
 let scenario: string | undefined;
 let fetchStub: ReturnType<typeof vi.fn<(request: Request) => Promise<Response>>>;
 let sessionReads = 0;
-const isWrite = (r: Request) => r.method === 'POST' && /\/(accounting-intake(\/\d+)?|accounting|corrected-extract|work)$/.test(new URL(r.url).pathname);
+const isWrite = (r: Request) => r.method === 'POST' && /\/(accounting-intake(\/\d+|\/files)?|accounting|corrected-extract|work)$/.test(new URL(r.url).pathname);
 const writes = () => fetchStub.mock.calls.filter(([r]) => isWrite(r));
 const bodies = async () => Promise.all(writes().map(async ([r]) => ({ path: new URL(r.url).pathname, body: r.headers.get('content-type')?.startsWith('application/json') ? (JSON.parse(await r.clone().text()) as Record<string, unknown>) : {} })));
 
@@ -51,6 +51,8 @@ beforeEach(() => {
     let reply: [number | 'drop', unknown];
     if (ACCOUNTS_PATH.test(url.pathname)) {
       reply = accountsLive({ method: request.method.toLowerCase(), url, scenario, csrfOk, persona: 'finance_lead', rawBytes, contentType: request.headers.get('content-type'), parseMultipart: multipart ? fakeParts : parseMultipart });
+    } else if (request.method === 'POST' && /\/cases\/[^/]+\/files$/.test(url.pathname)) {
+      return json(200, { upload_id: 8801, name: 'tb.csv', size: 3, sha256: 'a'.repeat(64), download_url: '/api/v1/cases/x/files/8801/download' });
     } else if (request.method === 'POST' && url.pathname === '/api/v1/work' && isAccountsStart(rawBytes?.toString('utf8') ?? '')) {
       reply = accountsStart({ raw: rawBytes?.toString('utf8') ?? '', scenario, csrfOk, persona: 'finance_lead' });
     } else return json(404, { code: 'not_found', message: 'This record is unavailable.' });
@@ -135,6 +137,35 @@ describe('the intake page', () => {
     scenario = '401';
     render(<ToastProvider><AccountsIntakePage caseId={CASE} /></ToastProvider>);
     expect(await screen.findByText(/signed out/i)).toBeTruthy();
+  });
+});
+
+describe('recording an uploaded file as evidence (API 1.27)', () => {
+  const upload = async () => {
+    const input = screen.getByRole('form', { name: 'Submit a trial balance' }).querySelector('input[type=file]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['a,b'], 'tb.csv', { type: 'text/csv' })] } });
+    await screen.findByText('Record this file as evidence');
+  };
+  it('says the file is not evidence yet; one press sends one request, and the evidence is chosen only once the re-read lists it', async () => {
+    await openIntake();
+    await upload();
+    expect(screen.getAllByText('This file is not yet recorded as evidence.').length).toBeGreaterThan(0);
+    expect(writes().filter((r) => /accounting-intake\/files$/.test(new URL(r[0].url).pathname))).toHaveLength(0);
+    fireEvent.click(button('Record this file as evidence'));
+    await waitFor(() => expect(screen.queryByText('Record this file as evidence')).toBeNull());
+    const sent = (await bodies()).filter((b) => /accounting-intake\/files$/.test(b.path));
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).toEqual({ case_revision: 7, upload_id: 8801 });
+    expect(screen.getByRole('combobox', { name: 'Evidence for the trial balance' }).textContent).toMatch(/Evidence 9401 · version 1 · financial_input/);
+  });
+  it('a lost answer says so and locks; nothing is sent again by itself', async () => {
+    await openIntake();
+    await upload();
+    scenario = 'wdrop0';
+    fireEvent.click(button('Record this file as evidence'));
+    await screen.findByText('We couldn’t confirm that this happened. Check the page before trying again.');
+    await quiet();
+    expect((await bodies()).filter((b) => /accounting-intake\/files$/.test(b.path))).toHaveLength(1);
   });
 });
 

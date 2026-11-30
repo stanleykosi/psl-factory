@@ -13,7 +13,7 @@
 // w422, w429, w503, w500 answer the writes; wdrop (the write ran, the answer is lost) and wdrop0 (the answer is lost, nothing ran).
 import { workLive } from './work-live.mjs';
 
-export const GO_LIVE_PATH = /^\/api\/v1\/work\/(44(?:1[1-9]|2[0-2]|29)|860[1-9])(\/go-live-milestone|\/go-live-signoff|\/go-live-signoff\/proofs|\/go-live-replies|\/go-live-replies\/successor|\/go-live-replies\/decline)?$/;
+export const GO_LIVE_PATH = /^\/api\/v1\/work\/(44(?:1[1-9]|2[0-3]|29)|860[1-9])(\/go-live-milestone|\/go-live-signoff|\/go-live-signoff\/proofs|\/go-live-replies|\/go-live-replies\/successor|\/go-live-replies\/decline)?$/;
 
 const NOW = '2026-11-26T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -100,6 +100,8 @@ const START = {
   4419: { signoff: signoff(), replies: replies({ replies: [reply(), reply({ id: 22, number: 2, outcome: 'withdrawn', note: 'Withdrawn by the recorder.' })] }) },
   4420: { signoff: signoff({ receipts: [], proofs: [] }), replies: replies() },
   4421: { signoff: signoff(), replies: replies({ capture: [{ receipt_id: 51, previous_id: null, roles: ['PM'] }] }) },
+  // API 1.27: `proofs` lists the client reply records a correction may cite; 8607 leaves the field absent (held), 4423 serves two
+  4423: { signoff: signoff(), replies: replies({ replies: [reply({ id: 301 })], corrections: [{ receipt_id: 51, previous_id: 301, roles: ['PM'] }], proofs: [{ id: 9201, version: 1, kind: 'go_live_response' }, { id: 9202, version: 1, kind: 'client_feedback' }] }) },
   4422: { signoff: signoff(), replies: replies({ replies: [reply({ outcome: 'declined', note: 'We are not ready to go live this quarter.' })] }), decline: decline(4422) },
 };
 
@@ -154,6 +156,7 @@ const KEYS = {
   proof: ['case_revision', 'receipt_id', 'upload_id', 'role', 'checked'],
   successor: ['expected_revision', 'case_revision', 'inputs', 'reason'],
   link_decline_issue: ['action', 'expected_revision', 'case_revision', 'reply_id', 'existing_issue_id', 'title', 'owner_id', 'next_action', 'note'],
+  record_reply: ['action', 'expected_revision', 'case_revision', 'receipt_id', 'previous_id', 'outcome', 'party', 'responded_at', 'channel', 'evidence_id', 'note', 'role', 'attested'],
   prepare_new_candidate: ['action', 'expected_revision', 'case_revision', 'reply_id', 'reference', 'requirements_id', 'note'],
 };
 
@@ -193,6 +196,13 @@ function problem(kind, body) {
     if (body.title !== null && !text(body.title, 240)) return 'title';
     if (body.next_action !== null && !text(body.next_action, 1000)) return 'next_action';
     if (!text(body.note, 4000)) return 'note';
+  } else if (kind === 'record_reply') {
+    if (!int(body.receipt_id)) return 'receipt_id';
+    if (!NULLABLE_INT(body.previous_id)) return 'previous_id';
+    if (!['changes_requested', 'declined', 'withdrawn'].includes(body.outcome)) return 'outcome';
+    if (!text(body.party, 160) || !text(body.note, 4000) || !text(body.role, 40)) return 'party';
+    if (!int(body.evidence_id)) return 'evidence_id';
+    if (body.attested !== true) return 'attested';
   } else if (kind === 'prepare_new_candidate') {
     if (!int(body.reply_id)) return 'reply_id';
     if (!text(body.reference, 160)) return 'reference';
@@ -267,6 +277,13 @@ function write(id, route, scenario, csrfOk, rawBytes) {
     if (!m.proof_ids.includes(body.evidence_id)) return invalid('evidence_id', 'Choose listed completion evidence.');
     if (m.name !== null && body.name !== m.name) return invalid('name', 'The name does not match the recorded milestone.');
     next.replies.milestone = { ...m, name: body.name, can_confirm: false, recorded_id: 9001, confirmation: { id: 9002, actor_id: 5, at: NOW, role: 'PMO Lead', name: body.name, note: body.note ?? null } };
+  } else if (kind === 'record_reply') {
+    if (!(c.replies.proofs ?? []).some((p) => p.id === body.evidence_id)) return invalid('evidence_id', 'Select this project client response or correction evidence.');
+    const old = c.replies.replies.find((r) => r.id === body.previous_id);
+    if (!old) return invalid('previous_id', 'There is no such reply to correct.');
+    const made = reply({ id: old.id + 1, number: old.number + 1, outcome: body.outcome, party: body.party, channel: body.channel, responded_at: body.responded_at, note: body.note, evidence_id: body.evidence_id });
+    next.replies.replies = [...c.replies.replies, made];
+    next.replies.corrections = [{ ...c.replies.corrections[0], previous_id: made.id }];
   } else if (kind === 'successor') {
     next.replies.finding = 'A new go-live report is being prepared.';
     next.moved = ['waiting', 'Waiting'];

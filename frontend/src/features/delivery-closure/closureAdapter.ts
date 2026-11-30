@@ -7,7 +7,7 @@ import { ApiError, networkError } from '@/api/errors';
 import { registerLineAdapter, type LineAdapter } from '@/features/workspace/adapter';
 
 import { ClosureActions } from './ClosureActions';
-import { closureCommands, closureSections, type Readback } from './closureModel';
+import { closureCommands, closureSections, proofLabel, type Readback } from './closureModel';
 
 const settled = async <T,>(read: Promise<T>): Promise<{ value: T | null; error: ApiError | null }> => {
   try {
@@ -47,9 +47,9 @@ async function read(ref: { key: string; url: string }, ctx?: { workId: number })
     work: work.value ? { revision: work.value.revision, case_revision: work.value.case_revision, state: work.value.state, tasks: work.value.tasks } : null,
     history: history.value?.items ?? [],
     finance: finance.value,
-    // no read lists the Finance proofs, and none serves the closure document version or decision proof (D-26, LD-2): held until one does
-    financeEvidence: [],
-    decision: null,
+    // API 1.27 serves the Finance proofs and the closure version with its proofs; absent (an older server) reads as not served and keeps the hold
+    financeEvidence: (finance.value?.proofs ?? []).map((p) => ({ id: p.id, label: proofLabel(p) })),
+    decision: checklist.decision ?? null,
     failed,
   };
 }

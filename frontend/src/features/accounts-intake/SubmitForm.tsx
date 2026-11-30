@@ -13,16 +13,23 @@ import type { UploadedFile } from '@/features/workspace/evidence';
 import { emptySubmit, extractLabel, submitHeld, type IntakeRead, type SubmitForm as Form } from './model';
 import type { Notice, Outcome } from './useIntake';
 
-export function SubmitForm({ caseId, intake, notice, busy, locked, onSubmit, onUploaded }: { caseId: string; intake: IntakeRead; notice: Notice | null; busy: boolean; locked: boolean; onSubmit: (form: Form) => Promise<Outcome>; onUploaded: () => void }) {
+export function SubmitForm({ caseId, intake, notice, busy, locked, onSubmit, onUploaded, onRecord }: { caseId: string; intake: IntakeRead; notice: Notice | null; busy: boolean; locked: boolean; onSubmit: (form: Form) => Promise<Outcome>; onUploaded: () => void; onRecord: (uploadId: number) => Promise<{ outcome: Outcome; evidenceId: number | null }> }) {
   const [form, setForm] = useState<Form>(emptySubmit);
   const [uploaded, setUploaded] = useState<UploadedFile | null>(null);
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
   const held = submitHeld(form, uploaded !== null, intake.extracts);
   const mine = notice?.scope === 'submit' ? notice : null;
+  const filed = notice?.scope === 'file' && notice.kind === 'error' ? notice : null;
   const field = (name: string) => mine?.fields[name];
   const options = intake.extracts.map((e) => ({ value: String(e.id), label: extractLabel(e) }));
   const reason = locked ? 'Check the page before trying again.' : held;
   const box = useRef<HTMLFormElement>(null);
+
+  async function record() {
+    if (!uploaded || busy || locked) return;
+    const { outcome, evidenceId } = await onRecord(uploaded.upload_id);
+    if (outcome === 'sent' && evidenceId !== null) set({ evidenceId: String(evidenceId) });
+  }
 
   async function press() {
     if (held !== null || busy || locked) return;
@@ -46,6 +53,7 @@ export function SubmitForm({ caseId, intake, notice, busy, locked, onSubmit, onU
       <EvidencePicker
         caseId={caseId}
         label="Trial balance file"
+        accept={['.csv']}
         value={uploaded}
         onChange={(file) => {
           setUploaded(file);
@@ -53,11 +61,19 @@ export function SubmitForm({ caseId, intake, notice, busy, locked, onSubmit, onU
         }}
       />
       {options.length === 0 ? (
-        <p className="ai-note">No evidence is recorded for this project yet. {uploaded && 'This file is not yet recorded as evidence.'}</p>
+        <p className="ai-note">No evidence is recorded for this project yet.</p>
       ) : (
         <Select label="Evidence for the trial balance" placeholder="Choose the evidence" options={options} value={form.evidenceId || undefined} onChange={(v) => set({ evidenceId: v })} error={field('evidence_id')} />
       )}
-      {uploaded && form.evidenceId === '' && options.length > 0 && <p className="ai-note">This file is not yet recorded as evidence.</p>}
+      {uploaded && form.evidenceId === '' && <p className="ai-note">This file is not yet recorded as evidence.</p>}
+      {uploaded && form.evidenceId === '' && (
+        <div className="ai-buttons">
+          <Button kind="secondary" busy={busy} busyLabel="Recording…" disabled={busy || locked} onClick={() => void record()}>
+            Record this file as evidence
+          </Button>
+        </div>
+      )}
+      {filed && <Callout kind="problem">{filed.text}</Callout>}
       <TextField label="Reference" maxLength={160} value={form.reference} onChange={(ev) => set({ reference: ev.target.value })} error={field('reference')} />
       <TextField label="Entity" value={form.entity} onChange={(ev) => set({ entity: ev.target.value })} error={field('context.entity') ?? field('entity')} />
       <TextField label="Period" hint="Year and month, like 2026-10." placeholder="2026-10" value={form.period} onChange={(ev) => set({ period: ev.target.value })} error={field('context.period') ?? field('period')} />

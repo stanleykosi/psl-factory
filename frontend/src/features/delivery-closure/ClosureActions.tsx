@@ -9,31 +9,36 @@
 import Link from 'next/link';
 import { useState } from 'react';
 
-import { Callout, TextArea } from '@/components';
+import { Callout, Select, TextArea } from '@/components';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
-import { closureNotice, decideHeld, decisionTask, IDS, NOTE_LIMIT, TEXT, type Readback } from './closureModel';
+import { closureNotice, decideHeld, decisionTask, IDS, NOTE_LIMIT, proofLabel, TEXT, type Readback } from './closureModel';
 import { FinanceForm, ReplaceForm } from './ClosureForms';
 import { Press } from './Press';
 
 export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }: LineActionsProps<Readback>) {
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
   const [note, setNote] = useState('');
+  const [proof, setProof] = useState<string | undefined>(undefined);
   const [lastId, setLastId] = useState<string | null>(null);
   const decide = commands.find((c) => c.id === IDS.decide);
   const replace = commands.find((c) => c.id === IDS.replace);
   const finance = commands.find((c) => c.id === IDS.finance);
+  const proofs = readback.decision?.proofs ?? [];
   const offered = decisionTask(readback.work)?.verdicts ?? [];
   const notice = send.notice?.kind === 'error' ? closureNotice(send.notice, lastId) : null;
   const changed = notice?.text === TEXT.stale;
   const retro = readback.checklist.checks.find((c) => c.key === 'retrospective');
 
   const verdict = async (v: 'approve' | 'return') => {
-    if (!decide || decideHeld(v, note) !== null) return;
+    if (!decide || decideHeld(v, note, proof, proofs) !== null) return;
     setLastId(IDS.decide);
     // the note goes as typed; it is kept when the press is refused, and cleared only when the write was accepted
-    if ((await send.run(decide, { verdict: v, note })) === 'sent') setNote('');
+    if ((await send.run(decide, { verdict: v, note, evidence_id: Number(proof) })) === 'sent') {
+      setNote('');
+      setProof(undefined);
+    }
   };
   const submit = (id: string): typeof send.run => async (command, inputs) => {
     setLastId(id);
@@ -52,10 +57,15 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
         <section className="wr-block" aria-label="Close or return">
           <h3 className="wr-head">Close or return</h3>
           <p className="wr-line">Closing the project doesn’t erase debt.</p>
+          {proofs.length === 0 ? (
+            <p className="wr-line">{TEXT.noDecisionProof}</p>
+          ) : (
+            <Select label="Proof to cite" placeholder="Choose a proof record" options={proofs.map((p) => ({ value: String(p.id), label: proofLabel(p) }))} value={proof} onChange={setProof} />
+          )}
           <TextArea label={offered.includes('return') ? 'Note (needed to return)' : 'Note'} limit={NOTE_LIMIT} value={note} onChange={(ev) => setNote(ev.target.value)} />
           <div className="wr-buttons">
-            {offered.includes('approve') && <Press send={send} command={decide} label="Close the project" held={decideHeld('approve', note)} onPress={() => void verdict('approve')} />}
-            {offered.includes('return') && <Press send={send} command={decide} label="Return with a note" kind="secondary" held={decideHeld('return', note)} onPress={() => void verdict('return')} />}
+            {offered.includes('approve') && <Press send={send} command={decide} label="Close the project" held={decideHeld('approve', note, proof, proofs)} onPress={() => void verdict('approve')} />}
+            {offered.includes('return') && <Press send={send} command={decide} label="Return with a note" kind="secondary" held={decideHeld('return', note, proof, proofs)} onPress={() => void verdict('return')} />}
           </div>
         </section>
       )}

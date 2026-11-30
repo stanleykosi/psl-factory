@@ -31,7 +31,7 @@ const fixture = (id: number): Readback => {
 };
 const ctx = { workId: 6204, revision: 8 };
 const flat = (rb: Readback, state = 'waiting' as never) => closureSections(rb, { state }).flatMap((s) => s.items.map((i) => [i.text, i.label, i.detail, i.value, i.tag?.label, i.cite_label].filter(Boolean).join(' ')));
-const ids = { version_id: 9601, evidence_id: 9602 };
+const ids = { version_id: 9601, proofs: [{ id: 9602, version: 1, kind: 'closure_report' }] };
 
 describe('the check words (nothing here decides access)', () => {
   const base: Check = { key: 'go_live', title: 'Go-live acceptance', status: 'current', summary: 's', references: [], finding: null };
@@ -135,7 +135,7 @@ describe('the Finance block', () => {
 });
 
 describe('the descriptors', () => {
-  it('decide: described only for a task this person may decide; held until both ids are served; the body has no action and no key', () => {
+  it('decide: described only for a task this person may decide; held until the version is served; the body has no action and no key', () => {
     expect(closureCommands(fixture(6203), ctx).some((c) => c.id === IDS.decide)).toBe(false);
     expect(closureCommands(fixture(6206), ctx).some((c) => c.id === IDS.decide)).toBe(false);
     const held = closureCommands(fixture(6204), ctx).find((c) => c.id === IDS.decide)!;
@@ -147,7 +147,7 @@ describe('the descriptors', () => {
     expect(c.url).toBe('/api/v1/work/6204/reviews');
     expect(c.successStatuses).toEqual([200]);
     expect(c.idempotency).toEqual({ field: null, value: null });
-    expect(c.body({ verdict: 'approve', note: ' as typed ', action: 'sneaky' })).toEqual({ kind: 'closure', version_id: 9601, evidence_id: 9602, expected_revision: 8, case_revision: 41, verdict: 'approve', note: ' as typed ' });
+    expect(c.body({ verdict: 'approve', note: ' as typed ', action: 'sneaky' })).toEqual({ kind: 'closure', version_id: 9601, expected_revision: 8, case_revision: 41, verdict: 'approve', note: ' as typed ' });
   });
   it('a null token disables every write with "Reload to continue" and stays null in the body', () => {
     const rb = fixture(6204);
@@ -173,10 +173,14 @@ describe('the descriptors', () => {
     expect(decisionTask(rb.work)).toBeNull();
   });
   it('the return needs a note; the approval does not; nothing is trimmed in what is sent', () => {
-    expect(decideHeld('return', '  ')).toMatch(/note/);
-    expect(decideHeld('return', 'x')).toBeNull();
-    expect(decideHeld('approve', '')).toBeNull();
-    expect(decideHeld('return', 'x'.repeat(4001))).toMatch(/4000/);
+    const { proofs } = ids;
+    expect(decideHeld('return', '  ', '9602', proofs)).toMatch(/note/);
+    expect(decideHeld('return', 'x', '9602', proofs)).toBeNull();
+    expect(decideHeld('approve', '', '9602', proofs)).toBeNull();
+    expect(decideHeld('return', 'x'.repeat(4001), '9602', proofs)).toMatch(/4000/);
+    expect(decideHeld('approve', '', undefined, proofs)).toBe('Choose a proof.');
+    expect(decideHeld('approve', '', '1', proofs)).toBe('Choose a proof.');
+    expect(decideHeld('approve', '', undefined, [])).toBe(TEXT.noDecisionProof);
   });
   it('replace: described in the returned state with the report evidence from the check; a null previous stays null', () => {
     expect(closureCommands(fixture(6204), ctx).some((c) => c.id === IDS.replace)).toBe(false);
