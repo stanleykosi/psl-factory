@@ -66,7 +66,7 @@ def start_conversation(request, *, body):
 }), summary='Read current assistant answers and authorised evidence selections')
 def conversation(request, conversation_id):
     row = get_object_or_404(owned_conversations(request.user), pk=conversation_id)
-    sources, next_work = assistant.tool_context(row)
+    sources, next_work = assistant.cached_tool_context(row)
     payroll_only = assistant.payroll_report_only(row)
     turns = current_turns(request.user, row, sources, next_work, payroll_only)
     if turns:

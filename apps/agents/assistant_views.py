@@ -194,7 +194,7 @@ def current_turns(actor, conversation, sources, next_work, payroll_only):
             try:
                 if (role_sources or conversation.persona == 'tola' or turn.question == assistant.TOTALS_QUESTION
                         or turn.image_upload_ids or getattr(turn, 'rfp_answer', None) is not None):
-                    current, _ = assistant.turn_context(turn, pending=False)
+                    current, _ = assistant.turn_context(turn, pending=False, cached=True)
                 else:
                     current = assistant.source_focus(sources, turn.selected_sources or turn.focus)
                 turn.stale = turn.context_hash != digest(current)
