@@ -1,0 +1,33 @@
+/* SCR-37 payroll corrections: list and decision panel side by side on desktop; on a phone the panel opens as its own view. */
+.pcorr { display: flex; flex-direction: column; gap: var(--space-20px); line-height: normal; }
+.pcorr-eyebrow { margin: 0; font-family: var(--font-mono); font-size: var(--text-small-size); color: var(--ink-muted); }
+.pcorr-asof, .pcorr-muted { margin: 0; font-size: var(--text-small-size); color: var(--ink-muted); }
+.pcorr-body { display: flex; flex-wrap: wrap; gap: var(--space-22px); align-items: flex-start; }
+.pcorr-listcol { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-14px); }
+.pcorr-side { flex: 1 1 380px; min-width: 0; }
+.pcorr-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 2px solid var(--ink); background: var(--surface); }
+.pcorr-rows li + li { border-top: var(--rule-strong) solid var(--ink); }
+.pcorr-row { width: 100%; min-height: 44px; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; padding: var(--space-3) var(--space-14px); border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; color: var(--ink); }
+.pcorr-row.is-current { box-shadow: inset 4px 0 0 var(--waiting-ink); background: var(--surface-tint, transparent); }
+.pcorr-row__title { font-weight: 600; flex: 1 1 auto; }
+.pcorr-panel { display: flex; flex-direction: column; gap: var(--space-14px); }
+.pcorr-facts { margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.pcorr-facts div { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.pcorr-facts dt { min-width: 9em; font-family: var(--font-mono); font-size: var(--text-small-size); color: var(--ink-muted); }
+.pcorr-facts dd { margin: 0; }
+.pcorr-sub, .pcorr-h2 { margin: 0 0 var(--space-2); font-family: var(--font-display); font-size: var(--text-lead-size); }
+.pcorr-list { margin: 0; padding-left: var(--space-5, 20px); }
+.pcorr-result { margin: 0; font-weight: 600; }
+.pcorr-export { display: flex; flex-direction: column; gap: var(--space-14px); align-items: flex-start; max-width: 100%; }
+.pcorr-export .psl-table-wrap, .pcorr-export > div { max-width: 100%; }
+.pcorr-pager { display: flex; gap: var(--space-2); }
+.pcorr .pcorr-back { display: none; min-height: 44px; align-self: flex-start; padding: 0; border: 0; background: transparent; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }
+
+@media (max-width: 719.98px) {
+  .pcorr-eyebrow { display: none; }
+  .pcorr .pcorr-back { display: inline-flex; align-items: center; }
+  /* the panel is its own view: the list gives way while one is open */
+  .pcorr--open .pcorr-listcol { display: none; }
+  .pcorr--open .pcorr-export, .pcorr--open > .psl-callout { display: none; }
+  .pcorr-side { flex-basis: 100%; }
+}
