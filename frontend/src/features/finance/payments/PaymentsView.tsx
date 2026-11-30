@@ -43,6 +43,7 @@ import {
   parseQuery,
   PAYMENTS_PATH,
   querySearch,
+  reminderLink,
   receivedValues,
   STATES,
   STATUS_TONE,
@@ -109,7 +110,7 @@ function Reference({ row }: { row: InvoiceRow }) {
 function Actions({ row }: { row: InvoiceRow }) {
   const reasonId = `payments-why-${row.invoice_id}`;
   const actions = [
-    { key: 'reminder', label: 'Open the reminder', href: linkOf(row.reminder_url), extra: row.has_reminder_draft ? 'Draft ready' : undefined },
+    { key: 'reminder', label: 'Open the reminder', href: reminderLink(row), extra: row.has_reminder_draft ? 'Draft ready' : undefined },
     { key: 'record', label: 'Record a payment', href: linkOf(row.record_payment_url) },
     { key: 'review', label: 'Review the payment', href: linkOf(row.review_payment_url) },
   ];

@@ -44,10 +44,10 @@ afterEach(() => {
 });
 
 describe('the adapter (AC16, AC14, AC8)', () => {
-  it('is registered under issue-followup and describes no command', async () => {
+  it('is registered under issue-followup and describes no command for a Resolved issue (F-111B: the others are in issue-updates.test.ts)', async () => {
     stubFetch();
     expect(adapterFor('issue-followup')).toBe(issueFollowupAdapter);
-    expect(issueFollowupAdapter.commands!(await read(5101), ctx(5101))).toEqual([]);
+    expect(issueFollowupAdapter.commands!(await read(5104), ctx(5104))).toEqual([]);
   });
 
   it('reads the follow-up, the work item, the detail and the messages, and only with GET', async () => {
