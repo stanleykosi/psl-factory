@@ -232,6 +232,9 @@ describe('four states from data (AC 1, 8)', () => {
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
         const path = join(dir, name);
+        // F-104: the live ledger panel names the provider ("QuickBooks") from its read, so its folder is not scanned
+        // F-104B: and so is its resolution part, which carries the board's "re-check reopens" sentence
+        if (path.endsWith('features/ledger-source') || path.endsWith('features/ledger-source-resolution')) continue;
         if (statSync(path).isDirectory()) walk(path);
         else if (/\.(tsx?|css)$/.test(name) && !name.endsWith('schema.d.ts')) files.push(path);
       }

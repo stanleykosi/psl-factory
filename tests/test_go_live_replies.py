@@ -162,6 +162,49 @@ class GoLiveReplyTests(TestCase):
         with self.assertRaisesMessage(ValidationError,'corrected source versions'):
             go_live_replies.effect(f.d,{key:f.inputs[key] for key in go_live.KINDS})
 
+    def test_reply_proofs_are_listed_and_recorded_from_an_upload_only_for_the_person_who_may_record(self):
+        from django.contrib.auth import get_user_model
+        from apps.core.models import Evidence
+        from tests.upload_helpers import pdf_data, stored_upload
+
+        f=delivered(self.base)
+        api = f'/api/v1/work/{f.work.pk}/go-live-replies'
+        feedback=f.evidence('client_feedback','Synthetic client reply.')
+        other=f.evidence('requirements','Not a client reply.')
+        self.client.force_login(f.actor)
+        listed=self.client.get(api).json()
+        ids=[row['id'] for row in listed['proofs']]
+        self.assertIn(feedback.pk,ids)
+        self.assertNotIn(other.pk,ids)
+        self.assertTrue(all(row['kind'] in go_live_replies.PROOF_KINDS for row in listed['proofs']))
+        upload=stored_upload(self,f.case,f.actor,'reply.pdf',pdf_data())
+        body={'case_revision':listed['case_revision'],'upload_id':upload.pk,'checked':True,'purpose':'response'}
+        made=self.client.post(api+'/proofs',body,content_type='application/json')
+        self.assertEqual(made.status_code,201,made.content)
+        evidence=Evidence.objects.get(pk=made.json()['evidence_id'])
+        self.assertEqual(evidence.kind,'go_live_response')
+        again=self.client.post(api+'/proofs',{**body,'case_revision':made.json()['case_revision']},content_type='application/json')
+        self.assertEqual(again.json()['evidence_id'],evidence.pk)
+        self.assertEqual(self.client.post(api+'/proofs',{**body,'purpose':'correction','case_revision':made.json()['case_revision']},
+                                          content_type='application/json').status_code,403)
+        panel=self.client.get(api).json()
+        self.assertIn(evidence.pk,[row['id'] for row in panel['proofs']])
+        recorded=self.client.post(api,{'action':'record_reply',**{key:panel[key] for key in ('expected_revision','case_revision')},
+            'receipt_id':f.receipt.pk,'previous_id':None,'outcome':'changes_requested','party':'Sample client colleague',
+            'responded_at':timezone.now().isoformat(),'channel':'email','evidence_id':evidence.pk,
+            'note':'Synthetic client response from the uploaded copy.','role':'PM','attested':True},content_type='application/json')
+        self.assertEqual(recorded.status_code,201,recorded.content)
+        stranger=get_user_model().objects.create_user(username='reply-proof-stranger')
+        Grant.objects.bulk_create([Grant(case=f.case,user=stranger,action=a) for a in ['case.read','factory.read','delivery.read','evidence.add']])
+        theirs=stored_upload(self,f.case,stranger,'theirs.pdf',pdf_data())
+        self.client.force_login(stranger)
+        detail=self.client.get(api)
+        if detail.status_code==200:
+            self.assertEqual(detail.json()['proofs'],[])
+        refused=self.client.post(api+'/proofs',{**body,'upload_id':theirs.pk,'case_revision':rev(f.case)},content_type='application/json')
+        self.assertIn(refused.status_code,(403,404))
+        self.assertFalse(Evidence.objects.filter(kind='go_live_response',created_by=stranger).exists())
+
     def test_decline_moves_through_an_owned_issue_fix_fresh_candidate_gates_and_new_acceptance(self):
         f=delivered(self.base)
         original=f.d

@@ -346,12 +346,42 @@ def source_focus(sources, focus):
     return selected
 
 
-def message_context(conversation, focus, *, question=''):
-    sources, next_work = tool_context(conversation, question=question if not focus else '')
+READ_CACHE_SECONDS = 120
+
+
+def cached_tool_context(conversation, *, question=''):
+    """tool_context for readback only (the thread read and its staleness check), remembered briefly.
+
+    A department-scope conversation builds its sources from every department project (thousands of reads), and the
+    thread is polled every few seconds while an answer runs. The key holds the conversation, its reader, its last
+    change and the question, so a new message or any conversation change rebuilds it. Answering and every write
+    call tool_context directly and stay uncached."""
+    import hashlib
+
+    from django.core.cache import cache
+
+    from apps.identity.models import Grant, StaffMembership
+
+    # Access is part of the key: any grant or staff membership the reader gains or loses (even a bulk update) changes
+    # these lists, so a withdrawn source disappears on the very next read.
+    access = [list(Grant.objects.filter(user_id=conversation.actor_id, active=True).order_by('pk').values_list('pk', flat=True)),
+              list(StaffMembership.objects.filter(user_id=conversation.actor_id, active=True).order_by('pk')
+                   .values_list('pk', 'mode', 'role'))]
+    key = 'assistant-ctx:' + hashlib.sha256('|'.join([str(conversation.pk), str(conversation.actor_id),
+        conversation.updated_at.isoformat() if conversation.updated_at else '', question, repr(access)]).encode()).hexdigest()
+    hit = cache.get(key)
+    if hit is None:
+        hit = tool_context(conversation, question=question)
+        cache.set(key, hit, READ_CACHE_SECONDS)
+    return hit
+
+
+def message_context(conversation, focus, *, question='', cached=False):
+    sources, next_work = (cached_tool_context if cached else tool_context)(conversation, question=question if not focus else '')
     return source_focus(sources, focus), next_work
 
 
-def turn_context(turn, *, pending=True):
+def turn_context(turn, *, pending=True, cached=False):
     if turn.question == TOTALS_QUESTION:
         publication = cited_record(turn, 'payroll_report')
         if not publication:
@@ -363,7 +393,8 @@ def turn_context(turn, *, pending=True):
 
         check(turn.conversation.actor, turn.conversation)
         return context_for(suggestion, pending=pending)
-    sources, next_work = message_context(turn.conversation, turn.selected_sources or turn.focus, question=turn.question)
+    sources, next_work = message_context(turn.conversation, turn.selected_sources or turn.focus, question=turn.question,
+                                         cached=cached)
     if turn.image_upload_ids:
         if payroll_report_only(turn.conversation) or any(
                 item.get('record', {}).get('field') == 'payroll_report' for item in sources):

@@ -42,7 +42,7 @@ type Args = {
 export type WorkCommandOutcome = 'sent' | 'refused' | 'unknown' | 'skipped';
 
 /** A lookup sends nothing to the client, so an unknown result never locks it. */
-const LOOKUPS = new Set(['work.reconcile']);
+const LOOKUPS = new Set(['work.reconcile', 'escalation.check_original_delivery']);
 
 /** The body as FormData for a multipart command; a file is a part, null and undefined are left out, an object is JSON text. */
 export function toFormData(body: Record<string, unknown>): FormData {

@@ -80,7 +80,7 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers());
 
 async function call(method: string, path: string, persona: string, body?: unknown, cookie = 'psl_mock_demo=on; psl_mock_speed=fast') {
-  const headers: Record<string, string> = { Cookie: `psl_mock_persona=${persona}; ${cookie}` };
+  const headers: Record<string, string> = { Cookie: `psl_mock_persona=${persona}; psl_mock_assistant=v7; ${cookie}` };
   if (method !== 'GET') headers['X-CSRFToken'] = `mock-csrf-${persona}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });

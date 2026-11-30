@@ -3,15 +3,13 @@
 // The Setup frame (SCR-13-desktop-rules): SETUP eyebrow, title and the seven-tab bar, plus the pieces every Setup
 // view shares (the destination gate, the read states, the phone bar's back link). Tabs are route links with
 // aria-current (Assumption A-7); badges show only the counts the API sends.
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-import type { ApiError } from '@/api/errors';
 import { EmptyState, PageTitle, Tabs, usePagedRows, type PageSize } from '@/components';
 import { useMe, usePhoneBack } from '@/shell/AppShell';
 import { hasDestination, visibleDestinations } from '@/shell/destinations';
-import { LoadingState, NotOpenState, SignedOutState } from '@/shell/FrameStates';
-import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
+import { NotOpenState } from '@/shell/FrameStates';
 
 import './setup.css';
 
@@ -27,13 +25,25 @@ export const SETUP_TABS: readonly { key: SetupTab; label: string; href: string }
   { key: 'templates', label: 'Templates', href: '/setup/templates' },
 ];
 
-export function SetupFrame({ current, rolesMissing, notSet }: { current: SetupTab; rolesMissing?: number; notSet?: number }) {
+/** "?company=…" or "?workspace=…" as the address holds them, so a tab link keeps the choice (F-74); empty when neither is there. */
+export function useKeptQuery(): string {
+  const params = useSearchParams();
+  const kept = new URLSearchParams();
+  for (const name of ['company', 'workspace']) {
+    const value = params.get(name);
+    if (value) kept.set(name, value);
+  }
+  const text = kept.toString();
+  return text ? `?${text}` : '';
+}
+
+export function SetupFrame({ current, rolesMissing, notSet, query = '' }: { current: SetupTab; rolesMissing?: number; notSet?: number; query?: string }) {
   const badges: Partial<Record<SetupTab, number | undefined>> = { roles: rolesMissing, rules: notSet };
   return (
     <>
       <p className="psl-crumb setup-eyebrow">SETUP</p>
       <PageTitle size={34}>Roles, rules and delegation</PageTitle>
-      <Tabs label="Setup" tabs={SETUP_TABS.map((tab) => ({ ...tab, count: badges[tab.key] }))} selected={current} className="setup-tabs" />
+      <Tabs label="Setup" tabs={SETUP_TABS.map((tab) => ({ ...tab, href: `${tab.href}${query}`, count: badges[tab.key] }))} selected={current} className="setup-tabs" />
     </>
   );
 }
@@ -51,6 +61,7 @@ const PHONE_FRAME: SetupTab[] = ['roles', 'costing-rule', 'payroll-visibility', 
  */
 export function SetupLayoutFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '';
+  const query = useKeptQuery();
   const tab = SETUP_TABS.find((t) => pathname === t.href || pathname.startsWith(`${t.href}/`))?.key ?? 'rules';
   const [frame, setFrame] = useState<{ open: boolean; rolesMissing?: number; notSet?: number }>({ open: false });
   const report = useCallback((read: SetupRead) => {
@@ -66,7 +77,7 @@ export function SetupLayoutFrame({ children }: { children: ReactNode }) {
       <SetupReadContext.Provider value={report}>
         {frame.open && (
           <div className={PHONE_FRAME.includes(tab) ? 'setup-page setup-frame' : 'setup-page setup-frame setup-frame--desktop'}>
-            <SetupFrame current={tab} rolesMissing={frame.rolesMissing} notSet={frame.notSet} />
+            <SetupFrame current={tab} rolesMissing={frame.rolesMissing} notSet={frame.notSet} query={query} />
           </div>
         )}
         {children}
@@ -90,23 +101,9 @@ export function SetupGate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-type ReadState = { status: 'loading' | 'ready' } | { status: 'error'; error: ApiError };
-
-/** Loading and failed reads. 403 and 404 look the same, so nothing about a hidden rule shows (INV-ACCESS). */
-export function RulesReadState({ state, retry, what = 'rules' }: { state: ReadState; retry: () => void; what?: string }) {
-  const pathname = usePathname() ?? '/setup/rules';
-  const me = useMe();
-  if (state.status === 'loading') return <LoadingState />;
-  if (state.status !== 'error') return null;
-  const { error } = state;
-  if (error.kind === 'unauthenticated') return <SignedOutState pathname={pathname} />;
-  if (error.kind === 'forbidden' || error.kind === 'not_found') return <NotOpenState first={visibleDestinations(me.destinations)[0]} />;
-  return <WorkErrorCard message={`We couldn’t load the ${what}. Your work is safe; nothing was changed.`} error={error} onRetry={retry} />;
-}
-
 /** "← Setup" in the phone bar, to Setup rules until a phone Setup home is drawn (D-68(c)), with the board's mono note. */
 export function useSetupPhoneBack(note?: string) {
-  usePhoneBack({ label: 'Setup', href: '/setup/rules', note });
+  usePhoneBack({ label: 'Setup', href: `/setup/rules${useKeptQuery()}`, note });
 }
 
 export function RulesEmpty() {
@@ -114,7 +111,7 @@ export function RulesEmpty() {
 }
 
 /** What the paging window reads of a list state; rules, templates and delegations all fit it. */
-type PagedState<T> = { status: 'loading' | 'error' } | { status: 'ready'; items: T[]; nextCursor?: string; more: 'idle' | 'loading' | 'failed' };
+export type PagedState<T> = { status: 'loading' | 'error' } | { status: 'ready'; items: T[]; nextCursor?: string; more: 'idle' | 'loading' | 'failed' };
 
 /** The paging window over a setup list (10 rows first, grown in place by the footer) and what to say beside it. */
 export function useSetupPaging<T>(state: PagedState<T>, loadMore: (limit: PageSize) => Promise<void>, noun = 'rules') {

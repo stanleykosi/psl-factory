@@ -76,9 +76,9 @@ describe('fieldsOf: the served schema to controls (AC1)', () => {
     expect(pmoMinutes.missing({}, served('pmo-minutes/v1')).map((m) => m.name)).toEqual(['template_id', 'audience', 'notes_file', 'reference']);
   });
 
-  it('the leadership schema (array and object leaves) is unsupported, and its row is not startable', () => {
+  it('the leadership schema (array and object leaves) is unsupported by the engine; its own form (F-122) makes the row startable', () => {
     expect(leavesOf(served('pmo-leadership-report/v1').request_schema)).toBe('unsupported');
-    expect(isStartable(served('pmo-leadership-report/v1'))).toBe(false);
+    expect(isStartable(served('pmo-leadership-report/v1'))).toBe(true);
   });
 
   it('a required id the config has no source for makes the line unsupported, never a partial form', () => {

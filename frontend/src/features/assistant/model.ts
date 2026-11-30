@@ -1,46 +1,75 @@
-// What the thread draws from a message, pure. Everything comes from the record read; nothing is worked out from
-// roles or from the agent's words.
-import type { AgentRunStatus, AgentStep } from '@/components';
-
+// What the page draws from the records read, pure. Everything comes from the record; nothing is worked out from roles
+// or from the agent's words. A status the backend does not name gets no guessed meaning.
 import type { Message } from './types';
 
-type Ref = NonNullable<NonNullable<Message['step_details']>[number]['reference']>;
+export type BadgeState = 'working' | 'answered' | 'cant';
 
-export const workHref = (id: string) => `/work/${encodeURIComponent(id)}`;
-export const caseHref = (id: string) => `/projects/${encodeURIComponent(id)}`;
-
-/** The words of a reference: its label, else its reference. */
-export const refWords = (ref: Ref | undefined): string | undefined => ref?.label ?? ref?.reference;
-
-/** step_details as checklist steps; without them the plain `steps` strings, shown as done. */
-export function stepsOf(message: Message, link: (ref: Ref, words: string) => AgentStep['source']): AgentStep[] {
-  if (message.step_details) {
-    // A step that names a record the person may not see (the same words as a restricted source) shows no record.
-    const hidden = new Set(message.source_details?.filter((s) => s.restricted).flatMap((s) => [s.label, s.reference]).filter(Boolean));
-    return message.step_details.map((step) => {
-      const words = refWords(step.reference);
-      const shown = step.reference && words && !hidden.has(words);
-      return { text: step.text, status: step.state, source: shown ? link(step.reference!, words) : undefined };
-    });
+/** The list's status badge from a conversation's `last_status`; none for null and for any text the backend has not named. */
+export function badgeState(lastStatus: string | null | undefined): BadgeState | undefined {
+  switch (lastStatus?.trim().toLowerCase()) {
+    case 'queued':
+    case 'running':
+      return 'working';
+    case 'answered':
+      return 'answered';
+    case 'held':
+    case 'source_changed':
+      return 'cant';
+    default:
+      return undefined;
   }
-  return message.steps.map((text) => ({ text, status: 'done' as const }));
 }
 
-export const runStatus = (steps: AgentStep[]): AgentRunStatus => (steps.some((s) => s.status !== 'done') ? 'working' : 'done');
+export const HELD_TEXT = 'I couldn’t complete this. Try again, or check that you still have access to this project.';
+export const CHANGED_TEXT = 'The sources changed while I was working. Ask again.';
+export const CANT_TEXT = 'I can’t answer this.';
 
-export type SourceView = { key: string; label?: string; href?: string; restricted: boolean };
+export type MessageState =
+  | { kind: 'working'; phase: 'waiting' | 'running' }
+  | { kind: 'answered'; answer: string }
+  | { kind: 'drafted'; answer: string }
+  | { kind: 'cant'; text: string };
 
-/** source_details, else sources: a restricted source keeps nothing of the record. */
-export function sourcesOf(message: Message): SourceView[] {
-  if (message.source_details) {
-    return message.source_details.map((source, at) => {
-      if (source.restricted) return { key: `r${at}`, restricted: true };
-      const link = source.link;
-      const href = link?.work_id ? workHref(link.work_id) : link?.case_id ? caseHref(link.case_id) : undefined;
-      return { key: `s${at}`, label: source.label, href, restricted: false };
-    });
+/** One card's state from a message (A-30). `held` never shows the `answer`: the backend gives no public reason. */
+export function messageState(message: Pick<Message, 'status' | 'answer' | 'draft_url'>): MessageState {
+  switch (message.status?.trim().toLowerCase()) {
+    case 'queued':
+      return { kind: 'working', phase: 'waiting' };
+    case 'running':
+      return { kind: 'working', phase: 'running' };
+    case 'answered': {
+      const answer = message.answer?.trim() ? message.answer : undefined;
+      if (!answer) return { kind: 'cant', text: CANT_TEXT };
+      return message.draft_url ? { kind: 'drafted', answer } : { kind: 'answered', answer };
+    }
+    case 'held':
+      return { kind: 'cant', text: HELD_TEXT };
+    case 'source_changed':
+      return { kind: 'cant', text: CHANGED_TEXT };
+    default:
+      return { kind: 'cant', text: CANT_TEXT };
   }
-  return message.sources.map((source, at) =>
-    source.restricted ? { key: `r${at}`, restricted: true } : { key: `s${at}`, label: `${source.kind} · ${source.reference}`, restricted: false },
-  );
+}
+
+/** True while any message is queued or running: the thread reads again until none is. */
+export const isWorking = (messages: Pick<Message, 'status'>[]) => messages.some((m) => ['queued', 'running'].includes(m.status?.trim().toLowerCase()));
+
+const WORK = /^\/work\/(\d+)\/?$/;
+const PROJECT = /^\/projects\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|P-\d{4})\/?$/i;
+
+/** A same-origin Django path as a frontend route, or undefined: absolute, protocol-relative, scripted, backslashed or unknown paths are never links. */
+export function internalHref(url: string | null | undefined): string | undefined {
+  if (!url || !url.startsWith('/') || url.startsWith('//') || /[\\\s]/.test(url) || /[?#]/.test(url)) return undefined;
+  const work = WORK.exec(url);
+  if (work) return `/work/${work[1]}`;
+  const project = PROJECT.exec(url);
+  return project ? `/projects/${project[1]}` : undefined;
+}
+
+export const workHref = (id: number | string) => `/work/${encodeURIComponent(String(id))}`;
+
+/** The id of the turn for a draft or transfer: the message id, or the one its own url names (assumption 2). */
+export function turnIdOf(message: Pick<Message, 'id' | 'draft_url' | 'transfer_url'>): string {
+  const fromUrl = message.draft_url ? new URL(message.draft_url, 'http://x').searchParams.get('assistant_turn') : null;
+  return fromUrl && /^[0-9a-f-]{36}$/i.test(fromUrl) ? fromUrl : message.id;
 }

@@ -116,6 +116,7 @@ const item = (id) => {
     state: 'waiting',
     status_label: 'Waiting',
     output_url: null,
+    tracking_url: null,
     updated_at: NOW,
     django_url: `/work/${id}/`,
     api_url: `/api/v1/work/${id}`,

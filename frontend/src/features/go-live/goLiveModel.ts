@@ -26,6 +26,8 @@ export const TEXT = {
   noToken: 'We don’t have this item’s current version yet. Reload and try again.',
   sameProof: 'Choose a different signature record for each signer',
   reconcile: 'Needs reconciliation: add the source system, reference, decision id and version from the signed record.',
+  noEvidence: 'No completion evidence is available yet.',
+  addProof: 'Add a proof first',
   replyHeld: 'Recording the client’s reply isn’t available here yet: it needs a proof file this page can’t take yet.',
   remediationHeld: 'Reviewing the remediation isn’t available here yet: it needs a proof file this page can’t take yet.',
 } as const;
@@ -134,6 +136,19 @@ function unlockSection(r: Replies): Section {
   return { key: 'unlocks', kind: 'facts', title: 'What this unlocks', items };
 }
 
+/** F-114B: drawn once the read says the milestone was confirmed or recorded; who and when come only from `confirmation`. */
+function completedSection(m: Replies['milestone']): Section | null {
+  if (m.confirmation === null && m.recorded_id === null) return null;
+  const c = m.confirmation;
+  const items: Item[] = [fact('name', 'Milestone', m.name ?? c?.name ?? 'Unknown')];
+  if (c) {
+    items.push(fact('by', 'Confirmed by the PMO Lead', formatDayTime(c.at)));
+    if (c.note !== null) items.push(text('note', `“${c.note}”`));
+  }
+  if (m.recorded_id !== null) items.push(fact('recorded', 'Recorded', `#${m.recorded_id}`));
+  return { key: 'milestone-completed', kind: 'facts', title: 'Milestone completed', items };
+}
+
 export function goLiveSections(rb: Readback): Section[] {
   const { signoff, replies, access } = rb;
   const out: Section[] = [];
@@ -167,6 +182,8 @@ export function goLiveSections(rb: Readback): Section[] {
       out.push({ key: 'history', kind: 'text', title: 'Replies so far', items });
     }
     out.push(unlockSection(replies));
+    const completed = completedSection(replies.milestone);
+    if (completed) out.push(completed);
   }
   if (rb.decline) out.push(rulesSection(rb.decline));
   return out;
@@ -271,9 +288,66 @@ export function declineReplies(rb: Readback): Reply[] {
 /** Prepare v2 is offered only when the newest reply that is not withdrawn asks for changes. */
 export const showSuccessor = (r: Replies | null) => r !== null && latestReply(r)?.outcome === 'changes_requested';
 
+// ---- F-114B: confirm the milestone, correct or withdraw a reply ----
+
+export const NAME_LIMIT = 200;
+const printable = (v: string) => !/\p{Cc}/u.test(v);
+
+/** Whether the confirm form is drawn: the read says the person can, an acceptance exists and nothing is recorded or confirmed yet. */
+export const showConfirm = (r: Replies | null) => r !== null && r.milestone.can_confirm && r.milestone.acceptance_id !== null && r.milestone.recorded_id === null && r.milestone.confirmation === null;
+
+export type MilestoneChoice = { name: string; evidence: string | undefined; note: string };
+/** Why "Confirm and complete milestone" may not be pressed yet, or null. A name the read gives is used as given. */
+export function milestoneHeld(m: Replies['milestone'], c: MilestoneChoice): string | null {
+  if (m.proof_ids.length === 0) return TEXT.noEvidence;
+  const name = (m.name ?? c.name).trim();
+  if (name === '') return 'Add the milestone name.';
+  if (name.length > NAME_LIMIT || !printable(name)) return `Use 1 to ${NAME_LIMIT} printable characters for the name.`;
+  if (c.evidence === undefined || !m.proof_ids.some((id) => String(id) === c.evidence)) return 'Choose the completion evidence.';
+  if (c.note.trim().length > NOTE_LIMIT) return `Keep the note under ${NOTE_LIMIT} characters.`;
+  return null;
+}
+/** The inputs of POST /work/{id}/go-live-milestone beyond the tokens and the action. `acceptance_id` is the read's, never typed; a blank note is left out. */
+export function milestoneInputs(m: Replies['milestone'], c: MilestoneChoice): Record<string, unknown> {
+  const note = c.note.trim();
+  return { name: (m.name ?? c.name).trim(), acceptance_id: m.acceptance_id, evidence_id: Number(c.evidence), ...(note === '' ? {} : { note }) };
+}
+
+export type Correction = Replies['corrections'][number];
+/** The correction entry for a reply: the one whose `previous_id` is the reply's id. A withdrawn reply never has one. */
+export const correctionFor = (r: Replies, reply: Reply): Correction | null => (reply.outcome === 'withdrawn' ? null : (r.corrections.find((c) => c.previous_id === reply.id) ?? null));
+
+export type CorrectionChoice = { mode: 'correct' | 'withdraw'; outcome: string | undefined; party: string; respondedAt: string; channel: string | undefined; role: string | undefined; note: string; attested: boolean; evidenceId: number | null };
+/** Why the correction may not be sent yet, or null. With no proof source the form is held (F-114's rule: no evidence id is invented). */
+export function correctionHeld(r: Replies, entry: Correction, c: CorrectionChoice): string | null {
+  if (c.evidenceId === null) return TEXT.addProof;
+  if (c.mode === 'correct' && c.outcome !== 'changes_requested' && c.outcome !== 'declined') return 'Choose what the client said now.';
+  if (c.party.trim() === '' || c.party.trim().length > FIELD_LIMIT) return `Add the client’s name (up to ${FIELD_LIMIT} characters).`;
+  if (isoOf(c.respondedAt) === null) return 'Add when the client replied.';
+  if (c.channel === undefined || !r.channels.includes(c.channel as never)) return 'Choose how the client replied.';
+  if (c.role === undefined || !entry.roles.includes(c.role)) return 'Choose your role.';
+  if (c.note.trim() === '') return c.mode === 'withdraw' ? 'Say why you are withdrawing it.' : 'Add a note.';
+  if (!c.attested) return 'Tick to confirm this is what the client told us.';
+  return null;
+}
+export function correctionInputs(entry: Correction, c: CorrectionChoice): Record<string, unknown> {
+  return {
+    receipt_id: entry.receipt_id,
+    previous_id: entry.previous_id,
+    outcome: c.mode === 'withdraw' ? 'withdrawn' : c.outcome,
+    party: c.party.trim(),
+    responded_at: isoOf(c.respondedAt),
+    channel: c.channel,
+    evidence_id: c.evidenceId,
+    note: c.note.trim(),
+    role: c.role,
+    attested: true,
+  };
+}
+
 // ---- the descriptors ----
 
-export const IDS = ['go-live.signoff', 'go-live.proof_pm', 'go-live.proof_client', 'go-live.successor', 'go-live.link_decline_issue', 'go-live.prepare_new_candidate'];
+export const IDS = ['go-live.signoff', 'go-live.proof_pm', 'go-live.proof_client', 'go-live.successor', 'go-live.link_decline_issue', 'go-live.prepare_new_candidate', 'go-live.confirm_milestone', 'go-live.record_reply'];
 
 /** The write descriptors, from the reads. A null revision is unknown: the write is disabled. `action: null` bodies carry no `action`;
  *  nothing is put in `fixed` that the `action: null` rule would drop (makeCommand removes an `action` placed there). */
@@ -312,6 +386,8 @@ export function goLiveCommands(rb: Readback, ctx: Pick<LineContext, 'workId' | '
       makeCommand({ id: 'go-live.successor', label: 'Prepare v2', ...base, url: `${route}/go-live-replies/successor`, action: null, fixed: { inputs: { template_id: null, checklist: null, incident_reporting: null, rollback: null } }, successStatuses: [200] }),
       makeCommand({ id: 'go-live.link_decline_issue', label: 'Link the issue', ...base, successStatuses: [201] }),
       makeCommand({ id: 'go-live.prepare_new_candidate', label: 'Prepare a new release candidate', ...base, successStatuses: [201] }),
+      makeCommand({ id: 'go-live.confirm_milestone', label: 'Confirm and complete milestone', ...base, url: `${route}/go-live-milestone`, action: 'confirm_and_complete', successStatuses: [201] }),
+      makeCommand({ id: 'go-live.record_reply', label: 'Record the correction', ...base, successStatuses: [201] }),
     );
   }
   return out;

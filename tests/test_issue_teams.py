@@ -149,6 +149,35 @@ class IssueTeamTests(TestCase):
                          (replied.json()['state_id'], self.e['requirements'].pk, self.a.pk))
         self.assertEqual(IssueTeamReply.objects.filter(assignment_id=assigned.json()['id']).count(), 2)
 
+    def test_followup_read_serves_the_configured_teams_and_recorder_roles_only_to_the_person_who_may_assign(self):
+        from django.contrib.auth import get_user_model
+        from apps.identity.models import Grant
+        self.client.force_login(self.a)
+        work_path = f'/api/v1/work/{self.work.pk}/issue-followup'
+        page = self.client.get(work_path)
+        self.assertEqual(page.status_code, 200, page.content)
+        choices = page.json()['assignment']
+        self.assertEqual([team['key'] for team in choices['teams']], [team['key'] for team in self.value['teams']])
+        self.assertEqual(choices['recorder_roles'], self.value['recorder_roles'])
+        root = f'/api/v1/projects/{self.c.pk}/issues'
+        register = self.client.get(root).json()
+        assigned = self.client.post(f'{root}/{self.issue.pk}/assignment', {
+            'case_revision': register['case_revision'], 'state_id': register['issues'][0]['state_id'], 'mode': 'team',
+            'team_key': choices['teams'][0]['key'], 'recorder_id': self.a.pk, 'recorder_role': choices['recorder_roles'][0],
+            'evidence_id': self.e['requirements'].pk, 'reason': 'Synthetic assignment from the served choices.',
+            'work_id': self.work.pk, 'source_id': self.work.source_head_id}, content_type='application/json')
+        self.assertEqual(assigned.status_code, 201, assigned.content)
+        reader = get_user_model().objects.create_user(username='issue-reader-only')
+        Grant.objects.bulk_create([Grant(case=self.c, user=reader, action=a) for a in
+                                   ['case.read', 'factory.read', 'issue.read']])
+        self.client.force_login(reader)
+        seen = self.client.get(work_path)
+        if seen.status_code == 200:
+            self.assertIsNone(seen.json()['assignment'])
+        transition(self.a, self.config.pk, 'revoked')
+        self.client.force_login(self.a)
+        self.assertIsNone(self.client.get(work_path).json()['assignment'])
+
     def test_missing_team_rules_hold_only_external_assignment_and_pending_owner_is_readable(self):
         transition(self.a, self.config.pk, 'revoked')
         with self.assertRaises(ValidationError):

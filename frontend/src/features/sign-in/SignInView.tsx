@@ -1,6 +1,7 @@
 'use client';
 
 // SCR-17 sign-in (default and error states). One sign-in, one wrong-details message: the page never says which part was wrong.
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { call, csrfHeader, liveApi, refreshSession, setCsrfToken } from '@/api/client';
@@ -147,7 +148,11 @@ export function SignInView() {
         <Button type="submit" size="lg" block busy={busy} busyLabel="Signing in…">
           Sign in
         </Button>
-        <p className="signin-forgot">Forgot your password? Reset opens in a later release. Ask your administrator for help.</p>
+        <p className="signin-forgot">
+          <Link className="psl-link" href="/accounts/recovery/">
+            Forgot your password?
+          </Link>
+        </p>
       </form>
     );
   }

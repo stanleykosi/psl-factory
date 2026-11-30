@@ -196,6 +196,41 @@ class AccountingSuppliedIntakeTests(TestCase):
         self.assertFalse(receipts[held['id']]['can_confirm_units'])
         self.assertEqual(receipts[held['id']]['status'], 'source_units_needed')
 
+    def test_api_uploaded_csv_becomes_the_intake_evidence_the_submission_names(self):
+        from tests.upload_helpers import pdf_data, stored_upload
+        actor, case, evidence, values, *_ = self.data
+        _, context = self.supplied(with_units=False)
+        context['extracted_at'] = context['extracted_at'].isoformat()
+        text = values['csv'] + '\n'
+        upload = stored_upload(self, case, actor, 'trial-balance.csv', text.encode())
+        url = f'/api/v1/projects/{case.pk}/accounting-intake'
+        self.client.force_login(actor)
+        page = self.client.get(url).json()
+        made = self.client.post(url + '/files', {'case_revision': page['case_revision'], 'upload_id': upload.pk},
+                                content_type='application/json')
+        self.assertEqual(made.status_code, 201, made.content)
+        row = Evidence.objects.get(pk=made.json()['evidence_id'])
+        self.assertEqual((row.kind, row.body, row.created_by_id), ('financial_input', text, actor.pk))
+        again = self.client.post(url + '/files', {'case_revision': made.json()['case_revision'], 'upload_id': upload.pk},
+                                 content_type='application/json')
+        self.assertEqual(again.json()['evidence_id'], row.pk)
+        self.assertIn(row.pk, [proof['id'] for proof in self.client.get(url).json()['extracts']])
+        sent = self.client.post(url, {'case_revision': again.json()['case_revision'], 'idempotency_key': 'intake-upload',
+                                      'reference': 'Account-upload-test', 'evidence_id': row.pk, 'context': context},
+                                content_type='application/json')
+        self.assertEqual(sent.status_code, 201, sent.content)
+        notes = stored_upload(self, case, actor, 'notes.pdf', pdf_data())
+        wrong = self.client.post(url + '/files', {'case_revision': again.json()['case_revision'], 'upload_id': notes.pk},
+                                 content_type='application/json')
+        self.assertEqual(wrong.status_code, 422, wrong.content)
+        from django.contrib.auth import get_user_model
+        stranger = get_user_model().objects.create_user(username='accounting-file-stranger')
+        Grant.objects.create(case=case, user=stranger, action='case.read')
+        self.client.force_login(stranger)
+        mine = self.client.post(url + '/files', {'case_revision': rev(case), 'upload_id': upload.pk},
+                                content_type='application/json')
+        self.assertIn(mine.status_code, (403, 404))
+
     def test_api_malformed_extract_stays_in_history_while_corrected_file_needs_units(self):
         actor, case, *_ = self.data
         self.client.force_login(actor)

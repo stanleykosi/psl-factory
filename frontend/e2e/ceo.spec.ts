@@ -81,18 +81,10 @@ test('the Notifications page lists CEO alerts that open the items, and the bell 
   await expect(page.locator('nav.psl-nav').getByRole('button', { name: /^Alerts/ })).toContainText('4');
 });
 
-test('Assistant: five conversations, one opens in full, Zainab declines pay, and a new message gets a reply', async ({ page }) => {
+test('Assistant: the live list shows each conversation with its status, and a thread opens with its question and answer', async ({ page }) => {
   await page.goto('/assistant');
-  for (const title of ['What is waiting for my decision?', 'Is the Kora Logistics SOW v3 ready for me to approve?', 'Which client invoices are still unpaid?', 'Can I see what the Delivery team is paid?', 'Which projects need me this week?']) {
-    await expect(page.getByText(title).first()).toBeVisible();
-  }
-  await page.goto('/assistant/CV-2442');
-  await expect(page.getByText('The PM and the PMO Lead have both approved it.', { exact: false })).toBeVisible();
-  await expect(page.getByText('Read SOW v3 and its approval chain')).toBeVisible();
-  await page.goto('/assistant/CV-2444');
-  await expect(page.getByText(/has not been set up yet/).first()).toBeVisible();
+  for (const title of ['Ojo Foods weekly report', 'Lagos rollout plan', 'Bid cost question']) await expect(page.getByRole('link', { name: new RegExp(title) })).toBeVisible();
+  await page.goto('/assistant/96000000-0000-4000-8000-000000009601');
+  await expect(page.getByText('The report is drafted and waiting for the PMO review.')).toBeVisible();
   await expect(page.getByText(/₦|NGN/)).toHaveCount(0);
-  await page.getByRole('textbox', { name: /^Message / }).fill('And what is waiting on others?');
-  await page.getByRole('button', { name: 'Send' }).click();
-  await expect(page.getByText(/I can show what waits for your decision/)).toBeVisible();
 });

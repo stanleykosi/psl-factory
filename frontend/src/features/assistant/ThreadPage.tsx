@@ -1,93 +1,73 @@
 'use client';
 
-// /assistant/[conversationId]: one conversation. Reads E-CONVERSATION, polls while it is working, and holds the
-// composer for the agent that answered. A conversation that is not the person's, or unknown, shows nothing of it.
+// /assistant/[conversationId]: one conversation. Reads GET …/conversations/{id}, polls while a message is queued or
+// running, and holds the composer for the agent of the conversation. A conversation that is not the person's, or unknown,
+// shows nothing of it. Opening or reloading only reads.
 import { usePathname, useRouter } from 'next/navigation';
-import NextLink from 'next/link';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
-import { AGENTS, buttonClass, EmptyState, ErrorState, Loading, Skeleton, useIsPhone, VisuallyHidden } from '@/components';
+import { AGENTS, Button, EmptyState, ErrorState, Loading, Skeleton, useIsPhone } from '@/components';
 import { usePhoneBack } from '@/shell/AppShell';
 import { SignedOutState } from '@/shell/FrameStates';
 
 import { useAssistant } from './AssistantContext';
 import { TalkTo } from './Chrome';
 import { ComposerBar } from './ComposerBar';
-import { personMessages, replied, startedConversation, withPending, type Pending } from './pending';
-import { workHref } from './model';
-import { NOT_FOUND, REFRESH_FAILED, sideSentence } from './labels';
-import { poseFor, SidePanel } from './SidePanel';
+import { NOT_FOUND, REFRESH_FAILED, RESTRICTED, STILL_WORKING } from './labels';
+import { poseFor, SidePanel, sideSentence } from './SidePanel';
 import { Thread } from './Thread';
+import type { Conversation } from './types';
 import { useConversation } from './useConversation';
 import { useSend } from './useSend';
-import type { ThreadConversation } from './types';
 
 function PhoneHeader({ title }: { title: string }) {
   usePhoneBack({ label: 'Assistant', href: '/assistant', note: title });
   return null;
 }
 
-function Open({ id, conversation, refreshFailed, reload }: { id: string; conversation: ThreadConversation; refreshFailed: boolean; reload: ReturnType<typeof useConversation>['reload'] }) {
+function Open({ conversation, refreshFailed, gaveUp, reload }: { conversation: Conversation; refreshFailed: boolean; gaveUp: boolean; reload: ReturnType<typeof useConversation>['reload'] }) {
   const { agents, list } = useAssistant();
   const router = useRouter();
   const phone = useIsPhone();
   const pathname = usePathname() ?? '/assistant';
   const agent = conversation.agent;
-  const send = useSend({ agent: agent ?? 'tola', conversationId: id, personCount: personMessages(conversation), reload, listChanged: list.refresh });
-  // After a start the thread and the list both change ("Started · INV-0415").
-  const afterStart = useCallback(async () => {
-    await reload();
-    void list.refresh();
-  }, [reload, list]);
+  const working = conversation.messages.some((m) => ['queued', 'running'].includes(m.status?.trim().toLowerCase()));
+  const send = useSend({ conversationId: conversation.conversation_id, caseId: conversation.case_id, working, reload, listChanged: list.refresh });
   // Only the thread scrolls on desktop: a conversation that opens, or a reply that arrives, shows the latest message.
   const scroller = useRef<HTMLDivElement>(null);
-  const messageCount = conversation.messages.length;
-  const shownCount = useRef(messageCount);
+  const count = conversation.messages.length + (send.pending ? 1 : 0);
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
-    // On phones the page scrolls, not the thread: a message added now (the person's own, or the reply) is brought into view (D-160).
-    if (messageCount > shownCount.current) el?.querySelector('.as__thread')?.lastElementChild?.scrollIntoView?.({ block: 'nearest' });
-    shownCount.current = messageCount;
-  }, [messageCount, id]);
-  const started = conversation.messages.find((m) => m.draft?.started)?.draft?.started;
-  const name = agent ? AGENTS[agent].name : '';
+    el?.querySelector('.as__thread')?.lastElementChild?.scrollIntoView?.({ block: 'nearest' });
+  }, [count]);
+  const name = AGENTS[agent].name;
+  const askDifferent = () => document.querySelector<HTMLTextAreaElement>('.as__composer textarea')?.focus();
   return (
     <>
       <div className="as__center">
-        {conversation.title && <PhoneHeader title={conversation.title} />}
+        <PhoneHeader title={conversation.title} />
         {!phone && <TalkTo agents={agents} onPick={(next) => router.push(`/assistant?agent=${next}`)} />}
-        <VisuallyHidden>
-          <h1>{conversation.title ?? 'Conversation'}</h1>
-        </VisuallyHidden>
+        <h1 className="as__title">{conversation.title}</h1>
         <div className="as__scroll" ref={scroller}>
-          <Thread conversation={conversation} reread={afterStart} />
+          <Thread conversation={conversation} agents={agents} pending={send.pending} onAskDifferent={askDifferent} onReload={reload} />
+          {gaveUp && (
+            <div className="as-working" role="status">
+              <strong>{STILL_WORKING}</strong>
+              <Button kind="secondary" size="sm" onClick={() => void reload()}>
+                Reload
+              </Button>
+            </div>
+          )}
           {refreshFailed && (
             <p className="psl-hint as__refresh" role="status">
               {REFRESH_FAILED}
             </p>
           )}
         </div>
-        {agent && phone && started ? (
-          // Phones: once the draft is started the footer action is the way to the work item, as the board draws it.
-          <div className="as__open">
-            <NextLink href={workHref(started.work_id)} className={buttonClass('primary', 'lg', true)}>
-              {started.reference ? `Open ${started.reference}` : 'Open the work item'}
-            </NextLink>
-          </div>
-        ) : (
-          agent && <ComposerBar agent={agent} send={send} pathname={pathname} />
-        )}
+        <ComposerBar agent={agent} conversation={conversation} send={send} pathname={pathname} />
       </div>
-      {agent && !phone && (
-        <SidePanel
-          agent={agent}
-          pose={poseFor(conversation)}
-          status={sideSentence(name, conversation)}
-          project={conversation.context?.project?.title}
-          access={conversation.context?.access}
-        />
-      )}
+      {!phone && <SidePanel agent={agent} pose={poseFor(conversation)} status={sideSentence(name, conversation)} scope={conversation.scope} />}
     </>
   );
 }
@@ -96,17 +76,9 @@ export function ThreadPage({ id }: { id: string }) {
   const { agents, list } = useAssistant();
   const router = useRouter();
   const pathname = usePathname() ?? '/assistant';
-  const { pending, setPending } = useAssistant();
-  // The person's message in this conversation, until the agent has replied (D-160): shown before the server has it, and never behind a skeleton.
-  const sent: Pending | undefined = pending?.conversationId === id ? pending : undefined;
-  const { state, reload, retry } = useConversation(id, list.refresh, Boolean(sent));
-  const read = state.status === 'ready' ? state.data : undefined;
-  useEffect(() => {
-    if (sent?.phase === 'waiting' && read && replied(sent, read)) setPending(undefined);
-  }, [sent, read, setPending]);
-  const shown = useMemo(() => (read ? withPending(read, sent) : sent && state.status === 'loading' ? startedConversation(id, sent) : undefined), [read, sent, id, state.status]);
+  const { state, reload, retry, gaveUp } = useConversation(id, list.refresh);
 
-  if (shown) return <Open id={id} conversation={shown} refreshFailed={state.status === 'ready' && state.refreshFailed} reload={reload} />;
+  if (state.status === 'ready') return <Open conversation={state.data} refreshFailed={state.refreshFailed} gaveUp={gaveUp} reload={reload} />;
   let body;
   if (state.status === 'loading') {
     body = (
@@ -117,6 +89,20 @@ export function ThreadPage({ id }: { id: string }) {
     );
   } else if (state.status === 'signed_out') body = <SignedOutState pathname={pathname} />;
   else if (state.status === 'missing') body = <EmptyState title={NOT_FOUND} level={2}>It may belong to someone else, or it may be gone.</EmptyState>;
+  else if (state.status === 'restricted')
+    body = (
+      <EmptyState
+        title={RESTRICTED}
+        level={2}
+        action={
+          <Button kind="secondary" onClick={retry}>
+            Reload
+          </Button>
+        }
+      >
+        Your access to this project may have changed.
+      </EmptyState>
+    );
   else
     body = (
       <ErrorState title="Couldn’t load this conversation" onRetry={retry} retryLabel="Try again">
@@ -126,9 +112,7 @@ export function ThreadPage({ id }: { id: string }) {
   return (
     <div className="as__center">
       <TalkTo agents={agents} onPick={(next) => router.push(`/assistant?agent=${next}`)} />
-      <VisuallyHidden>
-        <h1>Conversation</h1>
-      </VisuallyHidden>
+      <h1 className="cmp-sr">Conversation</h1>
       <div className="as__state">{body}</div>
     </div>
   );

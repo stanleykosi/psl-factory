@@ -92,14 +92,4 @@ test('a won RFP creates a project: it shows in the Projects list, its page and t
   await expect(page.getByRole('option', { name: 'Tamarind Loans Ltd · new engagement' })).toBeVisible();
 });
 
-test('an assistant run: the steps appear one at a time, then the answer, its sources and the card', async ({ page }) => {
-  await page.goto('/assistant');
-  await page.getByRole('textbox', { name: 'Message Tola' }).fill('How are my projects doing?');
-  await page.getByRole('button', { name: 'Send' }).click();
-  await expect(page).toHaveURL(/\/assistant\/CV-N1$/);
-  await expect(page.getByText('Read your request')).toBeVisible();
-  await expect(page.getByText('Looked up the projects and milestones you can see')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('Sample answer from Tola in the live demo.')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('Sample project plan')).toBeVisible();
-  await expect(page.getByText('Sample status note')).toBeVisible();
-});
+// The assistant run in the live demo moved to the live API (F-66): see assistant-live.spec.ts; the demo's v7 assistant script is no longer reached.

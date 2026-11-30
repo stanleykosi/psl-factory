@@ -1,19 +1,45 @@
 'use client';
 
-// The composer for one agent, with the mention picker, the held microphone, and the notes under it (a conflict
-// re-read, "Try again" after an uncertain send). The state is the caller's `useSend`.
-import { Button, Composer, AGENTS } from '@/components';
+// The composer for one conversation, with the source picker, the suggestion chips, the held microphone and the notes
+// under it. The state is the caller's `useSend`. Suggestions only fill the box; nothing here sends by itself.
+import { AGENTS, Button, Composer } from '@/components';
 import { SignedOutState } from '@/shell/FrameStates';
 
-import { chipKey, chipLabel, type useSend } from './useSend';
-import { PLACEHOLDER } from './labels';
-import { MentionPicker } from './MentionPicker';
-import type { AgentName } from './types';
+import { PLACEHOLDER, SETUP_MISSING, SETUP_MISSING_DETAIL, WAIT_FOR_ANSWER } from './labels';
+import { SourcePicker } from './SourcePicker';
+import type { AgentName, Conversation } from './types';
+import type { useSend } from './useSend';
 
-export function ComposerBar({ agent, send, pathname }: { agent: AgentName; send: ReturnType<typeof useSend>; pathname: string }) {
+export function ComposerBar({ agent, conversation, send, pathname }: { agent: AgentName; conversation: Conversation; send: ReturnType<typeof useSend>; pathname: string }) {
   if (send.signedOut) return <SignedOutState pathname={pathname} />;
+  if (send.restricted) {
+    return (
+      <div className="as__composer">
+        <p className="psl-hint" role="status">
+          You can’t ask questions in this conversation.
+        </p>
+      </div>
+    );
+  }
+  const labelOf = (key: string) => conversation.available_sources.find((s) => s.key === key)?.label ?? 'Source';
   return (
     <div className="as__composer">
+      {send.setup && (
+        <p className="psl-hint as-setup" role="status">
+          <strong>{SETUP_MISSING}</strong> {SETUP_MISSING_DETAIL}
+        </p>
+      )}
+      {conversation.question_options.length > 0 && (
+        <ul className="as-options" aria-label="Suggested questions">
+          {conversation.question_options.map((option) => (
+            <li key={option}>
+              <Button kind="secondary" size="sm" onClick={() => send.setText(option)}>
+                {option}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
       <Composer
         agentName={AGENTS[agent].name}
         value={send.text}
@@ -30,24 +56,24 @@ export function ComposerBar({ agent, send, pathname }: { agent: AgentName; send:
                 <>
                   {' '}
                   <Button kind="secondary" size="sm" onClick={() => void send.send()} disabled={!send.canSend}>
-                    Try again
+                    Ask again
                   </Button>
                 </>
               )}
             </>
           )
         }
-        chips={send.chips.map((chip) => ({ id: chipKey(chip), label: chipLabel(chip) }))}
-        onRemoveChip={send.removeChip}
-        toolbar={<MentionPicker onPick={send.addChip} />}
+        chips={send.sources.map((key) => ({ id: key, label: labelOf(key) }))}
+        onRemoveChip={send.toggleSource}
+        toolbar={<SourcePicker available={conversation.available_sources} selected={send.sources} onToggle={send.toggleSource} />}
         images={send.images}
         onAttach={send.attach}
         onRemoveImage={send.removeImage}
         heldMic
       />
-      {send.notice && (
+      {send.working && !send.pending && (
         <p className="psl-hint" role="status">
-          {send.notice}
+          {WAIT_FOR_ANSWER}
         </p>
       )}
     </div>

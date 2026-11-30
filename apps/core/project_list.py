@@ -30,7 +30,8 @@ STATIONS = {
 }
 READ_ACTIONS = ('engagement.read', 'rfp.read', 'finance.read', 'factory.read', 'delivery.planning_decide')
 WORK_LIMIT = 8
-PAGE_QUERIES = 4000
+# About 60 reads per project row, and a page holds up to 25 rows (workbench.discover page_size).
+PAGE_QUERIES = 2500
 PAGE_SECONDS = 8
 
 

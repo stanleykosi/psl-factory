@@ -215,7 +215,7 @@ async function request(id: string, init: { persona?: string; scenario?: string; 
   const { path, method } = byId(id);
   const value = (name: string) => ((id === 'E-PROJECT' || id === 'E-PROJECT-TAB') && name === 'case_id' ? PROJECT_UUID : PATH_VALUES[name]);
   const url = base + path.replace(/\{(\w+)\}/g, (_, name: string) => value(name) ?? 'X-1') + (QUERY[id] ?? '');
-  const headers: Record<string, string> = { Cookie: `psl_mock_persona=${init.persona ?? 'finance_lead'}` };
+  const headers: Record<string, string> = { Cookie: `psl_mock_persona=${init.persona ?? 'finance_lead'}; psl_mock_assistant=v7` };
   if (init.scenario) headers['X-Mock-Scenario'] = init.scenario;
   if (method !== 'GET' && init.csrf !== null) headers['X-CSRFToken'] = init.csrf ?? `mock-csrf-${init.persona ?? 'finance_lead'}`;
   let body: string | undefined;

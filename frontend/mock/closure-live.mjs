@@ -54,6 +54,7 @@ const allCurrent = () => Object.keys(TITLES).map((k) => check(k));
 const withChecks = (patch) => allCurrent().map((c) => (patch[c.key] ? { ...c, ...patch[c.key] } : c));
 const task = (patch = {}) => ({ id: 9301, kind: 'review', role: 'Head of PMO', status: 'open', revision: 2, claimed_by_you: false, can_claim: false, can_decide: false, verdicts: [], url: '/api/v1/tasks/9301', ...patch });
 const row = (patch) => ({ entry_id: 9501, station: 'Closure review', actor_kind: 'person', task_id: 9301, actor: 'Ada Okafor', ...patch });
+const PROOFS = [{ id: 9602, version: 1, kind: 'closure_report' }, { id: 9603, version: 2, kind: 'review_note' }];
 const FINANCE = { revision: 41, confirmation_id: null, finding: null, milestones: [{ milestone_id: 31, receipt_id: 71 }, { milestone_id: 32, receipt_id: 72 }] };
 const OPEN = { items: [{ reference: 'INV-0533', currency: 'NGN', basis: 'Milestone invoice', owed: '1250000.00', api_url: '/api/v1/projects/x/billing-invoices/1' }, { reference: 'INV-0540', currency: 'NGN', basis: 'Milestone invoice', owed: null, api_url: '/api/v1/projects/x/billing-invoices/2' }], limited: true, as_of: '2026-11-20' };
 
@@ -138,6 +139,8 @@ const checklist = (id) => {
     recorded_closure_id: c.closed ?? null,
     checks: c.checks,
     debt: c.debt ?? null,
+    // API 1.27: the version and the proofs, only for the person who may decide now; 6204 serves them, the rest keep the field absent
+    ...(id === 6204 && c.tasks.some((t) => t.can_decide) && c.closed == null ? { decision: { version_id: 9601, proofs: PROOFS } } : {}),
     retrospective_url: null,
   };
 };
@@ -209,7 +212,7 @@ function write(id, kind, scenario, csrfOk, rawBytes) {
   }
   if (body.expected_revision !== c.revision || body.case_revision !== c.caseRevision) return [409, BODIES[409]];
   if (kind === 'review') {
-    if (body.version_id !== 9601 || body.evidence_id !== 9602) return invalid('version_id', 'Decide the exact current closure report.');
+    if (body.version_id !== 9601 || !PROOFS.some((p) => p.id === body.evidence_id)) return invalid('version_id', 'Decide the exact current closure report.');
     if (body.verdict === 'return' && body.note.trim() === '') return invalid('note', 'A note is needed to return.');
     if (body.verdict === 'reject') return invalid('verdict', 'Choose a listed verdict.');
     const decided = row({ entry_id: 9600 + after.revision, status: body.verdict, at: NOW, actor: 'Tunde Bello', ...(body.verdict === 'return' ? { reason: body.note } : {}) });
@@ -250,5 +253,5 @@ export function closureLive({ method, url, scenario, csrfOk, persona, rawBytes }
   if (part === '/history') return [200, { items: c.history, as_of: NOW, next_before: null }];
   if (part === '/closure-checklist') return [200, checklist(id)];
   if (c.finance === undefined || c.finance === 403) return [403, BODIES[403]];
-  return [200, c.finance];
+  return [200, id === 6204 ? { ...c.finance, proofs: [{ id: 9701, version: 1, kind: 'receipt_review' }] } : c.finance];
 }

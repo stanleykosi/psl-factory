@@ -15,7 +15,18 @@ import { contractDelegation, contractDelegations } from '../mock/delegations.mjs
 // @ts-expect-error plain ESM module without type declarations
 import { M1_OPERATIONS, OPENAPI_PATH, startMockServer } from '../mock/server.mjs';
 
-import type { DelegationsPage } from '@/features/setup/contract-proposal';
+// The v7 delegation list as the v7 mock serves it (the live Setup screens no longer read it).
+type Person = { person_id?: string; name: string; role?: string; is_you?: boolean };
+type DelegationsPage = {
+  items: { delegation_id: string; from: Person; delegate: Person; starts: string; ends?: string; reason?: string; status: string; authority?: string }[];
+  revision?: number;
+  next_cursor?: string;
+  can_add?: boolean;
+  from_options?: Person[];
+  delegate_options?: (Person & { for_person_id?: string })[];
+  authorities?: unknown[];
+};
+
 
 type Op = { responses: Record<string, { content: { 'application/json': { schema: object } } }>; requestBody?: { content: { 'application/json': { schema: object } } } };
 

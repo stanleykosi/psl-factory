@@ -125,6 +125,56 @@ class FactoryPayrollTests(TestCase):
         self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
         receipt = self.client.get(work_api).json()
         self.assertEqual((receipt['state'], receipt['aggregate']['receipt_id']), ('verified', received.json()['receipt_id']))
+    def test_operations_read_serves_review_choices_and_proofs_only_to_the_reviewer(self):
+        self.start();self.advance();f=self.f
+        api=f'/api/v1/work/{self.work.pk}/payroll-operations'
+        self.client.force_login(f['preparer']);seen=self.client.get(api)
+        self.assertEqual(seen.status_code,200,seen.content);self.assertIsNone(seen.json()['review']);self.assertIsNone(seen.json()['withdrawal'])
+        self.client.force_login(f['reviewer']);served=self.client.get(api).json()['review']
+        self.assertEqual([(row['subject'],row['subject_id'],row['kind'],row['verdicts']) for row in served['subjects']],
+                         [('input',i.pk,'input',['approve','return']) for i in sorted(f['inputs'],key=lambda i:i.provider)])
+        self.assertIn(f['e']['payroll_review'].pk,[row['id'] for row in served['proofs']])
+        self.assertEqual({row['kind'] for row in served['proofs']},{'payroll_review'})
+        first=served['subjects'][0]
+        response=self.client.post(f'/api/v1/work/{self.work.pk}/reviews',{'kind':'payroll','subject':first['subject'],
+            'subject_id':first['subject_id'],'verdict':first['verdicts'][0],'operation_key':'served-choice-1',
+            'evidence_id':served['proofs'][0]['id'],'expected_revision':self.work.revision,'case_revision':rev(f['case']),
+            'note':'Synthetic review using the served evidence and verdict.'},content_type='application/json')
+        self.assertEqual(response.status_code,200,response.content)
+        again=self.client.get(api).json()['review']
+        self.assertEqual(again['subjects'][0]['verdicts'],['approve','return','revoke'])
+        self.client.force_login(f['manager']);self.assertIn(self.client.get(api).status_code,(403,404))
+
+    def test_operations_read_serves_the_withdrawal_proofs_only_while_a_report_awaits_withdrawal(self):
+        f=self.f;p=self.pipeline();self.work.refresh_from_db()
+        payroll.human_action(f['manager'],self.work.pk,self.work.revision,rev(f['case']),'receive',{'publication_id':p.pk})
+        payroll.cancel(f['preparer'],self.work.pk,self.work.revision);self.work.refresh_from_db()
+        api=f'/api/v1/work/{self.work.pk}/payroll-operations'
+        self.client.force_login(f['preparer']);self.assertIsNone(self.client.get(api).json()['withdrawal'])
+        self.client.force_login(f['reviewer']);served=self.client.get(api).json()['withdrawal']
+        self.assertEqual(served['publication_id'],p.pk);self.assertIn(f['e']['payroll_review'].pk,[row['id'] for row in served['proofs']])
+        done=self.client.post(api,{'action':'withdraw','expected_revision':self.work.revision,'case_revision':rev(f['case']),
+            'publication_id':served['publication_id'],'evidence_id':served['proofs'][0]['id'],'reason':'A provider supplied a correction.'},
+            content_type='application/json')
+        self.assertEqual(done.status_code,200,done.content)
+        self.work.refresh_from_db();self.assertTrue(payroll.withdrawal(self.work,p.pk))
+
+    def test_request_list_serves_payroll_needs_only_to_the_person_who_may_state_a_request(self):
+        from tests.upload_helpers import pdf_data, stored_upload
+        f=self.f;api=f'/api/v1/projects/{f["case"].pk}/payroll/requests'
+        self.client.force_login(f['owner']);listed=self.client.get(api).json()
+        self.assertIn(f['e']['payroll_need'].pk,[row['id'] for row in listed['needs']])
+        self.assertEqual({row['kind'] for row in listed['needs']},{'payroll_need'})
+        upload=stored_upload(self,f['case'],f['owner'],'need.pdf',pdf_data())
+        made=self.client.post(api+'/needs',{'revision':listed['revision'],'upload_id':upload.pk,'checked':True},content_type='application/json')
+        self.assertEqual(made.status_code,201,made.content)
+        created=self.client.post(api,{'revision':made.json()['revision'],'reference':'PAYROLL-FROM-UPLOAD','evidence_id':made.json()['evidence_id'],
+            'metadata':{**f['request'].metadata}},content_type='application/json')
+        self.assertEqual(created.status_code,201,created.content)
+        self.client.force_login(f['manager']);self.assertEqual(self.client.get(api).json()['needs'],[])
+        refused=self.client.post(api+'/needs',{'revision':rev(f['case']),'upload_id':upload.pk,'checked':True},content_type='application/json')
+        self.assertEqual(refused.status_code,403)
+
     def test_missing_hr_receipt_requires_exact_matcher_and_new_match(self):
         from unittest.mock import patch
         from tests import payroll_helpers

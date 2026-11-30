@@ -20,9 +20,10 @@ export type Task = WorkRead['tasks'][number];
 
 /** What the page needs from the work read; null when that read failed. */
 export type WorkPart = { revision: number | null; case_revision: number | null; state: WorkRead['state']; tasks: Task[] };
-/** The two ids a closure decision carries. No 1.26 read serves them (the report check's `references` is the report evidence, not the
- *  closure document version or the decision proof; D-26, LD-2), so `read()` leaves this null and Close and Return stay held. */
-export type DecisionIds = { version_id: number; evidence_id: number };
+/** What a closure decision needs, from the checklist's `decision` (API 1.27; null unless this person may decide, absent on an older
+ *  server): the closure document version and the proofs the person may cite. The proof is chosen by the person, never preselected. */
+export type Proof = { id: number; version: number; kind: string };
+export type DecisionIds = { version_id: number; proofs: Proof[] };
 export type Readback = {
   caseId: string;
   dossierId: number;
@@ -32,7 +33,7 @@ export type Readback = {
   history: HistoryRow[];
   /** Null: the person has no view of it (403 or 404) or it was not asked (the finance check is already confirmed). */
   finance: FinanceRead | null;
-  /** The Finance proofs the person may attach. No read lists them yet, so `read()` leaves this empty. */
+  /** The Finance proofs the person may attach, from the Finance read's `proofs`; empty when it serves none. */
   financeEvidence: { id: number; label: string }[];
   decision: DecisionIds | null;
   failed: ('work' | 'history' | 'finance')[];
@@ -41,6 +42,7 @@ export type Readback = {
 export const TEXT = {
   noToken: 'Reload to continue',
   noDecision: 'The closure report isn’t ready to decide yet',
+  noDecisionProof: 'No proof is available to cite',
   noFinanceProof: 'No Finance evidence available to attach',
   locked: 'Check the page before trying again.',
   stale: 'This changed. Review the latest report.',
@@ -49,6 +51,9 @@ export const TEXT = {
   tooLong: 'The report is too long.',
   failedParts: { work: 'We couldn’t load who can decide on closure.', history: 'We couldn’t load the decision history.', finance: 'We couldn’t load the Finance confirmation.' },
 } as const;
+
+/** A proof's words in a list: its kind and version, never the bare id. */
+export const proofLabel = (p: Proof): string => `${p.kind.replace(/_/g, ' ')} · version ${p.version}`;
 
 export const NOTE_LIMIT = 4000;
 export const REPORT_LIMIT = 16000;
@@ -236,7 +241,8 @@ export const previousReport = (checklist: Checklist): number | null => {
 
 export type DecideForm = { note: string };
 /** Why a verdict may not be pressed yet, or null. The note is sent as typed; a return needs one. */
-export const decideHeld = (verdict: 'approve' | 'return', note: string): string | null => (verdict === 'return' && note.trim() === '' ? 'Add a note to return the closure.' : note.length > NOTE_LIMIT ? `Keep the note to ${NOTE_LIMIT} characters.` : null);
+export const decideHeld = (verdict: 'approve' | 'return', note: string, proof?: string, proofs: Proof[] = []): string | null =>
+  proof === undefined || !proofs.some((p) => String(p.id) === proof) ? (proofs.length === 0 ? TEXT.noDecisionProof : 'Choose a proof.') : verdict === 'return' && note.trim() === '' ? 'Add a note to return the closure.' : note.length > NOTE_LIMIT ? `Keep the note to ${NOTE_LIMIT} characters.` : null;
 
 export type ReplaceForm = { report: string; source: string; reason: string };
 export const emptyReplace = (): ReplaceForm => ({ report: '', source: '', reason: '' });
@@ -279,7 +285,7 @@ export function closureCommands(rb: Readback, ctx: Pick<LineContext, 'workId' | 
   const out: CommandDescriptor[] = [];
   if (decisionTask(w) && rb.checklist.recorded_closure_id === null) {
     const hold = rb.decision === null ? { disabledReason: TEXT.noDecision } : {};
-    out.push(makeCommand({ id: IDS.decide, label: 'Close or return', url: `${route}/reviews`, tokens, action: null, fixed: { kind: 'closure', ...rb.decision }, successStatuses: [200], ...hold, ...noToken }));
+    out.push(makeCommand({ id: IDS.decide, label: 'Close or return', url: `${route}/reviews`, tokens, action: null, fixed: { kind: 'closure', ...(rb.decision ? { version_id: rb.decision.version_id } : {}) }, successStatuses: [200], ...hold, ...noToken }));
   }
   if (stateOf(rb) === 'returned') {
     out.push(makeCommand({ id: IDS.replace, label: 'Replace the report', url: `${route}/closure-report`, tokens, action: null, fixed: { previous_evidence_id: previousReport(rb.checklist) }, successStatuses: [201], ...noToken }));

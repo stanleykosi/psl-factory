@@ -34,7 +34,7 @@ test('the search and the composer show focus on their own border', async ({ page
   await checkField(page, search, search);
   await page.screenshot({ path: test.info().outputPath('focus-search.png') });
 
-  await page.goto('/assistant');
+  await page.goto('/assistant/96000000-0000-4000-8000-000000009611');
   const input = page.getByRole('textbox', { name: /^Message / });
   await expect(input).toBeVisible();
   const composer = page.locator('.cmp-composer__box');
@@ -44,7 +44,7 @@ test('the search and the composer show focus on their own border', async ({ page
 
 test('the composer box keeps its border when a button inside it has focus; the button keeps its own ring', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/assistant');
+  await page.goto('/assistant/96000000-0000-4000-8000-000000009611');
   const input = page.getByRole('textbox', { name: /^Message / });
   await input.fill('Hello');
   await page.mouse.click(2, 2);

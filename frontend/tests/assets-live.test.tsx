@@ -175,11 +175,10 @@ describe('the error words (AC11, AC12)', () => {
 });
 
 describe('the adapter', () => {
-  it('is registered for assets, has no commands and draws no write control (AC8, AC14)', () => {
+  it('is registered for assets; the read files draw no write (F-102B owns the writes) (AC8, AC14)', () => {
     expect(adapterFor('assets')).toBe(assetsAdapter);
-    expect(assetsAdapter.commands).toBeUndefined();
     expect(adapterFor('some-other-panel')).toBeUndefined();
-    const src = readFileSync(join(__dirname, '../src/features/fixed-assets/labels.ts'), 'utf8') + readFileSync(join(__dirname, '../src/features/fixed-assets/AssetsActions.tsx'), 'utf8') + readFileSync(join(__dirname, '../src/features/fixed-assets/assetsAdapter.ts'), 'utf8');
+    const src = readFileSync(join(__dirname, '../src/features/fixed-assets/labels.ts'), 'utf8') + readFileSync(join(__dirname, '../src/features/fixed-assets/assetsAdapter.ts'), 'utf8');
     expect(src).not.toMatch(/liveApi\.POST|never reads asset values|MANAGEMENT ACCOUNTS/);
   });
 });
@@ -220,7 +219,8 @@ describe('the page', () => {
     const proofs = await screen.findAllByRole('link', { name: 'Open proof' });
     expect(proofs.map((a) => a.getAttribute('href'))).toEqual(['/api/v1/work/3905/assets/date-proofs/701', '/api/v1/work/3905/assets/date-proofs/702', '/api/v1/work/3905/assets/date-proofs/703']);
     expect(screen.getByRole('link', { name: 'Open accounting note' }).getAttribute('href')).toBe('https://notes.example.test/accounting-note/8');
-    expect(screen.queryByRole('button', { name: /approve|return|reject|upload|correct/i })).toBeNull();
+    // F-102B: 3905 lists a schedule review, so its decision buttons are drawn; no upload or correction is offered on it
+    expect(screen.queryByRole('button', { name: /upload|correct/i })).toBeNull();
   });
 
   it('3906: one proof and no accounting note link and no placeholder (AC9)', async () => {

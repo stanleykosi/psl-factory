@@ -1465,6 +1465,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/go-live-replies/proofs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retain a checked PDF copy of the client response, or of its correction, to cite when recording it */
+        post: operations["go_live_replies_reply_proof"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/go-live-replies/successor": {
         parameters: {
             query?: never;
@@ -1723,6 +1740,23 @@ export interface paths {
         put?: never;
         /** Submit an exact supplied trial balance with its extraction context */
         post: operations["accounting_submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/accounting-intake/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record an uploaded trial balance CSV as the intake evidence it is submitted with */
+        post: operations["accounting_extract_file"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3520,6 +3554,23 @@ export interface paths {
         put?: never;
         /** Record a source-backed restricted payroll request for exactly two providers */
         post: operations["payroll_sources_create_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/payroll/requests/needs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retain a checked PDF copy of the payroll need a request is stated from */
+        post: operations["payroll_sources_need_file"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13831,6 +13882,11 @@ export interface operations {
                             review_id: number;
                             dossier_id: number;
                         }[];
+                        proofs?: {
+                            id: number;
+                            version: number;
+                            kind: string;
+                        }[];
                         milestone: {
                             recorded_id: number | null;
                             configuration_id: number | null;
@@ -13951,6 +14007,65 @@ export interface operations {
                         state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
                         revision: number;
                         record_id: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    go_live_replies_reply_proof: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    case_revision: number;
+                    upload_id: number;
+                    /** @constant */
+                    checked: true;
+                    /** @enum {string} */
+                    purpose: "response" | "correction";
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        evidence_id: number;
+                        case_revision: number;
                     };
                 };
             };
@@ -14753,6 +14868,29 @@ export interface operations {
                             snapshot_id: number;
                             receipt_id: number | null;
                             can_acknowledge: boolean;
+                            proofs: {
+                                id: number;
+                                version: number;
+                                kind: string;
+                            }[];
+                        } | null;
+                        review?: {
+                            subjects: {
+                                /** @enum {string} */
+                                subject: "input" | "run";
+                                subject_id: number;
+                                /** @enum {string} */
+                                kind: "input" | "combine" | "match" | "aggregate";
+                                verdicts: ("approve" | "return" | "revoke" | "approve_draft_match")[];
+                            }[];
+                            proofs: {
+                                id: number;
+                                version: number;
+                                kind: string;
+                            }[];
+                        } | null;
+                        withdrawal?: {
+                            publication_id: number;
                             proofs: {
                                 id: number;
                                 version: number;
@@ -15719,6 +15857,61 @@ export interface operations {
                         work_id: number | null;
                         can_confirm_units: boolean;
                         successor_id: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    accounting_extract_file: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    case_revision: number;
+                    upload_id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        evidence_id: number;
+                        case_revision: number;
                     };
                 };
             };
@@ -18302,6 +18495,13 @@ export interface operations {
                         };
                         source_id: number;
                         can_request_update: boolean;
+                        assignment?: {
+                            teams: {
+                                key: string;
+                                label: string;
+                            }[];
+                            recorder_roles: ("HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team")[];
+                        } | null;
                         blocked_milestone: {
                             id: number;
                             name: string;
@@ -23511,6 +23711,7 @@ export interface operations {
                             currency: string;
                             basis: string;
                             amount: string;
+                            sample: boolean;
                         }[];
                         more_cash_groups: boolean;
                         counts: {
@@ -27532,6 +27733,11 @@ export interface operations {
                             providers: string[];
                         }[];
                         next_page: number | null;
+                        needs?: {
+                            id: number;
+                            version: number;
+                            kind: string;
+                        }[];
                     };
                 };
             };
@@ -27600,6 +27806,63 @@ export interface operations {
                             currency: string;
                             providers: string[];
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payroll_sources_need_file: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                    upload_id: number;
+                    /** @constant */
+                    checked: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        evidence_id: number;
+                        revision: number;
                     };
                 };
             };
@@ -29834,6 +30097,14 @@ export interface operations {
                             as_of: string;
                         } | null;
                         retrospective_url: string | null;
+                        decision?: {
+                            version_id: number;
+                            proofs: {
+                                id: number;
+                                version: number;
+                                kind: string;
+                            }[];
+                        } | null;
                     };
                 };
             };
@@ -29938,6 +30209,11 @@ export interface operations {
                         milestones: {
                             milestone_id: number;
                             receipt_id: number;
+                        }[];
+                        proofs?: {
+                            id: number;
+                            version: number;
+                            kind: string;
                         }[];
                     };
                 };

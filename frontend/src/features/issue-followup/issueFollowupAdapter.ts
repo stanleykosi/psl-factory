@@ -1,10 +1,12 @@
-// F-111: the issue follow-up panel (key 'issue-followup', line pmo-issues/v1), read only. Every write (owner update, reply, set owner,
-// message owner, refresh, restart, raise an escalation) is F-111B, so `commands()` describes none. The revision tokens stay in the
-// readback (followup.expected_revision, followup.case_revision) for F-111B; they are drawn nowhere.
+// F-111: the issue follow-up panel (key 'issue-followup', line pmo-issues/v1). F-111B adds its writes (owner update, owner reply, set
+// an owner, message the owner), described in issueFollowupCommands.ts and drawn by IssueFollowupActions. Refresh, restart and
+// raising an escalation are not offered (no read says when they are allowed; SCR-50).
 import { call, liveApi } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
 import { registerLineAdapter, readPanel, type LineAdapter } from '@/features/workspace/adapter';
 
+import { IssueFollowupActions } from './IssueFollowupActions';
+import { issueFollowupCommands } from './issueFollowupCommands';
 import { sections, type Followup, type IssueDetail, type IssueMessages, type Readback } from './model';
 
 const WORK_ID = /^\/api\/v1\/work\/(\d+)\/issue-followup$/;
@@ -46,7 +48,8 @@ export const issueFollowupAdapter: LineAdapter<Readback> = {
   key: 'issue-followup',
   read,
   sections: (readback) => sections(readback),
-  commands: () => [],
+  commands: (readback, ctx) => issueFollowupCommands(readback, ctx),
+  Actions: IssueFollowupActions,
 };
 
 registerLineAdapter(issueFollowupAdapter as LineAdapter);

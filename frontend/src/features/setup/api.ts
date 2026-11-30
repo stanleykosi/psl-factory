@@ -1,92 +1,73 @@
-// The Setup calls. The only casts between the v4 types and the proposal types live here.
-import { api, call } from '@/api/client';
-import { ApiError, errorFromResponse, networkError } from '@/api/errors';
-import type { operations } from '@/api/schema';
-import type { PageSize } from '@/components';
+// The Setup calls on the live contract (1.24.0). Each is one request; nothing here retries.
+import { call, csrfHeader, liveApi } from '@/api/client';
+import type { operations } from '@/api/live-schema';
+import { uploadCaseFile } from '@/features/workspace/evidence';
 
-import type {
-  DelegationBody,
-  DelegationBodyV7,
-  DelegationResult,
-  DelegationsPage,
-  EvidenceBody,
-  EvidenceResult,
-  RulesPage,
-  SaveBody,
-  SaveBodyV4,
-  SaveResult,
-} from './contract-proposal';
+type Json<K extends keyof operations, S extends number = 200> = operations[K]['responses'] extends Record<S, { content: { 'application/json': infer B } }> ? B : never;
 
-export type RulesArea = 'finance' | 'delivery';
+export type ScopesPage = Json<'setup_scope_options'>;
+export type Workspace = ScopesPage['workspaces'][number];
+export type OrganisationPolicy = ScopesPage['organisation_policies'][number];
+export type RulesRead = Json<'setup_rules'>;
+export type RuleItem = RulesRead['items'][number];
+export type VersionsPage = Json<'policy_reviews_versions'>;
+export type Version = VersionsPage['items'][number];
+export type Transition = Version['actions'][number];
+export type DelegationsRead = Json<'workspaces_delegations'>;
+export type DelegationItem = DelegationsRead['items'][number];
+export type DelegationOptions = Json<'setup_delegation_options'>;
+export type DraftBody = operations['setup_draft_delegation']['requestBody']['content']['application/json'];
+export type DraftSaved = Json<'setup_draft_delegation', 201>;
+export type TemplatesRead = Json<'documents_catalogue'>;
+export type TemplateItem = TemplatesRead['items'][number];
+export type ProofRecorded = Json<'setup_decision_proof', 201>;
+export type ReplacedTemplate = Json<'documents_replace_template'>;
 
-/** One page of E-SETUP-RULES. `cursor` is a proposal: v4 returns next_cursor but declares no cursor parameter. No limit is sent: the paging footer reveals the loaded rows 10, 20 or 50 at a time. */
-export async function readRules(area?: RulesArea, cursor?: string): Promise<RulesPage> {
-  const query: { area?: string; cursor?: string } = {};
-  if (area) query.area = area;
-  if (cursor) query.cursor = cursor;
-  return (await call(api.GET('/api/v1/setup/rules', { params: { query: query as { area?: string } } }))) as RulesPage;
+const path = (caseId: string) => ({ path: { case_id: caseId } });
+const writePath = (caseId: string) => ({ ...path(caseId), ...csrfHeader });
+
+export const readScopes = (page?: number) => call(liveApi.GET('/api/v1/setup/scopes', { params: { query: page ? { page } : {} } }));
+export const readRules = (caseId: string) => call(liveApi.GET('/api/v1/setup/{case_id}/rules', { params: path(caseId) }));
+export const readPrimaryRoles = () => call(liveApi.GET('/api/v1/setup/primary-roles'));
+
+export const readVersions = (caseId: string, component?: string, page?: number) =>
+  call(liveApi.GET('/api/v1/setup/{case_id}/policy-configurations', { params: { ...path(caseId), query: { ...(component ? { component } : {}), ...(page ? { page } : {}) } } }));
+
+export const reviewVersion = (caseId: string, configurationId: number, body: { case_revision: number; state_id: number; transition: Transition }) =>
+  call(liveApi.POST('/api/v1/setup/{case_id}/policy-configurations/{configuration_id}/review', { params: { path: { case_id: caseId, configuration_id: configurationId }, ...csrfHeader }, body }));
+
+export const readDelegations = (caseId: string) => call(liveApi.GET('/api/v1/setup/{case_id}/delegations', { params: path(caseId) }));
+export const readDelegationOptions = (caseId: string, role?: string) =>
+  call(liveApi.GET('/api/v1/setup/{case_id}/delegations/options', { params: { ...path(caseId), query: role ? { role } : {} } }));
+export const saveDelegationDraft = (caseId: string, body: DraftBody) => call(liveApi.POST('/api/v1/setup/{case_id}/delegations/drafts', { params: writePath(caseId), body }));
+
+/** The first step of the proof: the signed decision file, held by the server for this workspace. Returns the upload id. */
+export async function uploadProofFile(caseId: string, file: File): Promise<number> {
+  return (await uploadCaseFile(caseId, file)).upload_id;
 }
 
-/** E-SETUP-RULE-SAVE with the proposal body (expected_revision may be 0; starts, reason, evidence_id). */
-export function saveRule(component: string, body: SaveBody): Promise<SaveResult> {
-  return call(api.PUT('/api/v1/setup/rules/{component}', { params: { path: { component } }, body: body as SaveBodyV4 }));
-}
+/** The second step: the held file recorded as the signed decision. `checked` is true only from the person's own tick. */
+export const recordProof = (caseId: string, body: { revision: number; upload_id: number; decision_reference: string }) =>
+  call(liveApi.POST('/api/v1/setup/{case_id}/decision-proofs', { params: writePath(caseId), body: { ...body, checked: true } }));
 
-/** E-EVIDENCE-UPLOAD; the v7 answer adds case_revision. */
-export async function uploadEvidence(caseId: string, body: EvidenceBody): Promise<EvidenceResult> {
-  return (await call(api.POST('/api/v1/cases/{case_id}/evidence', { params: { path: { case_id: caseId } }, body }))) as EvidenceResult;
-}
+export const readTemplates = (caseId: string, cursor?: string | null) =>
+  call(liveApi.GET('/api/v1/projects/{case_id}/templates', { params: { ...path(caseId), query: cursor ? { templates: cursor } : {} } }));
 
-export type TemplatesPage = operations['E-TEMPLATES']['responses'][200]['content']['application/json'];
-export type TemplateRow = TemplatesPage['items'][number];
-export type TemplateUploadBody = operations['E-TEMPLATE-VERSION']['requestBody']['content']['application/json'];
-export type TemplateUploadResult = operations['E-TEMPLATE-VERSION']['responses'][200]['content']['application/json'];
-export type FieldProblem = { name: string; message: string };
-/** An ApiError that also carries the 422 body's fields[] (the shared client keeps only code and message). */
-export type UploadError = ApiError & { fields?: FieldProblem[] };
+export type ReplaceFields = { previous: number; proof: number; revision: number; request_key: string; file: File };
 
-/** One page of E-TEMPLATES. `cursor` is a proposal: v7 returns next_cursor but declares no cursor parameter. No limit is sent: the paging footer reveals the loaded rows. */
-export async function readTemplates(cursor?: string): Promise<TemplatesPage> {
-  const query = cursor ? { cursor } : {};
-  return await call(api.GET('/api/v1/setup/templates', { params: { query: query as never } }));
-}
-
-/** E-TEMPLATE-VERSION. Not sent through `call`, so a 422 keeps its fields[]. */
-export async function uploadTemplateVersion(templateId: string, body: TemplateUploadBody): Promise<TemplateUploadResult> {
-  let result;
-  try {
-    result = await api.POST('/api/v1/setup/templates/{template_id}/versions', { params: { path: { template_id: templateId } }, body });
-  } catch (error) {
-    throw error instanceof ApiError ? error : networkError();
-  }
-  if (result.response.ok) return result.data as TemplateUploadResult;
-  const error: UploadError = errorFromResponse(result.response.status, result.error);
-  const fields = (result.error as { fields?: unknown } | undefined)?.fields;
-  if (error.kind === 'invalid' && Array.isArray(fields)) {
-    error.fields = fields.filter((f): f is FieldProblem => typeof f?.name === 'string' && typeof f?.message === 'string');
-  }
-  throw error;
-}
-
-/** One page of E-DELEGATIONS with the overlay fields. */
-export async function readDelegations(limit: PageSize, cursor?: string): Promise<DelegationsPage> {
-  const query = cursor ? { limit, cursor } : { limit };
-  return (await call(api.GET('/api/v1/setup/delegations', { params: { query } }))) as DelegationsPage;
-}
-
-/** E-DELEGATION with the overlay body. Not sent through `call`, so a 422 keeps its fields[]. */
-export async function addDelegation(body: DelegationBody): Promise<DelegationResult> {
-  let result;
-  try {
-    result = await api.PUT('/api/v1/setup/delegation', { body: body as DelegationBodyV7 });
-  } catch (error) {
-    throw error instanceof ApiError ? error : networkError();
-  }
-  if (result.response.ok) return result.data as DelegationResult;
-  const error: UploadError = errorFromResponse(result.response.status, result.error);
-  const fields = (result.error as { fields?: unknown } | undefined)?.fields;
-  if (error.kind === 'invalid' && Array.isArray(fields)) {
-    error.fields = fields.filter((f): f is FieldProblem => typeof f?.name === 'string' && typeof f?.message === 'string');
-  }
-  throw error;
+/** One multipart request; the browser sets the boundary. */
+export function replaceTemplate(caseId: string, fields: ReplaceFields) {
+  const form = new FormData();
+  form.append('previous', String(fields.previous));
+  form.append('proof', String(fields.proof));
+  form.append('revision', String(fields.revision));
+  form.append('request_key', fields.request_key);
+  form.append('file', fields.file);
+  return call(
+    liveApi.POST('/api/v1/projects/{case_id}/templates/replacements', {
+      params: writePath(caseId),
+      body: { previous: 0, proof: 0, revision: 0, request_key: '', file: '' },
+      bodySerializer: () => form,
+    }),
+  );
 }
