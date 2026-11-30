@@ -19,3 +19,24 @@ export function coverageNotes(coverage: WorkCoverage, asOf: string): string[] {
 export function shownText(rows: number, more: MoreState): string {
   return more === 'done' ? `${rows} shown` : `${rows} shown so far`;
 }
+
+/** The toolbar count: "6 OF 28" when the server marks the total complete, otherwise what is loaded, "8+" while more may follow. Never 0 for unknown. */
+export function countText(loaded: number, more: boolean, total: number | null, totalComplete: boolean, unit = 'ITEMS'): string {
+  if (!totalComplete || total === null) return `${loaded}${more ? '+' : ''} ${unit}`;
+  return loaded >= total ? `${total} ${unit}` : `${loaded} OF ${total} ${unit}`;
+}
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** The verified-month choices: this month (as the server's clock says, Lagos time) and the five before it, newest first. */
+export function recentMonths(asOf: string, count = 6): { value: string; label: string }[] {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', year: 'numeric', month: '2-digit' }).formatToParts(new Date(asOf));
+  const year = Number(parts.find((p) => p.type === 'year')?.value);
+  const month = Number(parts.find((p) => p.type === 'month')?.value);
+  return Array.from({ length: count }, (_, i) => {
+    const index = month - 1 - i;
+    const y = year + Math.floor(index / 12);
+    const m = ((index % 12) + 12) % 12;
+    return { value: `${y}-${String(m + 1).padStart(2, '0')}`, label: i === 0 ? 'This month' : `${MONTH_NAMES[m]} ${y}` };
+  });
+}

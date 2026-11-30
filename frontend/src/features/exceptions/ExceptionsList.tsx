@@ -1,14 +1,16 @@
 'use client';
 
-// SCR-10 All exceptions list, from the live work list (queue=exceptions) only. Read-only: search, the line filter and
-// Show more narrow or page the list, and each row links to its work item, where any action lives. The server
+// SCR-10 All exceptions list, from the live work list (queue=exceptions) only. Read-only: search, the line and state
+// filters and Show more narrow or page the list, and each row links to its work item, where any action lives. The server
 // filters by access (INV-ACCESS); this component shows exactly the rows it is sent and never reads roles.
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 
-import { Button, EmptyState, formatDayTime, ListToolbar, PageTitle, SampleLabel, Table, Tag, useIsPhone, type Column } from '@/components';
-import { LineFilter, ownerText, shownText, stateTag, useWorkList, WorkListError, WorkListFooter, WorkListLoading, workHref, type WorkListRow } from '@/features/work-list';
+import { Button, EmptyState, formatDayTime, ListToolbar, PageTitle, SampleLabel, ShowMore, Table, Tag, useIsPhone, type Column, type ShowMoreProps } from '@/components';
+import { STATE_KEYS } from '@/features/my-work/model';
+import { countText, ListFilter, listPaging, lineTitle, ownerText, stateTag, useWorkList, WorkListError, WorkListLoading, WorkListNotes, workHref, type WorkLine, type WorkListRow } from '@/features/work-list';
+import { RowStations } from '@/features/work-list/RowStations';
 
 import './exceptions.css';
 
@@ -19,14 +21,33 @@ function RowTag({ row }: { row: WorkListRow }) {
   return <Tag tone={tone}>{text}</Tag>;
 }
 
-const Updated = ({ row }: { row: WorkListRow }) => (
-  <time className="exc-since" dateTime={row.updated_at}>
-    Last updated {formatDayTime(row.updated_at)}
+/** "Since 11:02" where the server recorded when the exception began; otherwise the honest "Last updated". */
+const Since = ({ row }: { row: WorkListRow }) => (
+  <time className="exc-since" dateTime={row.exception_started_at ?? row.updated_at}>
+    {row.exception_started_at ? `Since ${formatDayTime(row.exception_started_at)}` : `Last updated ${formatDayTime(row.updated_at)}`}
   </time>
 );
 
-/** Desktop (SCR-10-desktop): the tag with the last update beneath, the title, what is being done, who acts. */
-function ExceptionsTable({ rows }: { rows: WorkListRow[] }) {
+/** "Line title · REFERENCE"; the reference is left out when the row has none. */
+function Kind({ row, lines }: { row: WorkListRow; lines: WorkLine[] }) {
+  return (
+    <span className="exc-kind">
+      {lineTitle(lines, row.line)}
+      {row.reference && (
+        <>
+          {' · '}
+          <span className="psl-mono">{row.reference}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+/** What is being done: the recorded next step, else the status in the backend's words. */
+const doing = (row: WorkListRow) => row.exception_next_step ?? row.status_label;
+
+/** Desktop (SCR-10-desktop): the tag with when it began beneath, the work with its kind and reference, what is being done, who acts. */
+function ExceptionsTable({ rows, lines, paging }: { rows: WorkListRow[]; lines: WorkLine[]; paging: ShowMoreProps }) {
   const columns: Column<WorkListRow>[] = [
     {
       key: 'what',
@@ -34,7 +55,7 @@ function ExceptionsTable({ rows }: { rows: WorkListRow[] }) {
       cell: (row) => (
         <>
           <RowTag row={row} />
-          <Updated row={row} />
+          <Since row={row} />
         </>
       ),
     },
@@ -46,18 +67,28 @@ function ExceptionsTable({ rows }: { rows: WorkListRow[] }) {
           <Link className="exc-title" href={workHref(row.id)}>
             {row.title}
           </Link>
+          <Kind row={row} lines={lines} />
           {row.sample && <SampleLabel />}
         </>
       ),
     },
-    { key: 'doing', header: 'WHAT’S BEING DONE', cell: (row) => <span className="exc-doing">{row.status_label}</span> },
+    {
+      key: 'doing',
+      header: 'WHAT’S BEING DONE',
+      cell: (row) => (
+        <>
+          <span className="exc-doing">{doing(row)}</span>
+          <RowStations row={row} className="exc-stations" />
+        </>
+      ),
+    },
     { key: 'who', header: 'WHO ACTS', cell: (row) => <span className="exc-who">{ownerText(row.owner)}</span> },
   ];
-  return <Table className="exc-tablewrap" caption={CAPTION} columns={columns} rows={rows} rowKey={(row) => String(row.id)} empty="No exceptions right now." />;
+  return <Table className="exc-tablewrap" caption={CAPTION} columns={columns} rows={rows} rowKey={(row) => String(row.id)} empty="No exceptions right now." paging={paging} />;
 }
 
 /** Phone (SCR-10-mobile): separate outlined cards (tag, title, what's being done); the title link covers the whole card. */
-function ExceptionsCards({ rows }: { rows: WorkListRow[] }) {
+function ExceptionsCards({ rows, lines }: { rows: WorkListRow[]; lines: WorkLine[] }) {
   return (
     <ul className="exc-cards" aria-label={CAPTION}>
       {rows.map((row) => (
@@ -66,10 +97,12 @@ function ExceptionsCards({ rows }: { rows: WorkListRow[] }) {
           <Link className="exc-title" href={workHref(row.id)}>
             {row.title}
           </Link>
+          <Kind row={row} lines={lines} />
           {row.sample && <SampleLabel />}
-          <span className="exc-doing">{row.status_label}</span>
+          <span className="exc-doing">{doing(row)}</span>
+          <RowStations row={row} className="exc-stations" />
           <span className="exc-doing">
-            {ownerText(row.owner)} · <time dateTime={row.updated_at}>Last updated {formatDayTime(row.updated_at)}</time>
+            {ownerText(row.owner)} · <Since row={row} />
           </span>
         </li>
       ))}
@@ -78,7 +111,7 @@ function ExceptionsCards({ rows }: { rows: WorkListRow[] }) {
 }
 
 export function ExceptionsList() {
-  const { state, filters, setFilters, retry, loadMore } = useWorkList({ queue: 'exceptions' });
+  const { state, filters, setFilters, retry, loadMore } = useWorkList({ queue: 'exceptions', limit: 10 });
   const pathname = usePathname() ?? '/exceptions';
   const phone = useIsPhone();
   const [filterOpen, setFilterOpen] = useState(false);
@@ -91,9 +124,11 @@ export function ExceptionsList() {
   };
   const clearAll = () => {
     setText('');
-    setFilters({});
+    setFilters((f) => ({ limit: f.limit }));
   };
-  const narrowed = Boolean(filters.q || filters.line);
+  const narrowed = Boolean(filters.q || filters.line || filters.state);
+  const ready = state.status === 'ready' ? state : null;
+  const paging = ready && listPaging(ready, filters.limit, () => void loadMore(), (limit) => setFilters((f) => ({ ...f, limit })));
 
   let body;
   if (state.status === 'error') {
@@ -103,7 +138,7 @@ export function ExceptionsList() {
   } else if (state.items.length === 0 && state.more === 'done') {
     body = narrowed ? (
       <EmptyState level={2} title="No exceptions match your search." className="wl-empty" action={<p><Button kind="secondary" onClick={clearAll}>Clear search</Button></p>}>
-        Try other words, or clear them to see every exception.
+        Try other words or filters, or clear them to see every exception.
       </EmptyState>
     ) : (
       <EmptyState level={2} title="No exceptions right now." className="wl-empty">
@@ -113,8 +148,8 @@ export function ExceptionsList() {
   } else {
     body = (
       <>
-        {state.items.length > 0 && (phone ? <ExceptionsCards rows={state.items} /> : <ExceptionsTable rows={state.items} />)}
-        <WorkListFooter more={state.more} onMore={() => void loadMore()} coverage={state.coverage} asOf={state.asOf} />
+        {state.items.length === 0 ? <ShowMore solo {...paging!} /> : phone ? <><ExceptionsCards rows={state.items} lines={state.lines} /><ShowMore solo {...paging!} /></> : <ExceptionsTable rows={state.items} lines={state.lines} paging={paging!} />}
+        <WorkListNotes coverage={state.coverage} asOf={state.asOf} />
         <p className="exc-footer">
           The factory never resends after an unknown outcome until it has checked for a receipt. Nothing here is lost;
           each item resumes where it stopped.
@@ -123,8 +158,11 @@ export function ExceptionsList() {
     );
   }
 
-  const ready = state.status === 'ready' ? state : null;
   const lineChip = ready?.lineOptions.find((line) => line.key === filters.line);
+  const chips = [
+    ...(filters.line ? [{ key: 'line', name: 'Line', value: lineChip?.title ?? filters.line, onRemove: () => setFilters((f) => ({ ...f, line: undefined })) }] : []),
+    ...(filters.state ? [{ key: 'state', name: 'State', value: stateTag(filters.state).text, onRemove: () => setFilters((f) => ({ ...f, state: undefined })) }] : []),
+  ];
   return (
     <div className="exc-page">
       <header className="exc-header">
@@ -147,22 +185,23 @@ export function ExceptionsList() {
           <ListToolbar
             className="exc-toolbar"
             search={{ label: 'Search', placeholder: 'Search exceptions', value: text, onChange: setText, onSearch: applySearch }}
-            filterCount={filters.line ? 1 : 0}
+            filterCount={chips.length}
             filterOpen={filterOpen}
             onFilterToggle={() => setFilterOpen((open) => !open)}
             filterPanel={
-              <LineFilter
+              <ListFilter
                 lines={ready?.lineOptions ?? []}
-                applied={filters.line}
-                onApply={(line) => {
+                applied={{ line: filters.line, state: filters.state }}
+                states={STATE_KEYS}
+                onApply={({ line, state: rowState }) => {
                   setFilterOpen(false);
-                  setFilters((f) => ({ ...f, line }));
+                  setFilters((f) => ({ ...f, line, state: rowState }));
                 }}
                 onClose={() => setFilterOpen(false)}
               />
             }
-            resultText={ready && !(ready.items.length === 0 && ready.more === 'done') ? shownText(ready.items.length, ready.more) : ''}
-            chips={filters.line ? [{ key: 'line', name: 'Line', value: lineChip?.title ?? filters.line, onRemove: () => setFilters((f) => ({ ...f, line: undefined })) }] : []}
+            resultText={ready && !(ready.items.length === 0 && ready.more === 'done') ? countText(ready.items.length, ready.more !== 'done', ready.total, ready.totalComplete, 'OPEN') : ''}
+            chips={chips}
             onClearAll={clearAll}
           />
         </div>

@@ -2,7 +2,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { coverageNotes, lineTitle, MAX_EMPTY_PAGES, mergeRefresh, shownText, stateTag, useWorkCounts, useWorkList, type WorkListPage, type WorkListRow } from '@/features/work-list';
+import { countText, coverageNotes, lineTitle, MAX_EMPTY_PAGES, mergeRefresh, recentMonths, shownText, stateTag, useWorkCounts, useWorkList, type WorkListPage, type WorkListRow } from '@/features/work-list';
 
 import { page as basePage, row as baseRow } from './work-list-rows';
 
@@ -320,6 +320,33 @@ describe('useWorkList: rows per page, state, totals and refresh (F-63)', () => {
   it('mergeRefresh puts page 1 first and keeps later rows once', () => {
     const items = [row(1), row(2), row(3), row(4)];
     expect(mergeRefresh(items, 2, [row(3), row(8)]).map((r) => r.id)).toEqual([3, 8, 4]);
+  });
+});
+
+describe('verified month and counts (F-123)', () => {
+  it('sends verified_month with the page and restarts from page 1 when it changes', async () => {
+    serve(() => json(200, page(1, [row(1)], null)));
+    const { result } = renderHook(() => useWorkList({ queue: 'verified' }));
+    await settled(result);
+    expect(urls()[0].searchParams.has('verified_month')).toBe(false);
+    act(() => result.current.setFilters({ verifiedMonth: '2026-10' }));
+    await waitFor(() => expect(urls().at(-1)!.searchParams.get('verified_month')).toBe('2026-10'));
+    expect(urls().at(-1)!.searchParams.get('page')).toBe('1');
+  });
+
+  it('countText: exact only when complete; otherwise what is loaded, with + while more may follow; never 0 for unknown', () => {
+    expect(countText(6, true, 28, true, 'VERIFIED')).toBe('6 OF 28 VERIFIED');
+    expect(countText(28, false, 28, true, 'VERIFIED')).toBe('28 VERIFIED');
+    expect(countText(8, true, null, false, 'OPEN')).toBe('8+ OPEN');
+    expect(countText(8, false, 8, false, 'OPEN')).toBe('8 OPEN');
+    expect(countText(8, true, 40, false, 'OPEN')).toBe('8+ OPEN');
+  });
+
+  it('recentMonths: this month and five before it by the server clock in Lagos time, across a year end', () => {
+    expect(recentMonths('2026-11-23T11:00:00Z').map((m) => m.value)).toEqual(['2026-11', '2026-10', '2026-09', '2026-08', '2026-07', '2026-06']);
+    expect(recentMonths('2026-02-10T09:00:00Z').map((m) => m.value)).toEqual(['2026-02', '2026-01', '2025-12', '2025-11', '2025-10', '2025-09']);
+    expect(recentMonths('2026-11-30T23:30:00Z')[0].value).toBe('2026-12');
+    expect(recentMonths('2026-11-23T11:00:00Z')[1].label).toBe('October 2026');
   });
 });
 

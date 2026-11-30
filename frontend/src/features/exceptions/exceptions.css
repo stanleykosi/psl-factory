@@ -15,11 +15,15 @@
 a.exc-title, .exc-title { display: block; color: var(--ink); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 a.exc-title:hover { text-decoration: underline; }
 .exc-tablewrap .exc-doing { display: block; max-width: 380px; font-size: var(--text-hint-size); }
+.exc-kind { display: block; font-size: var(--text-small-size); color: var(--ink-muted); }
+.exc-stations { display: flex; margin-top: var(--space-1); }
+.exc-stations .psl-mini__text { white-space: normal; font-size: var(--text-small-size); }
 .exc-tablewrap .exc-who { font-size: var(--text-hint-size); }
 
 /* phone rows: separate outlined cards, each one link */
 .exc-cards { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-10px); }
 .exc-card { position: relative; font-size: var(--text-body-phone-size); line-height: 1.3; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-6px); padding: var(--space-3); background: var(--surface); border: var(--rule-strong) solid var(--ink); color: var(--ink); text-decoration: none; }
+.exc-card .exc-since { display: inline; margin: 0; }
 .exc-card .exc-doing { font-size: var(--text-hint-size); color: var(--ink-muted); }
 /* the phone board's small card tags */
 .exc-card .psl-tag { font-size: var(--text-label-size); line-height: 1.3; padding: 2px var(--space-6px); }

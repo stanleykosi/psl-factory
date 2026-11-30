@@ -18,7 +18,7 @@ export type WorkLine = WorkListPage['lines'][number];
 export type WorkLimit = NonNullable<ListQuery['limit']>;
 
 /** What narrows a queue; any change restarts the list from page 1. */
-export type WorkListFilters = { line?: LineKey; q?: string; project?: string; state?: WorkState; limit?: WorkLimit };
+export type WorkListFilters = { line?: LineKey; q?: string; project?: string; state?: WorkState; limit?: WorkLimit; verifiedMonth?: string };
 
 /** GET /api/v1/work/counts: the person's whole queues and per-line summaries. */
 export type WorkCounts = operations['work_counts']['responses'][200]['content']['application/json'];

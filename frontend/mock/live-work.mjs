@@ -82,6 +82,15 @@ const verifiedRows = Array.from({ length: 20 }, (_, i) =>
     minutes: 40 + i * 25,
   }),
 );
+// 1.24 fields on the shared rows: reference, the five stations, when it was verified (rows 15 to 20 a month earlier, every seventh row
+// unrecorded), the output the row names (413 has none), and for exceptions the code, the next step and when it began (some unknown).
+verifiedRows.forEach((r, i) => {
+  r.reference = r.title.match(/INV-\d+/)?.[0] ?? null;
+  r.station = { key: 'verified', index: 5, count: 5, name: 'Verified' };
+  r.verified_at = i % 7 === 6 ? null : new Date(Date.parse(r.updated_at) - (i >= 14 ? 30 * 86400000 : 0)).toISOString();
+  r.queue_output_url = r.id === 413 ? null : `/api/v1/work/${r.id}/report`;
+  r.action_kind = 'started';
+});
 
 const exceptionRows = Array.from({ length: 20 }, (_, i) => {
   const [state, status_label] = EXCEPTION_STATES[i % EXCEPTION_STATES.length];
@@ -95,6 +104,20 @@ const exceptionRows = Array.from({ length: 20 }, (_, i) => {
     sample: false,
     minutes: 20 + i * 30,
   });
+});
+
+const EXCEPTION_STATIONS = [
+  { key: 'delivery', index: 4, count: 5, name: 'Delivery' },
+  { key: 'decision', index: 3, count: 5, name: 'Decision' },
+  { key: 'execution', index: 2, count: 5, name: 'Execution' },
+];
+exceptionRows.forEach((r, i) => {
+  r.reference = r.title.match(/INV-\d+/)?.[0] ?? null;
+  r.station = EXCEPTION_STATIONS[i % EXCEPTION_STATIONS.length];
+  r.exception_code = r.state;
+  r.exception_next_step = i % 3 === 2 ? null : `Next: ${r.status_label.toLowerCase()}, then check the result.`;
+  r.exception_started_at = i % 4 === 3 ? null : new Date(Date.parse(r.updated_at) - 3600000).toISOString();
+  r.action_kind = 'fix';
 });
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -187,16 +210,17 @@ export function liveWorkList({ url, persona, dataset }) {
   const queue = params.get('queue');
   const page = params.has('page') ? Number(params.get('page')) : 1;
   const limit = params.has('limit') ? Number(params.get('limit')) : PAGE_SIZE;
-  const empty = ['q', 'line', 'project', 'page', 'state'].some((name) => params.has(name) && params.get(name) === '');
+  const empty = ['q', 'line', 'project', 'page', 'state', 'verified_month'].some((name) => params.has(name) && params.get(name) === '');
   const state = params.get('state');
-  if (!ALL_QUEUES.includes(queue) || !Number.isInteger(page) || page < 1 || page > 10000 || !LIMITS.includes(limit) || empty || (params.get('q') ?? '').length > 120 || (state && !STATES.includes(state))) return { status: 400, body: INVALID_QUERY };
+  if (!ALL_QUEUES.includes(queue) || !Number.isInteger(page) || page < 1 || page > 10000 || !LIMITS.includes(limit) || empty || (params.get('q') ?? '').length > 120 || (state && !STATES.includes(state)) || (params.has('verified_month') && (queue !== 'verified' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(params.get('verified_month'))))) return { status: 400, body: INVALID_QUERY };
   if (queue === 'exceptions' && BLOCKED_FROM_EXCEPTIONS.includes(persona)) return { status: 403, body: QUEUE_NOT_OPEN };
   if (queue === 'unassigned' && persona !== 'none' && !LEADS.includes(persona)) return { status: 403, body: QUEUE_NOT_OPEN };
   if (persona === 'none') return { status: 200, body: { ...emptyPage, page, page_size: limit } };
 
   const shared = SOURCES[queue];
   const mine = shared ? undefined : personaData(persona, dataset);
-  const source = shared ?? mine.queues[queue];
+  const month = params.get('verified_month');
+  const source = (shared ?? mine.queues[queue]).filter((item) => !month || item.verified_at?.startsWith(month));
   const asOf = shared ? AS_OF : mine.asOf;
   const lines = shared ? LINES : mine.lines;
   const evaluated = source.slice((page - 1) * limit, page * limit);
@@ -210,6 +234,7 @@ export function liveWorkList({ url, persona, dataset }) {
     (!q || [item.title, item.status_label, item.owner ?? '', item.reference ?? ''].some((text) => text.toLowerCase().includes(q)));
   const last = page * limit >= source.length;
   const exceptions = queue === 'exceptions';
+  const counted = shared ? queue === 'verified' && source.length <= limit : true;
   return {
     status: 200,
     body: {
@@ -218,9 +243,9 @@ export function liveWorkList({ url, persona, dataset }) {
       next_page: last ? null : page + 1,
       as_of: asOf,
       page_size: limit,
-      // The shared verified and exceptions rows are never counted exactly; every other queue is.
-      total: shared ? null : source.filter(matches).length,
-      total_coverage: shared ? 'incomplete' : 'complete',
+      // The shared exceptions rows are never counted exactly, nor is a verified list over several pages; every other queue is.
+      total: counted ? source.filter(matches).length : null,
+      total_coverage: counted ? 'complete' : 'incomplete',
       limited: exceptions && page === 1,
       lines,
       evaluated: Math.min(page * limit, source.length),
