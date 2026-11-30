@@ -6,7 +6,7 @@
 // the sections the re-read draws). Nothing here reads or shows a row of the run.
 import { useState } from 'react';
 
-import { Button, Callout, RadioGroup, useToastWhen } from '@/components';
+import { Button, Callout, Link, RadioGroup, useToastWhen } from '@/components';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
@@ -45,8 +45,17 @@ export function PayrollRunActions({ readback, ctx, commands, reload, onAccessLos
   const proof = proofs.length === 1 ? proofs[0].id : proofs.find((p) => String(p.id) === chosen)?.id;
   const confirmHeld = proofs.length === 0 ? NO_PROOF : proof === undefined ? 'Choose the receipt proof first.' : null;
 
+  // F-108: where the person admitted to the private rows (and to the report) can open them; the page itself asks the API
+  const base = `/projects/${encodeURIComponent(ctx.caseId)}/payroll`;
+  const match = ops.working.find((w) => w.kind === 'match');
   return (
     <div className="wr-actions">
+      {(match || ops.publication_id !== null) && (
+        <div className="wr-buttons">
+          {match && <Link href={`${base}/runs/${match.id}?work=${ctx.workId}`}>See the match rows</Link>}
+          {ops.publication_id !== null && <Link href={`${base}/reports/${ops.publication_id}`}>Open the report</Link>}
+        </div>
+      )}
       {run && <div className="wr-buttons">{press(run, next === 'match' && hrUnconfirmed(ops) ? NEED_HR : null, () => void send.run(run))}</div>}
       {canConfirm && (
         <section className="wr-block" aria-label="Confirm the HR snapshot">
