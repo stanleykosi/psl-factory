@@ -321,7 +321,7 @@ def dashboard(actor, page, *, positions=None, include_workspace_decisions=True):
     limited = False
     # Verify the actionable decisions as each page is read. Return no private packets in a list.
     try:
-        with limit_queries(900, deadline=monotonic()+8):
+        with limit_queries(2500, deadline=monotonic()+8):
             for row in decision_rows[:SIZE]:
                 if review_options(actor, row):
                     decisions.append(card(row, actor))
