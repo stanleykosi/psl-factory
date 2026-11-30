@@ -10,6 +10,7 @@ import { Button, Callout, RadioGroup, useToastWhen } from '@/components';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
+import { CorrectionForm, PublishForm, RestartForm, ReviewCards, SuccessorForm, WithdrawForm, type Pressing } from './PayrollRunForms';
 import { ALL_IDS, CODE_WORDS, hrUnconfirmed, IDS, nextStation, NO_PROOF, settled, UNSETTLED_TEXT, type Readback } from './payrollRunModel';
 
 const LOCKED = 'Check the page before trying again.';
@@ -26,14 +27,15 @@ export function PayrollRunActions({ readback, ctx, commands, reload, onAccessLos
   const unsettled = !settled(ctx.state);
   const locked = ALL_IDS.some((id) => send.lockedReason(id) !== null);
   const why = (c: CommandDescriptor, held: string | null) => c.disabledReason ?? send.lockedReason(c.id) ?? (unsettled ? UNSETTLED_TEXT : null) ?? (locked ? LOCKED : null) ?? held;
-  const press = (c: CommandDescriptor, held: string | null, onPress: () => void) => {
+  const press = (c: CommandDescriptor, held: string | null, onPress: () => void, label: string = c.label, kind: 'primary' | 'secondary' = 'primary') => {
     const reason = why(c, held);
     return (
-      <Button key={c.id} kind="primary" disabled={send.busy || reason !== null} busy={send.pending === c.id} busyLabel="Working…" reason={reason} onClick={onPress}>
-        {c.label}
+      <Button key={c.id} kind={kind} disabled={send.busy || reason !== null} busy={send.pending === c.id} busyLabel="Working…" reason={reason} onClick={onPress}>
+        {label}
       </Button>
     );
   };
+  const forms: Pressing = { press: (c, label, held, onPress, kind) => press(c, held, onPress, label, kind), run: send.run };
 
   const next = ctx.state === 'verified' || ctx.state === 'cancelled' ? null : nextStation(ops.working);
   const run = next ? cmd(IDS[next]) : undefined;
@@ -45,8 +47,12 @@ export function PayrollRunActions({ readback, ctx, commands, reload, onAccessLos
   const proof = proofs.length === 1 ? proofs[0].id : proofs.find((p) => String(p.id) === chosen)?.id;
   const confirmHeld = proofs.length === 0 ? NO_PROOF : proof === undefined ? 'Choose the receipt proof first.' : null;
 
+  const report = typeof readback.report === 'object' && readback.report !== null ? readback.report : null;
+  const acknowledge = cmd(IDS.acknowledge);
+
   return (
     <div className="wr-actions">
+      {cmd(IDS.review) && ctx.state !== 'cancelled' && ctx.state !== 'verified' && <ReviewCards ops={ops} review={cmd(IDS.review)!} canRevoke={ops.publication_id !== null} />}
       {run && <div className="wr-buttons">{press(run, next === 'match' && hrUnconfirmed(ops) ? NEED_HR : null, () => void send.run(run))}</div>}
       {canConfirm && (
         <section className="wr-block" aria-label="Confirm the HR snapshot">
@@ -59,6 +65,16 @@ export function PayrollRunActions({ readback, ctx, commands, reload, onAccessLos
               if (proof !== undefined) void send.run(receive, { evidence_id: proof });
             })}
           </div>
+        </section>
+      )}
+      {cmd(IDS.publish) && <PublishForm command={cmd(IDS.publish)!} p={forms} />}
+      {cmd(IDS.withdraw) && <WithdrawForm command={cmd(IDS.withdraw)!} />}
+      {cmd(IDS.successor) && <SuccessorForm command={cmd(IDS.successor)!} caseId={ctx.caseId} p={forms} />}
+      {cmd(IDS.correct) && <CorrectionForm command={cmd(IDS.correct)!} ops={ops} caseId={ctx.caseId} p={forms} />}
+      {cmd(IDS.restart) && <RestartForm command={cmd(IDS.restart)!} p={forms} />}
+      {acknowledge && report && (
+        <section className="wr-block" aria-label="Confirm you received the totals">
+          <div className="wr-buttons">{press(acknowledge, null, () => void send.run(acknowledge))}</div>
         </section>
       )}
       {failure && (
