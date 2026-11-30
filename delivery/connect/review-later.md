@@ -45,3 +45,13 @@ Each feature below was built, passed the GitHub Actions checks (lint, typecheck,
 | F-110 | #165 | payroll run: combine/match/aggregate, confirm receipt; row values never on page | no reviews; restricted payroll — security review first |
 | F-111B | #166 | issue owner updates, replies, set owner, message owner | no reviews; set owner sends empty team_key/recorder_role (B2) |
 | F-69 | #167 | emergency change line on the work item | no reviews; high-risk writes |
+| F-102B | #168 | fixed-asset reviews, register capture, dates, correct-and-resubmit | no reviews; money-adjacent |
+| F-104 | #169 | ledger source: observed record with proof, approve/reject | no reviews; two-step write outside useWorkCommand |
+| F-103B | #170 | cash forecast review, actuals, group disclosure, delivery recovery | no reviews; money-adjacent; recordId helper for ids |
+| F-106 | #171 | management accounts reviews, drafting, publication boards | no reviews; external publish |
+| F-101B | #172 | income schedule corrections, duplicates, export as adjustment + adjustment page | no reviews; money |
+| backend | #173, #175 | projects list: read budget 2500, 10 projects a page | no reviews; check list speed with real data |
+| F-114B | #174 | go-live milestone confirm; reply correct/withdraw held (no proof id) | no reviews |
+| F-115B | #176 | hypercare observations, criteria draft and review | no reviews |
+| F-107B | #177 | BU totals publish and receipts | no reviews; external publish, restricted |
+| F-76 | see PR | staff accounts read-only | no reviews |
