@@ -102,8 +102,10 @@ describe('the default state', () => {
     expect((screen.getByLabelText('Keep me signed in') as HTMLInputElement).checked).toBe(false);
     expect(document.querySelector('form')!.getAttribute('method')).toBe('post');
     expect(document.body.textContent).not.toMatch(/INV-0412|tries left|minutes|Only PMO/);
-    expect(screen.getByText(/Forgot your password\? Reset opens in a later release\. Ask your administrator for help\./)).toBeTruthy();
-    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Forgot your password?' }).getAttribute('href')).toBe('/accounts/recovery');
+    expect(document.body.textContent).not.toMatch(/later release|Ask your administrator/);
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(fetchStub.mock.calls.some(([r]) => new URL(r.url).pathname.includes('/accounts/recovery'))).toBe(false);
     expect(screen.queryByText(/invitation/i)).toBeNull();
   });
 
@@ -366,10 +368,10 @@ describe('where the person goes', () => {
 });
 
 describe('forgot your password', () => {
-  it('is plain text: no recovery request and no link', async () => {
+  it('is a link to the reset page: no recovery request until it is opened', async () => {
     render(<SignInView />);
     await form();
-    expect(screen.queryByRole('link', { name: /forgot/i })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Forgot your password?' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /forgot/i })).toBeNull();
     expect(fetchStub.mock.calls.some(([r]) => new URL(r.url).pathname.includes('/accounts/recovery'))).toBe(false);
   });
