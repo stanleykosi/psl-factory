@@ -10,6 +10,9 @@ import { SampleLabel } from '@/shell/SampleLabel';
 
 import { formatAmount, shortHash, type Packet } from './liveFormat';
 
+type Station = { label: string; subjects: { id: number; status: string }[] };
+type Change = NonNullable<LiveTaskRead['changes_from_previous']>['changes'][number];
+
 // The boards write these as "12 Nov 10:30" (no year, no WAT); the shared formatter's "12 Nov 2026 10:30 WAT" stays for the screens whose boards do not draw one.
 export function When({ at }: { at: string }) {
   return <time dateTime={at}>{formatDayTime(at)}</time>;
@@ -102,7 +105,19 @@ export function recipientOf(read: LiveTaskRead): { current: string | null; earli
   return { current, earlier: earlier !== null && earlier !== current ? earlier : null };
 }
 
-/** The decision rows: amount, recipient (with a changed line), version and the packet's sources. */
+const CHANGE_LABELS: Record<Change['field'], string> = { reference: 'Reference', amount: 'Amount', currency: 'Currency', amount_basis: 'Basis', due_date: 'Due date' };
+
+/** One served change, "before to after"; an empty side reads "Not given" and an amount is formatted from its decimal string. */
+function ChangeLine({ change, currency }: { change: Change; currency: string | undefined }) {
+  const show = (value: string | null) => (value === null ? 'Not given' : change.field === 'amount' ? (formatAmount({ amount: value, currency: currency ?? '' }) ?? value) : value);
+  return (
+    <li>
+      {CHANGE_LABELS[change.field]}: {show(change.before)} to {show(change.after)}
+    </li>
+  );
+}
+
+/** The decision rows: amount, recipient (with a changed line), basis, the change list, version, preparer and the packet's sources, as served. */
 export function DecisionRows({ read }: { read: LiveTaskRead }) {
   const packet = read.invoice_packet;
   const { current, earlier } = recipientOf(read);
@@ -118,8 +133,25 @@ export function DecisionRows({ read }: { read: LiveTaskRead }) {
         </Row>
       )}
       {packet && (
+        <Row label="Basis">{packet.basis}</Row>
+      )}
+      {read.changes_from_previous && read.changes_from_previous.changes.length > 0 && (
+        <Row label={`Changed since v${read.changes_from_previous.version}`}>
+          <ul className="decide-list">
+            {read.changes_from_previous.changes.map((change) => (
+              <ChangeLine key={change.field} change={change} currency={packet?.currency} />
+            ))}
+          </ul>
+        </Row>
+      )}
+      {packet && (
         <Row label="Version">
           {`Version ${packet.version}`} <span className="decide-muted decide-tech">· checksum {shortHash(packet.sha256)}</span>
+        </Row>
+      )}
+      {packet && (
+        <Row label="Prepared by">
+          {packet.prepared_by} <span className="decide-muted">· <When at={packet.prepared_at} /></span>
         </Row>
       )}
       {packet && packet.sources.length > 0 && (
@@ -134,5 +166,25 @@ export function DecisionRows({ read }: { read: LiveTaskRead }) {
         </Row>
       )}
     </dl>
+  );
+}
+
+/** The review steps exactly as the server lists them: each station's label and the status of its subjects. */
+export function ReviewSteps({ stations }: { stations: Station[] }) {
+  if (stations.length === 0) return null;
+  return (
+    <section className="decide-chain" aria-label="Review steps">
+      <ol className="decide-steps">
+        {stations.map((station, i) => (
+          <li key={`${i}:${station.label}`} className="decide-step">
+            <span className="decide-step__pos">{i + 1}</span>
+            <span className="decide-step__who">
+              <strong>{station.label}</strong>
+            </span>
+            <span className="decide-step__status">{station.subjects.map((s) => s.status.replace(/_/g, ' ')).join(', ') || 'Not started'}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }

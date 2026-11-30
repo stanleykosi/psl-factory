@@ -8,11 +8,11 @@ import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 import { NoAccessState, WorkErrorCard } from '@/features/work-item/WorkItemStates';
 
 import { DecidePanel } from './DecidePanel';
-import { DecideHeader, DecisionRows, DecisionTrail } from './LiveContent';
+import { DecideHeader, DecisionRows, DecisionTrail, ReviewSteps } from './LiveContent';
 import { CannotActView, DoneView, NotOpenState, StaleView, UncertainNotice } from './LiveStates';
 import { liveId } from './liveFormat';
 import { queuePlace, queueText } from './livePresentation';
-import { snapshotOf, useDecision } from './useLiveDecision';
+import { snapshotOf, useDecision, useReviewSteps } from './useLiveDecision';
 
 import '@/features/work-item/work-item.css';
 import './decide.css';
@@ -43,6 +43,7 @@ const BACK: Record<Layout, string> = { decide: 'Decisions', stale: 'Decisions', 
 export function DecideView({ id, taskId }: { id: string; taskId: string | undefined }) {
   const { view, claim, submit, uncertain, queue, commentState, comment, retry, retryClaim, decide, recheck, reviewCurrent } = useDecision(id, taskId);
   const pathname = `/work/${encodeURIComponent(id)}/decide${taskId ? `?task=${encodeURIComponent(taskId)}` : ''}`;
+  const stations = useReviewSteps(view.kind === 'item' || view.kind === 'unconfirmed' || view.kind === 'forbidden' ? view.read : null);
   const place = queuePlace(queue, liveId(id));
   const pager = queueText(place);
 
@@ -121,7 +122,7 @@ export function DecideView({ id, taskId }: { id: string; taskId: string | undefi
       <>
         <DecideHeader work={work} trail={trail} title={read.label} sub={work.title === read.label ? undefined : work.title} quietOnPhone />
         {uncertain && <UncertainNotice />}
-        <StaleView replaced={view.replaced} current={snapshotOf(read)} note={view.note} onReview={reviewCurrent} />
+        <StaleView replaced={view.replaced} current={snapshotOf(read)} note={view.note} onReview={reviewCurrent} draftedAt={read.invoice_packet?.prepared_at} />
       </>
     );
   }
@@ -144,6 +145,7 @@ export function DecideView({ id, taskId }: { id: string; taskId: string | undefi
       <div className="decide-board">
         <div className="decide-main">
           <div className="decide-what">
+            {stations && <ReviewSteps stations={stations} />}
             <DecisionRows read={read} />
           </div>
         </div>

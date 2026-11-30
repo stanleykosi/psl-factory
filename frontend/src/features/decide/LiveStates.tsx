@@ -1,13 +1,13 @@
-// SCR-03 states other than the default board: not open here, cannot act (read-only), stale and done. Board parts with
-// no live source are left out (D-182): the approval chain, basis, change list, preparer, alert line, reasons and the
-// agent's notes.
+// SCR-03 states other than the default board: not open here, cannot act (read-only), stale and done. The reason a person
+// cannot act, the basis, the preparer and the drafted time come from the task read (API 1.24.0+); board parts with no live
+// source stay out (D-182): the alert line and the agent's notes.
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { LiveHistoryItem, LiveTaskRead, LiveWork } from '@/api/types';
 import { Button, buttonClass, Callout, EmptyState, formatClock, formatWeekdayDayTime, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
 
-import { AmountValue, DecideHeader } from './LiveContent';
+import { AmountValue, DecideHeader, When } from './LiveContent';
 import { formatAmount, roleWords, VERDICT_WORDS, WORK_STATE_WORDS, type Verdict, type WorkState } from './liveFormat';
 import type { CommentState, QueueEntry, Snapshot } from './useLiveDecision';
 
@@ -23,9 +23,20 @@ export function NotOpenState({ id }: { id: string }) {
   );
 }
 
-/** Not-yours copy: the server gives no reason, so every read-only case gets the same plain sentence. */
-export function cannotActCopy(role: string): { eyebrow: string; heading: string; text: string } {
-  return { eyebrow: 'NOT YOUR DECISION', heading: `This decision needs a ${roleWords(role)}.`, text: 'You can’t approve, return or reject it.' };
+type HoldCode = NonNullable<LiveTaskRead['decision_hold_code']>;
+
+const HOLD_TEXT: Record<HoldCode, string> = {
+  task_closed: 'This decision has already been made, so it is closed.',
+  claimed_by_other: 'Someone else is already working on this decision.',
+  review_needs_update: 'This review needs to be updated before it can be decided.',
+  not_assigned: 'It is assigned to other people.',
+  decision_unavailable: 'It is not open for your decision right now.',
+};
+
+/** Not-yours copy: the reason is the server's hold code in plain words; without a code the page gives none. */
+export function cannotActCopy(role: string, hold: LiveTaskRead['decision_hold_code'] = null): { eyebrow: string; heading: string; text: string } {
+  const text = hold ? `You can’t approve, return or reject it. ${HOLD_TEXT[hold]}` : 'You can’t approve, return or reject it.';
+  return { eyebrow: 'NOT YOUR DECISION', heading: hold === 'task_closed' ? 'This decision is closed.' : `This decision needs a ${roleWords(role)}.`, text };
 }
 
 const COMMENT_MAX = 2000;
@@ -84,7 +95,7 @@ type CannotActProps = { id: string; read: LiveTaskRead; commentState: CommentSta
 /** Read-only: the amount and who it waits for as boxes, then the card with the plain sentence and the comment box. */
 export function CannotActView({ id, read, commentState, onComment }: CannotActProps) {
   const { task, invoice_packet: packet } = read;
-  const copy = cannotActCopy(task.role);
+  const copy = cannotActCopy(task.role, read.decision_hold_code);
   return (
     <div className="decide-readonly decide-readonly--comment">
       <dl className="decide-strip" aria-label="Decision">
@@ -94,6 +105,11 @@ export function CannotActView({ id, read, commentState, onComment }: CannotActPr
             <AmountValue packet={packet} />
           </dd>
         </div>
+        {packet && (
+          <div className="decide-strip__box decide-strip__box--basis">
+            <dt>Basis</dt> <dd>{packet.basis}</dd>
+          </div>
+        )}
         <div className="decide-strip__box decide-strip__box--waiting">
           <dt>Waiting for</dt> <dd>{roleWords(task.role)}</dd>
         </div>
@@ -108,6 +124,11 @@ export function CannotActView({ id, read, commentState, onComment }: CannotActPr
           </h2>{' '}
           <p className="decide-plain">{copy.text}</p>
         </div>
+        {packet && (
+          <p className="decide-plain decide-muted">
+            Prepared by {packet.prepared_by}, <When at={packet.prepared_at} />.
+          </p>
+        )}
         <CommentBox role={task.role} onComment={onComment} state={commentState} />
         <p className="decide-plain decide-open">
           <Link href={workHref(id)}>Open the work item</Link>
@@ -144,7 +165,7 @@ function compareRows(old: Snapshot, now: Snapshot): Compared[] {
   return rows.map((row, i) => ({ row, i })).sort((a, b) => rank(a.row) - rank(b.row) || a.i - b.i).map(({ row }) => row);
 }
 
-type StaleProps = { replaced: Snapshot; current: Snapshot; note: string; onReview: () => void };
+type StaleProps = { replaced: Snapshot; current: Snapshot; note: string; onReview: () => void; draftedAt?: string };
 
 const packetOfSnapshot = (s: Snapshot) => (s.amount ? { amount: s.amount, currency: s.currency ?? '' } : null);
 
@@ -152,7 +173,7 @@ const packetOfSnapshot = (s: Snapshot) => (s.amount ? { amount: s.amount, curren
  * The replaced and current versions: a table on desktop (SCR-03-desktop-stale), and on phones one grey line for the
  * replaced version and one card for the current values (SCR-03-mobile-stale). The changed row is the one highlighted.
  */
-export function StaleView({ replaced, current, note, onReview }: StaleProps) {
+export function StaleView({ replaced, current, note, onReview, draftedAt }: StaleProps) {
   const rows = compareRows(replaced, current);
   const oldN = replaced.version;
   const newN = current.version;
@@ -171,7 +192,14 @@ export function StaleView({ replaced, current, note, onReview }: StaleProps) {
           <h2 id="decide-stale-title" ref={head} tabIndex={-1} className="decide-stale__head">
             A newer version arrived while you were reading.
           </h2>{' '}
-          <p className="decide-plain">{oldN === null ? 'The version you were reading can no longer be decided.' : `Version ${oldN} can no longer be approved.`}</p>
+          <p className="decide-plain">
+            {draftedAt && (
+              <>
+                {newN === null ? 'The current version' : `Version ${newN}`} was drafted at <When at={draftedAt} />.{' '}
+              </>
+            )}
+            {oldN === null ? 'The version you were reading can no longer be decided.' : `Version ${oldN} can no longer be approved.`}
+          </p>
         </Callout>
       </div>
       {note.trim() !== '' && <p className="decide-plain decide-unsent">Your note wasn&rsquo;t sent: &ldquo;{note}&rdquo;</p>}
