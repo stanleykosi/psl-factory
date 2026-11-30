@@ -57,6 +57,7 @@ const REPORTS = {
   501: { id: 501, version: 1, period: '2026-10', entity: 'PSL', currency: 'NGN', by_business_unit: { Delivery: '31200000.00', Design: '12900000.00' }, eligible_total: '44100000.00', receipt_id: null, can_acknowledge: true, revision: 3 },
   502: { id: 502, version: 1, period: '2026-10', entity: 'PSL', currency: 'NGN', by_business_unit: { Delivery: '31200000.00' }, eligible_total: '31200000.00', receipt_id: 7, can_acknowledge: false, revision: 3 },
 };
+const NEEDS = [{ id: 12, version: 1, kind: 'payroll_need' }, { id: 13, version: 2, kind: 'payroll_need' }];
 const TOPICS = [{ value: 'report_coverage', label: 'Is the coverage complete?' }];
 const REPLIES = [{ value: 'staff_basis_confirmed', label: 'The staff basis is confirmed' }];
 const OPS = {
@@ -129,7 +130,7 @@ function write(path, caseNo, scenario, csrfOk, rawBytes, contentType) {
   let m;
   if (path === 'payroll/requests') {
     const b = body(rawBytes);
-    if (!exact(b, ['revision', 'reference', 'metadata', 'evidence_id']) || !int(b.evidence_id) || !exact(b.metadata, ['entity', 'period', 'currency', 'providers', 'purpose']) || b.metadata.providers.length !== 2) return bad('metadata');
+    if (!exact(b, ['revision', 'reference', 'metadata', 'evidence_id']) || !int(b.evidence_id) || (caseNo !== 2 && !NEEDS.some((n) => n.id === b.evidence_id)) || !exact(b.metadata, ['entity', 'period', 'currency', 'providers', 'purpose']) || b.metadata.providers.length !== 2) return bad('metadata');
     if (scenario === 'wdrop0') return ['drop'];
     if (b.revision !== state.revision) return [409, BODIES[409]];
     if (state.requests.some((r) => r.reference === b.reference)) return [422, { code: 'invalid', message: 'That reference is in use.', fields: [{ name: 'reference', message: 'That reference is in use.' }] }];
@@ -198,7 +199,8 @@ function write(path, caseNo, scenario, csrfOk, rawBytes, contentType) {
 
 function read(path, caseNo, url, persona) {
   let m;
-  if (path === 'payroll/requests') return [200, { revision: state.revision, items: state.requests, next_page: null }];
+  // API 1.27: `needs` lists the recorded payroll needs a request may cite; project 9202 leaves it absent (the typed number stays)
+  if (path === 'payroll/requests') return [200, { revision: state.revision, items: state.requests, next_page: null, ...(caseNo === 2 ? {} : { needs: NEEDS }) }];
   if ((m = /^payroll\/requests\/(\d+)\/inputs$/.exec(path))) {
     const r = state.requests.find((x) => x.id === Number(m[1]));
     if (!r) return [404, BODIES[404]];
