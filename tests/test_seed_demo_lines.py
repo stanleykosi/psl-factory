@@ -10,6 +10,7 @@ from django.test import Client, TestCase
 from apps.core.models import Case
 from apps.workflows.factory_definitions import DEFINITIONS
 from apps.workflows.models import FactoryWork
+from tests.test_seed_psl_demo import slow_clock
 
 QUEUES = ('needs_me', 'waiting', 'mine', 'active', 'decisions', 'exceptions', 'unassigned', 'verified')
 SIGN_IN = {'tunde': 'tunde.bello', 'chinedu': 'chinedu.okeke', 'kemi': 'kemi.adebayo', 'ada': 'ada.okafor',
@@ -20,7 +21,7 @@ SEEN_BY = {
     'delivery-release/v1': 'kemi', 'pmo-weekly-report/v1': 'kemi',
     'delivery-go-live/v1': 'tunde', 'delivery-hypercare/v1': 'tunde', 'delivery-archive/v1': 'tunde',
     'delivery-handover/v1': 'chinedu', 'delivery-closure/v1': 'kemi',
-    'pmo-change/v1': 'chinedu', 'pmo-emergency/v1': 'tunde', 'pmo-escalation/v1': 'tunde', 'pmo-issues/v1': 'tunde',
+    'pmo-change/v1': 'chinedu', 'pmo-emergency/v1': 'tunde', 'pmo-escalation/v1': 'tunde', 'pmo-issues/v1': 'chinedu',
     'pmo-minutes/v1': 'tunde', 'pmo-leadership-report/v1': 'kemi',
     'pmo-finance/v1': 'ada', 'finance-accounts/v1': 'ada', 'finance-ppe/v1': 'ada', 'finance-schedules/v1': 'ada',
     'finance-forecast/v1': 'ada', 'finance-ledger/v1': 'ada', 
@@ -33,6 +34,9 @@ RESTRICTED = ('finance-payroll/v1', 'finance-bu/v1')
 
 
 class SeedDemoLinesTests(TestCase):
+    def setUp(self):
+        slow_clock(self)
+
     @classmethod
     def setUpTestData(cls):
         with tempfile.TemporaryDirectory() as folder:

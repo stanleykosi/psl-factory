@@ -124,9 +124,6 @@ class Command(JourneyMixin, BaseCommand):
                 call_command(command, stdout=self.stdout)
         self.place_people()
         seed_demo_templates(self.admin)
-        # D-216: a placeholder escalation profile and request on Lagoon, and a placeholder change request on Lagoon and Delta.
-        call_command('seed_demo_escalations', stdout=self.stdout)
-        call_command('seed_demo_changes', stdout=self.stdout)
         # One synthetic work item on every production line, so no screen of the full-product demo is empty.
         call_command('seed_demo_lines', stdout=self.stdout)
         self.stdout.write('PSL demo seeded: ' + ', '.join(project['title'] for project in PROJECTS.values()))
@@ -188,6 +185,11 @@ class Command(JourneyMixin, BaseCommand):
         self.open_issue('lagoon')
         self.release_work('lagoon')
         self.release_work('delta')
+        # D-216: a placeholder escalation profile and request on Lagoon, and a placeholder change request on Lagoon and Delta.
+        # They come before the weekly report: the report is reviewed against these records, and a record added after it
+        # was drafted would make the PMO Lead's review stale.
+        call_command('seed_demo_escalations', stdout=self.stdout)
+        call_command('seed_demo_changes', stdout=self.stdout)
         # The report reads the inventory as it stands when it starts, so it starts after the other records.
         self.weekly_report('lagoon')
 

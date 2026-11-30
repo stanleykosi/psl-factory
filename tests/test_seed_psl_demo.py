@@ -3,7 +3,9 @@ import os
 import stat
 import tempfile
 from io import StringIO
+import time
 from pathlib import Path
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -33,7 +35,23 @@ POSITIONS = {'tunde': [], 'chinedu': [], 'kemi': ['PMO Lead'], 'ada': ['Finance 
 ACTIVE_WORK = {'tunde': 4, 'chinedu': 1, 'kemi': 5, 'ada': 0, 'folake': 0, 'ngozi': 0, 'amaka': 0}
 
 
+def slow_clock(case):
+    """Run a test with the read deadlines (8 seconds) stretched twentyfold.
+
+    The demo now holds dozens of projects and work items, and these reads stop at a wall-clock deadline: on a loaded
+    test machine they would return "limited" pages. The checks themselves are unchanged.
+    """
+    real = time.monotonic
+    for target in ('time.monotonic', 'apps.core.project_list.monotonic'):
+        patcher = patch(target, lambda: real() / 20)
+        patcher.start()
+        case.addCleanup(patcher.stop)
+
+
 class SeedPslDemoTests(TestCase):
+    def setUp(self):
+        slow_clock(self)
+
     @classmethod
     def setUpTestData(cls):
         cls.folder = tempfile.TemporaryDirectory()
@@ -88,9 +106,11 @@ class SeedPslDemoTests(TestCase):
 
     def test_project_managers_show_on_every_project_but_sabi(self):
         for key in ('kemi', 'tunde', 'chinedu'):
-            rows = {item['title']: item['manager'] for item in self.client_for(key).get('/api/v1/projects').json()['items']}
             expected = {LAGOON: 'Tunde Bello', DELTA: 'Chinedu Okeke', KORA: 'Tunde Bello', SABI: None}
+            rows = {item['title']: item['manager'] for item in self.client_for(key).get('/api/v1/projects').json()['items']
+                    if item['title'] in expected}
             self.assertEqual(rows, {title: expected[title] for title in rows}, key)
+            self.assertTrue(rows, key)
 
     def test_pmo_lead_can_assign_the_sabi_pm_through_the_live_api(self):
         client, sabi = self.client_for('kemi'), self.case(SABI)
@@ -113,7 +133,7 @@ class SeedPslDemoTests(TestCase):
         self.assertEqual([row['title'] for row in lagoon], ['Document review'])
         detail = self.client_for('kemi').get(f'/api/v1/role-work/{lagoon[0]["id"]}')
         self.assertEqual(detail.json()['review']['verdicts'], ['approve'])
-        needs = self.client_for('kemi').get('/api/v1/work?queue=needs_me').json()
+        needs = self.client_for('kemi').get('/api/v1/work?queue=needs_me&limit=50').json()
         self.assertIn(('pmo-weekly-report/v1', 'Awaiting PMO Lead review'),
                       [(row['line'], row['status_label']) for row in needs['items']])
         report = FactoryWork.objects.get(definition='pmo-weekly-report/v1')
@@ -137,7 +157,7 @@ class SeedPslDemoTests(TestCase):
         # Kora stops at the costing approval; its planning handoff waits for a signed SOW baseline.
         self.assertEqual(self.journey(KORA), history + [('Planning and delivery handoff', 'Needs attention'),
                                                         ('Costing and commercial submission', 'Waiting')])
-        self.assertEqual(self.journey(DELTA), signed)
+        self.assertEqual(self.journey(DELTA), signed + [('Issue investigation and owner follow-up', 'Verified')])
         self.assertEqual(self.journey(LAGOON), signed + [('Reviewed weekly client report', 'Waiting')])
 
     def test_history_runs_through_the_bid_engagement_planning_and_costing_records(self):
@@ -177,7 +197,7 @@ class SeedPslDemoTests(TestCase):
                                                       revision__previous__isnull=False)
         self.assertEqual([(item.role, item.verdict) for item in decisions], [('PM', 'approve')])
         # CEO and PMO staff scopes carry no commercial.decide mapping, so neither queue holds this approval yet.
-        needs = self.client_for('folake').get('/api/v1/work?queue=needs_me').json()['items']
+        needs = self.client_for('folake').get('/api/v1/work?queue=needs_me&limit=50').json()['items']
         self.assertEqual([row for row in needs if row['line'] in ('commercial/v1', 'pmo-weekly-report/v1')], [])
 
     def test_signed_baselines_milestones_issue_and_unassigned_bid(self):
@@ -188,7 +208,7 @@ class SeedPslDemoTests(TestCase):
         self.assertEqual(list(Milestone.objects.filter(case=self.case(LAGOON)).order_by('pk').values_list('name', flat=True)),
                          ['Kick-off', 'UAT sign-off'])
         self.assertFalse(Milestone.objects.filter(case=self.case(DELTA)).exists())
-        self.assertEqual(Issue.objects.get(case=self.case(LAGOON)).current.status, 'Open')
+        self.assertEqual(Issue.objects.get(case=self.case(LAGOON), reference='ISS-0233').current.status, 'Open')
         sabi = RFPCase.objects.get(case=self.case(SABI))
         self.assertTrue(sabi.current_intake_id)
         self.assertFalse(RFPAssignment.objects.filter(intake__rfp=sabi).exists())

@@ -20,6 +20,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.core.models import Case
+from apps.core.services import add_evidence
 from apps.identity.actions import ACTIONS
 from apps.identity.models import Grant
 from apps.workflows import factory
@@ -89,8 +90,21 @@ class named:
 
         self.patch = patch.object(self.users, 'create_user', side_effect=create_user)
         self.patch.start()
+        self.workers = []
+        return self
+
+    def only(self, case):
+        """Keep the sample builders' background worker to this project: it must not run the demo's other work."""
+        from apps.workflows import services
+        from tests import test_delivery
+        for module in (services, test_delivery):
+            patcher = patch.object(module, 'run_once', partial(services.run_once, case_id=case.pk))
+            patcher.start()
+            self.workers.append(patcher)
 
     def __exit__(self, *exc):
+        for patcher in self.workers:
+            patcher.stop()
         self.patch.stop()
 
 
@@ -340,19 +354,26 @@ LINES = [
 
 
 def issue_followup(who):
-    """Lagoon's open issue, followed up with its owner (the PM): the owner acknowledges and the work waits for progress."""
+    """A new issue on Delta, followed up with its owner (the PM): the owner acknowledges and the work waits for progress.
+
+    It is a separate issue so that Lagoon's ISS-0233 keeps the state its placeholder escalation (D-216) was raised on.
+    """
     from apps.core.models import Evidence
-    from apps.pmo.models import Issue
+    from apps.pmo.issues import log_issue
     from apps.policy.operator_drafts import draft_operator_policy
     from apps.policy.services import transition
     from apps.workflows import factory_issues
     from tests.helpers import rev
-    case = Case.objects.get(tenant=TENANT, synthetic=True, title='Lagoon Health · patient app')
+    case = Case.objects.get(tenant=TENANT, synthetic=True, title='Delta Foods · ordering app')
     if FactoryWork.objects.filter(case=case, definition='pmo-issues/v1').exists():
         return None
-    admin, pm = get_user_model().objects.get(username='psl-demo-setup'), who['tunde']
-    issue = Issue.objects.get(case=case, reference='ISS-0233')
+    admin, pm = get_user_model().objects.get(username='psl-demo-setup'), who['chinedu']
     owner = Evidence.objects.filter(case=case, kind='policy_decision').order_by('pk').first()
+    incident = add_evidence(admin, case.pk, 'incident', 'Order confirmations arrive twice for some customers (demo record).',
+                            'synthetic:psl-demo')
+    state = log_issue(pm, case.pk, 'ISS-0234', 'Order confirmations arrive twice', 'Defect', pm.pk,
+                      'Find which orders were confirmed twice', incident.pk, 'Raised by the client during testing',
+                      rev(case), 'Medium')
     profile = json.loads(Path(settings.BASE_DIR, 'fixtures/factory-issues.json').read_text())
     profile.pop('classification')
     config = draft_operator_policy(admin, case.pk, 'OPS.factory_issue_execution', profile, owner.pk,
@@ -360,13 +381,12 @@ def issue_followup(who):
     transition(admin, config.pk, 'validated')
     transition(admin, config.pk, 'active')
     grant(case, pm, ['issue.read', 'issue.work', 'issue.manage', 'factory.start', 'factory.read', 'agent.issues'])
-    work = factory_issues.start(pm, case.pk, 'PSL-DEMO-ISSUE-ISS-0233', issue.pk, rev(case))
+    work = factory_issues.start(pm, case.pk, 'PSL-DEMO-ISSUE-ISS-0234', state.issue_id, rev(case))
     factory.run_until_wait(work.pk)
     work.refresh_from_db()
     task = factory_issues.tasks(work).get(status='open')
-    source = Evidence.objects.filter(case=case, kind='incident').order_by('pk').first()
-    factory_issues.respond(pm, work.pk, work.revision, rev(case), task.pk, task.revision, 'acknowledge', source.pk,
-                           'The owner acknowledges the older-Android login failure', 'Reproduce it on an older phone')
+    factory_issues.respond(pm, work.pk, work.revision, rev(case), task.pk, task.revision, 'acknowledge', incident.pk,
+                           'The owner acknowledges the double confirmations', 'Check the order log for repeats')
     factory.run_until_wait(work.pk)
     return work
 
@@ -379,11 +399,12 @@ def seed_lines(log, only=None):
         if only and slug not in only:
             continue
         try:
-            with transaction.atomic(), named(slug):
+            with transaction.atomic(), named(slug) as helpers:
                 case = new_case(slug, title)
                 if case is None:
                     kept.append(slug)
                     continue
+                helpers.only(case)
                 definition = builder(case, who)
                 work = newest(case, definition) if definition else None
                 if definition and work is None:
