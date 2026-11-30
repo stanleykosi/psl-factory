@@ -255,7 +255,7 @@ describe('correct or withdraw a reply', () => {
     press('Correct this reply');
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(((await sent())[0].body as Record<string, unknown>).evidence_id).toBe(9202);
-    await screen.findByText(/Reply 2/);
+    await screen.findAllByText(/Reply 2/);
     expect(writes()).toHaveLength(1);
   });
   it('8607 (an older read with no proofs field): no proof list is drawn and the correction stays held with its reason', async () => {
