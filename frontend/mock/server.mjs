@@ -62,6 +62,7 @@ import { CHANGE_PATH, changeLive, resetChangeLive } from './change-live.mjs';
 import { ESCALATION_PATH, escalationLive, resetEscalationLive } from './escalation-live.mjs';
 import { EMERGENCY_PATH, emergencyLive, resetEmergencyLive } from './emergency-live.mjs';
 import { PAYROLL_PATH, PAYROLL_PROJECT_PATH, payrollRunLive, resetPayrollRun } from './payroll-run.mjs';
+import { PAYROLL_CORRECTIONS_PATH, payrollCorrectionsLive, resetPayrollCorrections } from './payroll-corrections.mjs';
 import { HYPERCARE_PATH, hypercareLive, resetHypercareLive } from './hypercare-live.mjs';
 import { HYPERCARE_RECORD_PATH, hypercareRecordLive, hypercareRecordLog, resetHypercareRecordLive } from './hypercare-record-live.mjs';
 import { HANDOVER_PATH, handoverLive, resetHandoverLive } from './handover-live.mjs';
@@ -342,6 +343,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         resetEscalationLive();
         resetEmergencyLive();
         resetPayrollRun();
+        resetPayrollCorrections();
         resetHypercareLive();
         resetHypercareRecordLive();
         resetHandoverLive();
@@ -507,6 +509,16 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
         const reply = payrollRunLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
+      // F-109: payroll corrections (case P-9300, work id 9301, payroll-corrections.mjs); every other path falls through.
+      if (PAYROLL_CORRECTIONS_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = payrollCorrectionsLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
         // a dropped connection: the answer never arrives
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
