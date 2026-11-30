@@ -6,11 +6,14 @@
 // options); 4415 another PM (the sign-off read answers 403); 4416 an earlier acceptance on file; 4417 conflict (the first sign-off
 // answers 409); 4418 a reply the person may not read; 4419 changes then withdrawn; 4420 nothing delivered yet; 4421 a reply may be
 // recorded (capture entry); 4422 declined with no options for the reply; 4429 not found.
+// F-114B (ids 8601 to 8609): 8601 the PMO Lead can confirm (no name); 8602 can confirm with the name supplied; 8603 cannot confirm;
+// 8604 can confirm with no evidence listed; 8605 the first milestone write answers 409; 8606 completed; 8607 a reply that may be
+// corrected or withdrawn; 8608 a withdrawn reply, nothing to correct; 8609 the milestone write answers 403.
 // Scenarios (cookie psl_mock_scenario or header x-mock-scenario): a status number answers every route with it; w403, w403csrf, w409,
 // w422, w429, w503, w500 answer the writes; wdrop (the write ran, the answer is lost) and wdrop0 (the answer is lost, nothing ran).
 import { workLive } from './work-live.mjs';
 
-export const GO_LIVE_PATH = /^\/api\/v1\/work\/(44(?:1[1-9]|2[0-2]|29))(\/go-live-signoff|\/go-live-signoff\/proofs|\/go-live-replies|\/go-live-replies\/successor|\/go-live-replies\/decline)?$/;
+export const GO_LIVE_PATH = /^\/api\/v1\/work\/(44(?:1[1-9]|2[0-2]|29)|860[1-9])(\/go-live-milestone|\/go-live-signoff|\/go-live-signoff\/proofs|\/go-live-replies|\/go-live-replies\/successor|\/go-live-replies\/decline)?$/;
 
 const NOW = '2026-11-26T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -75,7 +78,17 @@ const decline = (id) => ({
   rules: RULES,
 });
 
+const confirmable = (patch = {}) => replies({ milestone: milestone({ acceptance_id: 7001, proof_ids: [8101, 8102], can_confirm: true, ...patch }) });
 const START = {
+  8601: { signoff: signoff(), replies: confirmable() },
+  8602: { signoff: signoff(), replies: confirmable({ name: 'Go-live' }) },
+  8603: { signoff: signoff(), replies: replies({ milestone: milestone({ acceptance_id: 7001, name: 'Go-live', proof_ids: [8101, 8102] }) }) },
+  8604: { signoff: signoff(), replies: confirmable({ proof_ids: [] }) },
+  8605: { signoff: signoff(), replies: confirmable(), conflictOnce: true },
+  8606: { signoff: signoff(), replies: replies({ milestone: milestone({ acceptance_id: 7001, name: 'Go-live', recorded_id: 9001, confirmation: { id: 9002, actor_id: 5, at: '2026-11-27T10:30:00Z', role: 'PMO Lead', name: 'Go-live', note: 'Reviewed the sign-off pack.' } }) }) },
+  8607: { signoff: signoff(), replies: replies({ replies: [reply({ id: 301 })], corrections: [{ receipt_id: 51, previous_id: 301, roles: ['PM'] }] }) },
+  8608: { signoff: signoff(), replies: replies({ replies: [reply({ id: 301 }), reply({ id: 302, number: 2, outcome: 'withdrawn', note: null })] }) },
+  8609: { signoff: signoff(), replies: confirmable() },
   4411: { signoff: signoff(), replies: replies() },
   4412: { signoff: signoff(), replies: replies({ milestone: milestone({ name: 'Go-live', acceptance_id: 7001 }) }) },
   4413: { signoff: signoff(), replies: replies({ replies: [reply()] }) },
@@ -137,6 +150,7 @@ const SIGNER = (s) => s && typeof s === 'object' && Object.keys(s).length === 6 
 const NULLABLE_INT = (v) => v === null || int(v);
 const KEYS = {
   signoff: ['expected_revision', 'case_revision', 'version_id', 'receipt_id', 'pm_signature_id', 'client_signature_id', 'signers', 'mode', 'prior_acceptance_id', 'note'],
+  milestone: ['action', 'expected_revision', 'case_revision', 'name', 'acceptance_id', 'evidence_id'],
   proof: ['case_revision', 'receipt_id', 'upload_id', 'role', 'checked'],
   successor: ['expected_revision', 'case_revision', 'inputs', 'reason'],
   link_decline_issue: ['action', 'expected_revision', 'case_revision', 'reply_id', 'existing_issue_id', 'title', 'owner_id', 'next_action', 'note'],
@@ -145,8 +159,9 @@ const KEYS = {
 
 /** A problem with the body (a field name), or null. The contract's exact keys and types; every key is required. */
 function problem(kind, body) {
-  const allowed = KEYS[kind];
+  let allowed = KEYS[kind];
   if (!allowed) return 'action';
+  if (kind === 'milestone' && 'note' in body) allowed = [...allowed, 'note'];
   if (Object.keys(body).length !== allowed.length || !allowed.every((k) => k in body)) return Object.keys(body).find((k) => !allowed.includes(k)) ?? allowed.find((k) => !(k in body));
   if ('expected_revision' in body && !int(body.expected_revision)) return 'expected_revision';
   if (!int(body.case_revision)) return 'case_revision';
@@ -157,6 +172,12 @@ function problem(kind, body) {
     if (!['fresh_signatures', 'metadata_binding'].includes(body.mode)) return 'mode';
     if (!NULLABLE_INT(body.prior_acceptance_id)) return 'prior_acceptance_id';
     if (!text(body.note, 4000)) return 'note';
+  } else if (kind === 'milestone') {
+    if (body.action !== 'confirm_and_complete') return 'action';
+    if (!text(body.name, 200)) return 'name';
+    if (!int(body.acceptance_id)) return 'acceptance_id';
+    if (!int(body.evidence_id)) return 'evidence_id';
+    if ('note' in body && !text(body.note, 4000)) return 'note';
   } else if (kind === 'proof') {
     if (!int(body.receipt_id)) return 'receipt_id';
     if (!int(body.upload_id)) return 'upload_id';
@@ -194,8 +215,9 @@ function write(id, route, scenario, csrfOk, rawBytes) {
   } catch {
     return [400, BODIES[400]];
   }
-  const kind = route === '/go-live-signoff' ? 'signoff' : route === '/go-live-signoff/proofs' ? 'proof' : route === '/go-live-replies/successor' ? 'successor' : body.action;
+  const kind = route === '/go-live-milestone' ? 'milestone' : route === '/go-live-signoff' ? 'signoff' : route === '/go-live-signoff/proofs' ? 'proof' : route === '/go-live-replies/successor' ? 'successor' : body.action;
   if ((kind === 'signoff' || kind === 'proof') && !c.signoff) return [403, BODIES[403]];
+  if (id === 8609 && kind === 'milestone') return [403, { code: 'forbidden', message: 'Only the PMO Lead can confirm this.' }];
   const bad = problem(kind, body);
   if (bad) return refused(bad);
   if (scenario === 'wdrop0') return ['drop'];
@@ -213,7 +235,7 @@ function write(id, route, scenario, csrfOk, rawBytes) {
   };
   const exp = kind === 'proof' ? null : (kind === 'signoff' ? c.signoff : c.replies).expected_revision;
   const caseRev = (kind === 'proof' || kind === 'signoff' ? c.signoff : c.replies).case_revision;
-  if (c.conflictOnce && kind === 'signoff') {
+  if (c.conflictOnce && (kind === 'signoff' || kind === 'milestone')) {
     // someone else changed the record: the revisions move on and the next press succeeds
     bumpRevision();
     bumpCase();
@@ -239,6 +261,12 @@ function write(id, route, scenario, csrfOk, rawBytes) {
     if (body.mode === 'metadata_binding' ? body.prior_acceptance_id !== c.signoff.prior_acceptance_id || body.prior_acceptance_id === null : body.prior_acceptance_id !== null) return invalid('prior_acceptance_id', 'This does not match the acceptance on file.');
     next.replies.milestone = { ...c.replies.milestone, name: 'Go-live', acceptance_id: 7001 };
     next.moved = ['waiting', 'Waiting'];
+  } else if (kind === 'milestone') {
+    const m = c.replies.milestone;
+    if (!m.can_confirm || body.acceptance_id !== m.acceptance_id) return invalid('acceptance_id', 'This does not match the verified acceptance.');
+    if (!m.proof_ids.includes(body.evidence_id)) return invalid('evidence_id', 'Choose listed completion evidence.');
+    if (m.name !== null && body.name !== m.name) return invalid('name', 'The name does not match the recorded milestone.');
+    next.replies.milestone = { ...m, name: body.name, can_confirm: false, recorded_id: 9001, confirmation: { id: 9002, actor_id: 5, at: NOW, role: 'PMO Lead', name: body.name, note: body.note ?? null } };
   } else if (kind === 'successor') {
     next.replies.finding = 'A new go-live report is being prepared.';
     next.moved = ['waiting', 'Waiting'];
