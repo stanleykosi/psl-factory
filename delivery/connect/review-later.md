@@ -55,3 +55,9 @@ Each feature below was built, passed the GitHub Actions checks (lint, typecheck,
 | F-115B | #176 | hypercare observations, criteria draft and review | no reviews |
 | F-107B | #177 | BU totals publish and receipts | no reviews; external publish, restricted |
 | F-76 | see PR | staff accounts read-only | no reviews |
+| F-109 | merged 30 Nov | payroll corrections (HR Lead) and HR export confirmation (Finance reader) | no reviews; restricted payroll; lost decision re-sends same key (spec), not lock |
+| F-108 | merged 30 Nov | payroll requests, uploads, matching rows, Finance report | no reviews; restricted; evidence_id typed by hand (held) |
+| F-104B | merged 30 Nov | ledger duplicate resolution, reviews, re-check, restart | no reviews; review 403 shows server text (spec AC15) |
+| F-110B | #182 | payroll publish, replace, restart, ask HR; review/withdraw held | no reviews; external publish, restricted |
+| F-59 | merged 30 Nov | password reset (ask, link, set, sign in) | SECURITY review first: token handling, no account enumeration |
+| F-93 | merged 30 Nov | record what happened to an uncertain send (shared work item) | no reviews; shared LiveWorkItemView change |
