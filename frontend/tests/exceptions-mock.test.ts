@@ -104,6 +104,25 @@ describe('mock live work list', () => {
     expect(await get('/api/v1/work?queue=verified')).toHaveProperty('body.evaluated');
   });
 
+  it('1.26 fields: verified rows name station, verified time (some unrecorded) and output; exceptions name a next step and start (some unknown)', async () => {
+    const verified = (await get('/api/v1/work?queue=verified&limit=50')).body as unknown as { items: Record<string, unknown>[] };
+    expect(verified.items.every((r) => (r.station as { name: string }).name === 'Verified')).toBe(true);
+    expect(verified.items.filter((r) => r.verified_at === null).length).toBeGreaterThan(0);
+    expect(verified.items.find((r) => r.id === 413)).toMatchObject({ queue_output_url: null });
+    expect(verified.items.find((r) => r.id === 412)).toMatchObject({ queue_output_url: '/api/v1/work/412/report', reference: 'INV-0387' });
+    const exceptions = (await get('/api/v1/work?queue=exceptions&limit=50')).body as unknown as { items: Record<string, unknown>[] };
+    expect(exceptions.items.some((r) => r.exception_started_at === null)).toBe(true);
+    expect(exceptions.items.some((r) => r.exception_next_step === null)).toBe(true);
+  });
+
+  it('verified_month narrows the verified queue before paging, gives a complete total once the list fits one page, and is refused elsewhere', async () => {
+    const october = await get('/api/v1/work?queue=verified&verified_month=2026-10&limit=10');
+    expect(validateList(october.body), ajv.errorsText(validateList.errors)).toBe(true);
+    expect(october.body).toMatchObject({ total: 6, total_coverage: 'complete', next_page: null });
+    expect(await get('/api/v1/work?queue=verified&verified_month=2026-11&limit=10')).toHaveProperty('body.total_coverage', 'incomplete');
+    for (const query of ['queue=exceptions&verified_month=2026-11', 'queue=verified&verified_month=2026-13', 'queue=verified&verified_month=']) expect((await get(`/api/v1/work?${query}`)).status).toBe(400);
+  });
+
   it('GET /work/{id}: 412 has an output file, 413 has none, an unknown id is 404', async () => {
     const withOutput = await get('/api/v1/work/412');
     expect(withOutput.status).toBe(200);

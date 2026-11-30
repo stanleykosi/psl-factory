@@ -45,16 +45,16 @@ export function mergeRefresh(items: WorkListRow[], firstCount: number, page: Wor
  * The live work list, for any queue (GET /api/v1/work). Rows come back in the server's order, 8 to a page, and are
  * never re-sorted. A page with no rows and a `next_page` is skipped: the list keeps asking (up to MAX_EMPTY_PAGES
  * requests, then "keep-looking") until rows arrive or `next_page` is null. Changing the queue, line, search or
- * project, state or rows per page (`limit`) restarts from page 1 and drops the answers to earlier requests. A screen
+ * project, state, verified month or rows per page (`limit`) restarts from page 1 and drops the answers to earlier requests. A screen
  * either calls `setFilters` (Verified, Exceptions) or passes the filters as props from its URL (My work).
  * `refresh()` re-reads page 1 in place and answers whether it could.
  *
  *   const { state, loadMore, retry, refresh, setFilters, filters } = useWorkList({ queue: 'verified' });
  *   state: { status: 'loading' } | { status: 'error', error } | { status: 'ready', items, lines, lineOptions, asOf, coverage, more, total, totalComplete, pageSize }
  */
-export function useWorkList({ queue, line, q, project, state: rowState, limit, enabled = true }: WorkListQuery) {
+export function useWorkList({ queue, line, q, project, state: rowState, limit, verifiedMonth, enabled = true }: WorkListQuery) {
   const [chosen, setChosen] = useState<WorkListFilters | null>(null);
-  const given = useMemo<WorkListFilters>(() => ({ line, q, project, state: rowState, limit }), [line, q, project, rowState, limit]);
+  const given = useMemo<WorkListFilters>(() => ({ line, q, project, state: rowState, limit, verifiedMonth }), [line, q, project, rowState, limit, verifiedMonth]);
   const filters = chosen ?? given;
   const setFilters = useCallback((next: SetStateAction<WorkListFilters>) => setChosen((c) => (typeof next === 'function' ? next(c ?? given) : next)), [given]);
   const [state, setState] = useState<WorkListState>({ status: 'loading' });
@@ -71,12 +71,13 @@ export function useWorkList({ queue, line, q, project, state: rowState, limit, e
 
   const fetchPage = useCallback(
     async (page: number) => {
-      const query: { queue: WorkQueue; page: number; line?: WorkListFilters['line']; q?: string; project?: string; state?: WorkState; limit?: WorkLimit } = { queue, page };
+      const query: { queue: WorkQueue; page: number; line?: WorkListFilters['line']; q?: string; project?: string; state?: WorkState; limit?: WorkLimit; verified_month?: string } = { queue, page };
       if (filters.line) query.line = filters.line;
       if (filters.q) query.q = filters.q;
       if (filters.project) query.project = filters.project;
       if (filters.state) query.state = filters.state;
       if (filters.limit) query.limit = filters.limit;
+      if (filters.verifiedMonth) query.verified_month = filters.verifiedMonth;
       inFlight.current += 1;
       try {
         return await call(liveApi.GET('/api/v1/work', { params: { query } }));
