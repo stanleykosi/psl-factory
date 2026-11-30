@@ -38,3 +38,4 @@ Each feature below was built, passed the GitHub Actions checks (lint, typecheck,
 | F-121 | #158 | escalation work item: decide, send for review, approve and send, retry/cancel delivery; success now a toast | no reviews; 404 on panel shows panel error not page (shared PanelView) |
 | F-122 | #159 | leadership report: Start work form + work item review/edit/send | no reviews; null item revision disables decide; start 403 shows server text (shared) |
 | F-74 | #160 | Setup reads live (scopes, rules, delegation, templates) + rule version review, delegation draft, template replacement; v7 setup writes removed | no reviews; 403 reason hidden vs spec; date→datetime mapping (Lagos) is ours |
+| F-105 | #161 | management accounts intake page + accounting work item; success as toasts | no reviews; evidence id for uploads held (LD-1); project page has no link to the accounts page yet |
