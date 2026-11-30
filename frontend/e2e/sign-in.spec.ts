@@ -36,7 +36,7 @@ test.describe('the page', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
     await expect(page.getByText('Work you can see moving, from first draft to verified.')).toBeVisible();
     await expect(page.getByLabel('Keep me signed in')).not.toBeChecked();
-    await expect(page.getByText('Forgot your password? Reset opens in a later release. Ask your administrator for help.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Forgot your password?' })).toHaveAttribute('href', /^\/accounts\/recovery\/?$/);
     await expect(page.getByRole('link', { name: 'My work' })).toHaveCount(0);
     await expect(page.getByRole('navigation')).toHaveCount(0);
     await expect(page.locator('body')).not.toContainText(/INV-0412|tries left|Only PMO/);

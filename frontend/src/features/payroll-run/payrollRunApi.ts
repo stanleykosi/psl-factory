@@ -44,8 +44,18 @@ async function readReport(caseId: string, publicationId: number): Promise<Report
   }
 }
 
+/** The restart offer of a cancelled or follow-up run; none when the read fails (the button is then not drawn). */
+async function readRestart(workId: number): Promise<Recovery['restart']> {
+  try {
+    const body: Recovery = await call(liveApi.GET('/api/v1/work/{work_id}/payroll-recovery', { params: { path: { work_id: workId } } }));
+    return body.restart;
+  } catch {
+    return null;
+  }
+}
+
 /** GET payroll-operations, then the blocks that hang on it. A denied first read is `unavailable`; any other failure is thrown. */
-export async function readPayrollRun(workId: number, caseId: string): Promise<Readback> {
+export async function readPayrollRun(workId: number, caseId: string, state?: string): Promise<Readback> {
   let ops: Ops;
   try {
     ops = await call(liveApi.GET('/api/v1/work/{work_id}/payroll-operations', { params: { path: { work_id: workId } } }));
@@ -54,16 +64,17 @@ export async function readPayrollRun(workId: number, caseId: string): Promise<Re
     throw e;
   }
   const ids = ops.selected.input_ids;
-  const [details, counts, report] = await Promise.all([
+  const [details, counts, report, restart] = await Promise.all([
     requestInputs(caseId, ops.request_id, ids).then(
       (r) => ({ ...r, failed: false }),
       () => ({ request: null, found: new Map(), failed: true }),
     ),
     Promise.all(ids.map((id) => inputCounts(caseId, id))),
     ops.publication_id === null ? Promise.resolve(null) : readReport(caseId, ops.publication_id),
+    state === 'cancelled' || state === 'followup_needed' ? readRestart(workId) : Promise.resolve(null),
   ]);
   const inputs: InputRow[] = ids.map((id, i) => ({ id, provider: details.found.get(id)?.provider ?? null, version: details.found.get(id)?.version ?? null, status: details.found.get(id)?.status ?? null, counts: counts[i] }));
-  return { kind: 'run', ops, request: details.request, inputs, inputsFailed: details.failed, report };
+  return { kind: 'run', ops, request: details.request, inputs, inputsFailed: details.failed, report, restart };
 }
 
 /** The earlier receipt, read only for a run that was cancelled or needs follow-up. */
@@ -93,6 +104,35 @@ export async function startPayrollRun(a: StartPayrollRun): Promise<{ id: number 
   const id = (data as { id?: unknown } | undefined)?.id;
   if (typeof id !== 'number') throw new ApiError(200, 'server', 'unexpected_response', 'Something went wrong.');
   return { id };
+}
+
+export type RequestChoice = { id: number; reference: string; period: string };
+export type StartChoices = { inputs: { id: number; provider: string; version: number }[]; snapshots: { id: number; period: string }[] };
+
+/** The requests the person may replace with (up to four pages); an empty list on a refusal. */
+export async function readRequests(caseId: string): Promise<RequestChoice[]> {
+  const out: RequestChoice[] = [];
+  let page: number | null = 1;
+  try {
+    for (let n = 0; page !== null && n < MAX_INPUT_PAGES; n += 1) {
+      const body: { items: RequestChoice[]; next_page: number | null } = await call(liveApi.GET('/api/v1/projects/{case_id}/payroll/requests', { params: { path: { case_id: caseId }, query: { page } } }));
+      out.push(...body.items.map((i) => ({ id: i.id, reference: i.reference, period: i.period })));
+      page = body.next_page;
+    }
+  } catch {
+    return [];
+  }
+  return out;
+}
+
+/** The two inputs and the snapshots a request offers; none on a refusal. */
+export async function readStartChoices(caseId: string, requestId: number): Promise<StartChoices> {
+  try {
+    const body = await call(liveApi.GET('/api/v1/projects/{case_id}/payroll/requests/{request_id}/start-choices', { params: { path: { case_id: caseId, request_id: requestId } } }));
+    return { inputs: body.inputs.map((i) => ({ id: i.id, provider: i.provider, version: i.version })), snapshots: body.hr_snapshots.map((h) => ({ id: h.id, period: h.period })) };
+  } catch {
+    return { inputs: [], snapshots: [] };
+  }
 }
 
 export type { Report };

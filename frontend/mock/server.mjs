@@ -62,6 +62,8 @@ import { CHANGE_PATH, changeLive, resetChangeLive } from './change-live.mjs';
 import { ESCALATION_PATH, escalationLive, resetEscalationLive } from './escalation-live.mjs';
 import { EMERGENCY_PATH, emergencyLive, resetEmergencyLive } from './emergency-live.mjs';
 import { PAYROLL_PATH, PAYROLL_PROJECT_PATH, payrollRunLive, resetPayrollRun } from './payroll-run.mjs';
+import { PAYROLL_FOLLOWUP_PATH, PAYROLL_FOLLOWUP_PROJECT_PATH, payrollFollowupLive, resetPayrollFollowup } from './payroll-publish.mjs';
+import { isPayrollImportStart, PAYROLL_IMPORT_PATH, payrollImportLive, resetPayrollImport } from './payroll-import.mjs';
 import { PAYROLL_CORRECTIONS_PATH, payrollCorrectionsLive, resetPayrollCorrections } from './payroll-corrections.mjs';
 import { HYPERCARE_PATH, hypercareLive, resetHypercareLive } from './hypercare-live.mjs';
 import { HYPERCARE_RECORD_PATH, hypercareRecordLive, hypercareRecordLog, resetHypercareRecordLive } from './hypercare-record-live.mjs';
@@ -70,6 +72,7 @@ import { ARCHIVE_PATH, archiveLive, resetArchiveLive } from './archive-live.mjs'
 import { CLOSURE_PATH, closureLive, resetClosureLive } from './closure-live.mjs';
 import { OBSERVATION_PATH, observationLive, resetObservationLive } from './observation-live.mjs';
 import { LEDGER_PATH, ledgerLive, ledgerLog, resetLedgerLive } from './ledger-source-live.mjs';
+import { RESOLUTION_PATH, resetResolutionLive, resolutionLive, resolutionLog } from './ledger-resolution.mjs';
 import { ISSUE_UPDATES_PATH, issueUpdatesLive, resetIssueUpdates } from './issue-updates-live.mjs';
 import { REMINDER_PATH, reminderLive, resetReminderLive } from './reminders-live.mjs';
 import { BU_PATH, buLive, resetBuLive } from './work-bu.mjs';
@@ -87,6 +90,7 @@ import { issuesLog, issuesRoute, resetIssues } from './issues.mjs';
 import { issueRecord, RECORD_PATH, resetIssueRecord } from './issue-record.mjs';
 import { liveDecideRoute, ownsLiveDecide, resetLiveDecide } from './live-decide.mjs';
 import { CASE_FILES_PATH, resetWorkLive, WORK_LIVE_PATH, workLive, workLiveLog } from './work-live.mjs';
+import { RECOVERY_PATHS, recoveryRoute } from './recovery.mjs';
 import { INVITATION_PATHS, invitationRoute, resetInvitations } from './invitations.mjs';
 import { currentToken, LOGOUT_PATH, logoutRoute, ONBOARDING_PATH, onboardingRoute, ROLE_DASHBOARD_PATH, roleDashboardRoute, SESSION_PATH, SIGNED_OUT_REPLY, signedOut, signInRoute, sessionRoute } from './session.mjs';
 import { isMilestoneRequest, isMoneyRequest, moneyRoute } from './money.mjs';
@@ -344,6 +348,8 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         resetEscalationLive();
         resetEmergencyLive();
         resetPayrollRun();
+        resetPayrollFollowup();
+        resetPayrollImport();
         resetPayrollCorrections();
         resetHypercareLive();
         resetHypercareRecordLive();
@@ -353,6 +359,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         resetObservationLive();
         resetForecastActionsLive();
         resetLedgerLive();
+        resetResolutionLive();
         resetAssetsWrites();
         resetIssueUpdates();
         resetReminderLive();
@@ -379,7 +386,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         return res.end();
       }
       // F-58: after a logout (cookie psl_mock_session=out) every other read and write answers 401, as a signed-out session does.
-      if (url.pathname.startsWith('/api/') && url.pathname !== SESSION_PATH && url.pathname !== LOGOUT_PATH && !INVITATION_PATHS.includes(url.pathname) && parseCookies(req.headers.cookie).psl_mock_session === 'out') return send(res, ...SIGNED_OUT_REPLY);
+      if (url.pathname.startsWith('/api/') && url.pathname !== SESSION_PATH && url.pathname !== LOGOUT_PATH && !INVITATION_PATHS.includes(url.pathname) && !RECOVERY_PATHS.includes(url.pathname) && parseCookies(req.headers.cookie).psl_mock_session === 'out') return send(res, ...SIGNED_OUT_REPLY);
       // F-97: the engagement and planning panels (ids 4650 to 4657, engagement-live.mjs); every other id falls through.
       if (ENGAGEMENT_PATH.test(url.pathname)) {
         const cookies = parseCookies(req.headers.cookie);
@@ -505,12 +512,37 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
       }
+      // F-108: restricted payroll inputs (projects and work ids 9201 to 9204, payroll-import.mjs); every other id falls through.
+      if (PAYROLL_IMPORT_PATH.test(url.pathname) || (method === 'post' && url.pathname === '/api/v1/work' && isPayrollImportStart(raw))) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = payrollImportLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes, contentType: req.headers['content-type'] });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        // the template: a small file, never a page
+        if (reply[0] === 'file') {
+          res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${reply[1]}"` });
+          return res.end('provider,period,amount\n');
+        }
+        return send(res, ...reply);
+      }
       // F-110: the payroll run (work ids 7801 to 7816, payroll-run.mjs) and the project reads behind it; every other id falls through.
       if (PAYROLL_PATH.test(url.pathname) || PAYROLL_PROJECT_PATH.test(url.pathname)) {
         const cookies = parseCookies(req.headers.cookie);
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
         const reply = payrollRunLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
+        return send(res, ...reply);
+      }
+      // F-110B: the payroll run's decisions and follow-up (work ids 9401 to 9412, payroll-publish.mjs); every other id falls through.
+      if (PAYROLL_FOLLOWUP_PATH.test(url.pathname) || PAYROLL_FOLLOWUP_PROJECT_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = payrollFollowupLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
         // a dropped connection: the answer never arrives
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
@@ -559,6 +591,17 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
           res.writeHead(200, { 'content-type': 'image/png', 'content-disposition': `attachment; filename="${reply[1]}"` });
           return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
         }
+        return send(res, ...reply);
+      }
+      // F-104B: the duplicate resolution, its review, re-check and restart (work ids 9100 to 9113, ledger-resolution.mjs); every other id falls through.
+      if (method === 'get' && url.pathname === '/__mock/resolution-log') return send(res, 200, resolutionLog());
+      if (RESOLUTION_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = resolutionLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        // a dropped connection: the answer never arrives
+        if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
       }
       // F-111B: the issue page's reads and writes (work ids 7901 to 7910, issue-updates-live.mjs); every other id falls through.
@@ -819,6 +862,13 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
         return send(res, ...invitationRoute({ path: url.pathname, raw, scenario, token: req.headers['x-csrftoken'], expectedToken: currentToken({ cookies, scenario, me: me[persona] }) }));
+      }
+      // F-59: password recovery (recovery.mjs); unauthenticated, but the writes need the current token.
+      if (RECOVERY_PATHS.includes(url.pathname) && (method === 'post' || (method === 'get' && url.pathname.endsWith('/password')))) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        return send(res, ...recoveryRoute({ method, path: url.pathname, raw, scenario, cookies, token: req.headers['x-csrftoken'], expectedToken: currentToken({ cookies, scenario, me: me[persona] }) }));
       }
       // Live session reads and writes (session.mjs): not in v7. Reads need no token; sign-in and sign-out check it.
       if (url.pathname === SESSION_PATH || url.pathname === LOGOUT_PATH || url.pathname === ROLE_DASHBOARD_PATH || url.pathname === ONBOARDING_PATH) {
