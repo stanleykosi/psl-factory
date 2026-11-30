@@ -40,6 +40,11 @@ def require(actor, case, action):
     from .factory_access import role_cases
 
     if not role_cases(actor, [action]).filter(pk=case.pk).exists():
+        # Last, and only for payroll reads: an HR staff member the project's payroll access rule names as a reader.
+        from .factory_access import PAYROLL_READ, payroll_reader_cases
+
+        if action in PAYROLL_READ and payroll_reader_cases(actor, [action]).filter(pk=case.pk).exists():
+            return
         raise PermissionDenied('This record/action has no active grant')
 
 

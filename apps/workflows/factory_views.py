@@ -138,6 +138,9 @@ def work_grant_scope(actor, *, include_native=False):
         scope |= Q(definition__in=work_definitions(persona), case_id__in=department_cases(actor, role).values('pk'))
     scope |= Q(definition='pmo-leadership-report/v1', actor=actor,
                case_id__in=department_cases(actor, 'finance-lead', heads_only=True).values('pk'))
+    from apps.identity.factory_access import PAYROLL_READ, payroll_reader_cases
+
+    scope |= Q(definition='finance-payroll/v1', case_id__in=payroll_reader_cases(actor, PAYROLL_READ).values('pk'))
     explicit = visible_cases(actor)
     works = FactoryWork.objects.all() if include_native else FactoryWork.objects.exclude(definition='process-handoff/v1')
     if not explicit.exists():

@@ -84,6 +84,48 @@ def authorized_leads(actor, actions):
     return leads(actor).filter(role__in=roles)
 
 
+# What a payroll access rule (F16) gives an HR staff member it names as a restricted reader, on that project only.
+PAYROLL_READ = frozenset({'case.read', 'factory.read', 'payroll.read', 'payroll.private.read', 'hrfinance.read',
+                          'hrfinance.snapshot.read'})
+
+
+def payroll_reader_cases(actor, actions):
+    """Projects whose current payroll access rule names this HR staff member in `reader_ids`.
+
+    Policy-driven only: an HR role carries no payroll access of its own, an unnamed member gets nothing, and removing
+    the name from the active rule removes the access on the next read. The answer is kept on the actor object, which a
+    request loads afresh, so one request reads the rule once and the next request sees any change.
+    """
+    if not actions or not set(actions) <= PAYROLL_READ:
+        return Case.objects.none()
+    named = getattr(actor, '_payroll_reader_cases', None)
+    if named is None:
+        named = actor._payroll_reader_cases = _named_payroll_cases(actor)
+    return Case.objects.filter(pk__in=named)
+
+
+def _named_payroll_cases(actor):
+    memberships = department_memberships(actor, 'hr')
+    if not memberships.exists():
+        return []
+    from django.core.exceptions import PermissionDenied, ValidationError
+
+    from apps.policy.payroll_validators import ACCESS
+    from apps.policy.services import PolicyHold, active_component, reference_values
+
+    named = []
+    # Only projects that hold a payroll access rule at all are looked at, so this stays a handful of reads.
+    candidates = Case.objects.filter(organisation_scope(memberships), kind='project', configuration__component=ACCESS)
+    for case in candidates.distinct():
+        try:
+            rules = reference_values(active_component(ACCESS, case))[0]
+        except (PolicyHold, PermissionDenied, ValidationError, IndexError):
+            continue
+        if actor.pk in rules.get('reader_ids', []):
+            named.append(case.pk)
+    return named
+
+
 def role_cases(actor, actions):
     eligible = authorized_leads(actor, actions)
     query = Q(pk__in=eligible.values('case_id')) | (

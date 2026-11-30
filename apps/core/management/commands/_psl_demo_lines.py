@@ -282,20 +282,61 @@ def bu_totals(case, who):
 
 
 def payroll(case, who):
-    from tests.helpers import rev
-    from tests.payroll_helpers import fixture
+    """A payroll run whose access rule (F16) names Ngozi and Amaka as its restricted readers.
+
+    They are HR staff, so the nomination is the only thing that opens this project's payroll to them: the same policy
+    path the rest of the demo uses (access rule, HR disclosure and authority, role assignment), then the HR receipt each
+    of them records as a named recipient. Nobody else gains access.
+    """
+    from apps.finance import hrfinance
+    from apps.policy.hrfinance_validators import AUTHORITY as HR_AUTH, DISCLOSURE as HR_DATA
     from apps.policy.operator_drafts import draft_operator_policy
-    from apps.policy.services import transition
+    from apps.policy.payroll_validators import ACCESS
+    from apps.policy.services import register_reference, transition
     from apps.workflows import factory_payroll
+    from tests import payroll_helpers
+    from tests.helpers import rev
     operator, users = maker(case, 'Payroll preparer (automated)'), get_user_model().objects
+    readers = [who['ngozi'], who['amaka']]
+    ids = [reader.pk for reader in readers]
 
     def principal(role):
         return operator if role == 'preparer' else users.create_user(f'payroll-{role}', first_name=f'Payroll {role} (automated)')
 
     columns = {'row_ref': 'Ref', 'employee_id': 'Staff ID', 'component': 'Pay code', 'amount': 'Total'}
-    sample = fixture(employee_ids=['DEMO-STAFF-001', 'DEMO-STAFF-002'], context=(operator, case), principal=principal,
-                     payroll_layouts=[{'format': 'csv', 'delimiter': ',', 'columns': columns},
-                                      {'format': 'xlsx', 'sheet': 'Payroll', 'columns': columns}])
+    originals = payroll_helpers.policy, payroll_helpers.hr_policy, payroll_helpers.activate, hrfinance.need
+
+    def policy(f, key, value):
+        if key == ACCESS:
+            value = dict(value, reader_ids=[*value['reader_ids'], *ids])
+        return originals[0](f, key, value)
+
+    def hr_policy(owner, c, key, value, evidence):
+        if key == HR_AUTH:
+            value = dict(value, assignments=[*value['assignments'], *({'user_id': pk, 'role': 'Finance', 'purpose': 'receive'}
+                                                                      for pk in ids)])
+        if key == HR_DATA:
+            value = dict(value, recipient_ids=[*value['recipient_ids'], *ids])
+        return originals[1](owner, c, key, value, evidence)
+
+    def activate(owner, c, component, refs, evidence):
+        if component == 'D05.role_principal_assignments':
+            refs = [*refs, *(register_reference(owner, c.pk, f'payroll-role:{pk}:Finance', 'schema:psl/role-assignment/v1',
+                                                {'user_id': pk, 'role': 'Finance'}, evidence.pk).ref for pk in ids)]
+        return originals[2](owner, c, component, refs, evidence)
+
+    def need(actor, case_id, reference, payload, *rest):
+        return originals[3](actor, case_id, reference, dict(payload, recipient_ids=[*payload['recipient_ids'], *ids]), *rest)
+
+    with (patch.object(payroll_helpers, 'policy', policy), patch.object(payroll_helpers, 'hr_policy', hr_policy),
+          patch.object(payroll_helpers, 'activate', activate), patch.object(hrfinance, 'need', need)):
+        sample = payroll_helpers.fixture(
+            employee_ids=['DEMO-STAFF-001', 'DEMO-STAFF-002'], context=(operator, case), principal=principal,
+            payroll_layouts=[{'format': 'csv', 'delimiter': ',', 'columns': columns},
+                             {'format': 'xlsx', 'sheet': 'Payroll', 'columns': columns}])
+    for reader in readers:
+        hrfinance.receive(reader, case.pk, sample['hr'].pk, f'hr-receipt:{reader.pk}',
+                          sample['e']['hr_disclosure_decision'].pk, rev(case))
     value = json.loads(Path(settings.BASE_DIR, 'fixtures/factory-payroll.json').read_text())
     value.pop('classification')
     config = draft_operator_policy(operator, case.pk, 'OPS.factory_payroll_execution', value,
@@ -348,7 +389,7 @@ LINES = [
     ('forecast', 'PSL Finance · cash forecast', forecast),
     ('ledger', 'PSL Finance · ledger source check', ledger),
     ('bu-totals', 'PSL Finance · business unit totals', bu_totals),
-    ('payroll', 'PSL HR · payroll run', payroll),
+    ('payroll-readers', 'PSL HR · payroll run, November', payroll),
     ('payments', 'PSL Finance · client payments', payments),
 ]
 

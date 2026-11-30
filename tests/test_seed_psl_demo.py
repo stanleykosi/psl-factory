@@ -42,7 +42,7 @@ def slow_clock(case):
     test machine they would return "limited" pages. The checks themselves are unchanged.
     """
     real = time.monotonic
-    for target in ('time.monotonic', 'apps.core.project_list.monotonic'):
+    for target in ('time.monotonic', 'apps.core.project_list.monotonic', 'apps.core.factory_api.work.monotonic'):
         patcher = patch(target, lambda: real() / 20)
         patcher.start()
         case.addCleanup(patcher.stop)
