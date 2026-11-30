@@ -5,6 +5,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence
+from apps.core.models import Evidence
 from apps.core.read_budget import limit_queries
 from apps.core.read_observation import read_observation
 from apps.core.services import add_evidence, lock_case
@@ -24,6 +25,29 @@ from .reviews import VERSIONS
 from .work import WORK_RESULT, result
 
 
+PROOF = obj({'id': ID, 'version': ID, 'kind': TEXT})
+
+
+def proof_rows(case):
+    rows = public_evidence(Evidence.objects.filter(case=case)).only('kind', 'version').order_by('-pk')[:50]
+    return [{'id': row.pk, 'version': row.version, 'kind': row.kind} for row in rows]
+
+
+def closure_decision(actor, case, dossier, recorded):
+    """The prepared closure report and the proofs a decision may cite; null unless this person may decide it now."""
+    if recorded is not None:
+        return None
+    try:
+        require(actor, case, 'delivery.closure_decide')
+        factory.access(actor, case, 'factory.read', factory_closure.DEFINITION)
+    except PermissionDenied:
+        return None
+    work = FactoryWork.objects.filter(case=case, definition=factory_closure.DEFINITION, request__dossier=dossier.pk
+                                      ).exclude(status='cancelled').order_by('-pk').first()
+    version = factory_closure.document(work) if work else None
+    return {'version_id': version.pk, 'proofs': proof_rows(case)} if version else None
+
+
 def finance_scope(actor, case_id, dossier_id):
     case = get_object_or_404(visible_cases(actor), pk=case_id, kind='project')
     require(actor, case, 'delivery.finance_confirm')
@@ -31,7 +55,8 @@ def finance_scope(actor, case_id, dossier_id):
 
 
 @endpoint(response=obj({'revision': REVISION, 'confirmation_id': nullable(ID), 'finding': nullable(TEXT),
-    'milestones': array(obj({'milestone_id': ID, 'receipt_id': ID}), limit=200)}),
+    'milestones': array(obj({'milestone_id': ID, 'receipt_id': ID}), limit=200), 'proofs': array(PROOF, limit=50)},
+        optional=('proofs',)),
           summary='Read the exact milestone notifications Finance must confirm before closure')
 def finance_options(request, case_id, dossier_id):
     case, dossier = finance_scope(request.user, case_id, dossier_id)
@@ -47,7 +72,7 @@ def finance_options(request, case_id, dossier_id):
             except ValidationError:
                 pass
     return {'revision': case.revision, 'confirmation_id': confirmation_id, 'finding': finding,
-            'milestones': [{'milestone_id': row[0], 'receipt_id': row[1]} for row in known]}
+            'milestones': [{'milestone_id': row[0], 'receipt_id': row[1]} for row in known], 'proofs': proof_rows(case)}
 
 
 @endpoint(method='POST', request=obj({'revision': REVISION, 'milestone_ids': array(ID, limit=200),
@@ -71,7 +96,8 @@ def finance_confirmation(request, case_id, dossier_id, *, body):
     'debt': nullable(obj({'items': array(obj({'reference': TEXT, 'currency': TEXT, 'basis': TEXT,
         'owed': nullable(TEXT), 'api_url': TEXT}), limit=25), 'limited': BOOLEAN, 'as_of': {'type': 'string', 'format': 'date'}})),
     'retrospective_url': nullable(TEXT),
-}), query={'retrospective_id': ID, 'report_evidence_id': ID},
+    'decision': nullable(obj({'version_id': ID, 'proofs': array(PROOF, limit=50)})),
+}, optional=('decision',)), query={'retrospective_id': ID, 'report_evidence_id': ID},
           summary='Read exact closure evidence and independent prerequisite holds before preparing closure')
 @read_observation
 def checklist(request, case_id, dossier_id):
@@ -122,6 +148,7 @@ def checklist(request, case_id, dossier_id):
             for row in rows if row['owed'] != 0]}
     return {'revision': case.revision, 'as_of': checked['as_of'], 'ready_to_prepare': checked['ready_to_prepare'],
         'recorded_closure_id': checked['recorded_closure_id'], 'retrospective_url': retrospective_url, 'debt': debt,
+        'decision': closure_decision(actor, case, dossier, checked['recorded_closure_id']),
         'checks': [{**row, 'finding': row.get('finding') or None} for row in checked['checks']]}
 
 

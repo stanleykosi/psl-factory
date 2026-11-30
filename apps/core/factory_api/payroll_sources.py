@@ -16,6 +16,7 @@ from adapters.payroll_spreadsheet import blank_template
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Audit
 from apps.core.read_budget import limit_queries
+from apps.core.services import add_evidence
 from apps.core.read_observation import read_observation
 from apps.core.views import accessible_case
 from apps.finance import payroll as native, payroll_working
@@ -33,6 +34,7 @@ from .commands import require_line
 from .delivery import PROOF, RESPONSE, proof_rows, recorded
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, Problem, array, choice, endpoint, nullable, obj
 from .reviews import VERSIONS
+from .work_proofs import owned_pdf
 from .work import PAGE, page_number
 
 
@@ -94,7 +96,17 @@ def start_choices(request, case_id, request_id):
     return {'case_revision': case.revision, 'request': request_payload(payroll), 'inputs': sources, 'hr_snapshots': matched}
 
 
-@endpoint(response=obj({'revision': REVISION, 'items': array(REQUEST, limit=25), 'next_page': nullable(PAGE)}), query={'page': PAGE},
+def need_proofs(actor, case):
+    """The recorded payroll needs a request may cite; empty unless this person may state a request."""
+    try:
+        require(actor, case, 'payroll.request')
+    except PermissionDenied:
+        return []
+    return proof_rows(public_evidence(case.evidence.filter(kind='payroll_need')).only('kind', 'version').order_by('-pk')[:40])
+
+
+@endpoint(response=obj({'revision': REVISION, 'items': array(REQUEST, limit=25), 'next_page': nullable(PAGE),
+                        'needs': array(PROOF, limit=40)}, optional=('needs',)), query={'page': PAGE},
           summary='List current payroll requests and their exact export periods')
 def requests(request, case_id):
     case = workspace(request, case_id)
@@ -102,7 +114,26 @@ def requests(request, case_id):
     current = rows.exclude(Exists(rows.filter(reference=OuterRef('reference'), version__gt=OuterRef('version'))))
     page = Paginator(current.order_by('-pk'), 25).get_page(page_number(request))
     return {'revision': case.revision, 'items': [request_payload(row) for row in page],
-            'next_page': page.next_page_number() if page.has_next() and page.number < PAGE['maximum'] else None}
+            'next_page': page.next_page_number() if page.has_next() and page.number < PAGE['maximum'] else None,
+            'needs': need_proofs(request.user, case)}
+
+
+@endpoint(method='POST', request=obj({'revision': REVISION, 'upload_id': ID, 'checked': {'const': True}}),
+          response=obj({'evidence_id': ID, 'revision': REVISION}), status=201,
+          summary='Retain a checked PDF copy of the payroll need a request is stated from')
+@transaction.atomic
+def need_file(request, case_id, *, body):
+    actor = request.user
+    case = workspace(request, case_id)
+    require(actor, case, 'payroll.request')
+    proof = owned_pdf(actor, case, body['upload_id'])
+    source = f"payroll-need-copy/v1:{proof['upload_id']}"
+    text = json.dumps(proof, sort_keys=True)
+    row = case.evidence.filter(kind='payroll_need', source=source, created_by=actor, body=text).first()
+    if row is None:
+        row = add_evidence(actor, case.pk, 'payroll_need', text, source, body['revision'])
+        case.refresh_from_db(fields=['revision'])
+    return {'evidence_id': row.pk, 'revision': case.revision}
 
 
 @endpoint(method='POST', request=obj({'revision': REVISION, 'reference': KEY, 'metadata': native.REQUEST, 'evidence_id': ID}),
@@ -277,13 +308,75 @@ OPERATIONS = {
 }
 
 
+REVIEW_VERDICT = choice('approve', 'return', 'revoke', native.draft_matching.VERDICT)
+REVIEWS = obj({'subjects': array(obj({'subject': choice('input', 'run'), 'subject_id': ID,
+                                      'kind': choice('input', 'combine', 'match', 'aggregate'),
+                                      'verdicts': array(REVIEW_VERDICT)}), limit=10),
+               'proofs': array(PROOF, limit=50)})
+WITHDRAWAL = obj({'publication_id': ID, 'proofs': array(PROOF, limit=50)})
+
+
+def review_proofs(work):
+    return proof_rows(public_evidence(work.case.evidence.filter(kind='payroll_review')).only('kind', 'version').order_by('-pk')[:50])
+
+
+def review_options(actor, work, state):
+    """What this person may decide on the current inputs and runs, as the Django review cards offer it."""
+    if work.cancel_requested or not permitted(actor, work, 'payroll.review'):
+        return None
+    payroll = PayrollRequest.objects.get(pk=state['request'])
+    run_ids = [row['id'] for row in state['runs'].values()]
+    combined = state['working_runs'].get('combine')
+    if combined and combined['status'] == 'held':
+        run_ids.append(combined['id'])
+    subjects = []
+    for subject, items in (('input', PayrollInput.objects.defer('payload').filter(
+            request=payroll, pk__in=state['inputs']['input_ids']).order_by('provider')),
+            ('run', PayrollRun.objects.defer('result').filter(request=payroll, pk__in=run_ids).order_by('pk'))):
+        for item in items:
+            kind = 'input' if subject == 'input' else item.kind
+            try:
+                native.authority(actor, payroll, kind, item.actor_id)
+            except (PermissionDenied, ValidationError):
+                continue
+            current = item.reviews.order_by('-pk').first()
+            verdicts = ['approve'] if item.metadata['status'] == 'complete' else []
+            verdicts.append('return')
+            if kind == 'combine' and item.metadata['status'] == 'held':
+                try:
+                    native.draft_matching.scope(actor, item)
+                except (PermissionDenied, ValidationError):
+                    pass
+                else:
+                    if not (current and state.get('draft_match', {}).get('approval') == current.pk):
+                        verdicts.append(native.draft_matching.VERDICT)
+            if current and current.verdict in ('approve', native.draft_matching.VERDICT):
+                verdicts.append('revoke')
+            subjects.append({'subject': subject, 'subject_id': item.pk, 'kind': kind, 'verdicts': verdicts})
+    return {'subjects': subjects, 'proofs': review_proofs(work)} if subjects else None
+
+
+def withdrawal_options(actor, work, state):
+    """The original report awaiting withdrawal and the proofs a withdrawal may cite; null unless this person may withdraw it."""
+    published = factory_payroll.publication(work)
+    if (work.status != 'followup_needed' or not published or factory_payroll.withdrawal(work, published.pk)
+            or not permitted(actor, work, 'payroll.review')):
+        return None
+    try:
+        native.authority(actor, published.run.request, 'aggregate', published.run.actor_id)
+    except (PermissionDenied, ValidationError):
+        return None
+    return {'publication_id': published.pk, 'proofs': review_proofs(work)}
+
+
 @endpoint(response=obj({**VERSIONS, 'request_id': ID, 'selected': factory_payroll.INPUT, 'stage': TEXT,
     'finding': {'type': 'string'}, 'publication_id': nullable(ID), 'working': array(obj({
         'id': ID, 'kind': choice('combine', 'match', 'aggregate'), 'status': choice('complete', 'held'), 'codes': array(TEXT),
         'counts': nullable(WORKING_COUNTS),
     }), limit=3), 'hr_receipt': nullable(obj({'snapshot_id': ID, 'receipt_id': nullable(ID),
         'can_acknowledge': BOOLEAN, 'proofs': array(PROOF, limit=50)})),
-}), summary='Read authorised payroll working references and the assigned matcher’s exact HR receipt options')
+    'review': nullable(REVIEWS), 'withdrawal': nullable(WITHDRAWAL),
+}, optional=('review', 'withdrawal')), summary='Read authorised payroll working references and the assigned matcher’s exact HR receipt options')
 @read_observation
 def work_options(request, work_id):
     actor = request.user
@@ -312,10 +405,11 @@ def work_options(request, work_id):
             else:
                 counts = {key: table[key] for key in WORKING_COUNTS['properties']}
             working.append({'id': row['id'], 'kind': kind, 'status': row['status'], 'codes': row['codes'], 'counts': counts})
+        review, withdrawal = review_options(actor, work, state), withdrawal_options(actor, work, state)
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'request_id': state['request'],
             'selected': state['inputs'], 'stage': state['stage'], 'finding': state['finding'],
             'publication_id': state['publication'], 'hr_receipt': hr_receipt,
-            'working': working}
+            'working': working, 'review': review, 'withdrawal': withdrawal}
 
 
 @endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, **fields})

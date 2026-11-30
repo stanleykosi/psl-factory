@@ -80,6 +80,11 @@ class ClosurePreparationTests(DeliveryFixture,TestCase):
         options = self.client.get(endpoint)
         self.assertEqual(options.status_code, 200, options.content)
         self.assertEqual([row['milestone_id'] for row in options.json()['milestones']], ids)
+        proofs = options.json()['proofs']
+        self.assertIn(self.e['completion'].pk, [row['id'] for row in proofs])
+        from apps.pmo.services import subject
+        for row in proofs:
+            self.assertEqual(subject(self.case, row['id']).pk, row['id'])
         response = self.client.post(endpoint, {'revision': options.json()['revision'], 'milestone_ids': ids,
             'inventory_complete': True, 'evidence_id': self.e['completion'].pk,
             'note': 'Actual Finance attestation of complete updated inventory'}, content_type='application/json')

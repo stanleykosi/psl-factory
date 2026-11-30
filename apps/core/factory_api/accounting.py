@@ -1,16 +1,19 @@
 """Controlled Finance intake, adjustment reviews and mapping readback."""
 
 from datetime import datetime
+import hashlib
 import re
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 
+from adapters import case_uploads
+from apps.agents.models import CaseUpload
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Audit, Case
 from apps.core.read_budget import limit_queries
-from apps.core.services import lock_case
+from apps.core.services import add_evidence, lock_case
 from apps.finance import analysis
 from apps.finance.models import FinanceAdjustment, FinanceRun
 from apps.identity.services import require
@@ -128,6 +131,32 @@ def intake_options(request, case_id):
     return {'case_revision': case.revision, 'sources': proof_rows(proofs.filter(kind='finance_source')[:40]),
             'extracts': proof_rows(proofs.filter(kind='financial_input')[:40]),
             'submissions': [receipt(actor, case, row) for row in rows]}
+
+
+@endpoint(method='POST', request=obj({'case_revision': REVISION, 'upload_id': ID}),
+          response=obj({'evidence_id': ID, 'case_revision': REVISION}), status=201,
+          summary='Record an uploaded trial balance CSV as the intake evidence it is submitted with')
+@transaction.atomic
+def extract_file(request, case_id, *, body):
+    actor = request.user
+    case = case_for(actor, case_id)
+    intake.authority(actor, case)
+    upload = get_object_or_404(CaseUpload, pk=body['upload_id'], case=case, actor=actor)
+    if not upload.name.lower().endswith('.csv') or upload.size > 400000:
+        raise ValidationError('Choose the CSV export within the accounting import size limit.')
+    try:
+        text = case_uploads.read(upload).decode('utf-8-sig')
+    except UnicodeError:
+        raise ValidationError('Upload the CSV as UTF-8 text.') from None
+    if not text.strip() or len(text) > 100000:
+        raise ValidationError('Use a nonempty CSV with at most 100,000 characters.')
+    source = f'psl:accounting-intake-file/{actor.pk}/{upload.pk}'
+    row = case.evidence.filter(kind='financial_input', source=source, sha256=hashlib.sha256(text.encode()).hexdigest(),
+                                created_by=actor).only('pk').first()
+    if row is None:
+        row = add_evidence(actor, case.pk, 'financial_input', text, source, body['case_revision'])
+        case.refresh_from_db(fields=['revision'])
+    return {'evidence_id': row.pk, 'case_revision': case.revision}
 
 
 @endpoint(method='POST', request=obj({'case_revision': REVISION, 'idempotency_key': KEY, 'reference': REFERENCE,

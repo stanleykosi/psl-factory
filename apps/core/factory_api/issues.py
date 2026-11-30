@@ -299,10 +299,25 @@ def team_reply(request, case_id, issue_id, *, body):
     return record(case, row.state)
 
 
+ASSIGNMENT = obj({'teams': array(obj({'key': TEXT, 'label': TEXT}), limit=40), 'recorder_roles': array(ROLE, limit=len(ROLES))})
+
+
+def assignment_choices(actor, case):
+    """The configured external teams and recorder roles; null unless this person may assign owners and the rule is active."""
+    try:
+        require(actor, case, 'issue.manage')
+        value = issue_teams.rules(case)[1]
+    except (PermissionDenied, ValidationError):
+        return None
+    return {'teams': [{'key': team['key'], 'label': team['label']} for team in value['teams']],
+            'recorder_roles': list(value['recorder_roles'])}
+
+
 @endpoint(response=obj({**VERSIONS, 'issue': STATE, 'team': TEAM, 'source_id': ID, 'can_request_update': BOOLEAN,
+                        'assignment': nullable(ASSIGNMENT),
                         'blocked_milestone': nullable(MILESTONE), 'blocked_planned_milestone': nullable(PLANNED_MILESTONE),
                         'response_task': nullable(obj({'id': ID, 'revision': REVISION})),
-                        'next_action': TEXT, 'finding': {'type': 'string'}}),
+                        'next_action': TEXT, 'finding': {'type': 'string'}}, optional=('assignment',)),
     summary='Read the exact issue investigation and source-scoped owner response task')
 def work_detail(request, work_id):
     work = require_line(request.user, work_id, flow.DEFINITION)
@@ -317,6 +332,7 @@ def work_detail(request, work_id):
             'blocked_milestone': milestone_block(work.case, issue),
             'blocked_planned_milestone': planned_block(request.user, work.case, issue),
             'team': team_projection(request.user, panel['issue']), 'source_id': work.source_head_id,
+            'assignment': assignment_choices(request.user, work.case),
             'can_request_update': row['can_request_update'], 'next_action': row['next_action'], 'finding': row['blocker'],
             'response_task': {'id': task.pk, 'revision': task.revision} if task else None}
 

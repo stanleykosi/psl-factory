@@ -41,9 +41,12 @@ def locked(actor, case_id, expected):
     return case
 
 
+PROOF_KINDS = ('client_feedback', 'go_live_response', 'go_live_response_correction')
+
+
 def proof(case, pk):
     source = public_evidence(case.evidence.filter(pk=pk)).defer('body').first()
-    if not source or source.kind not in ['client_feedback', 'go_live_response', 'go_live_response_correction']:
+    if not source or source.kind not in PROOF_KINDS:
         raise ValidationError('Select this project client response or correction evidence.')
     return source
 

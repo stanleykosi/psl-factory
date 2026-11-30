@@ -197,6 +197,26 @@ class FactoryClosureTests(TestCase):
         checklist = self.client.get(f'/api/v1/projects/{f.case.pk}/delivery/{f.d.pk}/closure-checklist').json()
         self.assertEqual(checklist['recorded_closure_id'], proof['closure'])
 
+    def test_checklist_serves_the_closure_version_and_decision_proofs_only_to_the_person_who_may_decide(self):
+        from django.contrib.auth import get_user_model
+        from apps.pmo.services import subject
+        f=setup(base=self.base);factory.run_until_wait(f.work.pk);f.work.refresh_from_db();v=closure.document(f.work)
+        url=f'/api/v1/projects/{f.case.pk}/delivery/{f.d.pk}/closure-checklist'
+        reader=get_user_model().objects.create_user(username='closure-reader-only')
+        Grant.objects.bulk_create([Grant(case=f.case,user=reader,action=a) for a in ['case.read','delivery.read','factory.read']])
+        self.client.force_login(reader);seen=self.client.get(url)
+        self.assertEqual(seen.status_code,200,seen.content);self.assertIsNone(seen.json()['decision'])
+        self.client.force_login(f.actor);served=self.client.get(url).json()['decision']
+        self.assertEqual(served['version_id'],v.pk);self.assertTrue(served['proofs'])
+        for proof in served['proofs']:self.assertEqual(subject(f.case,proof['id']).pk,proof['id'])
+        evidence=next(p['id'] for p in served['proofs'] if p['id']==f.e['requirements'].pk)
+        decided=self.client.post(f'/api/v1/work/{f.work.pk}/reviews',{'kind':'closure','expected_revision':f.work.revision,
+            'case_revision':rev(f.case),'version_id':served['version_id'],'evidence_id':evidence,'verdict':'approve',
+            'note':'Synthetic Head of PMO used the ids the read served'},content_type='application/json')
+        self.assertEqual(decided.status_code,200,decided.content)
+        factory.run_until_wait(f.work.pk);f.work.refresh_from_db();self.assertEqual(f.work.status,'verified',f.work.finding)
+        after=self.client.get(url).json();self.assertIsNotNone(after['recorded_closure_id']);self.assertIsNone(after['decision'])
+
     def test_unknown_intake_and_missing_profile_capture_correct_and_continue_with_same_allowance(self):
         f=setup(known=False,profile=False,base=self.base);factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
         self.assertEqual(f.work.status,'configuration_needed');self.assertEqual(f.work.budget_used,0)
