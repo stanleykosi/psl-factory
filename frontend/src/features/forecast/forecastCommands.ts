@@ -8,6 +8,9 @@ import { makeCommand, type CommandDescriptor } from '@/features/workspace/adapte
 
 import { entryText } from './labels';
 
+/** A record id chosen from a served list (evidence, actual, oracle, decision): an id, never an amount. */
+const recordId = (value: string): number => parseInt(value, 10);
+
 export const IDS = {
   review: 'forecast.review',
   groupReview: 'forecast.group_review',
@@ -107,16 +110,16 @@ export function leaveUnmatchedCommand(f: LiveForecast, ctx: { workId: number }, 
 // ---- what each form sends (the inputs; the descriptor adds the action, the tokens and the ids the read supplies) ----
 
 export const reviewInputs = (v: { role: string; verdict: string; evidence: string; note: string }, group: boolean) =>
-  group ? { role: v.role, verdict: v.verdict, reason: v.note } : { role: v.role, verdict: v.verdict, evidence_id: Number(v.evidence), reason: v.note };
+  group ? { role: v.role, verdict: v.verdict, reason: v.note } : { role: v.role, verdict: v.verdict, evidence_id: recordId(v.evidence), reason: v.note };
 export const matchInputs = (v: { itemKey: string; actual: string; amount: string; evidence: string }, operationKey: string) => ({
   item_key: v.itemKey,
-  actual_id: Number(v.actual),
+  actual_id: recordId(v.actual),
   amount: v.amount,
   operation_key: operationKey,
-  evidence_id: Number(v.evidence),
+  evidence_id: recordId(v.evidence),
 });
-export const actualInputs = (v: { evidence: string }) => ({ evidence_id: Number(v.evidence) });
-export const unmatchedInputs = (v: { itemKey: string; actual: string; reason: string }) => ({ item_key: v.itemKey, actual_id: Number(v.actual), reason: v.reason });
+export const actualInputs = (v: { evidence: string }) => ({ evidence_id: recordId(v.evidence) });
+export const unmatchedInputs = (v: { itemKey: string; actual: string; reason: string }) => ({ item_key: v.itemKey, actual_id: recordId(v.actual), reason: v.reason });
 export const observeInputs = (v: { jobId: number; outcome: string; proof: File | null }) => ({ job_id: v.jobId, outcome: v.outcome, proof: v.proof });
 export const operateInputs = (v: { jobId: number; operation: 'retry' | 'cancel'; reason: string }) => ({ job_id: v.jobId, operation: v.operation, reason: v.reason });
 
@@ -148,8 +151,8 @@ export const disclosureInputs = (v: DisclosureState) => ({
   reviewer_roles: v.reviewerRoles,
   publisher_roles: v.publisherRoles,
   allow_preparer_review: v.allowPreparerReview,
-  oracle: Number(v.oracle),
-  decision: Number(v.decision),
+  oracle: recordId(v.oracle),
+  decision: recordId(v.decision),
   effective_from: effectiveIso(v.effectiveFrom),
 });
 
