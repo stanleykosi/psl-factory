@@ -1,86 +1,130 @@
 'use client';
 
-// The messages of one conversation, in the order returned: the person's ask in an ink box, each agent message with its
-// hand-off note, steps, answer, sources and draft. Every string from the API is rendered as text.
-import { Fragment } from 'react';
+// The messages of one conversation, in the order returned: each is the person's question, then the agent's card for it
+// (working, answer, draft or "can't"). Every string from the API is rendered as text, never as HTML or a link made from it.
+import { useRouter } from 'next/navigation';
+import { useRef, useState } from 'react';
 
-import { AGENTS, AgentChecklist, ChatMessage, formatClock, Link, SourceTag, useIsPhone, type AgentStep } from '@/components';
+import { AGENTS, Button, ChatMessage, Link, SourceTag } from '@/components';
 
-import { uploadHref } from './api';
-import { DraftStart } from './DraftStart';
-import { SENDING } from './labels';
-import { runStatus, sourcesOf, stepsOf, workHref } from './model';
-import type { Message, ThreadConversation } from './types';
+import { transferTurn } from './api';
+import { DraftPanel } from './DraftPanel';
+import { imagesAttached, NO_QUESTIONS, SENDING, TRANSFER_REFUSED, watWords, WRITE_UNSURE } from './labels';
+import { internalHref, messageState, turnIdOf, workHref } from './model';
+import type { AgentName, Conversation, Message } from './types';
+import type { Pending } from './useSend';
 
-type Ref = NonNullable<NonNullable<Message['step_details']>[number]['reference']>;
-
-/** A step's record: a link only when the record names a work item. */
-function stepRecord(ref: Ref, words: string): AgentStep['source'] {
-  return ref.work_id ? <Link href={workHref(ref.work_id)}>{words}</Link> : words;
-}
-
-export function Thread({ conversation, reread }: { conversation: ThreadConversation; reread: () => Promise<unknown> }) {
-  const phone = useIsPhone();
-  const agent = conversation.agent;
+function Working({ phase, message, at }: { phase: 'waiting' | 'running'; message?: Pick<Message, 'started_at'>; at: string }) {
+  const started = message?.started_at;
   return (
-    <section className="as__thread" aria-label="Conversation">
-      {conversation.messages.map((message, at) => {
-        if (message.role === 'person') {
-          // A message not yet on the server shows its local previews; one that is shows the uploads' own address.
-          const images = message.local
-            ? message.local.images.map(({ id, name, src }) => ({ id, name, src, href: src }))
-            : (message.attachments ?? []).map((a) => ({ id: a.file_id, name: a.name, src: uploadHref(a.file_id), href: uploadHref(a.file_id) }));
-          return (
-            <ChatMessage key={at} from="person" images={images} chips={message.local?.chips} note={message.local?.sending ? SENDING : undefined}>
-              {message.text}
-            </ChatMessage>
-          );
-        }
-        if (!agent) return null;
-        const steps = stepsOf(message, stepRecord);
-        const status = runStatus(steps);
-        const sources = sourcesOf(message);
-        // Phones draw the full card for a working run (the task, its step and when it started), the plain header otherwise.
-        const asked = [...conversation.messages.slice(0, at)].reverse().find((m) => m.role === 'person')?.at;
-        const card = phone && status === 'working';
-        // The phone's inline pose, above the agent's first line; only for a refusal.
-        const pose = phone && conversation.status === 'cannot_answer' && conversation.messages.findIndex((m) => m.role === 'agent') === at;
-        return (
-          <Fragment key={at}>
-            {pose && (
-              <div className={`as__pose as__pose--${agent} as__pose--inline`}>
-                {/* eslint-disable-next-line @next/next/no-img-element -- fixed mascot asset from public/agents, as SidePanel does */}
-                <img src={`/agents/${agent}-cant.png`} alt={`${AGENTS[agent].name}, can’t do this`} />
-              </div>
-            )}
-            <ChatMessage
-              from="agent"
-              agent={agent}
-              hideWho={card}
-              handoff={message.handoff?.note}
-              cannot={message.cannot_reason}
-              steps={
-                steps.length > 0 && (
-                  <AgentChecklist
-                    agent={card ? agent : undefined}
-                    task={conversation.title ?? AGENTS[agent].name}
-                    status={status}
-                    steps={steps}
-                    foot={card && asked ? `Started ${formatClock(asked)}` : undefined}
-                    label={`${AGENTS[agent].name}’s steps`}
-                    inline={!card}
-                  />
-                )
-              }
-              sources={sources.length === 0 ? undefined : sources.map((source) => (source.restricted ? <SourceTag key={source.key} restricted /> : <SourceTag key={source.key} label={source.label!} href={source.href} />))}
-              draft={message.draft && <DraftStart draft={message.draft} reread={reread} />}
-            >
-              {message.text}
-            </ChatMessage>
-          </Fragment>
-        );
-      })}
-    </section>
+    <div className="as-working" role="status">
+      <strong>Working on it</strong>
+      <span>{phase === 'running' && started ? `Started ${watWords(started)}` : phase === 'waiting' ? `Waiting to start. Asked at ${watWords(at)}` : `Asked at ${watWords(at)}`}</span>
+    </div>
   );
 }
 
+/** "Pass to <agent>": only on a message the server marks transferable, and only to the other agents the person may use. */
+function PassTo({ message, current, agents }: { message: Message; current: AgentName; agents: AgentName[] }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const writing = useRef(false);
+  const others = agents.filter((a) => a !== current);
+  if (others.length === 0) return null;
+  async function pass(agent: AgentName) {
+    if (writing.current) return;
+    writing.current = true;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await transferTurn(turnIdOf(message), agent);
+      if (result.kind === 'ok') return router.push(`/assistant/${encodeURIComponent(result.data.conversation_id)}`);
+      if (result.kind === 'unsure') return setError(WRITE_UNSURE);
+      setError(result.error.kind === 'forbidden' ? TRANSFER_REFUSED : result.error.message);
+    } finally {
+      writing.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="as-pass">
+      {others.map((agent) => (
+        <Button key={agent} kind="secondary" size="sm" busy={busy} onClick={() => void pass(agent)}>
+          Pass to {AGENTS[agent].name}
+        </Button>
+      ))}
+      {error && (
+        <p className="psl-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function Thread({ conversation, agents, pending, onAskDifferent, onReload }: {
+  conversation: Conversation;
+  agents: AgentName[];
+  pending?: Pending;
+  onAskDifferent: () => void;
+  onReload: () => Promise<unknown>;
+}) {
+  const agent = conversation.agent;
+  // A pending message the server has not listed yet is shown last.
+  const listed = pending ? conversation.messages.some((m) => m.id === pending.id) : true;
+  return (
+    <section className="as__thread" aria-label="Conversation">
+      {conversation.messages.map((message) => {
+        const state = messageState(message);
+        const sources = message.sources.map((source, at) => <SourceTag key={at} label={source.label} href={internalHref(source.django_url)} />);
+        return (
+          <div key={message.id} className="as-turn">
+            <ChatMessage from="person" note={message.image_upload_ids.length > 0 ? imagesAttached(message.image_upload_ids.length) : undefined}>
+              {message.question}
+            </ChatMessage>
+            <ChatMessage
+              from="agent"
+              agent={agent}
+              steps={state.kind === 'working' ? <Working phase={state.phase} message={message} at={message.at} /> : undefined}
+              cannot={state.kind === 'cant' ? state.text : undefined}
+              sources={sources.length > 0 && (state.kind === 'answered' || state.kind === 'drafted') ? sources : undefined}
+              draft={
+                <>
+                  {state.kind === 'drafted' && <DraftPanel turnId={turnIdOf(message)} caseId={conversation.case_id} reread={onReload} />}
+                  {state.kind !== 'drafted' && message.started_work_id !== null && (
+                    <p className="as-started" role="status">
+                      Work started. <Link href={workHref(message.started_work_id)}>Open the work item</Link>
+                    </p>
+                  )}
+                  {state.kind === 'cant' && (
+                    <Button kind="secondary" size="sm" onClick={onAskDifferent}>
+                      Ask a different question
+                    </Button>
+                  )}
+                  {(state.kind === 'answered' || state.kind === 'drafted') && message.finished_at && <p className="psl-hint">Answered {watWords(message.finished_at)}</p>}
+                  {message.transfer_url && state.kind !== 'working' && <PassTo message={message} current={agent} agents={agents} />}
+                </>
+              }
+            >
+              {state.kind === 'answered' || state.kind === 'drafted' ? state.answer : undefined}
+            </ChatMessage>
+          </div>
+        );
+      })}
+      {pending && !listed && (
+        <div className="as-turn">
+          <ChatMessage from="person" note={pending.sending ? SENDING : undefined}>
+            {pending.text}
+          </ChatMessage>
+          {!pending.sending && (
+            <ChatMessage from="agent" agent={agent} steps={<Working phase="waiting" at={pending.at} />}>
+              {undefined}
+            </ChatMessage>
+          )}
+        </div>
+      )}
+      {conversation.messages.length === 0 && !pending && <p className="psl-hint">{NO_QUESTIONS}. Ask below.</p>}
+    </section>
+  );
+}

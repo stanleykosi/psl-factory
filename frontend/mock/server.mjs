@@ -96,6 +96,7 @@ import { currentToken, LOGOUT_PATH, logoutRoute, ONBOARDING_PATH, onboardingRout
 import { isMilestoneRequest, isMoneyRequest, moneyRoute } from './money.mjs';
 import { isCompletionsPath, milestoneComplete, recordedRead, resetMilestoneComplete } from './milestone-complete.mjs';
 import { ALERT_PATH, createAlertsMock } from './alerts.mjs';
+import { ASSISTANT_FILES_PATH, ASSISTANT_INTAKE_PATH, ASSISTANT_LIVE_PATH, assistantLive, assistantLiveLog, resetAssistantLive } from './assistant-live.mjs';
 import { ASSISTANT_LOG_PATH, ASSISTANT_OPERATIONS, ASSISTANT_UPLOADS_PATH, createAssistantMock } from './assistant.mjs';
 import { ownsRetrospective, resetRetrospective, retrospectiveAdmin, retrospectiveRoute } from './retrospective.mjs';
 import { resetWorkspace, WORKSPACE_LOG_PATH, WORKSPACE_OPERATIONS, workspaceLog, workspaceRoute } from './workspace.mjs';
@@ -356,6 +357,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         resetHandoverLive();
         resetArchiveLive();
         resetClosureLive();
+        resetAssistantLive();
         resetObservationLive();
         resetForecastActionsLive();
         resetLedgerLive();
@@ -791,6 +793,20 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         if (scenario && SCENARIO_BODIES[scenario]) return send(res, Number(scenario), SCENARIO_BODIES[scenario]);
         const r = liveWorkCounts({ persona, dataset: cookies.psl_mock_worklist });
         return send(res, r.status, r.body);
+      }
+      // F-66: the assistant in the live shapes (assistant-live.mjs); an image upload for a case it does not know falls through.
+      if (method === 'get' && url.pathname === '/__mock/assistant-live-log') return send(res, 200, assistantLiveLog());
+      // The v7 assistant mock (assistant.mjs) answers the same routes for the suites that test it: they send the cookie psl_mock_assistant=v7.
+      if ((ASSISTANT_LIVE_PATH.test(url.pathname) || ASSISTANT_INTAKE_PATH.test(url.pathname) || (method === 'post' && ASSISTANT_FILES_PATH.test(url.pathname))) && parseCookies(req.headers.cookie).psl_mock_assistant !== 'v7') {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        const reply = assistantLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes });
+        if (reply) {
+          // a dropped connection: the answer never arrives
+          if (reply[0] === 'drop') return req.socket.destroy();
+          return send(res, ...reply);
+        }
       }
       // F-85: live work item reads (integer ids only) and the case file upload (work-live.mjs); not in v7. v7 ids and v7 case routes fall through.
       if (WORK_LIVE_PATH.test(url.pathname) || CASE_FILES_PATH.test(url.pathname)) {

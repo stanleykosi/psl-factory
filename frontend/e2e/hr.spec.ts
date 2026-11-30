@@ -63,21 +63,12 @@ test('the bell shows the unread HR alerts', async ({ page }) => {
   await expect(page.locator('nav.psl-nav').getByRole('button', { name: /^Alerts/ })).toContainText('3');
 });
 
-test('Assistant: two conversations open in full, the salary one is declined, and a new message gets a reply', async ({ page }) => {
+test('Assistant: the live list shows each conversation with its status, and a thread opens with its question and answer', async ({ page }) => {
   await page.goto('/assistant');
-  await expect(page.getByText('Is the November staff list ready for Finance?').first()).toBeVisible();
-  for (const title of ['Fix the two staff with no business unit', 'Why did Finance ask about a leaver?', 'A staff member’s salary', 'Who joined or left in November?']) {
-    await expect(page.getByText(title).first()).toBeVisible();
-  }
-  await page.goto('/assistant/CV-2421');
-  await expect(page.getByText('Two people, Ifeoma Nwosu and Sani Garba, have no business unit', { exact: false })).toBeVisible();
-  await expect(page.getByText('Compared it with the October list')).toBeVisible();
-  await page.goto('/assistant/CV-2424');
-  await expect(page.getByText(/has not been set up yet/).first()).toBeVisible();
+  for (const title of ['Ojo Foods weekly report', 'Lagos rollout plan', 'Bid cost question']) await expect(page.getByRole('link', { name: new RegExp(title) })).toBeVisible();
+  await page.goto('/assistant/96000000-0000-4000-8000-000000009601');
+  await expect(page.getByText('The report is drafted and waiting for the PMO review.')).toBeVisible();
   await expect(page.getByText(/₦|NGN/)).toHaveCount(0);
-  await page.getByRole('textbox', { name: 'Message Zainab' }).fill('Who left in October?');
-  await page.getByRole('button', { name: 'Send' }).click();
-  await expect(page.getByText(/I do not show pay amounts/)).toBeVisible();
 });
 
 // F-86: the drawer lists live lines; the HR staff list has no live form yet (LC-Q3), so it opens the chooser and offers the full form's link.
@@ -120,11 +111,8 @@ test.describe('HR Lead (stand-in)', () => {
     await expect(page.getByText('This section isn’t open to your role.')).toBeVisible();
   });
 
-  test('Assistant lists three conversations and Zainab declines a salary', async ({ page }) => {
-    await page.goto('/assistant/CV-2433');
-    await expect(page.getByText(/has not been set up yet/).first()).toBeVisible();
+  test('Assistant lists the live conversations', async ({ page }) => {
     await page.goto('/assistant');
-    await expect(page.getByText('What is waiting for my decision?').first()).toBeVisible();
-    await expect(page.getByText('Are the business unit moves safe to confirm?').first()).toBeVisible();
+    await expect(page.getByRole('link', { name: /Lagos rollout plan/ })).toBeVisible();
   });
 });
