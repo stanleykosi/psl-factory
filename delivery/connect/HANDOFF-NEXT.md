@@ -97,3 +97,10 @@ Merged since the last note: F-118 closure (#156) and F-112 change workspace (#15
 Held: F-118 Close/Return (needs LD-2 ids) and Confirm milestone notifications (needs Finance evidence list); F-112 preapprove and bind_standard (backend must say how Standard changes flow).
 Neither feature was tried on live data (psl_demo5 has no closure or change work item). Review-later has both rows.
 Next candidates: F-112B, F-111B, F-121, F-69, F-122, F-74, F-76, F-77. First reviews: F-90, F-113B, F-114, F-112, F-101, F-94.
+
+## Update 30 Nov (overnight push before the demo)
+- **Merged today (lean, no reviews), 24 features:** F-121, F-122, F-74, F-105, F-107, F-100, F-112B, F-110, F-111B, F-69, F-102B, F-104, F-103B, F-106, F-101B, F-114B, F-115B, F-107B, F-76, F-109, F-108, F-104B, F-110B, F-59, F-93; backend #173 and #175 (projects list read budget 2500 and 10 a page). Every row is in review-later.md.
+- **Left:** F-66 Assistant (needs OpenRouter key + model), F-77 (PSL costing rule), F-123 and F-124 (no spec yet), F-67/F-68 (contract bump). Held buttons wait on backend ids (closure Close/Return, go-live reply corrections, payroll review verdicts and withdraw, upload→evidence id).
+- **Demo:** `psl_demo6` (seeded from branch `be-demo-seed-all-lines`, one project per line), sign-ins `.runtime/demo-people-v6.txt`, walk-through `DEMO-SCRIPT.md`. The seed branch is NOT merged yet: its tests had 4 failures + 1 error; a builder is fixing them.
+- **Tools:** `delivery/connect/lane-setup.sh F-xx short` (worktree + records), `builder-brief-lean.md`, `ship.sh <worktree> <title> <body>` (merge main, union shared files incl. mock tails, checks, PR, wait, merge), `union.py`, `pr-merge.sh`.
+- **Lessons:** at most 3 builders on this laptop (7 rebooted it at 07:24). Old guard tests scan all of src (no-success-callouts, board strings, "Delivered", Number( in forecast): builders must run the whole vitest once.
