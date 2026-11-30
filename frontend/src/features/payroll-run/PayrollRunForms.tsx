@@ -33,13 +33,13 @@ export function ReviewCards({ ops, review, canRevoke, p }: { ops: Ops; review: C
   const served = ops.review ?? null;
   if (served) {
     const list = served.proofs;
-    let inputs = 0;
+    // the nth input subject, counted before render (inputs are numbered in served order)
+    const inputNumber = new Map(served.subjects.filter((x) => x.subject === 'input').map((x, i) => [`${x.subject}-${x.subject_id}`, i + 1]));
     return (
       <>
         {served.subjects.map((s) => {
           const key = `${s.subject}-${s.subject_id}`;
-          inputs += s.subject === 'input' ? 1 : 0;
-          const title = `Review ${s.subject === 'input' ? `input ${inputs}` : SUBJECT_WORDS[s.kind]}`;
+          const title = `Review ${s.subject === 'input' ? `input ${inputNumber.get(key)}` : SUBJECT_WORDS[s.kind]}`;
           const note = notes[key] ?? '';
           const proof = list.find((x) => String(x.id) === proofs[key]);
           const heldFor = (v: string) => (list.length === 0 ? NO_REVIEW_EVIDENCE : !proof ? 'Choose a proof first.' : v === 'return' && note.trim() === '' ? 'Add a note to return.' : note.length > NOTE_LIMIT ? `Keep it to ${NOTE_LIMIT} characters.` : null);
