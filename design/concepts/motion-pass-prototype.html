@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motion pass — where the platform moves (prototype)</title>
+<!--
+  Motion pass for the PSL app (1 Dec 2026). Every demo below uses the exact curves and durations proposed for
+  frontend/src/styles/motion.css, so this page is the spec. Method: Emil Kowalski's "Animations on the Web":
+  animate only what is seen occasionally, give each motion one purpose, ease-out on enter, shorter exits, transform
+  and opacity only, and a reduced-motion variant that fades instead of moving.
+-->
+<style>
+  :root {
+    --steel:#EEF0ED; --surface:#FFFFFF; --ink:#1F2427; --ink-muted:#4A5357; --ink-subtle:#626B6F; --rule-soft:#D5D9D3;
+    --surface-subtle:#F7F8F6; --disabled:#C9CDC7; --signal:#C8401C; --action:#2459D6; --action-strong:#1C47B0;
+    --action-tint:#E9EEFB; --waiting:#8A5A00; --scrim:rgba(31,36,39,0.45); --on-strong:#fff;
+    --shadow-pop:6px 6px 0 #1F2427; --shadow-float:0 6px 20px rgba(0,0,0,0.18);
+
+    /* proposed motion tokens */
+    --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);   /* enters: popovers, dialogs, toasts, messages */
+    --ease-drawer:     cubic-bezier(0.32, 0.72, 0, 1);   /* drawers and sheets: very steep start */
+    --ease-press:      cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    --t-press: 150ms; --t-pop: 160ms; --t-tip: 125ms; --t-dialog: 200ms; --t-drawer: 400ms; --t-exit: 200ms; --t-toast: 350ms;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 "IBM Plex Sans", system-ui, sans-serif; color:var(--ink); background:var(--surface-subtle); }
+  main { max-width:1180px; margin:0 auto; padding:40px 24px 80px; }
+  h1 { font:800 40px/1.05 Archivo, "Helvetica Neue", Arial, sans-serif; margin:0 0 8px; }
+  h2 { font:800 22px/1.2 Archivo, "Helvetica Neue", Arial, sans-serif; margin:48px 0 12px; }
+  .lede { max-width:760px; color:var(--ink-muted); margin:0; }
+  .mono { font-family:"IBM Plex Mono", ui-monospace, monospace; font-size:12px; }
+  .bar { display:flex; gap:16px; align-items:center; margin:24px 0 8px; flex-wrap:wrap; }
+  label.chk { display:inline-flex; gap:8px; align-items:center; }
+
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:0 18px; border:none; border-radius:2px;
+         font:600 15px/1 inherit; font-family:inherit; cursor:pointer; background:var(--action); color:#fff;
+         transition: background-color 120ms ease-out, transform var(--t-press) var(--ease-press); }
+  .btn:hover { background:var(--action-strong); }
+  .btn--sec { background:var(--surface); color:var(--ink); box-shadow:inset 0 0 0 2px var(--ink); }
+  .btn--sec:hover { background:var(--steel); }
+  .press .btn:active { transform:scale(0.97); }
+  .btn--sm { min-height:36px; padding:0 12px; font-size:14px; }
+
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(340px, 1fr)); gap:16px; }
+  .card { background:var(--surface); border:2px solid var(--ink); display:flex; flex-direction:column; }
+  .card header { padding:12px 14px; border-bottom:2px solid var(--ink); display:flex; justify-content:space-between; gap:12px; align-items:center; }
+  .card header strong { font:800 16px/1.2 Archivo, sans-serif; }
+  .stage { position:relative; height:240px; overflow:hidden; background:var(--steel); display:grid; place-items:center; }
+  .card footer { padding:10px 14px; font-size:13px; color:var(--ink-muted); border-top:1px solid var(--rule-soft); }
+  .card footer b { color:var(--ink); }
+
+  /* fake page behind overlays */
+  .page { position:absolute; inset:0; padding:14px; display:flex; flex-direction:column; gap:8px; }
+  .page i { display:block; height:12px; background:var(--rule-soft); }
+  .page i:nth-child(2) { width:70%; } .page i:nth-child(3) { width:85%; } .page i:nth-child(4) { width:55%; }
+
+  /* ---------- the motions (same as motion.css) ---------- */
+  @keyframes m-fade-in  { from { opacity:0; } }
+  @keyframes m-fade-out { to   { opacity:0; } }
+  @keyframes m-drawer-in  { from { transform:translateX(100%); } }
+  @keyframes m-drawer-out { to   { transform:translateX(100%); } }
+  @keyframes m-sheet-in   { from { transform:translateY(100%); } }
+  @keyframes m-sheet-out  { to   { transform:translateY(100%); } }
+  @keyframes m-pop-in     { from { opacity:0; transform:scale(0.96); } }
+  @keyframes m-pop-out    { to   { opacity:0; transform:scale(0.98); } }
+  @keyframes m-tip-in     { from { opacity:0; transform:translateY(3px); } }
+  @keyframes m-rise-in    { from { opacity:0; transform:translateY(8px); } }
+  @keyframes m-toast-in   { from { opacity:0; transform:translateY(100%); } }
+  @keyframes m-toast-out  { to   { opacity:0; transform:translateY(8px); } }
+  @keyframes m-reveal     { from { opacity:0; transform:translateY(-4px); } }
+  @keyframes m-tick       { 0% { transform:scale(0.6); opacity:0; } 60% { transform:scale(1.12); opacity:1; } 100% { transform:scale(1); } }
+
+  .layer { position:absolute; inset:0; display:flex; justify-content:flex-end; }
+  .layer[hidden] { display:none; }
+  .scrim { position:absolute; inset:0; background:var(--scrim); animation:m-fade-in 300ms ease both; }
+  .layer.closing .scrim { animation:m-fade-out var(--t-exit) ease both; }
+
+  .drawer { position:relative; width:62%; height:100%; background:var(--surface); border-left:2px solid var(--ink); padding:14px;
+            animation:m-drawer-in var(--t-drawer) var(--ease-drawer) both; }
+  .layer.closing .drawer { animation:m-drawer-out var(--t-exit) var(--ease-drawer) both; }
+
+  .layer--sheet { align-items:flex-end; }
+  .sheet { position:relative; width:100%; height:68%; background:var(--surface); border-top:2px solid var(--ink); padding:10px 14px;
+           animation:m-sheet-in var(--t-drawer) var(--ease-drawer) both; }
+  .layer.closing .sheet { animation:m-sheet-out var(--t-exit) var(--ease-drawer) both; }
+  .grab { display:block; width:40px; height:4px; background:var(--disabled); margin:0 auto 10px; }
+
+  .layer--center { align-items:center; justify-content:center; }
+  .dialog { position:relative; width:78%; background:var(--surface); border:2px solid var(--ink); box-shadow:var(--shadow-pop); padding:14px;
+            animation:m-pop-in var(--t-dialog) var(--ease-out-strong) both; }
+  .layer.closing .dialog { animation:m-pop-out 150ms ease both; }
+
+  .anchor { position:relative; }
+  .pop { position:absolute; top:calc(100% + 4px); left:0; min-width:200px; background:var(--surface); border:2px solid var(--ink); box-shadow:var(--shadow-pop);
+         padding:4px 0; transform-origin:top left; animation:m-pop-in var(--t-pop) var(--ease-out-strong) both; z-index:2; }
+  .pop[hidden] { display:none; }
+  .pop div { padding:8px 14px; font-size:14px; }
+  .pop div:hover { background:var(--steel); }
+
+  .tip { position:absolute; left:50%; bottom:calc(100% + 8px); translate:-50% 0; width:max-content; padding:6px 10px; background:var(--ink); color:#fff; font-size:12px;
+         animation:m-tip-in var(--t-tip) ease-out both; }
+  .tip[hidden] { display:none; }
+  .iconbtn { width:44px; height:44px; display:grid; place-items:center; border:2px solid var(--ink); background:var(--surface); cursor:pointer; }
+
+  .toasts { position:absolute; left:50%; bottom:16px; translate:-50% 0; display:flex; flex-direction:column; gap:8px; align-items:center; }
+  .toast { display:inline-flex; gap:12px; align-items:center; padding:10px 14px; background:var(--ink); color:#fff; font-size:14px; box-shadow:var(--shadow-float);
+           width:max-content; animation:m-toast-in var(--t-toast) var(--ease-out-strong) both; }
+  .toast.leaving { animation:m-toast-out var(--t-exit) ease both; }
+  .toast b { color:#8FD9A8; }
+
+  details { width:84%; background:var(--surface); border:2px solid var(--ink); }
+  summary { padding:10px 14px; cursor:pointer; font-weight:600; list-style:none; display:flex; gap:10px; align-items:center; }
+  summary::-webkit-details-marker { display:none; }
+  summary::before { content:""; border-left:5px solid var(--ink); border-top:4px solid transparent; border-bottom:4px solid transparent; transition:transform 120ms ease-out; }
+  details[open] summary::before { transform:rotate(90deg); }
+  details[open] > div { animation:m-reveal var(--t-dialog) var(--ease-out-strong) both; }
+  details > div { padding:0 14px 12px; color:var(--ink-muted); font-size:14px; }
+
+  .agent { width:86%; background:var(--surface); border:2px solid var(--action); }
+  .agent h4 { margin:0; padding:8px 12px; font-size:14px; border-bottom:1px solid var(--steel); display:flex; justify-content:space-between; }
+  .agent h4 span { font:500 11px "IBM Plex Mono", monospace; color:var(--action); }
+  .steps { list-style:none; margin:0; padding:2px 12px; }
+  .step { display:flex; gap:10px; align-items:center; padding:6px 0; border-top:1px solid var(--steel); font-size:14px; }
+  .step:first-child { border-top:none; }
+  .box { width:18px; height:18px; flex:none; display:grid; place-items:center; font-size:11px; color:var(--ink-subtle); }
+  .step--done .box { background:var(--action); }
+  .step--done .box svg { width:12px; height:12px; }
+  .step--done.just .box svg { animation:m-tick 360ms var(--ease-out-strong) both; }
+  .step--now .box { border:2px solid var(--action); }
+  .step--now .box::after { content:""; width:8px; height:8px; background:var(--action); }
+  .step--now { font-weight:600; }
+  .step--next .box { border:2px solid var(--disabled); }
+
+  .thread { width:86%; display:flex; flex-direction:column; gap:8px; max-height:210px; overflow:hidden; justify-content:flex-end; }
+  .msg { padding:8px 12px; background:var(--surface); border:2px solid var(--ink); font-size:14px; max-width:85%; }
+  .msg--me { align-self:flex-end; background:var(--ink); color:#fff; }
+  .msg.new { animation:m-rise-in 240ms var(--ease-out-strong) both; }
+
+  table.spec { width:100%; border-collapse:collapse; background:var(--surface); border:2px solid var(--ink); font-size:14px; }
+  .spec th, .spec td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--rule-soft); vertical-align:top; }
+  .spec th { background:var(--steel); }
+  .yes { color:var(--action); font-weight:600; } .no { color:var(--ink-subtle); font-weight:600; }
+
+  /* ---------- reduced motion: nothing travels, opacity still carries the change ---------- */
+  .rm .drawer, .rm .sheet, .rm .dialog, .rm .pop, .rm .tip, .rm .toast, .rm details[open] > div, .rm .msg.new { animation-name:m-fade-in; animation-duration:150ms; animation-timing-function:ease; }
+  .rm .layer.closing .drawer, .rm .layer.closing .sheet, .rm .layer.closing .dialog, .rm .toast.leaving { animation-name:m-fade-out; animation-duration:150ms; }
+  .rm .step--done.just .box svg { animation:m-fade-in 150ms ease both; }
+  .rm .press .btn:active { transform:none; }
+</style>
+</head>
+<body>
+<main id="root">
+  <h1>Motion pass</h1>
+  <p class="lede">Where the platform should move, and where it should stay still. Each card plays the real timing proposed for the app.
+    The rule: motion only for things people see a few times a day (a drawer, a toast, a confirmation, an agent finishing a step);
+    nothing on what they repeat all day (tabs, menu highlights, typing, page changes).</p>
+  <div class="bar">
+    <label class="chk"><input type="checkbox" id="rm"> Show the reduced-motion version</label>
+    <label class="chk"><input type="checkbox" id="slow"> Slow motion (×5) to inspect</label>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <header><strong>1 · Drawer</strong><button class="btn btn--sm" data-open="drawer">Open</button></header>
+      <div class="stage"><div class="page"><i></i><i></i><i></i><i></i></div>
+        <div class="layer" id="drawer" hidden><div class="scrim" data-close></div>
+          <aside class="drawer"><strong>Start work</strong><p class="mono">from the right, over the queue</p><button class="btn btn--sec btn--sm" data-close>Close</button></aside></div>
+      </div>
+      <footer><b>Why:</b> keeps the queue in place; the drawer arrives from where it lives. <span class="mono">in 400ms ease-drawer · out 200ms</span></footer>
+    </section>
+
+    <section class="card">
+      <header><strong>2 · Phone sheet</strong><button class="btn btn--sm" data-open="sheet">Open</button></header>
+      <div class="stage"><div class="page"><i></i><i></i><i></i><i></i></div>
+        <div class="layer layer--sheet" id="sheet" hidden><div class="scrim" data-close></div>
+          <div class="sheet"><span class="grab"></span><strong>Filters</strong><p class="mono">up from the thumb</p><button class="btn btn--sec btn--sm" data-close>Close</button></div></div>
+      </div>
+      <footer><b>Why:</b> the sheet comes from the edge you swipe it back to. <span class="mono">in 400ms · out 200ms, same curve</span></footer>
+    </section>
+
+    <section class="card">
+      <header><strong>3 · Confirm dialog</strong><button class="btn btn--sm" data-open="dialog">Open</button></header>
+      <div class="stage"><div class="page"><i></i><i></i><i></i><i></i></div>
+        <div class="layer layer--center" id="dialog" hidden><div class="scrim"></div>
+          <div class="dialog"><strong>Reject this invoice?</strong><p style="font-size:13px;margin:6px 0 10px">The client is told it was not accepted.</p>
+            <button class="btn btn--sec btn--sm" data-close>Cancel</button></div></div>
+      </div>
+      <footer><b>Why:</b> a hard-to-undo moment should not pop; it settles from 96% at the centre. <span class="mono">in 200ms · out 150ms</span></footer>
+    </section>
+
+    <section class="card">
+      <header><strong>4 · Menu &amp; select</strong><span class="mono">click the button</span></header>
+      <div class="stage" style="align-items:start;padding-top:40px">
+        <div class="anchor"><button class="btn btn--sec" data-toggle="menu">More actions ▾</button>
+          <div class="pop" id="menu" hidden><div>Reassign</div><div>Add a note</div><div>Put on hold</div></div></div>
+      </div>
+      <footer><b>Why:</b> grows from its button, not from nowhere. Closes instantly (it is used a lot). <span class="mono">160ms from 96%, origin = trigger</span></footer>
+    </section>
+
+    <section class="card">
+      <header><strong>5 · Tooltip</strong><span class="mono">hover the icon</span></header>
+      <div class="stage">
+        <div class="anchor" id="tipAnchor"><button class="iconbtn" aria-label="Download">⇩</button><span class="tip" id="tip" hidden>Download the PDF</span></div>
+      </div>
+      <footer><b>Why:</b> a quick fade with a 3px lift; still waits 300ms first, as today. <span class="mono">125ms ease-out</span></footer>
+    </section>
+
+    <section class="card">
+      <header><strong>6 · Toast</strong><button class="btn btn--sm" id="toastBtn">Save</button></header>
+      <div class="stage"><div class="page"><i></i><i></i><i></i><i></i></div><div class="toasts" id="toasts"></div></div>
+      <footer><b>Why:</b> confirms the action without a jarring pop; leaves quicker than it came. <span class="mono">in 350ms · out 200ms</span></footer>
+    </section>
+
+    <section class="card press">
+      <header><strong>7 · Button press</strong><span class="mono">press and hold</span></header>
+      <div class="stage" style="gap:12px;grid-auto-flow:column"><button class="btn">Approve</button><button class="btn btn--sec">Cancel</button></div>
+      <footer><b>Why:</b> felt more than seen; the button answers the press. <span class="mono">scale 0.97 · 150ms</span></footer>
+    </section>
+
+    <section class="card">
+      <header><strong>8 · Disclosure</strong><span class="mono">open it</span></header>
+      <div class="stage"><details><summary>See Tola's steps</summary><div>Read MIN-0091, matched the PO, checked the rate card against the SOW.</div></details></div>
+      <footer><b>Why:</b> the detail slides out of its summary instead of shoving in. <span class="mono">200ms, 4px</span></footer>
+    </section>
+
+    <section class="card">
+      <header><strong>9 · Agent finishes a step</strong><button class="btn btn--sm" id="stepBtn">Next step</button></header>
+      <div class="stage"><div class="agent"><h4>Assembling the client report <span id="stepLine">STEP 1 OF 3</span></h4><ol class="steps" id="steps"></ol></div></div>
+      <footer><b>Why:</b> the factory's core moment: work visibly moves on. Only the step that just finished pops, never the whole list on load. <span class="mono">tick 360ms, slight overshoot</span></footer>
+    </section>
+
+    <section class="card">
+      <header><strong>10 · Assistant reply</strong><button class="btn btn--sm" id="msgBtn">Send</button></header>
+      <div class="stage"><div class="thread" id="thread"><div class="msg">Ask Tola about any work item.</div></div></div>
+      <footer><b>Why:</b> new messages rise into the thread so your eye finds them. <span class="mono">240ms, 8px</span></footer>
+    </section>
+  </div>
+
+  <h2>Where it goes, and where it doesn't</h2>
+  <table class="spec">
+    <tr><th>Place</th><th>Seen</th><th>Decision</th><th>Reduced motion</th></tr>
+    <tr><td>Drawers, phone sheets, bottom sheets</td><td>A few times a day</td><td class="yes">Slide in and out</td><td>Fade</td></tr>
+    <tr><td>Confirm dialogs</td><td>Rare</td><td class="yes">Settle in at the centre</td><td>Fade</td></tr>
+    <tr><td>Menus, split-button menus, selects</td><td>Often</td><td class="yes">Quick grow-in from the trigger, instant close</td><td>Fade</td></tr>
+    <tr><td>Tooltips</td><td>Often</td><td class="yes">125ms fade</td><td>Fade</td></tr>
+    <tr><td>Toasts</td><td>After each action</td><td class="yes">Rise in, quick fade out</td><td>Fade</td></tr>
+    <tr><td>Buttons</td><td>All day</td><td class="yes">Press feedback only</td><td>None</td></tr>
+    <tr><td>Disclosures</td><td>Occasional</td><td class="yes">Reveal</td><td>Fade</td></tr>
+    <tr><td>Agent checklist step done</td><td>When an agent works</td><td class="yes">Tick pops on the step that just finished</td><td>Fade</td></tr>
+    <tr><td>Assistant messages</td><td>In a conversation</td><td class="yes">Rise in</td><td>Fade</td></tr>
+    <tr><td>Page and route changes</td><td>All day</td><td class="no">Still</td><td>—</td></tr>
+    <tr><td>Tabs, segmented controls, menu highlight, keyboard list moves</td><td>All day</td><td class="no">Still (instant)</td><td>—</td></tr>
+    <tr><td>Tables, queues, counts loading in</td><td>All day</td><td class="no">Still; no stagger on lists</td><td>—</td></tr>
+    <tr><td>3D floor, agent poses (storyboard)</td><td>—</td><td class="no">Already designed separately</td><td>—</td></tr>
+  </table>
+</main>
+
+<script>
+  const root = document.getElementById('root');
+  const rm = document.getElementById('rm');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) rm.checked = true;
+  const syncRm = () => root.classList.toggle('rm', rm.checked);
+  rm.addEventListener('change', syncRm); syncRm();
+  let slow = 1;
+  document.getElementById('slow').addEventListener('change', (e) => { slow = e.target.checked ? 5 : 1; });
+  // Slow motion: stretch every animation that starts while the box is ticked.
+  document.addEventListener('animationstart', (e) => {
+    if (slow === 1) return;
+    for (const a of e.target.getAnimations()) { if (!a._slowed) { a.playbackRate = 1 / slow; a._slowed = true; } }
+  }, true);
+
+  // overlays with an exit: add .closing, wait for the animations to finish, then hide
+  function close(layer) {
+    if (layer.classList.contains('closing')) return;
+    layer.classList.add('closing');
+    Promise.all(layer.getAnimations({ subtree: true }).map((a) => a.finished)).then(() => { layer.hidden = true; layer.classList.remove('closing'); });
+  }
+  document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { document.getElementById(b.dataset.open).hidden = false; }));
+  document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => close(b.closest('.layer'))));
+
+  // menu: animated open, instant close
+  document.querySelectorAll('[data-toggle]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); const m = document.getElementById(b.dataset.toggle); m.hidden = !m.hidden; }));
+  document.addEventListener('click', () => { document.getElementById('menu').hidden = true; });
+
+  // tooltip after 300ms
+  const tip = document.getElementById('tip'); let tt;
+  const anchor = document.getElementById('tipAnchor');
+  anchor.addEventListener('mouseenter', () => { tt = setTimeout(() => (tip.hidden = false), 300); });
+  anchor.addEventListener('mouseleave', () => { clearTimeout(tt); tip.hidden = true; });
+
+  // toasts
+  let n = 0;
+  document.getElementById('toastBtn').addEventListener('click', () => {
+    const host = document.getElementById('toasts');
+    const t = document.createElement('div'); t.className = 'toast'; t.innerHTML = `<b>✓</b> Billing contact saved (${++n}).`;
+    host.append(t);
+    while (host.children.length > 3) host.firstElementChild.remove();
+    setTimeout(() => { t.classList.add('leaving'); Promise.all(t.getAnimations().map((a) => a.finished)).then(() => t.remove()); }, 2600);
+  });
+
+  // agent steps
+  const STEPS = ['Read the milestone record', 'Matched the purchase order', 'Drafted the client report'];
+  let at = 0; const tick = '<svg viewBox="0 0 14 14"><path d="M2 7.5l3 3L12 3.5" fill="none" stroke="#fff" stroke-width="2.4"/></svg>';
+  function drawSteps(just) {
+    document.getElementById('steps').innerHTML = STEPS.map((s, i) => {
+      const st = i < at ? 'done' : i === at ? 'now' : 'next';
+      return `<li class="step step--${st}${i === just ? ' just' : ''}"><span class="box">${st === 'done' ? tick : st === 'next' ? i + 1 : ''}</span>${s}</li>`;
+    }).join('');
+    document.getElementById('stepLine').textContent = at >= STEPS.length ? '3 STEPS · DONE' : `STEP ${at + 1} OF 3`;
+  }
+  drawSteps(-1);
+  document.getElementById('stepBtn').addEventListener('click', () => { if (at >= STEPS.length) { at = 0; drawSteps(-1); return; } at += 1; drawSteps(at - 1); });
+
+  // assistant messages
+  const replies = ['Which invoices are overdue?', 'Three: INV-0412, INV-0415 and INV-0419. INV-0412 is 21 days late.'];
+  let r = 0;
+  document.getElementById('msgBtn').addEventListener('click', () => {
+    const th = document.getElementById('thread'); const m = document.createElement('div');
+    m.className = 'msg new' + (r % 2 === 0 ? ' msg--me' : ''); m.textContent = replies[r % 2]; r++;
+    th.append(m); while (th.children.length > 4) th.firstElementChild.remove();
+  });
+</script>
+</body>
+</html>
