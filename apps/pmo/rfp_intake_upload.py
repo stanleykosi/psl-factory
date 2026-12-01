@@ -144,3 +144,17 @@ def record(actor, case_id, reference, received_at, deadline_status, deadline_at,
                 return old
             return persist(actor, case, facts, file.name, data, intent, first=first,
                            context=context, context_attested=context_attested)
+
+
+def bid_workspace(actor, case_id):
+    """The bid workspace for a receipt or its original document: a project the reader reaches by grant or by staff role.
+
+    A staff member (the PMO Lead who logged the bid) reaches it through the role, not through the workspace's own
+    grants; require_read still checks each read action."""
+    from django.http import Http404
+    from apps.identity.factory_access import project_cases
+
+    case = project_cases(actor).filter(pk=case_id).first()
+    if case is None:
+        raise Http404
+    return case

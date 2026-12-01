@@ -17,6 +17,9 @@ LEAD_ACTIONS = {
         'issue.read', 'change.read', 'report.read', 'emergency.read', 'rfp.read', 'milestone.complete',
         # D-212: the PMO Lead reviews weekly client reports and assigns the accountable PM (approved design F-36).
         'document.read', 'document.review_controlled', 'rfp.assign', 'engagement.assign',
+        # 1 Dec 2026: the PMO Lead logs received bids. A bid opens a new workspace whose grants a staff member does not
+        # hold through grants alone, so the lead holds the intake action through the role.
+        'rfp.intake',
         # Leads run their department: the line's own read action still has to be one of the department's reads.
         'factory.execute',
     }),
