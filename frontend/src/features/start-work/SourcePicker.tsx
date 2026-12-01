@@ -15,17 +15,17 @@ type Props = {
   /** The source field's name as the line names it (`field` in the request); omitted when the line has one source. */
   field?: string;
   label: string;
-  /** What the list says when it has no rows; the picker's own words when omitted. */
-  emptyText?: string;
   parentId?: number;
   value: { id: number; label: string } | undefined;
   onChange: (source: { id: number; label: string } | undefined) => void;
   onRevision?: (caseRevision: number) => void;
   disabled: boolean;
   error?: string;
+  /** The empty list's line; RecordPicker's own wording when omitted. */
+  emptyText?: string;
 };
 
-export function SourcePicker({ caseId, lineKey, field, label, emptyText, parentId, value, onChange, onRevision, disabled, error }: Props) {
+export function SourcePicker({ caseId, lineKey, field, label, parentId, value, onChange, onRevision, disabled, error, emptyText }: Props) {
   const labelId = `${useId()}-label`;
   const source = useCallback<OptionSource>(
     async (q, cursor) => {
