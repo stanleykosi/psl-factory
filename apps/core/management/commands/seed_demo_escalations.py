@@ -47,7 +47,8 @@ class Command(BaseCommand):
 
         profile = EscalationProfile.objects.filter(state__issue=issue).order_by('-pk').first()
         made_profile = made_request = 0
-        if not profile:
+        # A demo in use may have moved the issue on since its profile was captured; capture one for the current state.
+        if not profile or profile.state_id != issue.current_id:
             source = add_evidence(admin, case.pk, 'issue_impact', PLACEHOLDER, 'synthetic:psl-demo')
             profile = capture_profile(pm, case.pk, issue.pk, issue.current_id, 'internal', None, None, source.pk,
                                       PLACEHOLDER, revision())

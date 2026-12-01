@@ -40,17 +40,34 @@ class SeedDemoEscalationsTests(TestCase):
         profile = EscalationProfile.objects.get(state__issue__case=self.lagoon)
         self.assertEqual(profile.state.issue.reference, 'ISS-0233')
         self.assertIn('Placeholder', profile.note)
-        request = EscalationRequest.objects.get(profile=profile)
-        self.assertEqual((request.direction, request.target), ('escalate', 'PMO'))
+        # The seed's own escalation decision adds the client request on the same profile; this command adds the PMO one.
+        request = EscalationRequest.objects.get(profile=profile, target='PMO')
+        self.assertEqual(request.direction, 'escalate')
         call_command('seed_demo_escalations', stdout=StringIO())
         self.assertEqual(EscalationProfile.objects.filter(state__issue__case=self.lagoon).count(), 1)
-        self.assertEqual(EscalationRequest.objects.filter(profile__state__issue__case=self.lagoon).count(), 1)
+        self.assertEqual(EscalationRequest.objects.filter(profile__state__issue__case=self.lagoon, target='PMO').count(), 1)
         for who in ('tunde.bello', 'kemi.adebayo'):
             body = register(who, LAGOON).json()
-            self.assertEqual((len(body['issues']), len(body['profiles']), len(body['requests'])), (1, 1, 1))
+            self.assertEqual((len(body['issues']), len(body['profiles']), len(body['requests'])), (1, 1, 2))
         self.assertTrue(register('tunde.bello', LAGOON).json()['can_request'])
         self.assertFalse(register('kemi.adebayo', LAGOON).json()['can_request'])
 
+
+    def test_a_moved_issue_gets_a_current_profile_on_the_next_run(self):
+        from apps.pmo.escalations import current_profile
+        from apps.pmo.issues import save_state
+        call_command('seed_demo_escalations', stdout=StringIO())
+        issue = EscalationProfile.objects.get(state__issue__case=self.lagoon).state.issue
+        old = issue.current
+        values = {k: getattr(old, k) for k in ['title', 'kind', 'severity', 'owner', 'next_action', 'status',
+                                               'acknowledged_at', 'resolved_at', 'fix', 'root_cause',
+                                               'external_links', 'evidence', 'note']}
+        save_state(old.actor, self.lagoon, issue, values)
+        call_command('seed_demo_escalations', stdout=StringIO())
+        newest = EscalationProfile.objects.filter(state__issue=issue).order_by('-pk').first()
+        self.assertEqual(EscalationProfile.objects.filter(state__issue=issue).count(), 2)
+        self.assertEqual(current_profile(self.lagoon, newest.pk), newest)
+        self.assertTrue(EscalationRequest.objects.filter(profile=newest, target='PMO').exists())
 
 class RefusesOutsideTheDemoTests(TestCase):
     def test_it_refuses_a_workspace_that_is_not_the_synthetic_demo(self):
