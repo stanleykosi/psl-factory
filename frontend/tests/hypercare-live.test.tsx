@@ -222,3 +222,20 @@ describe('pause and continue (AC14 to AC18, AC21)', () => {
     expect((await sent()).map((s) => s.path)).toEqual(['/api/v1/work/5204/background']);
   });
 });
+
+describe('a section this reader may not read', () => {
+  it('a 404 or 403 on one panel read shows one quiet line, not an error with Try again; the rest of the page stays', async () => {
+    for (const status of [404, 403]) {
+      const live = fetchStub.getMockImplementation()!;
+      fetchStub.mockImplementation(async (request: Request) =>
+        new URL(request.url).pathname.endsWith('/stability/events') ? json(status, { code: status === 404 ? 'not_found' : 'forbidden', message: 'x' }) : live(request),
+      );
+      await open(5202, /Tola is evaluating|Criteria/);
+      await screen.findByText('Some details on this work aren’t available to your role.');
+      expect(screen.queryByText(/We couldn’t load this part of the page/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+      cleanup();
+      fetchStub.mockImplementation(live);
+    }
+  });
+});
