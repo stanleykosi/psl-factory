@@ -10,8 +10,11 @@ import AjvModule from 'ajv';
 import addFormatsModule from 'ajv-formats';
 
 import { parseMultipart } from './received-bids.mjs';
+import { FINANCE_KEYS, FINANCE_LINES, FINANCE_SOURCE_ROWS, financeRead, financeSchemas } from './start-finance-lines.mjs';
+import { DELIVERY_INTAKES, DELIVERY_LINES, DELIVERY_SOURCE_ROWS, DELIVERY_WORK_ID } from './start-delivery-lines.mjs';
+import { engagementIntake, PMO_LINE_DEFS, PMO_SCHEMAS, PMO_SOURCE_ROWS, PMO_WORK_IDS } from './start-pmo-lines.mjs';
 
-export const START_LIVE_PATH = /^\/api\/v1\/(lines|lines\/projects|projects\/[^/]+\/(intake-sources|escalation-register))$/;
+export const START_LIVE_PATH = /^\/api\/v1\/(lines|lines\/projects|projects\/[^/]+\/(intake-sources|escalation-register|engagement-intake|business-unit-intake|payroll\/requests|payroll\/requests\/\d+\/start-choices|forecast-scenarios\/\d+\/intake))$/;
 export const START_LIVE_WORK = '/api/v1/work';
 export const START_LIVE_MINUTES = /^\/api\/v1\/projects\/[^/]+\/minutes\/intake$/;
 
@@ -56,6 +59,7 @@ const work = (line, intake, derivedReference = false) =>
 const EMERGENCY_INPUTS = obj({ template_id: NID, authorization_id: NID, outcome_id: NID, audience: { enum: ['internal', 'client', null] } });
 const CHANGE_INPUTS = obj({ template_id: NID, authorization_id: NID });
 export const SCHEMAS = {
+  ...Object.fromEntries(Object.entries(PMO_SCHEMAS).map(([key, intake]) => [key, work(key, intake)])),
   [WEEKLY]: work(WEEKLY, obj({ inputs: obj({ template_id: NID, content_id: NID, start_at: { type: 'string', maxLength: 64 }, end_at: { type: 'string', maxLength: 64 } }) })),
   'pmo-issues/v1': work('pmo-issues/v1', obj({ issue_id: ID }), true),
   'pmo-escalation/v1': work('pmo-escalation/v1', obj({ request_id: ID, template_id: NID })),
@@ -80,8 +84,9 @@ export const SCHEMAS = {
       ],
     },
   ),
-  'finance-payroll/v1': work('finance-payroll/v1', obj({ request_id: ID })),
   'finance-ppe/v1': work('finance-ppe/v1', obj({ register_id: ID, prior_id: NID, ledger_id: NID })),
+  ...financeSchemas({ work, obj, ID, NID }),
+  ...Object.fromEntries(Object.entries(DELIVERY_INTAKES).map(([key, intake]) => [key, work(key, intake)])),
 };
 const VALIDATORS = Object.fromEntries(Object.entries(SCHEMAS).map(([key, schema]) => [key, ajv.compile(schema)]));
 
@@ -99,7 +104,6 @@ const line = (key, title, description, can, slug, projects) => ({
 const LINES = [
   line(WEEKLY, 'Weekly client report', 'Friday report for a client', true, 'pmo-weekly-report', true),
   line('pmo-minutes/v1', 'Minutes after a meeting', 'Formal minutes and action handoff', true, 'pmo-minutes', true),
-  line('finance-payroll/v1', 'Payroll', 'Monthly payroll preparation', true, 'finance-payroll', true),
   line('received-bid', 'Log a received RFP', 'Record an RFP a client sent, with its file', false, 'received-bid', false),
   line('pmo-issues/v1', 'Chase an open issue', 'Issue investigation and owner follow-up', true, 'pmo-issues', true),
   line('pmo-escalation/v1', 'Escalate an issue', 'Move an issue to the next level', true, 'pmo-escalation', true),
@@ -108,11 +112,17 @@ const LINES = [
   line('finance-ppe/v1', 'Fixed asset schedule', 'Depreciation schedule from a register', true, 'finance-ppe', true),
   line('pmo-finance/v1', 'Prepare an invoice', 'Continue an exact Finance preparation or PMO completion through review, issuance and delivery.', true, 'pmo-finance', true),
   line('pmo-leadership-report/v1', 'Leadership report', 'Monthly report for leadership', true, 'pmo-leadership-report', true),
+  ...FINANCE_LINES.map(([key, title, description, slug]) => line(key, title, description, true, slug, true)),
+  ...DELIVERY_LINES.map(([key, title, description, slug]) => line(key, title, description, true, slug, true)),
+  ...PMO_LINE_DEFS.map(([key, title, description, slug]) => line(key, title, description, true, slug, true)),
 ];
-const PROJECT_LINES = new Set([WEEKLY, 'pmo-issues/v1', 'pmo-escalation/v1', 'pmo-emergency/v1', 'pmo-change/v1', 'pmo-minutes/v1', 'finance-ppe/v1', 'pmo-finance/v1', 'pmo-leadership-report/v1']);
+const PROJECT_LINES = new Set([WEEKLY, 'pmo-issues/v1', 'pmo-escalation/v1', 'pmo-emergency/v1', 'pmo-change/v1', 'pmo-minutes/v1', 'finance-ppe/v1', 'pmo-finance/v1', 'pmo-leadership-report/v1', ...DELIVERY_LINES.map(([key]) => key), ...Object.keys(PMO_SCHEMAS), ...FINANCE_KEYS]);
 const PICKS = (n, text, extra = {}) => Array.from({ length: n }, (_, i) => ({ id: n - i, label: `${text} ${n - i}`, ...extra }));
 // Source rows by line and field, newest first. A row with `parent` belongs to the record chosen above it (parent_id).
 const SOURCE_ROWS = {
+  ...DELIVERY_SOURCE_ROWS,
+  ...PMO_SOURCE_ROWS,
+  ...FINANCE_SOURCE_ROWS,
   'pmo-issues/v1': { issue_id: PICKS(28, 'ISS-') },
   'pmo-escalation/v1': { template_id: [{ id: 51, label: 'Status note v2' }] },
   'pmo-emergency/v1': {
@@ -216,7 +226,7 @@ function periodProblem(inputs) {
 }
 
 // What every start shares once its body is valid: the project, a replayed key, an uncertain first send, a stale revision, then the work.
-function finish({ reply, scenario, caseId, key, revision }) {
+function finish({ reply, scenario, caseId, key, revision, lineKey, workId }) {
   const project = PROJECTS.find((p) => p.case_id === caseId);
   if (!project) return reply(404, BODIES[404]);
   const done = sentKeys.get(key);
@@ -232,7 +242,7 @@ function finish({ reply, scenario, caseId, key, revision }) {
     }
     return reply(409, BODIES[409]);
   }
-  const answer = { work_id: 4102, state: 'processing', revision: 1, background: 'not_requested' };
+  const answer = { work_id: workId ?? DELIVERY_WORK_ID[lineKey] ?? 4102, state: 'processing', revision: 1, background: 'not_requested' };
   sentKeys.set(key, answer);
   started.push({ idempotency_key: key, case_id: caseId });
   return reply(200, answer);
@@ -267,13 +277,13 @@ function start({ raw, scenario, csrfOk }) {
   if (scenario === 'csrf_failed' || !csrfOk) return reply(403, CSRF_FAILED);
   if (scenario === 'start_denied') return reply(403, BODIES[403]);
   if (scenario === 'start_missing') return reply(404, BODIES[404]);
-  if (!VALIDATORS[body.line] || body.line === 'pmo-minutes/v1' || body.line === 'pmo-leadership-report/v1' || body.line === 'finance-payroll/v1') {
+  if (!VALIDATORS[body.line] || body.line === 'pmo-minutes/v1' || body.line === 'pmo-leadership-report/v1') {
     return reply(422, { ...BODIES[422], fields: [{ name: 'line', message: 'This line cannot be started here.' }] });
   }
   if (body.line !== WEEKLY) {
     const fields = schemaProblems(VALIDATORS[body.line], body);
     if (fields.length > 0) return reply(422, { ...BODIES[422], fields });
-    return finish({ reply, scenario, caseId: body.case_id, key: body.idempotency_key, revision: body.case_revision });
+    return finish({ reply, scenario, caseId: body.case_id, key: body.idempotency_key, revision: body.case_revision, lineKey: body.line, workId: PMO_WORK_IDS[body.line] });
   }
   const fields = weeklyProblems(body);
   if (fields.length > 0) return reply(422, { ...BODIES[422], fields });
@@ -356,13 +366,17 @@ export function startLive({ method, url, raw, rawBytes, contentType, scenario, c
       case_revision: revisionOf(p),
       django_url: `/projects/${p.case_id}/`,
       source_options_url: `/api/v1/projects/${p.case_id}/intake-sources?line=${lineKey}`,
-      workflow_intake_url: lineKey === 'pmo-escalation/v1' ? `/api/v1/projects/${p.case_id}/escalation-register` : null,
+      workflow_intake_url: lineKey === 'pmo-escalation/v1' ? `/api/v1/projects/${p.case_id}/escalation-register` : lineKey === 'engagement/v1' ? `/api/v1/projects/${p.case_id}/engagement-intake` : null,
     }));
     return send(200, { items, page, next_page: page * PAGE < all.length ? page + 1 : null });
   }
   const caseId = caseOf(url.pathname.split('/')[4]);
   const project = PROJECTS.find((p) => p.case_id === caseId);
   if (!project) return send(404, BODIES[404]);
+  const finance = financeRead(url, revisionOf(project));
+  if (finance) return finance;
+  // Project 02 has a captured engagement; the others have none.
+  if (url.pathname.endsWith('/engagement-intake')) return send(200, engagementIntake(revisionOf(project), project.case_id === uuid(2)));
   if (url.pathname.endsWith('/escalation-register')) {
     const page = Number.parseInt(url.searchParams.get('page') ?? '1', 10);
     return send(200, { revision: revisionOf(project), can_request: true, issues: [], profiles: [], requests: page === 1 ? ESCALATION_REQUESTS : [], evidence: [], next_page: null });

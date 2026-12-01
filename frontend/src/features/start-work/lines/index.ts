@@ -6,15 +6,27 @@ import type { ComponentType } from 'react';
 import type { FieldValue, Values } from '../intake';
 import type { MinutesPrepared } from '../engine/minutes';
 import type { Line, Project, StartBody } from '../types';
+import { financeAccounts } from './financeAccounts';
+import { financeBu } from './financeBu';
+import { financeForecast } from './financeForecast';
+import { financeLedger } from './financeLedger';
+import { financePayroll } from './financePayroll';
+import { deliveryArchive } from './deliveryArchive';
+import { deliveryLines } from './deliveryLines';
+import { commercial } from './commercial';
+import { engagement } from './engagement';
 import { financePpe } from './financePpe';
+import { financeSchedules } from './financeSchedules';
 import { leadershipReport, type LeadershipPrepared } from './leadershipReport';
 import { pmoChange } from './pmoChange';
 import { pmoEmergency } from './pmoEmergency';
 import { pmoEscalation } from './pmoEscalation';
 import { pmoFinance } from './pmoFinance';
 import { pmoIssues } from './pmoIssues';
+import { planning } from './planning';
 import { pmoMinutes } from './pmoMinutes';
 import { receivedBid } from './receivedBid';
+import { rfpResponse } from './rfpResponse';
 import { weeklyReport } from './weeklyReport';
 
 /** What the shell hands a line's fields. `errors` and `setValue` are by control name. */
@@ -46,7 +58,7 @@ export type LineForm = {
   startLabel: string;
   drawerTitle: string;
   takesUpload?: boolean;
-  /** Values cleared when the project changes (uploads and source records belong to one case). */
+  /** Values cleared when the project changes (uploads and source records belong to one case). A name ending in '.' clears every value under that prefix. */
   projectBound?: string[];
   /** The line's controls below the project picker; the shell draws it and owns the start. */
   Form: ComponentType<LineFormProps>;
@@ -76,7 +88,12 @@ export type OwnLine = {
   Own: ComponentType<OwnLineProps>;
 };
 
-const FORMS: LineForm[] = [weeklyReport, pmoIssues, pmoEscalation, pmoMinutes, pmoEmergency, pmoChange, financePpe, pmoFinance, leadershipReport];
+const FORMS: LineForm[] = [
+  weeklyReport, pmoIssues, pmoEscalation, pmoMinutes, pmoEmergency, pmoChange, financePpe, pmoFinance, leadershipReport,
+  ...deliveryLines, deliveryArchive,
+  engagement, planning, rfpResponse, commercial,
+  financeLedger, financeSchedules, financeForecast, financeBu, financePayroll, financeAccounts,
+];
 const OWN: OwnLine[] = [receivedBid];
 
 export function lineFormFor(key: string): LineForm | undefined {

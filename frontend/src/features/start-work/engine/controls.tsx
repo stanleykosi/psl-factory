@@ -12,6 +12,7 @@ import type { LineOption } from '../types';
 import type { EngineField } from './plan';
 
 export const NO_ESCALATIONS = 'No escalation requests to start from.';
+export const NOTHING_TO_START_FROM = 'Nothing to start from yet on this project.';
 export const CHOOSE_PROJECT_FIRST = 'Choose a project first.';
 
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
@@ -115,6 +116,7 @@ export function RecordControl({ field, caseId, lineKey, parentId, value, onChang
         onRevision={onRevision}
         disabled={disabled}
         error={error}
+        emptyText={field.empty ?? NOTHING_TO_START_FROM}
       />
     </Field>
   );

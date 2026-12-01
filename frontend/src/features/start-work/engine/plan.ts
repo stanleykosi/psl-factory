@@ -20,6 +20,8 @@ export type EngineField = {
   /** A date text (`format: date`): drawn and sent as YYYY-MM-DD. */
   date?: boolean;
   valueLabels?: Record<string, string>;
+  /** What a record control says when its source has no rows. */
+  empty?: string;
   /** F-94: drawn and sent only when the `mode` control has this value. */
   mode?: string;
   parent?: string;
@@ -42,7 +44,7 @@ function fieldOf(config: EngineConfig, leaf: Exclude<Leaf, { kind: 'const' }>): 
   const name = nameOf(config, leaf.path);
   const words = config.labels[name];
   if (!words) return null;
-  const base = { name, path: leaf.path, label: words.label, help: words.help, nullable: leaf.nullable, omit: leaf.optional, parent: config.parents?.[name], mode: leaf.when, valueLabels: words.valueLabels };
+  const base = { name, path: leaf.path, label: words.label, help: words.help, nullable: leaf.nullable, omit: leaf.optional, parent: config.parents?.[name], mode: leaf.when, valueLabels: words.valueLabels, empty: words.empty };
   const required = !leaf.nullable && !leaf.optional;
   if (leaf.kind === 'integer') {
     const source = config.sources[name];
@@ -56,7 +58,7 @@ export function planOf(config: EngineConfig, requestSchema: unknown): Plan | 'un
   const leaves = leavesOf(requestSchema, config.skip);
   if (leaves === 'unsupported') return 'unsupported';
   const found: EngineField[] = [];
-  const consts: Plan['consts'] = [];
+  const consts: Plan['consts'] = Object.entries(config.fixed ?? {}).map(([path, value]) => ({ path, value }));
   for (const leaf of leaves) {
     if (leaf.kind === 'const') {
       consts.push({ path: leaf.path, value: leaf.value });
