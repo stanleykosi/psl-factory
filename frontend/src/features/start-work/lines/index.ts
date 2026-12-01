@@ -6,11 +6,17 @@ import type { ComponentType } from 'react';
 import type { FieldValue, Values } from '../intake';
 import type { MinutesPrepared } from '../engine/minutes';
 import type { Line, Project, StartBody } from '../types';
+import { financeAccounts } from './financeAccounts';
+import { financeBu } from './financeBu';
+import { financeForecast } from './financeForecast';
+import { financeLedger } from './financeLedger';
+import { financePayroll } from './financePayroll';
 import { deliveryArchive } from './deliveryArchive';
 import { deliveryLines } from './deliveryLines';
 import { commercial } from './commercial';
 import { engagement } from './engagement';
 import { financePpe } from './financePpe';
+import { financeSchedules } from './financeSchedules';
 import { leadershipReport, type LeadershipPrepared } from './leadershipReport';
 import { pmoChange } from './pmoChange';
 import { pmoEmergency } from './pmoEmergency';
@@ -86,6 +92,7 @@ const FORMS: LineForm[] = [
   weeklyReport, pmoIssues, pmoEscalation, pmoMinutes, pmoEmergency, pmoChange, financePpe, pmoFinance, leadershipReport,
   ...deliveryLines, deliveryArchive,
   engagement, planning, rfpResponse, commercial,
+  financeLedger, financeSchedules, financeForecast, financeBu, financePayroll, financeAccounts,
 ];
 const OWN: OwnLine[] = [receivedBid];
 

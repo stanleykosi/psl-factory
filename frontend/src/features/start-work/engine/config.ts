@@ -15,6 +15,8 @@ export type EngineConfig = {
   strip?: string;
   /** Schema paths this form neither draws nor sends (the JSON route's `data.evidence_id`, which the upload route does not take). */
   skip?: string[];
+  /** F-141: schema paths sent as this value and never drawn (a nullable payload this form does not ask for is sent as null). Put the path in `skip` too. */
+  fixed?: Record<string, unknown>;
   /** The controls by name (the path without `strip`), in the order drawn. A schema leaf that is not here makes the line unsupported. */
   labels: Record<string, { label: string; help?: string; /** Words for a choice's values; unnamed values read as their capitalised value. */ valueLabels?: Record<string, string>; /** What a record control says when its source has no rows. */ empty?: string }>;
   /** A control that waits for another (name to its parent's name). */

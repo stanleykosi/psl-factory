@@ -81,11 +81,10 @@ describe('chooser', () => {
     ]);
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).queryByText('Invoice')).toBeNull();
-    const links = within(dialog).getAllByRole('link', { name: 'Open in the full form' });
-    // finance-payroll (can submit, no registered form); the leadership report has its own form since F-122
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/lines/finance-payroll/']);
+    // every line the mock lists has a form now: the leadership report since F-122, the six Finance lines since F-141
+    expect(within(dialog).queryAllByRole('link', { name: 'Open in the full form' })).toHaveLength(0);
     // the weekly report, the received RFP, which owns its submit (F-88), the five engine lines (F-92) the fixed asset schedule (F-102), the invoice (F-94) and the leadership report (F-122)
-    expect(within(dialog).getAllByRole('radio').map((r) => r.getAttribute('value'))).toEqual(['pmo-weekly-report/v1', 'pmo-minutes/v1', 'received-bid', 'pmo-issues/v1', 'pmo-escalation/v1', 'pmo-emergency/v1', 'pmo-change/v1', 'finance-ppe/v1', 'pmo-finance/v1', 'pmo-leadership-report/v1', 'delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1', 'delivery-handover/v1', 'delivery-closure/v1', 'delivery-archive/v1', 'engagement/v1', 'planning/v1', 'rfp-response/v1', 'commercial/v1']);
+    expect(within(dialog).getAllByRole('radio').map((r) => r.getAttribute('value'))).toEqual(['pmo-weekly-report/v1', 'pmo-minutes/v1', 'received-bid', 'pmo-issues/v1', 'pmo-escalation/v1', 'pmo-emergency/v1', 'pmo-change/v1', 'finance-ppe/v1', 'pmo-finance/v1', 'pmo-leadership-report/v1', 'finance-ledger/v1', 'finance-schedules/v1', 'finance-forecast/v1', 'finance-bu/v1', 'finance-payroll/v1', 'finance-accounts/v1', 'delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1', 'delivery-handover/v1', 'delivery-closure/v1', 'delivery-archive/v1', 'engagement/v1', 'planning/v1', 'rfp-response/v1', 'commercial/v1']);
     expect((within(dialog).getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(dialog).getAllByRole('radio')[0]);
     expect((within(dialog).getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(false);
