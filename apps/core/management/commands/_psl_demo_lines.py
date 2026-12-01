@@ -185,9 +185,20 @@ def name_pmo_lead(case, who, work):
         config = draft(admin, case.pk, roles, proof.pk, timezone.now())
         transition(admin, config.pk, 'validated')
         transition(admin, config.pk, 'active')
-    if not StaffMembership.objects.filter(case=case, user=who['kemi'], active=True).exists():
-        return
-    member = StaffMembership.objects.filter(user=who['kemi'], active=True, role='pmo-lead').order_by('pk').first()
+    member = StaffMembership.objects.filter(case=case, user=who['kemi'], active=True, role='pmo-lead').first()
+    if member is None:
+        # Kemi's staff role is placed in one workspace; a work assignment needs her placed in this one too.
+        from uuid import uuid4
+        from apps.identity import scope_moves, teams
+        from apps.identity.team_models import StaffTeam
+        grant(case, who['kemi'], ['case.read'])
+        team = (StaffTeam.objects.filter(case=case, role='pmo-lead').first()
+                or teams.create_team(admin, case.pk, 'pmo-lead', 'Project management'))
+        case.refresh_from_db()
+        preview = scope_moves.prepare(admin, case, who['kemi'].pk, 'pmo-lead', 'lead', team.pk)
+        scope_moves.apply(admin, case.pk, who['kemi'].pk, 'pmo-lead', 'lead', team.pk, preview['fingerprint'],
+                          str(uuid4()), 'Kemi Adebayo holds the PMO Lead decisions on this project in the PSL demo')
+        member = StaffMembership.objects.get(case=case, user=who['kemi'], active=True, role='pmo-lead')
     role_factory_decisions.assign(admin, case.pk, member.pk, work.pk, 'escalation', None, None, rev(case))
 
 
@@ -305,7 +316,7 @@ def bu_totals(case, who):
     return 'finance-bu/v1'
 
 
-def payroll(case, who):
+def payroll(case, who, start=True):
     """A payroll run whose access rule (F16) names Ngozi and Amaka as its restricted readers.
 
     They are HR staff, so the nomination is the only thing that opens this project's payroll to them: the same policy
@@ -367,10 +378,33 @@ def payroll(case, who):
                                    sample['e']['policy_decision'].pk, timezone.now())
     transition(operator, config.pk, 'validated')
     transition(operator, config.pk, 'active')
+    if not start:
+        return None
     selection = {'input_ids': [row.pk for row in sample['inputs']], 'hr_snapshot_id': sample['hr'].pk}
     factory_payroll.start(operator, case.pk, 'PSL-DEMO-PAYROLL', sample['request'].pk, selection,
                           'Payroll run for the demo staff (synthetic)', rev(case))
     return 'finance-payroll/v1'
+
+
+def payroll_second(case, who):
+    """A second payroll run for the same readers, with its request and inputs ready and no work started."""
+    return payroll(case, who, start=False)
+
+
+def planning_second(case, who):
+    """A project with a planning packet and its department rules, and no planning work started."""
+    from apps.policy.operator_drafts import draft_operator_policy
+    from apps.policy.services import transition
+    from tests import planning_helpers
+    operate(case, who['tunde'])
+    sample = planning_helpers.fixture(configured=True, username='planning-human', context=(who['tunde'], case))
+    value = json.loads(Path(settings.BASE_DIR, 'fixtures/factory-planning.json').read_text())
+    value.pop('classification')
+    config = draft_operator_policy(who['tunde'], case.pk, 'OPS.factory_planning_execution', value,
+                                   sample['e']['policy_decision'].pk, timezone.now())
+    transition(who['tunde'], config.pk, 'validated')
+    transition(who['tunde'], config.pk, 'active')
+    return None
 
 
 def payments(case, who):
@@ -542,6 +576,8 @@ LINES = [
     ('bu-totals', 'PSL Finance · business unit totals', bu_totals),
     ('payroll-readers', 'PSL HR · payroll run, November', payroll),
     ('payments', 'PSL Finance · client payments', payments),
+    ('payroll-second', 'PSL HR · payroll run, December', payroll_second),
+    ('planning-second', 'Agege Bank · loyalty app', planning_second),
     ('ledger-second', 'PSL Finance · ledger source check, November', ledger_second),
     ('assets-second', 'PSL Finance · fixed asset schedule, November', assets_second),
     ('forecast-second', 'PSL Finance · cash forecast, November', forecast_second),

@@ -151,13 +151,39 @@ def template_value(definition):
     return None
 
 
-def has_sources(actor, case, definition):
+def has_sources(definition, case):
+    """True when any demo person who could start the line sees a source for it on this project."""
     from apps.core.factory_api.intake_sources import source_choices
-    try:
-        choices = source_choices(actor, case, definition, None)
-    except (PermissionDenied, ValidationError):
-        return False
-    return any(rows.exists() for rows, _ in choices.values())
+    users = get_user_model().objects
+    for name in ('folake.bello', 'kemi.adebayo', 'ada.okafor', 'tunde.bello', 'chinedu.okeke'):
+        try:
+            choices = source_choices(users.get(username=name + '@psl-demo.test'), case, definition, None)
+        except (PermissionDenied, ValidationError):
+            continue
+        if any(rows.exists() for rows, _ in choices.values()):
+            return True
+    return False
+
+
+def copy_hypercare_criteria(setup, case, owner):
+    """The stability period, confirmations and metrics Surulere's hypercare runs on, copied as they are."""
+    from apps.policy.models import Configuration, RegisteredReference
+    from apps.policy.services import resolve
+    from .seed_psl_demo import Command
+    component = 'D11.hypercare_criteria_ref'
+    if resolve(component, case).status == 'ACTIVE':
+        return
+    source = Configuration.objects.filter(component=component).exclude(case=case).order_by('pk').first()
+    if source is None:
+        return
+    value = source.envelope['value']
+    name = value['artifact_ref'] if isinstance(value, dict) else value if isinstance(value, str) else value[0]
+    ref = RegisteredReference.objects.filter(case=source.case, ref=name).order_by('-version').first()
+    seed = Command()
+    seed.admin = setup
+    from apps.policy.services import register_reference
+    copy = register_reference(setup, case.pk, 'psl-demo:hypercare-criteria', ref.schema_ref, ref.content, owner.pk)
+    seed.activate(case, owner, component, copy.ref)
 
 
 def activate_rules(setup, case, definition, template, log):
@@ -192,6 +218,8 @@ def activate_rules(setup, case, definition, template, log):
                                        timezone.now() - timedelta(minutes=1))
         transition(setup, config.pk, 'validated')
         transition(setup, config.pk, 'active')
+        if definition == 'delivery-hypercare/v1':
+            copy_hypercare_criteria(setup, case, owner)
         return True
     except (PermissionDenied, ValidationError) as exc:
         log(f'execution rules: {definition} on {case.title}: {type(exc).__name__}: {str(exc)[:200]}')
@@ -210,11 +238,16 @@ def execution_rules(log, only=None):
             log(f'execution rules: {definition} has no own-project rules to copy')
             continue
         for case in demo_projects():
-            if active_value(meta['component'], case) is not None or not has_sources(folake, case, definition):
+            if active_value(meta['component'], case) is not None or not has_sources(definition, case):
                 continue
             outcome = activate_rules(setup, case, definition, template, log)
             made += outcome is True
             skipped += outcome is False
+    for case in demo_projects():
+        if active_value(DEFINITIONS['delivery-hypercare/v1']['component'], case) is not None:
+            owner = Evidence.objects.filter(case=case, kind='policy_decision').order_by('pk').first()
+            if owner is not None:
+                copy_hypercare_criteria(setup, case, owner)
     log(f'execution rules: {made} activated, {skipped} held back')
 
 
@@ -229,6 +262,8 @@ def sabi_bid_setup(log):
     seed.e = {'sabi': {'policy_decision': Evidence.objects.filter(case=case, kind='policy_decision').order_by('pk').first()}}
     seed.templates, seed.recipients, seed.report_definition = {}, {}, {}
     seed.documents_setup('sabi')
+    if active_value(DEFINITIONS['rfp-response/v1']['component'], case) is None:
+        activate_rules(seed.admin, case, 'rfp-response/v1', template_value('rfp-response/v1'), log)
     log('bid setup: Sabi Market templates, client route and recipient')
 
 
@@ -271,8 +306,32 @@ def escalation_decision(log):
     log(f'escalation decision: Lagoon work {work.pk} waits for the PMO Lead')
 
 
+def received_bid_authority(log):
+    """The PMO Lead logs a received bid, so she holds the same create-cases authority as the set-up account, narrowed
+    to the bid line's own grants (no access management). It comes last: an account that holds technical authority
+    cannot be placed into a staff role, and the demo places her in each escalation workspace first."""
+    from apps.identity import intake
+    from apps.pmo import rfp_fresh_intake
+    kemi = get_user_model().objects.get(username='kemi.adebayo@psl-demo.test')
+    if rfp_fresh_intake.available(kemi).exists():
+        return
+    root = get_user_model().objects.get(username='psl-demo-root')
+    was_active = root.is_active
+    root.is_active = True
+    root.save()
+    intake.provision(root, kemi, TENANT, {
+        'format': 'psl.tenant-access/v3', 'create_cases': True, 'manage_access': False, 'kinds': ['project'],
+        'allowed_actions': sorted(rfp_fresh_intake.GRANTS), 'initial_actions': sorted(rfp_fresh_intake.GRANTS),
+        'classification': 'synthetic',
+    }, timezone.now() + timedelta(days=180), True, 'Synthetic PSL demo: the PMO Lead logs received bids.')
+    root.is_active = was_active
+    root.save()
+    log('received bid: the PMO Lead may log a bid')
+
+
 def complete(log, only=None):
     weekly_sources(log)
     sabi_bid_setup(log)
     execution_rules(log, only)
     escalation_decision(log)
+    received_bid_authority(log)

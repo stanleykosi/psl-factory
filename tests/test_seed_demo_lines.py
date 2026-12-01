@@ -175,6 +175,30 @@ class SeedDemoLinesTests(TestCase):
             body['reference'] = reference
         return client.post('/api/v1/work', body, content_type='application/json')
 
+    @staticmethod
+    def second_payroll(case, fields):
+        from apps.finance.hrfinance_models import HRReadSnapshot
+        from apps.workflows.factory_payroll import PayrollInput, PayrollRequest
+        request = PayrollRequest.objects.get(case=case)
+        return {'request_id': request.pk, 'inputs': {
+            'hr_snapshot_id': HRReadSnapshot.objects.filter(contract__need__case=case).order_by('-pk').first().pk,
+            'input_ids': list(PayrollInput.objects.filter(request=request).values_list('pk', flat=True))}}
+
+    def test_hypercare_rules_carry_the_stability_values_surulere_runs_on(self):
+        from apps.policy.models import RegisteredReference
+        from apps.policy.services import active_component, reference_values
+        surulere = Case.objects.get(tenant='psl-demo', title='Surulere Pay \u00b7 wallet app')
+        expected = reference_values(active_component('D11.hypercare_criteria_ref', surulere))
+        for title in ('Yaba Learning \u00b7 classroom app', 'Lekki Retail \u00b7 loyalty app'):
+            case = Case.objects.get(tenant='psl-demo', title=title)
+            self.assertEqual(reference_values(active_component('D11.hypercare_criteria_ref', case)), expected, title)
+
+    def test_the_pmo_lead_holds_the_escalation_decision_on_oshodi_too(self):
+        from apps.identity.team_models import StaffAssignment
+        work = FactoryWork.objects.get(definition='pmo-escalation/v1', case__title='Oshodi Transit \u00b7 ticketing app')
+        assignment = StaffAssignment.objects.get(work=work, factory_kind='escalation')
+        self.assertEqual(assignment.membership.user.username, 'kemi.adebayo@psl-demo.test')
+
     def test_a_demo_person_can_start_each_second_source(self):
         from apps.core.models import Evidence
         titles = {'ledger': 'PSL Finance \u00b7 ledger source check, November', 'ppe': 'PSL Finance \u00b7 fixed asset schedule, November',
@@ -183,6 +207,8 @@ class SeedDemoLinesTests(TestCase):
             ('ada', 'finance-ledger/v1', titles['ledger'], lambda c, f: {'evidence_id': f['evidence_id'], 'predecessor_id': None}),
             ('ada', 'finance-ppe/v1', titles['ppe'], lambda c, f: {'register_id': f['register_id'], 'prior_id': None, 'ledger_id': f['ledger_id']}),
             ('ada', 'finance-accounts/v1', titles['accounts'], lambda c, f: {'source_id': f['source_id'], 'adjustment_ids': []}),
+            ('tunde', 'planning/v1', 'Agege Bank \u00b7 loyalty app', lambda c, f: {'packet_id': f['packet_id']}),
+            ('ngozi', 'finance-payroll/v1', 'PSL HR \u00b7 payroll run, December', self.second_payroll),
             ('tunde', 'engagement/v1', 'Ajah Water \u00b7 metering app', lambda c, f: {
                 'route': 'C', 'evidence_id': Evidence.objects.get(case=c, kind='product_input').pk, 'rfp_disposition': None}),
             ('tunde', 'pmo-emergency/v1', 'Ikorodu Gas \u00b7 meter app', lambda c, f: {
