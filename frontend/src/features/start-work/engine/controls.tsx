@@ -116,7 +116,7 @@ export function RecordControl({ field, caseId, lineKey, parentId, value, onChang
         onRevision={onRevision}
         disabled={disabled}
         error={error}
-        emptyText={NOTHING_TO_START_FROM}
+        emptyText={field.empty ?? NOTHING_TO_START_FROM}
       />
     </Field>
   );
