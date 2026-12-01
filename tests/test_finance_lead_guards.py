@@ -20,6 +20,7 @@ from . import ppe_helpers, schedule_helpers
 from .helpers import admit_department, rev
 
 MIGRATION = import_module('apps.workflows.migrations.0105_finance_lead_role_guards')
+LATEST = import_module('apps.workflows.migrations.0106_finance_lead_ledger_capture')
 APPS = Path(__file__).resolve().parent.parent / 'apps'
 CALL = re.compile(r'psl_(?:ppe|schedules)_grants\([^;]*?ARRAY\[([^\]]*)\]')
 PREPARATION = ['case.read', 'finance.read', 'ppe.read', 'ppe.capture', 'ppe.prepare', 'ppe.report', 'evidence.add',
@@ -45,10 +46,10 @@ def guard(name, case, user, actions):
 
 class FinanceLeadGuardListTests(TestCase):
     def test_the_migration_list_is_the_finance_lead_actions_the_guards_are_called_with(self):
-        self.assertEqual(set(MIGRATION.FINANCE_LEAD_ACTIONS), LEAD_ACTIONS['finance-lead'] & called_actions())
+        self.assertEqual(set(LATEST.FINANCE_LEAD_ACTIONS), LEAD_ACTIONS['finance-lead'] & called_actions())
 
     def test_the_list_holds_no_review_decision_policy_or_publishing_action(self):
-        for action in MIGRATION.FINANCE_LEAD_ACTIONS:
+        for action in LATEST.FINANCE_LEAD_ACTIONS:
             self.assertNotRegex(action, r'review|policy|publish|approve|decide|accept|record|manage', action)
         self.assertFalse(set(REFUSED) & LEAD_ACTIONS['finance-lead'])
 
@@ -64,6 +65,13 @@ class FinanceLeadGuardTests(TestCase):
         for name in ('psl_ppe_grants', 'psl_schedules_grants'):
             self.assertTrue(guard(name, self.f['case'], self.lead, PREPARATION), name)
             self.assertTrue(guard(name, self.f['case'], self.lead, ['ppe.prepare']), name)
+
+    def test_the_lead_captures_a_ledger_source_but_does_not_verify_or_review_it(self):
+        capture = ['case.read', 'finance.read', 'ledger.read', 'ledger.capture']
+        self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, capture))
+        self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.member, capture))
+        for action in ('ledger.verify', 'ledger.review', 'ledger.resolve_review'):
+            self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.lead, capture + [action]), action)
 
     def test_the_lead_is_refused_review_decision_policy_and_publishing_actions(self):
         for name in ('psl_ppe_grants', 'psl_schedules_grants'):
