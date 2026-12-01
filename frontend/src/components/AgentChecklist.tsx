@@ -1,3 +1,5 @@
+'use client';
+
 // AgentChecklist (design/system/project/components/AgentChecklist, CMP-09): an agent doing the work step by step,
 // with the record each step read, so people can follow it and never mistake it for a decision. Blue-bordered card:
 // avatar, task, "step n of m", and the WORKING, DONE, Waiting or Action needed tag. Steps: done (filled blue
