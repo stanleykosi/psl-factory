@@ -282,13 +282,25 @@ def escalation_decision(log):
     from django.core.exceptions import ValidationError as Stale
     from apps.pmo.escalations import current_profile
     # The newest profile that is still current for its issue: on a demo already in use an issue may have moved on.
-    profile = None
-    for candidate in (EscalationProfile.objects.filter(state__issue__case=case).order_by('-pk') if case else []):
+    def newest_current():
+        for candidate in (EscalationProfile.objects.filter(state__issue__case=case).order_by('-pk') if case else []):
+            try:
+                return current_profile(case, candidate.pk)
+            except Stale:
+                continue
+        return None
+
+    profile = newest_current()
+    if profile is None and case is not None:
+        # The issue moved on since its profile was captured: the escalation seed captures one for the current state.
+        from io import StringIO
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
         try:
-            profile = current_profile(case, candidate.pk)
-            break
-        except Stale:
-            continue
+            call_command('seed_demo_escalations', stdout=StringIO())
+        except CommandError as exc:
+            log(f'escalation decision: {exc}')
+        profile = newest_current()
     if profile is None:
         log('escalation decision: no current escalation profile on Lagoon; skipped')
     if profile is None or FactoryWork.objects.filter(case=case, definition=factory_escalation.DEFINITION).exists():
@@ -340,9 +352,33 @@ def received_bid_authority(log):
     log('received bid: the PMO Lead may log a bid')
 
 
+# 1 Dec 2026: the agent steps a PM's own PMO and delivery lines run. A demo seeded before they joined PM_ACTIONS gets them
+# here on the PM's own journey projects, through the same delegated access change the seed uses.
+PM_AGENT_STEPS = ('agent.meetings', 'agent.delivery', 'agent.issues')
+
+
+def pm_agent_steps(log):
+    from apps.identity import intake
+    from apps.identity.models import Grant
+    from ._psl_demo_lines import person
+    from .seed_psl_demo import PROJECTS
+    setup, added = admin(), 0
+    for project in PROJECTS.values():
+        case = Case.objects.filter(tenant=TENANT, synthetic=True, title=project['title']).first()
+        if case is None or not project['pm']:
+            continue
+        pm = person(project['pm'])
+        for action in PM_AGENT_STEPS:
+            if not Grant.objects.filter(case=case, user=pm, action=action, active=True).exists():
+                intake.change_access(setup, case.pk, pm.pk, action, True, 'Synthetic PSL demo access')
+                added += 1
+    log(f'PM agent steps: {added} grants added')
+
+
 def complete(log, only=None):
     weekly_sources(log)
     sabi_bid_setup(log)
     execution_rules(log, only)
+    pm_agent_steps(log)
     escalation_decision(log)
     received_bid_authority(log)

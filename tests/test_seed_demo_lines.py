@@ -252,6 +252,20 @@ class SeedDemoLinesTests(TestCase):
         escalation_decision(lines.append)
         self.assertEqual(lines, [])
 
+    def test_a_demo_seeded_earlier_gets_the_pm_agent_steps(self):
+        from apps.core.management.commands._psl_demo_complete import admin, pm_agent_steps
+        from apps.identity import intake
+        from apps.identity.models import Grant
+        kora = Case.objects.get(title='Kora Logistics \u00b7 fleet tracker')
+        tunde = get_user_model().objects.get(username='tunde.bello@psl-demo.test')
+        intake.change_access(admin(), kora.pk, tunde.pk, 'agent.meetings', False, 'Older demo without the agent step')
+        lines = []
+        pm_agent_steps(lines.append)
+        self.assertEqual(lines, ['PM agent steps: 1 grants added'])
+        self.assertTrue(Grant.objects.filter(case=kora, user=tunde, action='agent.meetings', active=True).exists())
+        pm_agent_steps(lines.append)
+        self.assertEqual(lines[-1], 'PM agent steps: 0 grants added')
+
     def test_a_second_run_adds_nothing(self):
         before = (Case.objects.count(), FactoryWork.objects.count(), get_user_model().objects.count())
         call_command('seed_demo_lines', stdout=StringIO())
