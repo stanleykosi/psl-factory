@@ -49,7 +49,8 @@ export type Prepared = StartBody | MinutesPrepared | LeadershipPrepared;
 /** What a body needs from the shell: the chosen project and the one key for this body. */
 export type StartContext = { caseId: string; caseRevision: number; idempotencyKey: string };
 
-export type Missing = { name: string; label: string };
+/** `message` replaces "<label> is required." (a value that is there but not allowed). */
+export type Missing = { name: string; label: string; message?: string };
 
 export type LineForm = {
   /** The live line key, e.g. 'pmo-weekly-report/v1'. */

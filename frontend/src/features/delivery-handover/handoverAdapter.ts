@@ -4,6 +4,7 @@
 // the others still draw. Writes are described in handoverModel.ts and drawn by HandoverActions.
 import { call, liveApi } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
+import { readStaffRecords } from '@/features/staff-records/staffRecords';
 import { registerLineAdapter, type LineAdapter } from '@/features/workspace/adapter';
 
 import { HandoverActions } from './HandoverActions';
@@ -21,16 +22,17 @@ const noView = (error: ApiError | null) => error !== null && (error.kind === 'fo
 async function read(_ref: { key: string; url: string }, ctx?: { workId: number }): Promise<Readback> {
   if (!ctx) throw new Error('The handover page needs its work item.');
   const path = { work_id: ctx.workId };
-  const [publication, replies, receipt] = await Promise.all([
+  const [publication, replies, receipt, staff] = await Promise.all([
     settled(call(liveApi.GET('/api/v1/work/{work_id}/support-publication', { params: { path } }))),
     settled(call(liveApi.GET('/api/v1/work/{work_id}/support-replies', { params: { path } }))),
     settled(call(liveApi.GET('/api/v1/work/{work_id}/support-receipt', { params: { path } }))),
+    readStaffRecords(ctx.workId),
   ]);
   const parts = { publication, replies, receipt } as const;
   const failed = (Object.keys(parts) as (keyof typeof parts)[]).filter((k) => parts[k].error !== null && !noView(parts[k].error));
   // nothing could be read: the page shows its own "could not load" with Try again
   if (failed.length === 3) throw publication.error ?? networkError();
-  return { publication: publication.value, replies: replies.value, receipt: receipt.value, failed };
+  return { publication: publication.value, replies: replies.value, receipt: receipt.value, failed, staff };
 }
 
 export const handoverAdapter: LineAdapter<Readback> = {

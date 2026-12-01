@@ -7,6 +7,7 @@
 import { useState } from 'react';
 
 import { Callout } from '@/components';
+import { StaffRecordsBlock } from '@/features/staff-records/StaffRecordsBlock';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
@@ -23,6 +24,7 @@ export function HandoverActions({ readback, ctx, commands, reload, onAccessLost 
   const notice = send.notice;
   return (
     <div className="wr-actions">
+      <StaffRecordsBlock staff={readback.staff} />
       {publish && (
         <section className="wr-block" aria-label="Publish to Support">
           <h3 className="wr-head">Next</h3>

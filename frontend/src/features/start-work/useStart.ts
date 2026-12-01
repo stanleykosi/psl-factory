@@ -13,6 +13,7 @@ import { ApiError, errorFromResponse } from '@/api/errors';
 import { newIdempotencyKey, type FieldValue, type Values } from './intake';
 import { RECORD_UNAVAILABLE } from './labels';
 import type { LineForm, Prepared } from './lines';
+import { refusalOf, type Refusal } from './refusals';
 import type { FieldProblem, Line, Project, StartBody } from './types';
 import { fetchProjects, START_TIMEOUT_MS } from './useStartWork';
 
@@ -26,6 +27,8 @@ export type Notice =
   /** `unmatched`: 422 problems naming no control, drawn as their own boxes; `general`: messages with no control. */
   | { kind: 'invalid'; unmatched: FieldProblem[]; general: string[] }
   | { kind: 'stale'; message?: string }
+  /** F-142: a coded refusal in our own words, with the server's next step when it gave one. */
+  | { kind: 'refused'; refusal: Refusal }
   | { kind: 'problem'; message: string }
   | { kind: 'uncertain' };
 
@@ -49,9 +52,9 @@ const workIdOf = (data: unknown): number | null => {
   return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : null;
 };
 
-export function useStart(form: LineForm, onStarted: (workId: string) => void, onConflict?: () => void, line?: Line) {
+export function useStart(form: LineForm, onStarted: (workId: string) => void, onConflict?: () => void, line?: Line, initialProject: Project | null = null) {
   const [values, setValues] = useState<Values>({});
-  const [project, setProject] = useState<Project | null>(null);
+  const [project, setProject] = useState<Project | null>(initialProject);
   const [key, setKey] = useState(newIdempotencyKey);
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -113,7 +116,7 @@ export function useStart(form: LineForm, onStarted: (workId: string) => void, on
     if (!body) {
       const missing = [...(project ? [] : [{ name: 'project', label: 'Project' }]), ...form.missing(values, line)];
       if (missing.length > 0) {
-        setErrors(Object.fromEntries(missing.map((m) => [m.name, `${m.label} is required.`])));
+        setErrors(Object.fromEntries(missing.map((m) => [m.name, m.message ?? `${m.label} is required.`])));
         setNotice(null);
         setAttempt((n) => n + 1);
         return;
@@ -155,6 +158,8 @@ export function useStart(form: LineForm, onStarted: (workId: string) => void, on
       const serverMessage = (error as { message?: unknown } | undefined)?.message;
       const said = typeof serverMessage === 'string' && serverMessage ? serverMessage : apiError.message;
       setErrors({});
+      // A coded refusal says it in our words with its next step; one that names fields keeps them under their controls.
+      const refusal = refusalOf(error);
       switch (apiError.kind) {
         case 'unauthenticated':
           return setSignedOut(true);
@@ -170,12 +175,17 @@ export function useStart(form: LineForm, onStarted: (workId: string) => void, on
           setKey(newIdempotencyKey());
           onConflict?.();
           if (project) await rereadRevision(project);
+          if (refusal) return setNotice({ kind: 'refused', refusal });
           return setNotice({ kind: 'stale', message: said });
         case 'rate_limited':
           setKey(newIdempotencyKey());
           return setNotice({ kind: 'problem', message: RATE_LIMITED });
         case 'invalid': {
           setKey(newIdempotencyKey());
+          if (refusal && apiError.fields.length === 0) {
+            setAttempt((n) => n + 1);
+            return setNotice({ kind: 'refused', refusal });
+          }
           const mapped = mapProblems(form, apiError.fields, line);
           setErrors(mapped.errors);
           setAttempt((n) => n + 1);

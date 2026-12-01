@@ -3,6 +3,7 @@
 // publish, record or acknowledge is each read answering (can_publish, can_record, can_acknowledge; a 403 or 404 on a read means no
 // view of it), what may be chosen comes from the served lists, and nothing here decides a business rule. A value a read does not
 // give reads Unknown or "not recorded", never 0 and never blank. "Received", "queued" and "acknowledged" are said only from a read.
+import type { StaffRecords } from '@/features/staff-records/staffRecords';
 import type { paths } from '@/api/live-schema';
 import { formatDayMonth, formatDayTime } from '@/components';
 import { makeCommand, type CommandDescriptor, type LineContext } from '@/features/workspace/adapter';
@@ -15,7 +16,7 @@ export type Receipts = Get<'/api/v1/work/{work_id}/support-receipt'>;
 export type ReplyRow = Replies['receipts'][number];
 export type AckRow = Receipts['receipts'][number];
 /** Each part is null when the person has no view of it (403 or 404) or its read failed; `failed` names the reads that failed otherwise. */
-export type Readback = { publication: Publication | null; replies: Replies | null; receipt: Receipts | null; failed: ('publication' | 'replies' | 'receipt')[] };
+export type Readback = { publication: Publication | null; replies: Replies | null; receipt: Receipts | null; failed: ('publication' | 'replies' | 'receipt')[]; staff?: StaffRecords | null };
 
 export const TEXT = {
   noToken: 'We don’t have this item’s current version yet. Reload and try again.',

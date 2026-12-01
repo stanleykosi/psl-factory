@@ -11,6 +11,7 @@ export type JsonSchema = {
   properties?: Record<string, JsonSchema>;
   required?: string[];
   maxLength?: number;
+  pattern?: string;
 };
 
 /** One leaf of the schema's `intake`, by its dotted path. */
@@ -86,8 +87,25 @@ function modesOf(branches: JsonSchema[], skip: string[]): Leaf[] | undefined {
   return [{ path: 'mode', kind: 'choice', nullable: false, optional: false, values: modes }, ...rest];
 }
 
-/** The `reference` text the schema asks for, or null when the server derives it (no `reference` property). */
-export function referenceOf(requestSchema: unknown): { maxLength?: number } | null {
-  const reference = (requestSchema as JsonSchema | null | undefined)?.properties?.reference;
-  return reference?.type === 'string' ? { maxLength: reference.maxLength } : null;
+export const REFERENCE_HINT = 'Letters, numbers, dot, dash, colon or underscore. No spaces.';
+
+export type ReferenceRule = { maxLength?: number; pattern?: string; optional: boolean };
+
+/** The `reference` text the schema asks for, or null when the server derives it (no `reference` property).
+ *  F-142: `pattern` is the served rule (checked before sending); `optional` when the schema does not require it (minutes). */
+export function referenceOf(requestSchema: unknown): ReferenceRule | null {
+  const schema = requestSchema as JsonSchema | null | undefined;
+  const reference = schema?.properties?.reference;
+  if (reference?.type !== 'string') return null;
+  return { maxLength: reference.maxLength, pattern: reference.pattern, optional: Array.isArray(schema?.required) && !schema.required.includes('reference') };
+}
+
+/** The sentence for a reference the served pattern refuses, or null (empty is the required check's business). */
+export function referenceProblem(rule: ReferenceRule | null, value: string): string | null {
+  if (!rule?.pattern || value === '') return null;
+  try {
+    return new RegExp(rule.pattern).test(value) ? null : REFERENCE_HINT;
+  } catch {
+    return null;
+  }
 }

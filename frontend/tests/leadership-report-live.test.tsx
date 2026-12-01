@@ -412,7 +412,7 @@ describe('the start press', () => {
     scenario = 'start_stale';
     const { result } = await ready();
     await act(() => result.current.submit());
-    expect(result.current.notice?.kind).toBe('stale');
+    expect(result.current.notice?.kind).toBe('refused');
     expect(conflict).toHaveBeenCalled();
     scenario = 'start_429';
     await act(() => result.current.submit());

@@ -459,7 +459,7 @@ describe('nothing else is sent (AC21)', () => {
     await ready();
     press('Record signatures');
     await screen.findByText(/Go-live accepted/);
-    const other = calls().filter((c) => !/^\/api\/v1\/(me|session)$/.test(c.path) && !GO_LIVE_PATH.test(c.path) && !/^\/api\/v1\/cases\/[^/]+\/files$/.test(c.path));
+    const other = calls().filter((c) => !/^\/api\/v1\/(me|session)$/.test(c.path) && !GO_LIVE_PATH.test(c.path) && !/staff-records$/.test(c.path) && !/^\/api\/v1\/cases\/[^/]+\/files$/.test(c.path));
     expect(other).toEqual([]);
   });
 });

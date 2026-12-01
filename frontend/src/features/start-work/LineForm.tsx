@@ -4,14 +4,15 @@
 // button. The start state machine is useStart; the line supplies its fields, required checks, body and server-name map.
 // Errors come only from the server: a 422 names fields inline and draws a name this line does not know as its own box;
 // a 409, 403 or 404 keeps what was typed; an uncertain result locks the form until "Check again".
-import { Button, Callout, Icon, ValidationSummary } from '@/components';
+import { Button, Callout, Icon, Link, ValidationSummary } from '@/components';
 import { SignedOutState } from '@/shell/FrameStates';
 
 import { DrawerFrame, useWide } from './DrawerFrame';
 import { CHANGED_SINCE_OPENED } from './labels';
 import type { LineForm } from './lines';
 import { ProjectPicker } from './ProjectPicker';
-import type { FieldProblem, Line } from './types';
+import { askPersonText, startLineLabel, type Refusal } from './refusals';
+import type { FieldProblem, Line, Project } from './types';
 import { NOT_CONFIRMED, useStart } from './useStart';
 
 type Props = {
@@ -26,7 +27,40 @@ type Props = {
   pathname: string;
   /** A start answered 409: the caller may read its record again. */
   onConflict?: () => void;
+  /** A project already chosen (a refusal's "start this first" link). */
+  initialProject?: Project | null;
+  /** Whether a line can be started from here, and the way to switch to it with this project. */
+  earlier?: { canStart(line: string): boolean; start(line: string, project: Project | null): void };
 };
+
+/** F-142: the refusal's sentence, then the one next step the server named. A step this person cannot take is left out. */
+function RefusedCallout({ refusal, project, onClose, earlier }: { refusal: Refusal; project: Project | null; onClose: () => void; earlier: Props['earlier'] }) {
+  const { next } = refusal;
+  const same = (caseId: string) => project !== null && project.case_id === caseId;
+  return (
+    <Callout kind="problem">
+      <span className="sw-stack">
+        <span>{refusal.sentence}</span>
+        {next?.action === 'start_line' && earlier?.canStart(next.line) && (
+          <Button kind="link" onClick={() => earlier.start(next.line, same(next.case_id) ? project : null)}>
+            {startLineLabel(next.line, same(next.case_id) && project ? project.title : null)}
+          </Button>
+        )}
+        {next?.action === 'open_work' && (
+          <Link href={`/work/${next.work_id}`} onClick={onClose}>
+            Open the existing work
+          </Link>
+        )}
+        {next?.action === 'ask_person' && <span>{askPersonText(next)}</span>}
+        {next?.action === 'open_project' && (
+          <Link href={`/projects/${encodeURIComponent(next.case_id)}`} onClick={onClose}>
+            Open the project
+          </Link>
+        )}
+      </span>
+    </Callout>
+  );
+}
 
 /** A 422 problem for a name this line does not know, named from its key. */
 function ProblemBox({ problem }: { problem: FieldProblem }) {
@@ -43,9 +77,9 @@ function ProblemBox({ problem }: { problem: FieldProblem }) {
   );
 }
 
-export function LineDrawer({ form, line, lineKey, onBack, onClose, onStarted, pathname, onConflict }: Props) {
+export function LineDrawer({ form, line, lineKey, onBack, onClose, onStarted, pathname, onConflict, initialProject = null, earlier }: Props) {
   const wide = useWide();
-  const start = useStart(form, onStarted, onConflict, line);
+  const start = useStart(form, onStarted, onConflict, line, initialProject);
   const { notice } = start;
   const readOnly = start.busy || start.uncertain;
   const changeLine = (
@@ -90,6 +124,7 @@ export function LineDrawer({ form, line, lineKey, onBack, onClose, onStarted, pa
           </span>
         </Callout>
       )}
+      {notice?.kind === 'refused' && <RefusedCallout refusal={notice.refusal} project={start.project} onClose={onClose} earlier={earlier} />}
       {notice?.kind === 'stale' && (
         <div role="alert">
           <Callout kind="warning">

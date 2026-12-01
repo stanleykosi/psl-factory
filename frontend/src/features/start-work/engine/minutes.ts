@@ -18,7 +18,7 @@ export function minutesParts(plan: Plan, values: Values, ctx: StartContext): Min
   const form = new FormData();
   form.append('case_revision', String(ctx.caseRevision));
   form.append('idempotency_key', ctx.idempotencyKey);
-  form.append('reference', textOf(values.reference));
+  if (textOf(values.reference)) form.append('reference', textOf(values.reference));
   for (const field of plan.fields) {
     const value = sentValue(field, values[field.name]);
     if (value !== null && value !== undefined) form.append(field.name, String(value));

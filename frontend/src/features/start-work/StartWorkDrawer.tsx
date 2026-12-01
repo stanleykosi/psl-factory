@@ -12,14 +12,14 @@ import { DrawerFrame } from './DrawerFrame';
 import { isStartable, LineChooser } from './LineChooser';
 import { LineDrawer } from './LineForm';
 import { lineFormFor, ownLineFor } from './lines';
-import type { Line } from './types';
+import type { Line, Project } from './types';
 import { useLines } from './useStartWork';
 
 import './start-work.css';
 
 export type StartEntry = 'default' | 'chooser';
 
-type Step = { kind: 'entry' } | { kind: 'chooser' } | { kind: 'line'; line: Line };
+type Step = { kind: 'entry' } | { kind: 'chooser' } | { kind: 'line'; line: Line; project?: Project };
 
 export function StartWorkDrawer({ onClose, prefill, onStarted: started, onConflict }: {
   /** Every entry opens the chooser; kept so callers need not change. */
@@ -69,6 +69,15 @@ export function StartWorkDrawer({ onClose, prefill, onStarted: started, onConfli
     } else view = { kind: 'chooser' };
   }
 
+  // F-142: a refusal's "start this first" link opens that line with the same project chosen.
+  const lines = state.status === 'ready' ? state.data.items : [];
+  const earlier = {
+    canStart: (key: string) => lines.some((l) => l.key === key && isStartable(l)),
+    start: (key: string, project: Project | null) => {
+      const line = lines.find((l) => l.key === key);
+      if (line) setStep({ kind: 'line', line, ...(project ? { project } : {}) });
+    },
+  };
   const own = view.kind === 'line' ? ownLineFor(view.line.key) : undefined;
   if (view.kind === 'line' && own) {
     return <own.Own key={own.key} onBack={() => setStep({ kind: 'chooser' })} onClose={onClose} pathname={pathname} />;
@@ -86,6 +95,8 @@ export function StartWorkDrawer({ onClose, prefill, onStarted: started, onConfli
         onStarted={onStarted}
         pathname={pathname}
         onConflict={onConflict}
+        initialProject={view.project ?? null}
+        earlier={earlier}
       />
     );
   }

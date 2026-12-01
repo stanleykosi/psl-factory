@@ -8,12 +8,15 @@
 // F-112B (ids 7701 to 7711, steps 2 to 5): 7701 notice under review (queued job); 7702 notice delivered (receipt 501); 7703 a failed job that can
 // be retried; 7704 execution with three proofs; 7705 execution with none; 7706 go-live note under review; 7707 go-live note delivered (receipt 502);
 // 7708 can close (receipts 501 and 502); 7709 cannot close; 7710 closed (closure 77, can restart); 7711 closed, no restart; 7799 not found.
+// F-142 (ids 14201 to 14203; GET and POST /work/{id}/staff-records): 14201 deciding, the Engineering Lead and Client steps; the person may record
+// the Engineering Lead (approve or return) and the Client step is held (no Project Manager assigned); 14202 the person may not record (only Tunde Bello);
+// 14203 an Engineering Lead decision already recorded (history).
 // Scenarios (cookie psl_mock_scenario or header x-mock-scenario): a status number answers every route with it; w403, w403csrf, w409,
 // w422, w429, w503, w500 answer the writes; wdrop (the write ran, the answer is lost) and wdrop0 (the answer is lost, nothing ran).
 import { idOf } from './projects.mjs';
 import { workLive } from './work-live.mjs';
 
-export const CHANGE_PATH = /^\/api\/v1\/(?:work\/(49(?:0[1-9]|1[0-2]|99)|77\d\d)(\/change)?|projects\/([^/]+)\/ordinary-changes)$/;
+export const CHANGE_PATH = /^\/api\/v1\/(?:work\/(49(?:0[1-9]|1[0-2]|99)|77\d\d|142\d\d)(\/change|\/staff-records)?|projects\/([^/]+)\/ordinary-changes)$/;
 
 const NOW = '2026-11-26T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -75,7 +78,21 @@ const THREE = ['approve', 'return', 'reject'];
 const PROOFS_3 = [...EVIDENCE, { id: 7903, version: 1, kind: 'signature' }];
 const later = (patch) => change({ impact: IMPACT_4, decisions: FIVE_APPROVED, authorization_id: 7001, evidence: PROOFS_3, ...patch });
 
+const CHANNELS = ['email', 'meeting', 'phone', 'document'];
+const stepOf = (role, patch = {}) => ({
+  key: `change:${role}`, for_role: role, label: `${role} decision`, status: 'Waiting', can_record: true, recorders: ['Amara Eze'], held_reason: null,
+  url: '', action: 'record_change_decision', verdicts: ['approve', 'return'], channels: CHANNELS, ...patch,
+});
+const HELD_CLIENT = stepOf('Client', { can_record: false, held_reason: 'No Project Manager with change decision access is assigned to this project, so no one may record these decisions yet. Ask the process owner to assign one.', verdicts: [] });
+const staffChange = (version, steps, records = [], rows) =>
+  change({ change_version_id: version, stage: 'authorization', impact: IMPACT_4, next_action: 'Record the Engineering Lead and Client decisions.', decisions: rows ?? [decider('Product', 'Approved'), decider('Engineering', 'Approved')], staff: { steps, records } });
+
 const START = {
+  14201: staffChange(41, [stepOf('Engineering Lead'), HELD_CLIENT]),
+  14202: staffChange(42, [stepOf('Engineering Lead', { can_record: false, recorders: ['Tunde Bello'], verdicts: [] })]),
+  14203: staffChange(43, [stepOf('Engineering Lead', { status: 'Approved', can_record: false, recorders: ['Amara Eze'], verdicts: [] })], [
+    { id: 61, for_role: 'Engineering Lead', outcome: 'approve', reported_by: 'Kemi Adeyemi', reported_at: '2026-12-01T09:30:00Z', received_via: 'email', evidence_id: 7901, recorded_by: 'Tunde Bello', recorded_at: '2026-12-01T10:00:00Z', label: 'Recorded by Tunde Bello for Engineering Lead' },
+  ]),
   7701: later({ change_version_id: 21, stage: 'notice', documents: [DOC(8101, 'notice', THREE)], jobs: [{ id: 9101, status: 'queued', can_retry: false }], next_action: 'Review the change notice.' }),
   7702: later({ change_version_id: 22, stage: 'notice', documents: [DOC(8102, 'notice', [], [501])], jobs: [{ id: 9102, status: 'delivered', can_retry: false }], next_action: 'The change notice has a receipt.' }),
   7703: later({ change_version_id: 23, stage: 'notice', documents: [DOC(8103, 'notice', [], [])], jobs: [{ id: 9103, status: 'failed', can_retry: true }], next_action: 'The notice job failed.' }),
@@ -118,7 +135,7 @@ export const resetChangeLive = () => {
   nextRecord = 900;
 };
 const current = (id) => live[id] ?? START[id];
-const strip = (c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== 'conflictOnce' && k !== 'recordedKinds' && k !== 'closedKeys'));
+const strip = (c) => Object.fromEntries(Object.entries(c).filter(([k]) => !['conflictOnce', 'recordedKinds', 'closedKeys', 'staff'].includes(k)));
 
 const item = (id) => {
   const c = current(id);
@@ -356,6 +373,52 @@ function capture(caseId, scenario, csrfOk, rawBytes) {
   return [201, { id: nextRecord, case_revision: s.case_revision }];
 }
 
+// ---- the steps staff record for roles with no login: GET and POST /work/{id}/staff-records ----
+
+const STAFF_KEYS = ['action', 'expected_revision', 'case_revision', 'change_version_id', 'role', 'verdict', 'reported_by', 'reported_at', 'received_via', 'evidence_id', 'note'];
+const staffRead = (id) => {
+  const c = current(id);
+  const url = `/api/v1/work/${id}/staff-records`;
+  return { expected_revision: c.expected_revision, case_revision: c.case_revision, line: 'change', steps: (c.staff?.steps ?? []).map((s) => ({ ...s, url })), records: c.staff?.records ?? [] };
+};
+function staffWrite(id, scenario, csrfOk, rawBytes) {
+  const c = current(id);
+  if (!c.staff) return [404, BODIES[404]];
+  if (!csrfOk) return [403, CSRF_FAILED];
+  let body;
+  try {
+    body = JSON.parse(Buffer.from(rawBytes ?? []).toString('utf8') || '{}');
+  } catch {
+    return [400, BODIES[400]];
+  }
+  if (body.action !== 'record_change_decision') return refused('action');
+  if (Object.keys(body).length !== STAFF_KEYS.length || !STAFF_KEYS.every((k) => k in body)) return refused(Object.keys(body).find((k) => !STAFF_KEYS.includes(k)) ?? STAFF_KEYS.find((k) => !(k in body)));
+  for (const k of ['expected_revision', 'case_revision', 'change_version_id', 'evidence_id']) if (!int(body[k])) return refused(k);
+  if (!['approve', 'return', 'reject'].includes(body.verdict)) return refused('verdict');
+  if (!CHANNELS.includes(body.received_via)) return refused('received_via');
+  if (!text(body.reported_by, 160)) return refused('reported_by');
+  if (!text(body.note, 4000)) return refused('note');
+  if (typeof body.reported_at !== 'string' || Number.isNaN(Date.parse(body.reported_at))) return refused('reported_at');
+  if (scenario === 'wdrop0') return ['drop'];
+  if (SCENARIO[scenario]) return SCENARIO[scenario];
+  if (body.expected_revision !== c.expected_revision || body.case_revision !== c.case_revision || body.change_version_id !== c.change_version_id) return [409, BODIES[409]];
+  const step = c.staff.steps.find((s) => s.for_role === body.role);
+  if (!step || !step.can_record || !step.verdicts.includes(body.verdict)) return invalid('role', 'This decision isn’t open to you.');
+  if (!c.evidence.some((e) => e.id === body.evidence_id)) return invalid('evidence_id', 'Choose proof available on this project.');
+  nextRecord += 1;
+  const record = { id: nextRecord, for_role: body.role, outcome: body.verdict, reported_by: body.reported_by, reported_at: body.reported_at, received_via: body.received_via, evidence_id: body.evidence_id, recorded_by: 'Amara Eze', recorded_at: NOW, label: `Recorded by Amara Eze for ${body.role}` };
+  const status = { approve: 'Approved', return: 'Returned', reject: 'Rejected' }[body.verdict];
+  live[id] = {
+    ...c,
+    expected_revision: c.expected_revision + 1,
+    case_revision: c.case_revision + 1,
+    decisions: [...c.decisions.filter((d) => d.role !== body.role), decider(body.role, status)],
+    staff: { steps: c.staff.steps.map((s) => (s === step ? { ...s, status, can_record: false, verdicts: [] } : s)), records: [record, ...c.staff.records] },
+  };
+  if (scenario === 'wdrop') return ['drop'];
+  return [201, { work_id: id, state: 'action_needed', revision: live[id].expected_revision, record_id: nextRecord }];
+}
+
 /** One change read or write. `scenario` is the cookie or header value. */
 export function changeLive({ method, url, scenario, csrfOk, persona, rawBytes }) {
   const found = CHANGE_PATH.exec(url.pathname);
@@ -370,8 +433,9 @@ export function changeLive({ method, url, scenario, csrfOk, persona, rawBytes })
   }
   const id = Number(found[1]);
   if (id === 4999 || !START[id]) return [404, BODIES[404]];
-  if (method === 'post') return found[2] ? write(id, scenario, csrfOk, rawBytes) : [405, { code: 'method_not_allowed', message: 'Read only.' }];
+  if (method === 'post') return found[2] === '/staff-records' ? staffWrite(id, scenario, csrfOk, rawBytes) : found[2] ? write(id, scenario, csrfOk, rawBytes) : [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (!found[2]) return [200, item(id)];
+  if (found[2] === '/staff-records') return [200, staffRead(id)];
   return [200, strip(current(id))];
 }

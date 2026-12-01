@@ -4,6 +4,7 @@
 // and the decline panel. Which of them is drawn is the reads' answer; the page has no rule about who may sign. Sending, locking and error
 // words are useWorkCommand's. The result is told from the re-read (the sections), never from the 200, so no success text is drawn here.
 import { Callout, useToastWhen } from '@/components';
+import { StaffRecordsBlock } from '@/features/staff-records/StaffRecordsBlock';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
@@ -20,6 +21,7 @@ export function GoLiveActions({ readback, ctx, commands, reload, onAccessLost }:
   useToastWhen(notice?.kind === 'success' ? notice.text : null);
   return (
     <div className="wr-actions">
+      <StaffRecordsBlock staff={readback.staff} />
       {signoff && showSignoff(readback) && <SignoffForm s={signoff} caseId={ctx.caseId} send={send} commands={commands} />}
       {showSuccessor(replies) && <SuccessorForm send={send} command={commands.find((c) => c.id === 'go-live.successor')} />}
       {decline && <DeclinePanel replies={declineReplies(readback)} d={decline} send={send} commands={commands} />}
