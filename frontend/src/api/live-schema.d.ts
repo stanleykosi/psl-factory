@@ -1588,6 +1588,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/staff-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the steps staff record for roles with no login, who may record them and why any is held */
+        get: operations["staff_records_detail"];
+        put?: never;
+        /** Record the decision a no-login role reported to you, with its proof; it reads "Recorded by you for the role" */
+        post: operations["staff_records_record"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/aggregate-receipt": {
         parameters: {
             query?: never;
@@ -10136,6 +10154,15 @@ export interface operations {
                         };
                         tracking_url: string | null;
                         proofs_url: string | null;
+                        staff_records?: {
+                            key: string;
+                            for_role: string;
+                            label: string;
+                            can_record: boolean;
+                            recorders: string[];
+                            held_reason: string | null;
+                            url: string;
+                        }[];
                     };
                 };
             };
@@ -14725,6 +14752,149 @@ export interface operations {
                     responded_at: string;
                     role: string;
                     gaps?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                        record_id: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    staff_records_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        expected_revision: number;
+                        case_revision: number;
+                        /** @enum {string} */
+                        line: "change" | "go_live" | "handover";
+                        steps: {
+                            key: string;
+                            for_role: string;
+                            label: string;
+                            status: string;
+                            can_record: boolean;
+                            recorders: string[];
+                            held_reason: string | null;
+                            url: string;
+                            action: string | null;
+                            verdicts: ("approve" | "return" | "reject")[];
+                            channels: string[];
+                        }[];
+                        records: {
+                            id: number;
+                            for_role: string;
+                            outcome: string;
+                            reported_by: string | null;
+                            reported_at: string | null;
+                            received_via: string | null;
+                            evidence_id: number | null;
+                            recorded_by: string;
+                            /** Format: date-time */
+                            recorded_at: string;
+                            label: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    staff_records_record: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    action: "record_change_decision";
+                    expected_revision: number;
+                    case_revision: number;
+                    change_version_id: number;
+                    /** @enum {string} */
+                    role: "Client" | "Engineering Lead" | "Security Manager";
+                    /** @enum {string} */
+                    verdict: "approve" | "return" | "reject";
+                    reported_by: string;
+                    /** Format: date-time */
+                    reported_at: string;
+                    /** @enum {string} */
+                    received_via: "email" | "meeting" | "phone" | "document";
+                    evidence_id: number;
+                    note: string;
                 };
             };
         };
