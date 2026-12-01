@@ -11,6 +11,14 @@ from django.db.models import Exists, Q
 _subject_actions = ContextVar('subject_actions', default=None)
 
 
+class MissingGrant(PermissionDenied):
+    """The refusal for an action the actor does not hold; it names the action so a stopped run can say what is missing."""
+
+    def __init__(self, action, message='This record/action has no active grant'):
+        super().__init__(message)
+        self.action = action
+
+
 @contextmanager
 def subject_actions(actor, case, actions):
     """Let a checked adapter call a native service on its already-bound subject.
@@ -52,7 +60,7 @@ def _require(actor, case, action):
 
         if action in PAYROLL_READ and payroll_reader_cases(actor, [action]).filter(pk=case.pk).exists():
             return
-        raise PermissionDenied('This record/action has no active grant')
+        raise MissingGrant(action)
 
 
 def visible_cases(actor):

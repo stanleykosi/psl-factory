@@ -33,6 +33,14 @@ class FactoryMinutesTests(TestCase):
         self.value={'definition':flow.DEFINITION,'max_steps':60,'max_tokens':50000,'tokens_per_call':100,'max_children':100,'max_depth':3,'lease_seconds':30,'max_age_seconds':86400,'required_evidence_kinds':[flow.KIND,'meeting_notes'],'information_resolver_id':None,'executor_id':self.actor.pk,'review_role':None,'provider':'synthetic_factory_v1','enabled':True,'extraction_provider':'synthetic_meeting_v1'}
         self.policy=draft_operator_policy(self.actor,self.case.pk,'OPS.factory_minutes_execution',self.value,self.owner.pk,timezone.now()-timedelta(seconds=1));transition(self.actor,self.policy.pk,'validated');transition(self.actor,self.policy.pk,'active')
         self.data={'protocol':flow.PROTOCOL,'meeting_version_id':None,'evidence_id':self.notes.pk,'template_id':self.template.pk,'audience':'internal','publish':False}
+    def test_a_pm_missing_the_meetings_step_is_told_and_the_run_continues_when_given(self):
+        from apps.core.management.commands.seed_psl_demo import PM_ACTIONS
+        grants=Grant.objects.filter(case=self.case,user=self.actor,action='agent.meetings');grants.update(active=False)
+        self.start();self.advance();self.assertEqual(self.work.status,'blocked',self.work.finding)
+        self.assertIn('agent work on meetings',self.work.finding)
+        for action in PM_ACTIONS:
+            if action.startswith('agent.'):Grant.objects.update_or_create(case=self.case,user=self.actor,action=action,defaults={'active':True})
+        self.advance();self.assertNotEqual(self.work.status,'blocked',self.work.finding)
     def start(self,outward=False):
         if outward:self.data.update(audience='client',publish=True)
         self.work=flow.start(self.actor,self.case.pk,'MINUTES-1','FORMAL-1',self.data,rev(self.case));return self.work

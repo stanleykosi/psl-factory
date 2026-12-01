@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Exists, Func, JSONField, OuterRef, Subquery
+from django.db.models import Exists, Func, JSONField, OuterRef, Q, Subquery
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -14,7 +14,7 @@ from django.utils import timezone
 from adapters.forecast import KEY
 from adapters.payroll_spreadsheet import blank_template
 from apps.core.evidence_access import public_evidence
-from apps.core.models import Audit
+from apps.core.models import Audit, Case
 from apps.core.read_budget import limit_queries
 from apps.core.services import add_evidence
 from apps.core.read_observation import read_observation
@@ -39,7 +39,12 @@ from .work import PAGE, page_number
 
 
 def workspace(request, case_id):
-    case = get_object_or_404(visible_cases(request.user), pk=case_id)
+    from apps.identity.factory_access import payroll_reader_cases
+
+    # An HR staff member the project's payroll access rule names reaches it without a raw case grant.
+    case = get_object_or_404(Case.objects.filter(
+        Q(pk__in=visible_cases(request.user).values('pk')) |
+        Q(pk__in=payroll_reader_cases(request.user, ['payroll.read']).values('pk'))), pk=case_id)
     require(request.user, case, 'payroll.read')
     return case
 

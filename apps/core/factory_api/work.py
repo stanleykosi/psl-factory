@@ -153,7 +153,12 @@ def queue_summary(row, queue_key):
                  'operation_followup_needed', 'outcome_selection_needed', 'held_publication_needs_operator', 'adoption')
         item['exception_code'] = next((hold for hold in holds if row.get(hold)), item['state'])
         item['exception_next_step'] = row.get('next_action') or None
-        if item['exception_code'] == STATES.get(work.status) and work.status in (
+        missing = factory.permission_gap(work)
+        if missing:
+            item['exception_code'] = 'permission_missing'
+            item['exception_next_step'] = (f'Ask the project access managers or your lead to give the permission '
+                                           f'"{factory.permission_label(missing)}", then run the work again.')
+        if item['exception_code'] in (STATES.get(work.status), 'permission_missing') and work.status in (
             'blocked', 'owner_needed', 'configuration_needed', 'waiting_effect', 'followup_needed',
         ):
             item['exception_started_at'] = work.status_changed_at
