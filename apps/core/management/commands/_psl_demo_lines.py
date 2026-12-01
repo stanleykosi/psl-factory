@@ -332,7 +332,9 @@ def payroll(case, who, start=True):
     from tests import payroll_helpers
     from tests.helpers import rev
     operator, users = maker(case, 'Payroll preparer (automated)'), get_user_model().objects
-    readers = [who['ngozi'], who['amaka']]
+    # Fresh objects: a person's payroll-reader answer is kept on the object, and a project made earlier in this run
+    # (the second payroll project) must not be answered from that.
+    readers = [get_user_model().objects.get(pk=who[key].pk) for key in ('ngozi', 'amaka')]
     ids = [reader.pk for reader in readers]
 
     def principal(role):
