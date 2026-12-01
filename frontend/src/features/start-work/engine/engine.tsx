@@ -14,6 +14,21 @@ import { ChoiceControl, FileControl, NO_ESCALATIONS, RecordControl, TextControl,
 import { escalationSource } from './escalations';
 import { isMinutes, minutesParts, sendMinutes } from './minutes';
 import { activeFields, planOf, type EngineField, type Plan } from './plan';
+import { REFERENCE_HINT } from './schema';
+
+/** The reference a meeting's label names ("Purpose (REF), v2, 1 Dec 2026"), or undefined when the label gives none. */
+export const meetingReference = (label: string | undefined) => /\(([^()]+)\), v\d+, [^,]+$/.exec(label ?? '')?.[1];
+
+function referenceHint(plan: Plan, values: Record<string, FieldValue | undefined>) {
+  const rule = plan.reference;
+  if (!rule) return undefined;
+  if (rule.pattern) return REFERENCE_HINT;
+  if (!rule.optional) return undefined;
+  const text = textOf(values.reference);
+  const chosen = meetingReference(optionOf(values.meeting_version_id)?.label);
+  if (text !== '' && text === chosen) return 'Filled in from the meeting you chose. Change it only to use another reference.';
+  return 'Optional. Left empty, it uses the chosen meeting’s reference.';
+}
 
 const planFor = (config: EngineConfig, line: Line | undefined) => (line ? planOf(config, line.request_schema) : 'unsupported');
 const optionOf = (value: FieldValue | undefined) => (value && typeof value === 'object' && 'value' in value ? (value as LineOption) : undefined);
@@ -50,6 +65,11 @@ function Fields({ plan, values, setValue, errors, readOnly, caseId, project, onR
         value={optionOf(values[field.name])}
         onChange={(next) => {
           setValue(field.name, next);
+          // F-142: a chosen meeting fills in the reference (unless the person wrote their own).
+          if (field.name === 'meeting_version_id' && plan.reference) {
+            const current = textOf(values.reference);
+            if (current === '' || current === meetingReference(optionOf(values[field.name])?.label)) setValue('reference', meetingReference(next?.label));
+          }
           // A changed record clears the controls that were chosen under it.
           for (const child of dependents(plan, field.name)) setValue(child, undefined);
         }}
@@ -65,7 +85,7 @@ function Fields({ plan, values, setValue, errors, readOnly, caseId, project, onR
     <>
       {activeFields(plan, values).map(control)}
       {plan.upload && <FileControl name={plan.upload.name} label={plan.upload.label} value={fileOf(values[plan.upload.name])} onChange={(file) => setValue(plan.upload!.name, file ?? undefined)} disabledReason={caseId ? undefined : CHOOSE_PROJECT_FIRST} error={errors[plan.upload.name]} />}
-      {plan.reference && <TextControl name="reference" label="Reference" required maxLength={plan.reference.maxLength} value={textOf(values.reference)} onChange={(v) => setValue('reference', v)} disabled={readOnly} error={errors.reference} />}
+      {plan.reference && <TextControl name="reference" label="Reference" required={!plan.reference.optional} maxLength={plan.reference.maxLength} hint={referenceHint(plan, values)} value={textOf(values.reference)} onChange={(v) => setValue('reference', v)} disabled={readOnly} error={errors.reference} />}
     </>
   );
 }

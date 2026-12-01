@@ -226,7 +226,7 @@ describe('minutes (AC7, AC10, AC12)', () => {
     const hook = renderHook(() => useStart(pmoMinutes, started, conflict, line()));
     act(() => hook.result.current.chooseProject(PROJECT));
     await act(() => hook.result.current.submit());
-    expect(Object.values(hook.result.current.errors)).toEqual(['Template is required.', 'Audience is required.', 'Notes file is required.', 'Reference is required.']);
+    expect(Object.values(hook.result.current.errors)).toEqual(['Template is required.', 'Audience is required.', 'Notes file is required.']);
     expect(minutesPosts()).toHaveLength(0);
   });
 
