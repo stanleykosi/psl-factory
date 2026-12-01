@@ -118,6 +118,7 @@ describe('the Django embed is gone', () => {
       'received-bids.mjs',
       'LineChooser.tsx',
       'start-live.mjs',
+      'start-delivery-lines.mjs',
       'start-work-live.test.tsx',
       'start-work-engine-ui.test.tsx',
       'document-review.test.tsx',
