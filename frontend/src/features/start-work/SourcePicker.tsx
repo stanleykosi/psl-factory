@@ -21,9 +21,11 @@ type Props = {
   onRevision?: (caseRevision: number) => void;
   disabled: boolean;
   error?: string;
+  /** The empty list's line; RecordPicker's own wording when omitted. */
+  emptyText?: string;
 };
 
-export function SourcePicker({ caseId, lineKey, field, label, parentId, value, onChange, onRevision, disabled, error }: Props) {
+export function SourcePicker({ caseId, lineKey, field, label, parentId, value, onChange, onRevision, disabled, error, emptyText }: Props) {
   const labelId = `${useId()}-label`;
   const source = useCallback<OptionSource>(
     async (q, cursor) => {
@@ -55,6 +57,7 @@ export function SourcePicker({ caseId, lineKey, field, label, parentId, value, o
         describedBy={undefined}
         invalid={error !== undefined}
         source={source}
+        emptyText={emptyText}
       />
       {error && <span className="psl-error">{error}</span>}
     </div>

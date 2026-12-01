@@ -14,7 +14,7 @@ export type Proof = Engagement['source_proofs'][number];
 export const NOT_RECORDED = 'Not recorded';
 export const NO_TOKEN = 'We don’t have this engagement’s current version yet. Reload and try again.';
 
-const ROUTES: Record<string, string> = {
+export const ROUTES: Record<string, string> = {
   A: 'Route A · converted from a won bid',
   B: 'Route B · direct engagement, backed by evidence on the same case',
   C: 'Route C · needs Product intake evidence',

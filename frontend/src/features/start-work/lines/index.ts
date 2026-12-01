@@ -6,6 +6,8 @@ import type { ComponentType } from 'react';
 import type { FieldValue, Values } from '../intake';
 import type { MinutesPrepared } from '../engine/minutes';
 import type { Line, Project, StartBody } from '../types';
+import { commercial } from './commercial';
+import { engagement } from './engagement';
 import { financePpe } from './financePpe';
 import { leadershipReport, type LeadershipPrepared } from './leadershipReport';
 import { pmoChange } from './pmoChange';
@@ -13,8 +15,10 @@ import { pmoEmergency } from './pmoEmergency';
 import { pmoEscalation } from './pmoEscalation';
 import { pmoFinance } from './pmoFinance';
 import { pmoIssues } from './pmoIssues';
+import { planning } from './planning';
 import { pmoMinutes } from './pmoMinutes';
 import { receivedBid } from './receivedBid';
+import { rfpResponse } from './rfpResponse';
 import { weeklyReport } from './weeklyReport';
 
 /** What the shell hands a line's fields. `errors` and `setValue` are by control name. */
@@ -76,7 +80,10 @@ export type OwnLine = {
   Own: ComponentType<OwnLineProps>;
 };
 
-const FORMS: LineForm[] = [weeklyReport, pmoIssues, pmoEscalation, pmoMinutes, pmoEmergency, pmoChange, financePpe, pmoFinance, leadershipReport];
+const FORMS: LineForm[] = [
+  weeklyReport, pmoIssues, pmoEscalation, pmoMinutes, pmoEmergency, pmoChange, financePpe, pmoFinance, leadershipReport,
+  engagement, planning, rfpResponse, commercial,
+];
 const OWN: OwnLine[] = [receivedBid];
 
 export function lineFormFor(key: string): LineForm | undefined {
