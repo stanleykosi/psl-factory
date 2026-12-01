@@ -6,7 +6,13 @@ import type { ComponentType } from 'react';
 import type { FieldValue, Values } from '../intake';
 import type { MinutesPrepared } from '../engine/minutes';
 import type { Line, Project, StartBody } from '../types';
+import { financeAccounts } from './financeAccounts';
+import { financeBu } from './financeBu';
+import { financeForecast } from './financeForecast';
+import { financeLedger } from './financeLedger';
+import { financePayroll } from './financePayroll';
 import { financePpe } from './financePpe';
+import { financeSchedules } from './financeSchedules';
 import { leadershipReport, type LeadershipPrepared } from './leadershipReport';
 import { pmoChange } from './pmoChange';
 import { pmoEmergency } from './pmoEmergency';
@@ -77,6 +83,7 @@ export type OwnLine = {
 };
 
 const FORMS: LineForm[] = [weeklyReport, pmoIssues, pmoEscalation, pmoMinutes, pmoEmergency, pmoChange, financePpe, pmoFinance, leadershipReport];
+FORMS.push(financeLedger, financeSchedules, financeForecast, financeBu, financePayroll, financeAccounts);
 const OWN: OwnLine[] = [receivedBid];
 
 export function lineFormFor(key: string): LineForm | undefined {

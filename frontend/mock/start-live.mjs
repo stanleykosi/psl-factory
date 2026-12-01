@@ -10,8 +10,9 @@ import AjvModule from 'ajv';
 import addFormatsModule from 'ajv-formats';
 
 import { parseMultipart } from './received-bids.mjs';
+import { FINANCE_KEYS, FINANCE_LINES, FINANCE_SOURCE_ROWS, financeRead, financeSchemas } from './start-finance-lines.mjs';
 
-export const START_LIVE_PATH = /^\/api\/v1\/(lines|lines\/projects|projects\/[^/]+\/(intake-sources|escalation-register))$/;
+export const START_LIVE_PATH = /^\/api\/v1\/(lines|lines\/projects|projects\/[^/]+\/(intake-sources|escalation-register|business-unit-intake|payroll\/requests|payroll\/requests\/\d+\/start-choices|forecast-scenarios\/\d+\/intake))$/;
 export const START_LIVE_WORK = '/api/v1/work';
 export const START_LIVE_MINUTES = /^\/api\/v1\/projects\/[^/]+\/minutes\/intake$/;
 
@@ -80,8 +81,8 @@ export const SCHEMAS = {
       ],
     },
   ),
-  'finance-payroll/v1': work('finance-payroll/v1', obj({ request_id: ID })),
   'finance-ppe/v1': work('finance-ppe/v1', obj({ register_id: ID, prior_id: NID, ledger_id: NID })),
+  ...financeSchemas({ work, obj, ID, NID }),
 };
 const VALIDATORS = Object.fromEntries(Object.entries(SCHEMAS).map(([key, schema]) => [key, ajv.compile(schema)]));
 
@@ -99,7 +100,6 @@ const line = (key, title, description, can, slug, projects) => ({
 const LINES = [
   line(WEEKLY, 'Weekly client report', 'Friday report for a client', true, 'pmo-weekly-report', true),
   line('pmo-minutes/v1', 'Minutes after a meeting', 'Formal minutes and action handoff', true, 'pmo-minutes', true),
-  line('finance-payroll/v1', 'Payroll', 'Monthly payroll preparation', true, 'finance-payroll', true),
   line('received-bid', 'Log a received RFP', 'Record an RFP a client sent, with its file', false, 'received-bid', false),
   line('pmo-issues/v1', 'Chase an open issue', 'Issue investigation and owner follow-up', true, 'pmo-issues', true),
   line('pmo-escalation/v1', 'Escalate an issue', 'Move an issue to the next level', true, 'pmo-escalation', true),
@@ -108,11 +108,13 @@ const LINES = [
   line('finance-ppe/v1', 'Fixed asset schedule', 'Depreciation schedule from a register', true, 'finance-ppe', true),
   line('pmo-finance/v1', 'Prepare an invoice', 'Continue an exact Finance preparation or PMO completion through review, issuance and delivery.', true, 'pmo-finance', true),
   line('pmo-leadership-report/v1', 'Leadership report', 'Monthly report for leadership', true, 'pmo-leadership-report', true),
+  ...FINANCE_LINES.map(([key, title, description, slug]) => line(key, title, description, true, slug, true)),
 ];
-const PROJECT_LINES = new Set([WEEKLY, 'pmo-issues/v1', 'pmo-escalation/v1', 'pmo-emergency/v1', 'pmo-change/v1', 'pmo-minutes/v1', 'finance-ppe/v1', 'pmo-finance/v1', 'pmo-leadership-report/v1']);
+const PROJECT_LINES = new Set([WEEKLY, 'pmo-issues/v1', 'pmo-escalation/v1', 'pmo-emergency/v1', 'pmo-change/v1', 'pmo-minutes/v1', 'finance-ppe/v1', 'pmo-finance/v1', 'pmo-leadership-report/v1', ...FINANCE_KEYS]);
 const PICKS = (n, text, extra = {}) => Array.from({ length: n }, (_, i) => ({ id: n - i, label: `${text} ${n - i}`, ...extra }));
 // Source rows by line and field, newest first. A row with `parent` belongs to the record chosen above it (parent_id).
 const SOURCE_ROWS = {
+  ...FINANCE_SOURCE_ROWS,
   'pmo-issues/v1': { issue_id: PICKS(28, 'ISS-') },
   'pmo-escalation/v1': { template_id: [{ id: 51, label: 'Status note v2' }] },
   'pmo-emergency/v1': {
@@ -267,7 +269,7 @@ function start({ raw, scenario, csrfOk }) {
   if (scenario === 'csrf_failed' || !csrfOk) return reply(403, CSRF_FAILED);
   if (scenario === 'start_denied') return reply(403, BODIES[403]);
   if (scenario === 'start_missing') return reply(404, BODIES[404]);
-  if (!VALIDATORS[body.line] || body.line === 'pmo-minutes/v1' || body.line === 'pmo-leadership-report/v1' || body.line === 'finance-payroll/v1') {
+  if (!VALIDATORS[body.line] || body.line === 'pmo-minutes/v1' || body.line === 'pmo-leadership-report/v1') {
     return reply(422, { ...BODIES[422], fields: [{ name: 'line', message: 'This line cannot be started here.' }] });
   }
   if (body.line !== WEEKLY) {
@@ -363,6 +365,8 @@ export function startLive({ method, url, raw, rawBytes, contentType, scenario, c
   const caseId = caseOf(url.pathname.split('/')[4]);
   const project = PROJECTS.find((p) => p.case_id === caseId);
   if (!project) return send(404, BODIES[404]);
+  const finance = financeRead(url, revisionOf(project));
+  if (finance) return finance;
   if (url.pathname.endsWith('/escalation-register')) {
     const page = Number.parseInt(url.searchParams.get('page') ?? '1', 10);
     return send(200, { revision: revisionOf(project), can_request: true, issues: [], profiles: [], requests: page === 1 ? ESCALATION_REQUESTS : [], evidence: [], next_page: null });

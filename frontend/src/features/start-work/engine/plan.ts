@@ -56,7 +56,7 @@ export function planOf(config: EngineConfig, requestSchema: unknown): Plan | 'un
   const leaves = leavesOf(requestSchema, config.skip);
   if (leaves === 'unsupported') return 'unsupported';
   const found: EngineField[] = [];
-  const consts: Plan['consts'] = [];
+  const consts: Plan['consts'] = Object.entries(config.fixed ?? {}).map(([path, value]) => ({ path, value }));
   for (const leaf of leaves) {
     if (leaf.kind === 'const') {
       consts.push({ path: leaf.path, value: leaf.value });

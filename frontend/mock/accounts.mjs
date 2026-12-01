@@ -279,10 +279,11 @@ function intakeWrite(no, receipt, scenario, csrfOk, rawBytes) {
   return [200, made];
 }
 
-/** The finance-accounts/v1 branch of POST /work; the server hands every other line to start-live.mjs. */
+/** The finance-accounts/v1 branch of POST /work for this mock's cases (7450 to 7453); the server hands every other line and case to start-live.mjs (F-141). */
 export const isAccountsStart = (raw) => {
   try {
-    return JSON.parse(raw || '{}').line === 'finance-accounts/v1';
+    const b = JSON.parse(raw || '{}');
+    return b.line === 'finance-accounts/v1' && /745\d$/.test(String(b.case_id));
   } catch {
     return false;
   }
