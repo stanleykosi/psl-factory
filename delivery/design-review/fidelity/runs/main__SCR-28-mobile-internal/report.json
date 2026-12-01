@@ -1,0 +1,321 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:07:13.834Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-28-mobile-internal.dc.html",
+  "boardName": "SCR-28-mobile-internal.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/W-2310",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "3 board item(s) are missing from the page and are not approved exceptions (coverage 40% with exceptions, needs 100%).",
+    "Visual match 85 is below 90."
+  ],
+  "scores": {
+    "coverage": 40,
+    "coverageWithExceptions": 40,
+    "visual": 85
+  },
+  "visual": {
+    "score": 85,
+    "allCellsScore": 88.9,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 966,
+    "cell": 12,
+    "contentCells": 1729,
+    "mismatchedCells": 259
+  },
+  "coverage": {
+    "total": 5,
+    "found": 2,
+    "coverage": 40,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Minutes filed",
+        "pageName": "Weekly sync · 10 Nov",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Minutes filed\" on the board, \"Weekly sync · 10 Nov\" on the page",
+        "looks": [
+          "text size 20px on the board, 22px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 256,
+          "h": 24
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Project",
+        "key": "link: ← Project",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 64,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "FILED",
+        "key": "text: FILED",
+        "container": "page",
+        "boardBox": {
+          "x": 245,
+          "y": 21,
+          "w": 36,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Internal: filed, no review. 2 actions created.",
+        "key": "text: Internal: filed, no review. 2 actions created.",
+        "container": "page",
+        "boardBox": {
+          "x": 56,
+          "y": 114,
+          "w": 272,
+          "h": 21
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "MIN-0141",
+        "container": "main",
+        "pageBox": {
+          "x": 174,
+          "y": 0,
+          "w": 58,
+          "h": 56
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Formal minutes and action handoff · MIN-0141",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 103,
+          "w": 254,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "FILED · INTERNAL",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 129,
+          "w": 122,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 330,
+          "y": 129,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "History",
+        "container": "navigation",
+        "pageBox": {
+          "x": 330,
+          "y": 129,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "CREATED",
+        "container": "main",
+        "pageBox": {
+          "x": 18,
+          "y": 274,
+          "w": 354,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Section",
+        "role": "region",
+        "name": "Table: Created",
+        "container": "main",
+        "pageBox": {
+          "x": 32,
+          "y": 311,
+          "w": 326,
+          "h": 404
+        }
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "Table: Created",
+        "container": "region",
+        "pageBox": {
+          "x": 34,
+          "y": 313,
+          "w": 322,
+          "h": 400
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Open actions",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 736,
+          "w": 121,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "complementary",
+        "name": "Next",
+        "container": "main",
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "heading",
+        "name": "NEXT",
+        "container": "complementary",
+        "pageBox": {
+          "x": 18,
+          "y": 808,
+          "w": 354,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Owners see their actions in My work.",
+        "container": "complementary",
+        "pageBox": {
+          "x": 32,
+          "y": 845,
+          "w": 326,
+          "h": 21
+        }
+      }
+    ],
+    "unexcepted": 3
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

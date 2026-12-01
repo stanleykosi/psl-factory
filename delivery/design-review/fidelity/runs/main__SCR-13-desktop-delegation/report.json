@@ -1,0 +1,1097 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:57:54.445Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-13-desktop-delegation.dc.html",
+  "boardName": "SCR-13-desktop-delegation.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/setup/delegation",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "21 board item(s) are missing from the page and are not approved exceptions (coverage 56.3% with exceptions, needs 100%).",
+    "Visual match 79.5 is below 90.",
+    "4 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 56.3,
+    "coverageWithExceptions": 56.3,
+    "visual": 79.5
+  },
+  "visual": {
+    "score": 79.5,
+    "allCellsScore": 91.5,
+    "width": 1440,
+    "height": 900,
+    "boardHeight": 900,
+    "pageHeight": 900,
+    "cell": 12,
+    "contentCells": 3716,
+    "mismatchedCells": 762
+  },
+  "coverage": {
+    "total": 48,
+    "found": 27,
+    "coverage": 56.3,
+    "matched": [
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Main",
+        "pageName": "Main",
+        "pageRole": "navigation",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 56
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 19,
+          "w": 156,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 16,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 268,
+          "y": 1,
+          "w": 81,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 0,
+          "w": 81,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Projects",
+        "pageName": "Projects",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 349,
+          "y": 1,
+          "w": 79,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 349,
+          "y": 0,
+          "w": 79,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Overview",
+        "pageName": "Overview",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 428,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 428,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assistant",
+        "pageName": "Assistant",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 515,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 515,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Setup",
+        "pageName": "Setup",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 601,
+          "y": 1,
+          "w": 66,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 601,
+          "y": 0,
+          "w": 66,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Main area",
+        "role": "main",
+        "name": "",
+        "pageName": "",
+        "pageRole": "main",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 794
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 470
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "SETUP",
+        "pageName": "SETUP",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 1264,
+          "h": 15
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 1264,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Roles, rules and delegation",
+        "pageName": "Roles, rules and delegation",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 119,
+          "w": 1264,
+          "h": 37
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 123,
+          "w": 1264,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Setup",
+        "pageName": "Setup",
+        "pageRole": "tablist",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 176,
+          "w": 769,
+          "h": 48
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 180,
+          "w": 717,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Roles 2",
+        "pageName": "Roles",
+        "pageRole": "tab",
+        "similarity": 89,
+        "looks": [],
+        "boardBox": {
+          "x": 90,
+          "y": 178,
+          "w": 96,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 182,
+          "w": 70,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Rules 8",
+        "pageName": "Rules",
+        "pageRole": "tab",
+        "similarity": 89,
+        "looks": [],
+        "boardBox": {
+          "x": 186,
+          "y": 178,
+          "w": 96,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 160,
+          "y": 182,
+          "w": 70,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Costing rule",
+        "pageName": "Costing rule",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 281,
+          "y": 178,
+          "w": 111,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 229,
+          "y": 182,
+          "w": 111,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Delegation",
+        "pageName": "Delegation",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 392,
+          "y": 178,
+          "w": 103,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 340,
+          "y": 182,
+          "w": 103,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Payroll visibility",
+        "pageName": "Payroll visibility",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 495,
+          "y": 178,
+          "w": 135,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 443,
+          "y": 182,
+          "w": 135,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Staff accounts",
+        "pageName": "Staff accounts",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 630,
+          "y": 178,
+          "w": 126,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 578,
+          "y": 182,
+          "w": 126,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Templates",
+        "pageName": "Templates",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 756,
+          "y": 178,
+          "w": 101,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 704,
+          "y": 182,
+          "w": 101,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "",
+        "pageName": "Delegations",
+        "pageRole": "table",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 90,
+          "y": 246,
+          "w": 918,
+          "h": 120
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 334,
+          "w": 918,
+          "h": 135
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "FROM",
+        "pageName": "FROM",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 90,
+          "y": 246,
+          "w": 244,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 347,
+          "y": 334,
+          "w": 96,
+          "h": 35
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "TO",
+        "pageName": "TO",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 334,
+          "y": 246,
+          "w": 230,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 443,
+          "y": 334,
+          "w": 177,
+          "h": 35
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "REASON",
+        "pageName": "REASON",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 733,
+          "y": 246,
+          "w": 137,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 828,
+          "y": 334,
+          "w": 72,
+          "h": 35
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "STATE",
+        "pageName": "STATE",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 871,
+          "y": 246,
+          "w": 137,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 900,
+          "y": 334,
+          "w": 108,
+          "h": 35
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Chika Obi · Finance Lead",
+        "pageName": "Finance lead",
+        "pageRole": "text",
+        "similarity": 80,
+        "looks": [],
+        "boardBox": {
+          "x": 334,
+          "y": 323,
+          "w": 230,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 370,
+          "w": 257,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Side panel",
+        "role": "complementary",
+        "name": "",
+        "pageName": "Add a delegation",
+        "pageRole": "complementary",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 1032,
+          "y": 244,
+          "w": 320,
+          "h": 550
+        },
+        "pageBox": {
+          "x": 1032,
+          "y": 332,
+          "w": 320,
+          "h": 119
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ADD A DELEGATION",
+        "pageName": "ADD A DELEGATION",
+        "pageRole": "heading",
+        "similarity": 100,
+        "note": "a heading on the page, plain text on the board",
+        "looks": [
+          "text colour #FFFFFF on the board, #1F2427 on the page",
+          "background #2459D6 on the board, none on the page"
+        ],
+        "boardBox": {
+          "x": 1034,
+          "y": 246,
+          "w": 316,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 1048,
+          "y": 344,
+          "w": 148,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Add delegation",
+        "pageName": "Add delegation",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 1048,
+          "y": 671,
+          "w": 288,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 1048,
+          "y": 385,
+          "w": 288,
+          "h": 50
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start work",
+        "key": "link: Start work",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1077,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "More ways to start",
+        "key": "link: More ways to start",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1195,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Admin · sample",
+        "key": "text: Admin · sample",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1261,
+          "y": 20,
+          "w": 91,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "DATES",
+        "key": "columnheader: DATES",
+        "container": "table",
+        "boardBox": {
+          "x": 563,
+          "y": 246,
+          "w": 170,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Kemi Adebayo · PMO Lead",
+        "key": "text: Kemi Adebayo · PMO Lead",
+        "container": "table",
+        "boardBox": {
+          "x": 90,
+          "y": 281,
+          "w": 244,
+          "h": 43
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Femi Ade · PMO Lead",
+        "key": "text: Femi Ade · PMO Lead",
+        "container": "table",
+        "boardBox": {
+          "x": 334,
+          "y": 281,
+          "w": 230,
+          "h": 43
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "18–25 Nov 2026",
+        "key": "text: 18–25 Nov 2026",
+        "container": "table",
+        "boardBox": {
+          "x": 563,
+          "y": 281,
+          "w": 170,
+          "h": 43
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Annual leave",
+        "key": "text: Annual leave",
+        "container": "table",
+        "boardBox": {
+          "x": 733,
+          "y": 281,
+          "w": 137,
+          "h": 43
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Ada Okafor · Finance Lead",
+        "key": "text: Ada Okafor · Finance Lead",
+        "container": "table",
+        "boardBox": {
+          "x": 90,
+          "y": 323,
+          "w": 244,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "02–04 Nov 2026",
+        "key": "text: 02–04 Nov 2026",
+        "container": "table",
+        "boardBox": {
+          "x": 563,
+          "y": 323,
+          "w": 170,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Conference",
+        "key": "text: Conference",
+        "container": "table",
+        "boardBox": {
+          "x": 733,
+          "y": 323,
+          "w": 137,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "From",
+        "key": "text: From",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 295,
+          "w": 288,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Kemi Adebayo · PMO Lead ▾",
+        "key": "text: Kemi Adebayo · PMO Lead ▾",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 319,
+          "w": 288,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "To",
+        "key": "text: To",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 379,
+          "w": 288,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Femi Ade · PMO Lead ▾",
+        "key": "text: Femi Ade · PMO Lead ▾",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 403,
+          "w": 288,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Only people who already hold the same role are listed",
+        "key": "text: Only people who already hold the same role are listed",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 457,
+          "w": 288,
+          "h": 34
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Dates",
+        "key": "text: Dates",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 503,
+          "w": 288,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "18 Nov – 25 Nov 2026",
+        "key": "text: 18 Nov – 25 Nov 2026",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 527,
+          "w": 288,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Reason",
+        "key": "text: Reason",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 587,
+          "w": 288,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Annual leave",
+        "key": "text: Annual leave",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 611,
+          "w": 288,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Delegating can't give anyone authority they don't already have. Decisions made by the delegate are recorded under their own name.",
+        "key": "text: Delegating can't give anyone authority they don't already have. Decisions made by the delegate are recorded under their own name.",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 733,
+          "w": 288,
+          "h": 45
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Table \"\"",
+        "kind": "Table",
+        "name": "",
+        "boardBox": {
+          "x": 90,
+          "y": 246,
+          "w": 918,
+          "h": 120
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 334,
+          "w": 918,
+          "h": 135
+        },
+        "reasons": [
+          "inside the table frame on the board, inside a section on the page"
+        ]
+      },
+      {
+        "label": "Text \"Chika Obi · Finance Lead\"",
+        "kind": "Text",
+        "name": "Chika Obi · Finance Lead",
+        "boardBox": {
+          "x": 334,
+          "y": 323,
+          "w": 230,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 370,
+          "w": 257,
+          "h": 57
+        },
+        "reasons": [
+          "across the page: left on the board (31% across), left on the page (15% across)"
+        ]
+      },
+      {
+        "label": "Main area \"\"",
+        "kind": "Main area",
+        "name": "",
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 794
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 470
+        },
+        "reasons": [
+          "order: on the board it comes after Text \"Chika Obi · Finance Lead\"; on the page it comes after Tab \"Templates\""
+        ]
+      },
+      {
+        "label": "Side panel \"\"",
+        "kind": "Side panel",
+        "name": "",
+        "boardBox": {
+          "x": 1032,
+          "y": 244,
+          "w": 320,
+          "h": 550
+        },
+        "pageBox": {
+          "x": 1032,
+          "y": 332,
+          "w": 320,
+          "h": 119
+        },
+        "reasons": [
+          "order: on the board it comes after Main area \"\"; on the page it comes after Text \"ADD A DELEGATION\""
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1170,
+          "y": 11,
+          "w": 36,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Account menu: Ada Okafor · Admin",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1218,
+          "y": 19,
+          "w": 122,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL Nigeria",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 272,
+          "w": 94,
+          "h": 24
+        }
+      },
+      {
+        "kind": "Section",
+        "role": "region",
+        "name": "Delegations",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 332,
+          "w": 922,
+          "h": 139
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "ROLE",
+        "container": "table",
+        "pageBox": {
+          "x": 90,
+          "y": 334,
+          "w": 257,
+          "h": 35
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "VALID FROM",
+        "container": "table",
+        "pageBox": {
+          "x": 620,
+          "y": 334,
+          "w": 101,
+          "h": 35
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "VALID UNTIL",
+        "container": "table",
+        "pageBox": {
+          "x": 720,
+          "y": 334,
+          "w": 108,
+          "h": 35
+        }
+      }
+    ],
+    "unexcepted": 21
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

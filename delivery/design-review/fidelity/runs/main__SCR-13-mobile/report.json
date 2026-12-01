@@ -1,0 +1,327 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:59:41.359Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-13-mobile.dc.html",
+  "boardName": "SCR-13-mobile.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/setup/rules",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "11 board item(s) are missing from the page and are not approved exceptions (coverage 8.3% with exceptions, needs 100%).",
+    "Visual match 79 is below 90."
+  ],
+  "scores": {
+    "coverage": 8.3,
+    "coverageWithExceptions": 8.3,
+    "visual": 79
+  },
+  "visual": {
+    "score": 79,
+    "allCellsScore": 79.3,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 1381,
+    "cell": 12,
+    "contentCells": 2302,
+    "mismatchedCells": 484
+  },
+  "coverage": {
+    "total": 12,
+    "found": 1,
+    "coverage": 8.3,
+    "matched": [
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Roles",
+        "pageName": "Rules · 2 not set",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Roles\" on the board, \"Rules · 2 not set\" on the page",
+        "looks": [
+          "text size 26px on the board, 22px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 28
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 120,
+          "w": 358,
+          "h": 24
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Queue",
+        "key": "link: ← Queue",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 61,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "key": "link: Start",
+        "container": "page",
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2 MISSING",
+        "key": "text: 2 MISSING",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 110,
+          "w": 78,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Finance Lead · Lagoon Health",
+        "key": "text: Finance Lead · Lagoon Health",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 157,
+          "w": 330,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Nobody yet · holding 1 invoice",
+        "key": "text: Nobody yet · holding 1 invoice",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 182,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Design Lead · all projects",
+        "key": "text: Design Lead · all projects",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 240,
+          "w": 330,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Role not set up · holding 1 plan",
+        "key": "text: Role not set up · holding 1 plan",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 265,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PMO Lead · all projects",
+        "key": "text: PMO Lead · all projects",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 323,
+          "w": 330,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Kemi Adebayo",
+        "key": "text: Kemi Adebayo",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 348,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Drop-down",
+        "role": "combobox",
+        "name": "Assign Finance Lead · Lagoon Health",
+        "key": "combobox: Assign Finance Lead · Lagoon Health",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 423,
+          "w": 358,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assign and resume held work",
+        "key": "link: Assign and resume held work",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Setup",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 53,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 330,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL Nigeria",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 72,
+          "w": 94,
+          "h": 24
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Open Costing rule",
+        "container": "main",
+        "pageBox": {
+          "x": 30,
+          "y": 514,
+          "w": 330,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Delivery",
+        "container": "main",
+        "pageBox": {
+          "x": 30,
+          "y": 701,
+          "w": 47,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Finance",
+        "container": "main",
+        "pageBox": {
+          "x": 30,
+          "y": 932,
+          "w": 46,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Delivery",
+        "container": "main",
+        "pageBox": {
+          "x": 30,
+          "y": 1289,
+          "w": 47,
+          "h": 17
+        }
+      }
+    ],
+    "unexcepted": 11
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

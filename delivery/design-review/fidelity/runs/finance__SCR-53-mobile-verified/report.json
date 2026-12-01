@@ -1,0 +1,626 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:26:39.147Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/finance/project/SCR-53-mobile-verified.dc.html",
+  "boardName": "SCR-53-mobile-verified.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/8505",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "10 board item(s) are missing from the page and are not approved exceptions (coverage 41.2% with exceptions, needs 100%).",
+    "Visual match 70.6 is below 90.",
+    "4 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 41.2,
+    "coverageWithExceptions": 41.2,
+    "visual": 70.6
+  },
+  "visual": {
+    "score": 70.6,
+    "allCellsScore": 81.6,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 844,
+    "cell": 12,
+    "contentCells": 1463,
+    "mismatchedCells": 430
+  },
+  "coverage": {
+    "total": 17,
+    "found": 7,
+    "coverage": 41.2,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Verified",
+        "pageName": "VERIFIED",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [
+          "heading level 1 on the board, 2 on the page",
+          "text size 20px on the board, 14px on the page",
+          "capitals on the page, not on the board",
+          "letter width 112% on the board, 100% on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 18,
+          "y": 303,
+          "w": 354,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "REVIEWS",
+        "pageName": "Reviews",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [
+          "font IBM Plex Mono on the board, IBM Plex Sans on the page",
+          "text size 10px on the board, 14px on the page",
+          "weight 400 on the board, 600 on the page",
+          "text colour #FFFFFF on the board, #1F2427 on the page",
+          "capitals on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 144,
+          "y": 155,
+          "w": 100,
+          "h": 13
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 510,
+          "w": 54,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PUBLISHED",
+        "pageName": "Published",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [
+          "font IBM Plex Mono on the board, IBM Plex Sans on the page",
+          "text size 10px on the board, 14px on the page",
+          "weight 400 on the board, 600 on the page",
+          "text colour #FFFFFF on the board, #1F2427 on the page",
+          "capitals on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 26,
+          "y": 205,
+          "w": 100,
+          "h": 13
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 390,
+          "w": 65,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "RECEIPTS",
+        "pageName": "Receipts",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [
+          "font IBM Plex Mono on the board, IBM Plex Sans on the page",
+          "text size 10px on the board, 14px on the page",
+          "weight 400 on the board, 600 on the page",
+          "text colour #FFFFFF on the board, #1F2427 on the page",
+          "capitals on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 144,
+          "y": 205,
+          "w": 100,
+          "h": 13
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 470,
+          "w": 56,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "3/3",
+        "pageName": "3",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [
+          "font IBM Plex Sans on the board, IBM Plex Mono on the page",
+          "text size 15px on the board, 12px on the page",
+          "weight 700 on the board, 400 on the page",
+          "text colour #FFFFFF on the board, #4A5357 on the page"
+        ],
+        "boardBox": {
+          "x": 144,
+          "y": 218,
+          "w": 25,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 351,
+          "y": 472,
+          "w": 7,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "VERIFIED",
+        "pageName": "Verified",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [
+          "font IBM Plex Mono on the board, IBM Plex Sans on the page",
+          "text size 10px on the board, 14px on the page",
+          "text colour #FFFFFF on the board, #4A5357 on the page",
+          "capitals on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 262,
+          "y": 205,
+          "w": 102,
+          "h": 13
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 218,
+          "w": 48,
+          "h": 18
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← My work",
+        "key": "link: ← My work",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 73,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACC-0010",
+        "key": "text: ACC-0010",
+        "container": "page",
+        "boardBox": {
+          "x": 224,
+          "y": 21,
+          "w": 58,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "STATION 7 OF 7 · VERIFIED",
+        "key": "text: STATION 7 OF 7 · VERIFIED",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 118,
+          "w": 358,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "SOURCE",
+        "key": "text: SOURCE",
+        "container": "page",
+        "boardBox": {
+          "x": 26,
+          "y": 155,
+          "w": 100,
+          "h": 13
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Approved",
+        "key": "text: Approved",
+        "container": "page",
+        "boardBox": {
+          "x": 26,
+          "y": 168,
+          "w": 67,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "6/6",
+        "key": "text: 6/6",
+        "container": "page",
+        "boardBox": {
+          "x": 144,
+          "y": 168,
+          "w": 25,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "CALC",
+        "key": "text: CALC",
+        "container": "page",
+        "boardBox": {
+          "x": 262,
+          "y": 155,
+          "w": 102,
+          "h": 13
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "13 Nov",
+        "key": "text: 13 Nov",
+        "container": "page",
+        "boardBox": {
+          "x": 262,
+          "y": 168,
+          "w": 49,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "14 Nov",
+        "key": "text: 14 Nov",
+        "container": "page",
+        "boardBox": {
+          "x": 26,
+          "y": 218,
+          "w": 49,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "14 Nov",
+        "key": "text: 14 Nov",
+        "container": "page",
+        "boardBox": {
+          "x": 262,
+          "y": 218,
+          "w": 49,
+          "h": 19
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Text \"REVIEWS\"",
+        "kind": "Text",
+        "name": "REVIEWS",
+        "boardBox": {
+          "x": 144,
+          "y": 155,
+          "w": 100,
+          "h": 13
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 510,
+          "w": 54,
+          "h": 21
+        },
+        "reasons": [
+          "order: on the board it comes after Heading \"Verified\"; on the page it comes after Text \"3/3\"",
+          "across the page: middle on the board (50% across), left on the page (15% across)"
+        ]
+      },
+      {
+        "label": "Text \"RECEIPTS\"",
+        "kind": "Text",
+        "name": "RECEIPTS",
+        "boardBox": {
+          "x": 144,
+          "y": 205,
+          "w": 100,
+          "h": 13
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 470,
+          "w": 56,
+          "h": 21
+        },
+        "reasons": [
+          "across the page: middle on the board (50% across), left on the page (15% across)"
+        ]
+      },
+      {
+        "label": "Text \"VERIFIED\"",
+        "kind": "Text",
+        "name": "VERIFIED",
+        "boardBox": {
+          "x": 262,
+          "y": 205,
+          "w": 102,
+          "h": 13
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 218,
+          "w": 48,
+          "h": 18
+        },
+        "reasons": [
+          "order: on the board it comes after Text \"RECEIPTS\"; on the page it comes after Link \"Start\"",
+          "across the page: right on the board (80% across), left on the page (10% across)"
+        ]
+      },
+      {
+        "label": "Text \"3/3\"",
+        "kind": "Text",
+        "name": "3/3",
+        "boardBox": {
+          "x": 144,
+          "y": 218,
+          "w": 25,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 351,
+          "y": 472,
+          "w": 7,
+          "h": 18
+        },
+        "reasons": [
+          "across the page: middle on the board (40% across), right on the page (91% across)"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Management accounts for PSL Ltd",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "VERIFIED",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 127,
+          "w": 73,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 161,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 196,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 76,
+          "y": 218,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 29 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 195,
+          "y": 218,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "29 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 252,
+          "y": 218,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. Nothing more to do.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 258,
+          "w": 194,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 259,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Trial balances for this project",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 671,
+          "w": 182,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 10
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

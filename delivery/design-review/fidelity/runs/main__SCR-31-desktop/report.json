@@ -1,0 +1,1083 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:09:53.320Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-31-desktop.dc.html",
+  "boardName": "SCR-31-desktop.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/4901",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "14 board item(s) are missing from the page and are not approved exceptions (coverage 63.2% with exceptions, needs 100%).",
+    "Visual match 77.6 is below 90.",
+    "4 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 63.2,
+    "coverageWithExceptions": 63.2,
+    "visual": 77.6
+  },
+  "visual": {
+    "score": 77.6,
+    "allCellsScore": 82.9,
+    "width": 1440,
+    "height": 900,
+    "boardHeight": 900,
+    "pageHeight": 1514,
+    "cell": 12,
+    "contentCells": 6846,
+    "mismatchedCells": 1535
+  },
+  "coverage": {
+    "total": 38,
+    "found": 24,
+    "coverage": 63.2,
+    "matched": [
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Main",
+        "pageName": "Main",
+        "pageRole": "navigation",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 56
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 19,
+          "w": 156,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 16,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 268,
+          "y": 1,
+          "w": 81,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 0,
+          "w": 81,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Projects",
+        "pageName": "Projects",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [
+          "text colour #FFFFFF on the board, #C8CDD0 on the page",
+          "coloured bar under it on the board (#C8401C), none on the page"
+        ],
+        "boardBox": {
+          "x": 349,
+          "y": 1,
+          "w": 80,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 349,
+          "y": 0,
+          "w": 79,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assistant",
+        "pageName": "Assistant",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 430,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 515,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start work",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 1061,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1192,
+          "y": 9,
+          "w": 120,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "More ways to start",
+        "pageName": "More ways to start",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "weight 400 on the board, 600 on the page",
+          "underlined on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 1179,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1312,
+          "y": 9,
+          "w": 40,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Main area",
+        "role": "main",
+        "name": "",
+        "pageName": "",
+        "pageRole": "main",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 579
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 1457
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Add SMS appointment reminders",
+        "pageName": "Add SMS appointment reminders",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [
+          "text size 32px on the board, 40px on the page"
+        ],
+        "boardBox": {
+          "x": 88,
+          "y": 119,
+          "w": 651,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 120,
+          "w": 731,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "IMPACT ASSESSMENTS",
+        "pageName": "IMPACT ASSESSMENTS",
+        "pageRole": "heading",
+        "similarity": 100,
+        "note": "a heading on the page, plain text on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 90,
+          "y": 237,
+          "w": 918,
+          "h": 37
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 727,
+          "w": 1260,
+          "h": 43
+        }
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "",
+        "pageName": "Table: Impact assessments",
+        "pageRole": "table",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 106,
+          "y": 290,
+          "w": 886,
+          "h": 204
+        },
+        "pageBox": {
+          "x": 106,
+          "y": 786,
+          "w": 1228,
+          "h": 214
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "TEAM",
+        "pageName": "TEAM",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 106,
+          "y": 290,
+          "w": 147,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 106,
+          "y": 786,
+          "w": 218,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "ASSESSMENT",
+        "pageName": "ASSESSMENT",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 253,
+          "y": 290,
+          "w": 368,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 324,
+          "y": 786,
+          "w": 547,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "RECORDED",
+        "pageName": "RECORDED",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 621,
+          "y": 290,
+          "w": 234,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 1106,
+          "y": 786,
+          "w": 228,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Engineering",
+        "pageName": "Engineering",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 106,
+          "y": 325,
+          "w": 147,
+          "h": 43
+        },
+        "pageBox": {
+          "x": 106,
+          "y": 825,
+          "w": 218,
+          "h": 43
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "4 person-days · no impact on go-live",
+        "pageName": "4 person-days · no impact on go-live",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 253,
+          "y": 325,
+          "w": 368,
+          "h": 43
+        },
+        "pageBox": {
+          "x": 324,
+          "y": 825,
+          "w": 547,
+          "h": 43
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "QA",
+        "pageName": "QA",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 106,
+          "y": 367,
+          "w": 147,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 106,
+          "y": 868,
+          "w": 218,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "1 day of regression testing",
+        "pageName": "1 day of regression testing",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 253,
+          "y": 367,
+          "w": 368,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 324,
+          "y": 868,
+          "w": 547,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Infra",
+        "pageName": "Infra",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 106,
+          "y": 409,
+          "w": 147,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 106,
+          "y": 912,
+          "w": 218,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Not needed for this change",
+        "pageName": "Not needed for this change",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 253,
+          "y": 409,
+          "w": 368,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 324,
+          "y": 912,
+          "w": 547,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Security",
+        "pageName": "Security",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 106,
+          "y": 451,
+          "w": 147,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 106,
+          "y": 955,
+          "w": 218,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Not given yet",
+        "pageName": "Not given yet",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 253,
+          "y": 451,
+          "w": 368,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 324,
+          "y": 955,
+          "w": 547,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Record an assessment",
+        "pageName": "Record an assessment",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 104,
+          "y": 508,
+          "w": 890,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 1414,
+          "w": 182,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "DECISION",
+        "pageName": "DECISION",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "note": "a columnheader on the page, plain text on the board",
+        "looks": [
+          "font Archivo on the board, IBM Plex Mono on the page",
+          "text size 14px on the board, 11px on the page",
+          "weight 800 on the board, 500 on the page",
+          "text colour #1F2427 on the board, #4A5357 on the page"
+        ],
+        "boardBox": {
+          "x": 1034,
+          "y": 237,
+          "w": 316,
+          "h": 37
+        },
+        "pageBox": {
+          "x": 837,
+          "y": 1079,
+          "w": 497,
+          "h": 38
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tunde Bello · PMO",
+        "key": "text: Tunde Bello · PMO",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1245,
+          "y": 20,
+          "w": 107,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PROJECTS / LAGOON HEALTH / REGISTERS / CHANGES / CR-0031",
+        "key": "text: PROJECTS / LAGOON HEALTH / REGISTERS / CHANGES / CR-0031",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 1264,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "PROJECTS",
+        "key": "link: PROJECTS",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 58,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "LAGOON HEALTH",
+        "key": "link: LAGOON HEALTH",
+        "container": "main",
+        "boardBox": {
+          "x": 167,
+          "y": 84,
+          "w": 94,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "BEING ASSESSED",
+        "key": "text: BEING ASSESSED",
+        "container": "main",
+        "boardBox": {
+          "x": 1236,
+          "y": 119,
+          "w": 116,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "1 · Authorization",
+        "key": "text: 1 · Authorization",
+        "container": "main",
+        "boardBox": {
+          "x": 90,
+          "y": 176,
+          "w": 252,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2 · Notice",
+        "key": "text: 2 · Notice",
+        "container": "main",
+        "boardBox": {
+          "x": 342,
+          "y": 176,
+          "w": 252,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "3 · Execution",
+        "key": "text: 3 · Execution",
+        "container": "main",
+        "boardBox": {
+          "x": 594,
+          "y": 176,
+          "w": 252,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "4 · Go-live",
+        "key": "text: 4 · Go-live",
+        "container": "main",
+        "boardBox": {
+          "x": 846,
+          "y": 176,
+          "w": 252,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "5 · Signatures",
+        "key": "text: 5 · Signatures",
+        "container": "main",
+        "boardBox": {
+          "x": 1098,
+          "y": 176,
+          "w": 252,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Side panel",
+        "role": "complementary",
+        "name": "(side panel)",
+        "key": "complementary:",
+        "container": "main",
+        "boardBox": {
+          "x": 1032,
+          "y": 235,
+          "w": 320,
+          "h": 344
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Decisions open once every assessment is in.",
+        "key": "text: Decisions open once every assessment is in.",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 429,
+          "w": 288,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tola · PMO agent When the decision is in, I'll draft the change notice for the client. You'll check it before it's sent.",
+        "key": "text: Tola · PMO agent When the decision is in, I'll draft the change notice for the client. You'll check it before it's sent.",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1092,
+          "y": 486,
+          "w": 246,
+          "h": 81
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tola",
+        "key": "text: Tola",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1092,
+          "y": 487,
+          "w": 27,
+          "h": 18
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Text \"DECISION\"",
+        "kind": "Text",
+        "name": "DECISION",
+        "boardBox": {
+          "x": 1034,
+          "y": 237,
+          "w": 316,
+          "h": 37
+        },
+        "pageBox": {
+          "x": 837,
+          "y": 1079,
+          "w": 497,
+          "h": 38
+        },
+        "reasons": [
+          "order: on the board it comes after Text \"IMPACT ASSESSMENTS\"; on the page it comes after Text \"Not given yet\"",
+          "inside a side panel on the board, inside the table frame on the page"
+        ]
+      },
+      {
+        "label": "Table column \"RECORDED\"",
+        "kind": "Table column",
+        "name": "RECORDED",
+        "boardBox": {
+          "x": 621,
+          "y": 290,
+          "w": 234,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 1106,
+          "y": 786,
+          "w": 228,
+          "h": 38
+        },
+        "reasons": [
+          "across the page: middle on the board (51% across), right on the page (85% across)"
+        ]
+      },
+      {
+        "label": "Main area \"\"",
+        "kind": "Main area",
+        "name": "",
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 579
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 1457
+        },
+        "reasons": [
+          "order: on the board it comes after Table column \"RECORDED\"; on the page it comes after Text \"IMPACT ASSESSMENTS\""
+        ]
+      },
+      {
+        "label": "Table \"\"",
+        "kind": "Table",
+        "name": "",
+        "boardBox": {
+          "x": 106,
+          "y": 290,
+          "w": 886,
+          "h": 204
+        },
+        "pageBox": {
+          "x": 106,
+          "y": 786,
+          "w": 1228,
+          "h": 214
+        },
+        "reasons": [
+          "order: on the board it comes after Text \"1 day of regression testing\"; on the page it comes after Text \"4 person-days · no impact on go-live\"",
+          "inside the table frame on the board, inside a section on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Overview",
+        "container": "navigation",
+        "pageBox": {
+          "x": 428,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Setup",
+        "container": "navigation",
+        "pageBox": {
+          "x": 601,
+          "y": 0,
+          "w": 65,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "navigation",
+        "pageBox": {
+          "x": 894,
+          "y": 11,
+          "w": 36,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Account menu: Ada Okafor · Finance Lead",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1018,
+          "y": 19,
+          "w": 161,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Breadcrumb",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 361,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "MY WORK / CHANGE REQUEST / WORK 4901 · CHG-0031",
+        "container": "navigation",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 361,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "MY WORK",
+        "container": "navigation",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 54,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 1199,
+          "y": 77,
+          "w": 153,
+          "h": 32
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 1201,
+          "y": 79,
+          "w": 82,
+          "h": 28
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 1283,
+          "y": 79,
+          "w": 69,
+          "h": 28
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACTION NEEDED",
+        "container": "main",
+        "pageBox": {
+          "x": 1239,
+          "y": 120,
+          "w": 113,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Action needed",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 180,
+          "w": 91,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 191,
+          "y": 180,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 26 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 309,
+          "y": 180,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "26 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 367,
+          "y": 180,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. Nothing more to do.",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 227,
+          "w": 194,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 228,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Security",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 1382,
+          "w": 1264,
+          "h": 25
+        }
+      }
+    ],
+    "unexcepted": 14
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

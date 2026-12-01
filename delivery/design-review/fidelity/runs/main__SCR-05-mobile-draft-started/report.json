@@ -1,0 +1,393 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:55:45.354Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-05-mobile-draft-started.dc.html",
+  "boardName": "SCR-05-mobile-draft-started.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/assistant/96000000-0000-4000-8000-000000009608",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "9 board item(s) are missing from the page and are not approved exceptions (coverage 10% with exceptions, needs 100%).",
+    "Visual match 75.2 is below 90."
+  ],
+  "scores": {
+    "coverage": 10,
+    "coverageWithExceptions": 10,
+    "visual": 75.2
+  },
+  "visual": {
+    "score": 75.2,
+    "allCellsScore": 76,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 844,
+    "cell": 12,
+    "contentCells": 2267,
+    "mismatchedCells": 562
+  },
+  "coverage": {
+    "total": 10,
+    "found": 1,
+    "coverage": 10,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Assistant",
+        "key": "link: ← Assistant",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 79,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Harmattan Bank",
+        "key": "text: Harmattan Bank",
+        "container": "page",
+        "boardBox": {
+          "x": 181,
+          "y": 21,
+          "w": 101,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Create the invoice for Harmattan Bank milestone 2.",
+        "key": "text: Create the invoice for Harmattan Bank milestone 2.",
+        "container": "page",
+        "boardBox": {
+          "x": 50,
+          "y": 70,
+          "w": 324,
+          "h": 56
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Invoice draft · Milestone 2",
+        "key": "text: Invoice draft · Milestone 2",
+        "container": "page",
+        "boardBox": {
+          "x": 18,
+          "y": 140,
+          "w": 354,
+          "h": 36
+        },
+        "exception": null
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "₦6,800,000.00 · Finance review next",
+        "key": "text: ₦6,800,000.00 · Finance review next",
+        "container": "page",
+        "boardBox": {
+          "x": 18,
+          "y": 176,
+          "w": 354,
+          "h": 38
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Started INV-0415. It's now at Finance review. Nothing goes to the client until a Finance Lead approves it.",
+        "key": "text: Started INV-0415. It's now at Finance review. Nothing goes to the client until a Finance Lead approves it.",
+        "container": "page",
+        "boardBox": {
+          "x": 18,
+          "y": 214,
+          "w": 354,
+          "h": 76
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Started INV-0415.",
+        "key": "text: Started INV-0415.",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 226,
+          "w": 120,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Chidi will tell you if Finance returns it.",
+        "key": "text: Chidi will tell you if Finance returns it.",
+        "container": "page",
+        "boardBox": {
+          "x": 132,
+          "y": 376,
+          "w": 232,
+          "h": 46
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Open INV-0415",
+        "key": "link: Open INV-0415",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Assistant",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 74,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Started planning",
+        "container": "main",
+        "pageBox": {
+          "x": 0,
+          "y": 56,
+          "w": 390,
+          "h": 45
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Start the planning work.",
+        "container": "main",
+        "pageBox": {
+          "x": 212,
+          "y": 125,
+          "w": 150,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tola · PMO agent",
+        "container": "main",
+        "pageBox": {
+          "x": 60,
+          "y": 174,
+          "w": 314,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "The planning work is started.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 210,
+          "w": 358,
+          "h": 22
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Weekly report",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 242,
+          "w": 112,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Ojo Foods",
+        "container": "main",
+        "pageBox": {
+          "x": 134,
+          "y": 242,
+          "w": 83,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Status message",
+        "role": "status",
+        "name": "Work started. Open the work item",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 296,
+          "w": 358,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Open the work item",
+        "container": "main",
+        "pageBox": {
+          "x": 104,
+          "y": 297,
+          "w": 123,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Answered 26 Nov 10:00 WAT",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 340,
+          "w": 358,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Message Tola",
+        "container": "form",
+        "pageBox": {
+          "x": 18,
+          "y": 698,
+          "w": 354,
+          "h": 65
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Sources",
+        "container": "form",
+        "pageBox": {
+          "x": 28,
+          "y": 772,
+          "w": 72,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Attach images",
+        "container": "form",
+        "pageBox": {
+          "x": 266,
+          "y": 772,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Send",
+        "container": "form",
+        "pageBox": {
+          "x": 318,
+          "y": 772,
+          "w": 44,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 9
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

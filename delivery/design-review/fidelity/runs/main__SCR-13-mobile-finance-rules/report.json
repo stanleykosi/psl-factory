@@ -1,0 +1,263 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:59:19.284Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-13-mobile-finance-rules.dc.html",
+  "boardName": "SCR-13-mobile-finance-rules.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/setup/rules/finance?company=PSL+Nigeria",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "7 board item(s) are missing from the page and are not approved exceptions (coverage 22.2% with exceptions, needs 100%).",
+    "Visual match 76.1 is below 90.",
+    "1 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 22.2,
+    "coverageWithExceptions": 22.2,
+    "visual": 76.1
+  },
+  "visual": {
+    "score": 76.1,
+    "allCellsScore": 83.4,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 844,
+    "cell": 12,
+    "contentCells": 1635,
+    "mismatchedCells": 390
+  },
+  "coverage": {
+    "total": 9,
+    "found": 2,
+    "coverage": 22.2,
+    "matched": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "RULES",
+        "pageName": "RULES",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 245,
+          "y": 21,
+          "w": 36,
+          "h": 15
+        },
+        "pageBox": {
+          "x": 274,
+          "y": 19,
+          "w": 48,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Finance rules",
+        "pageName": "Finance rules",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 120,
+          "w": 358,
+          "h": 22
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Setup",
+        "key": "link: ← Setup",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 56,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "key": "link: Start",
+        "container": "page",
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "25 values Not set.",
+        "key": "text: 25 values Not set.",
+        "container": "page",
+        "boardBox": {
+          "x": 56,
+          "y": 114,
+          "w": 113,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Management accounts",
+        "key": "text: Management accounts",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 171,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Income schedules",
+        "key": "text: Income schedules",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 358,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Asset schedule",
+        "key": "text: Asset schedule",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 545,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "+ 4 MORE LINES · OPEN ON DESKTOP",
+        "key": "text: + 4 MORE LINES · OPEN ON DESKTOP",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 718,
+          "w": 358,
+          "h": 15
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Text \"RULES\"",
+        "kind": "Text",
+        "name": "RULES",
+        "boardBox": {
+          "x": 245,
+          "y": 21,
+          "w": 36,
+          "h": 15
+        },
+        "pageBox": {
+          "x": 274,
+          "y": 19,
+          "w": 48,
+          "h": 18
+        },
+        "reasons": [
+          "inside the main area on the board, inside the top bar on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Setup",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 53,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 330,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL Nigeria",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 72,
+          "w": 94,
+          "h": 24
+        }
+      }
+    ],
+    "unexcepted": 7
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

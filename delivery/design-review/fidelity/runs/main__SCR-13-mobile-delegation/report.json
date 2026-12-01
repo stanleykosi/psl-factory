@@ -1,0 +1,263 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:58:53.861Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-13-mobile-delegation.dc.html",
+  "boardName": "SCR-13-mobile-delegation.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/setup/delegation",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "7 board item(s) are missing from the page and are not approved exceptions (coverage 30% with exceptions, needs 100%).",
+    "Visual match 92.4 meets 90."
+  ],
+  "scores": {
+    "coverage": 30,
+    "coverageWithExceptions": 30,
+    "visual": 92.4
+  },
+  "visual": {
+    "score": 92.4,
+    "allCellsScore": 92.9,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 844,
+    "cell": 12,
+    "contentCells": 2204,
+    "mismatchedCells": 167
+  },
+  "coverage": {
+    "total": 10,
+    "found": 3,
+    "coverage": 30,
+    "matched": [
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Delegation",
+        "pageName": "Delegation",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 24
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 120,
+          "w": 358,
+          "h": 24
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "UPCOMING",
+        "pageName": "UPCOMING",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 30,
+          "y": 167,
+          "w": 80,
+          "h": 21
+        },
+        "pageBox": {
+          "x": 30,
+          "y": 217,
+          "w": 80,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Add delegation",
+        "pageName": "Add delegation",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Setup",
+        "key": "link: ← Setup",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 56,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "key": "link: Start",
+        "container": "page",
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Kemi Adebayo → Femi Ade",
+        "key": "text: Kemi Adebayo → Femi Ade",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 120,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PMO Lead · 18–25 Nov 2026 · Annual leave",
+        "key": "text: PMO Lead · 18–25 Nov 2026 · Annual leave",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 144,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Ada Okafor → Chika Obi",
+        "key": "text: Ada Okafor → Chika Obi",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 228,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Finance Lead · 02–04 Nov 2026 · Conference",
+        "key": "text: Finance Lead · 02–04 Nov 2026 · Conference",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 252,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ENDED",
+        "key": "text: ENDED",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 275,
+          "w": 56,
+          "h": 21
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Setup",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 53,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 330,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL Nigeria",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 72,
+          "w": 94,
+          "h": 24
+        }
+      }
+    ],
+    "unexcepted": 7
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

@@ -1,0 +1,498 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:21:13.903Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-50-mobile-record.dc.html",
+  "boardName": "SCR-50-mobile-record.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/8002",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "9 board item(s) are missing from the page and are not approved exceptions (coverage 35.7% with exceptions, needs 100%).",
+    "Visual match 72.5 is below 90."
+  ],
+  "scores": {
+    "coverage": 35.7,
+    "coverageWithExceptions": 35.7,
+    "visual": 72.5
+  },
+  "visual": {
+    "score": 72.5,
+    "allCellsScore": 73.1,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 1476,
+    "cell": 12,
+    "contentCells": 2250,
+    "mismatchedCells": 619
+  },
+  "coverage": {
+    "total": 14,
+    "found": 5,
+    "coverage": 35.7,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Record outcome",
+        "pageName": "Emergency change for Lagoon Health",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Record outcome\" on the board, \"Emergency change for Lagoon Health\" on the page",
+        "looks": [
+          "text size 20px on the board, 22px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tunde Bello",
+        "pageName": "With Tunde Bello",
+        "pageRole": "text",
+        "similarity": 88,
+        "looks": [
+          "text colour #1F2427 on the board, #4A5357 on the page",
+          "background #FFFFFF on the board, none on the page",
+          "coloured bar under it on the board (#1F2427), none on the page",
+          "outlined on the board, no outline on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 363,
+          "w": 358,
+          "h": 48
+        },
+        "pageBox": {
+          "x": 119,
+          "y": 218,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Proof",
+        "pageName": "Proof",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 423,
+          "w": 358,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 1337,
+          "w": 358,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Record outcome",
+        "pageName": "Record outcome",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 1416,
+          "w": 358,
+          "h": 44
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Project",
+        "key": "link: ← Project",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 64,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "EMG-0007",
+        "key": "text: EMG-0007",
+        "container": "page",
+        "boardBox": {
+          "x": 224,
+          "y": 21,
+          "w": 58,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Authorised by",
+        "key": "text: Authorised by",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 104,
+          "w": 358,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Segun Okoro · CTO · 13 Nov 08:05",
+        "key": "text: Segun Okoro · CTO · 13 Nov 08:05",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 129,
+          "w": 358,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "What was done",
+        "key": "text: What was done",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 189,
+          "w": 358,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Rolled back the session change at 08:14; logins restored 08:16.",
+        "key": "text: Rolled back the session change at 08:14; logins restored 08:16.",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 214,
+          "w": 358,
+          "h": 112
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Recorded by",
+        "key": "text: Recorded by",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 338,
+          "w": 358,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "emg0007-deploy-log.pdf",
+        "key": "text: emg0007-deploy-log.pdf",
+        "container": "page",
+        "boardBox": {
+          "x": 58,
+          "y": 460,
+          "w": 162,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Uploaded · 44 KB",
+        "key": "text: Uploaded · 44 KB",
+        "container": "page",
+        "boardBox": {
+          "x": 58,
+          "y": 480,
+          "w": 94,
+          "h": 15
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACTION NEEDED",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 127,
+          "w": 113,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 161,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 196,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Action needed",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 218,
+          "w": 91,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 28 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 248,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "28 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 73,
+          "y": 248,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. Nothing more to do.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 288,
+          "w": 194,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 289,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Record what happened",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 874,
+          "w": 358,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "What was done",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 934,
+          "w": 358,
+          "h": 88
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "0 / 4000",
+        "container": "main",
+        "pageBox": {
+          "x": 321,
+          "y": 1028,
+          "w": 53,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Implemented at Choose date and time",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1079,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Drop-down",
+        "role": "combobox",
+        "name": "Proof",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1364,
+          "w": 358,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 9
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

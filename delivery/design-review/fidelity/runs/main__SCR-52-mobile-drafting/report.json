@@ -1,0 +1,381 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:23:22.276Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-52-mobile-drafting.dc.html",
+  "boardName": "SCR-52-mobile-drafting.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/7101",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "4 board item(s) are missing from the page and are not approved exceptions (coverage 50% with exceptions, needs 100%).",
+    "Visual match 71.2 is below 90.",
+    "1 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 50,
+    "coverageWithExceptions": 50,
+    "visual": 71.2
+  },
+  "visual": {
+    "score": 71.2,
+    "allCellsScore": 85.6,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 844,
+    "cell": 12,
+    "contentCells": 1170,
+    "mismatchedCells": 337
+  },
+  "coverage": {
+    "total": 8,
+    "found": 4,
+    "coverage": 50,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Overview",
+        "pageName": "Overview",
+        "pageRole": "tab",
+        "similarity": 100,
+        "note": "a tab on the page, a link on the board",
+        "looks": [
+          "text size 15px on the board, 13px on the page",
+          "background none on the board, #1F2427 on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 79,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 18,
+          "y": 140,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Monthly report",
+        "pageName": "Monthly leadership report",
+        "pageRole": "heading",
+        "similarity": 80,
+        "looks": [
+          "text size 20px on the board, 22px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 313,
+          "h": 24
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Drafting the monthly report",
+        "pageName": "Drafting the monthly report",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [
+          "weight 700 on the board, 400 on the page"
+        ],
+        "boardBox": {
+          "x": 74,
+          "y": 116,
+          "w": 178,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 30,
+          "y": 237,
+          "w": 330,
+          "h": 21
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "DRAFTING",
+        "key": "text: DRAFTING",
+        "container": "page",
+        "boardBox": {
+          "x": 224,
+          "y": 21,
+          "w": 58,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tola · PMO agent · step 3 of 4",
+        "key": "text: Tola · PMO agent · step 3 of 4",
+        "container": "page",
+        "boardBox": {
+          "x": 74,
+          "y": 134,
+          "w": 178,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "WORKING",
+        "key": "text: WORKING",
+        "container": "page",
+        "boardBox": {
+          "x": 272,
+          "y": 122,
+          "w": 86,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Started 01 Nov",
+        "key": "text: Started 01 Nov",
+        "container": "page",
+        "boardBox": {
+          "x": 18,
+          "y": 364,
+          "w": 354,
+          "h": 36
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Link \"← Overview\"",
+        "kind": "Link",
+        "name": "← Overview",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 79,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 18,
+          "y": 140,
+          "w": 178,
+          "h": 44
+        },
+        "reasons": [
+          "order: on the board it comes first; on the page it comes after Heading \"Monthly report\"",
+          "inside the main area on the board, inside the tabs on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PROCESSING",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 103,
+          "w": 94,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 138,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 196,
+          "y": 140,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Processing",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 195,
+          "w": 68,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 96,
+          "y": 195,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 26 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 215,
+          "y": 195,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "26 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 272,
+          "y": 195,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. Tola is drafting the report.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 292,
+          "w": 231,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 293,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "heading",
+        "name": "NEXT",
+        "container": "main",
+        "pageBox": {
+          "x": 18,
+          "y": 401,
+          "w": 354,
+          "h": 37
+        }
+      }
+    ],
+    "unexcepted": 4
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

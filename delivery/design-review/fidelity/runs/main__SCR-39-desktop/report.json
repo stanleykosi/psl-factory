@@ -1,0 +1,1583 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:12:35.404Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-39-desktop.dc.html",
+  "boardName": "SCR-39-desktop.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/setup/costing-rule",
+  "viewport": {
+    "width": 1440,
+    "height": 1500
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "78 board item(s) are missing from the page and are not approved exceptions (coverage 18.8% with exceptions, needs 100%).",
+    "Visual match 85.9 is below 90."
+  ],
+  "scores": {
+    "coverage": 18.8,
+    "coverageWithExceptions": 18.8,
+    "visual": 85.9
+  },
+  "visual": {
+    "score": 85.9,
+    "allCellsScore": 91.9,
+    "width": 1440,
+    "height": 1500,
+    "boardHeight": 1500,
+    "pageHeight": 1500,
+    "cell": 12,
+    "contentCells": 8607,
+    "mismatchedCells": 1212
+  },
+  "coverage": {
+    "total": 96,
+    "found": 18,
+    "coverage": 18.8,
+    "matched": [
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Main",
+        "pageName": "Main",
+        "pageRole": "navigation",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 56
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 19,
+          "w": 156,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 16,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 268,
+          "y": 1,
+          "w": 81,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 0,
+          "w": 81,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Projects",
+        "pageName": "Projects",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 349,
+          "y": 1,
+          "w": 79,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 349,
+          "y": 0,
+          "w": 79,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Overview",
+        "pageName": "Overview",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 428,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 428,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assistant",
+        "pageName": "Assistant",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 515,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 515,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Setup",
+        "pageName": "Setup",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 601,
+          "y": 1,
+          "w": 66,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 601,
+          "y": 0,
+          "w": 66,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Main area",
+        "role": "main",
+        "name": "",
+        "pageName": "",
+        "pageRole": "main",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 1347
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 371
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "SETUP",
+        "pageName": "SETUP",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 1264,
+          "h": 15
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 1264,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Roles, rules and delegation",
+        "pageName": "Roles, rules and delegation",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 119,
+          "w": 1264,
+          "h": 37
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 123,
+          "w": 1264,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Setup",
+        "pageName": "Setup",
+        "pageRole": "tablist",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 176,
+          "w": 769,
+          "h": 48
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 180,
+          "w": 717,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Roles 2",
+        "pageName": "Roles",
+        "pageRole": "tab",
+        "similarity": 89,
+        "looks": [],
+        "boardBox": {
+          "x": 90,
+          "y": 178,
+          "w": 96,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 182,
+          "w": 70,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Rules 8",
+        "pageName": "Rules",
+        "pageRole": "tab",
+        "similarity": 89,
+        "looks": [],
+        "boardBox": {
+          "x": 186,
+          "y": 178,
+          "w": 96,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 160,
+          "y": 182,
+          "w": 70,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Costing rule",
+        "pageName": "Costing rule",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 281,
+          "y": 178,
+          "w": 111,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 229,
+          "y": 182,
+          "w": 111,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Delegation",
+        "pageName": "Delegation",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 392,
+          "y": 178,
+          "w": 103,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 340,
+          "y": 182,
+          "w": 103,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Payroll visibility",
+        "pageName": "Payroll visibility",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 495,
+          "y": 178,
+          "w": 135,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 443,
+          "y": 182,
+          "w": 135,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Staff accounts",
+        "pageName": "Staff accounts",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 630,
+          "y": 178,
+          "w": 126,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 578,
+          "y": 182,
+          "w": 126,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Templates",
+        "pageName": "Templates",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 756,
+          "y": 178,
+          "w": 101,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 704,
+          "y": 182,
+          "w": 101,
+          "h": 44
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start work",
+        "key": "link: Start work",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1015,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "More ways to start",
+        "key": "link: More ways to start",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1134,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Ada Okafor · Finance Lead",
+        "key": "text: Ada Okafor · Finance Lead",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1200,
+          "y": 20,
+          "w": 152,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "PSL standard pricing · v4",
+        "key": "heading: PSL standard pricing · v4",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 244,
+          "w": 367,
+          "h": 26
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "CONFIRMED · IN USE",
+        "key": "text: CONFIRMED · IN USE",
+        "container": "main",
+        "boardBox": {
+          "x": 1217,
+          "y": 244,
+          "w": 135,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "One studio-wide rule used by every new costing. Changing it makes a new version: it must match the worked examples and be confirmed again. Costings already made keep the version they used. One-off cha",
+        "key": "text: One studio-wide rule used by every new costing. Changing it makes a new version: it must match the worked examples and be confirmed again. Costings already made keep the version they used. One-off cha",
+        "container": "main",
+        "boardBox": {
+          "x": 128,
+          "y": 300,
+          "w": 1212,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "INPUTS (CHANGE PER PROJECT)",
+        "key": "text: INPUTS (CHANGE PER PROJECT)",
+        "container": "main",
+        "boardBox": {
+          "x": 90,
+          "y": 374,
+          "w": 898,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "(table)",
+        "key": "table:",
+        "container": "table",
+        "boardBox": {
+          "x": 106,
+          "y": 427,
+          "w": 866,
+          "h": 153
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "INPUT",
+        "key": "columnheader: INPUT",
+        "container": "table",
+        "boardBox": {
+          "x": 106,
+          "y": 427,
+          "w": 215,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "UNIT",
+        "key": "columnheader: UNIT",
+        "container": "table",
+        "boardBox": {
+          "x": 321,
+          "y": 427,
+          "w": 151,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "COMES FROM",
+        "key": "columnheader: COMES FROM",
+        "container": "table",
+        "boardBox": {
+          "x": 472,
+          "y": 427,
+          "w": 499,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "person-days",
+        "key": "text: person-days",
+        "container": "table",
+        "boardBox": {
+          "x": 321,
+          "y": 462,
+          "w": 151,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "From the Engineering estimate",
+        "key": "text: From the Engineering estimate",
+        "container": "table",
+        "boardBox": {
+          "x": 472,
+          "y": 462,
+          "w": 499,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "person-days",
+        "key": "text: person-days",
+        "container": "table",
+        "boardBox": {
+          "x": 321,
+          "y": 501,
+          "w": 151,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "From the Security estimate",
+        "key": "text: From the Security estimate",
+        "container": "table",
+        "boardBox": {
+          "x": 472,
+          "y": 501,
+          "w": 499,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦",
+        "key": "text: ₦",
+        "container": "table",
+        "boardBox": {
+          "x": 321,
+          "y": 540,
+          "w": 151,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Added on the costing sheet, with a reason; 0 if none",
+        "key": "text: Added on the costing sheet, with a reason; 0 if none",
+        "container": "table",
+        "boardBox": {
+          "x": 472,
+          "y": 540,
+          "w": 499,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PRICES AND PARAMETERS",
+        "key": "text: PRICES AND PARAMETERS",
+        "container": "main",
+        "boardBox": {
+          "x": 90,
+          "y": 614,
+          "w": 898,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "(table)",
+        "key": "table:",
+        "container": "table",
+        "boardBox": {
+          "x": 106,
+          "y": 667,
+          "w": 866,
+          "h": 192
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "PARAMETER",
+        "key": "columnheader: PARAMETER",
+        "container": "table",
+        "boardBox": {
+          "x": 106,
+          "y": 667,
+          "w": 310,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "VALUE",
+        "key": "columnheader: VALUE",
+        "container": "table",
+        "boardBox": {
+          "x": 416,
+          "y": 667,
+          "w": 324,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "SOURCE",
+        "key": "columnheader: SOURCE",
+        "container": "table",
+        "boardBox": {
+          "x": 739,
+          "y": 667,
+          "w": 232,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦150,000.00 per person-day",
+        "key": "text: ₦150,000.00 per person-day",
+        "container": "table",
+        "boardBox": {
+          "x": 416,
+          "y": 702,
+          "w": 324,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Rate card 2026, p.2",
+        "key": "link: Rate card 2026, p.2",
+        "container": "table",
+        "boardBox": {
+          "x": 753,
+          "y": 713,
+          "w": 124,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦180,000.00 per person-day",
+        "key": "text: ₦180,000.00 per person-day",
+        "container": "table",
+        "boardBox": {
+          "x": 416,
+          "y": 741,
+          "w": 324,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Rate card 2026, p.2",
+        "key": "link: Rate card 2026, p.2",
+        "container": "table",
+        "boardBox": {
+          "x": 753,
+          "y": 752,
+          "w": 124,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "15% of delivery",
+        "key": "text: 15% of delivery",
+        "container": "table",
+        "boardBox": {
+          "x": 416,
+          "y": 780,
+          "w": 324,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Pricing guide v3, §4",
+        "key": "link: Pricing guide v3, §4",
+        "container": "table",
+        "boardBox": {
+          "x": 753,
+          "y": 791,
+          "w": 123,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Nearest ₦1,000, half up",
+        "key": "text: Nearest ₦1,000, half up",
+        "container": "table",
+        "boardBox": {
+          "x": 416,
+          "y": 819,
+          "w": 324,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Pricing guide v3, §6",
+        "key": "link: Pricing guide v3, §6",
+        "container": "table",
+        "boardBox": {
+          "x": 753,
+          "y": 830,
+          "w": 123,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "HOW THE TOTAL IS CALCULATED",
+        "key": "text: HOW THE TOTAL IS CALCULATED",
+        "container": "main",
+        "boardBox": {
+          "x": 90,
+          "y": 893,
+          "w": 898,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "engineering = engineering effort × engineering day rate",
+        "key": "text: engineering = engineering effort × engineering day rate",
+        "container": "main",
+        "boardBox": {
+          "x": 124,
+          "y": 944,
+          "w": 850,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "security = security effort × security day rate",
+        "key": "text: security = security effort × security day rate",
+        "container": "main",
+        "boardBox": {
+          "x": 124,
+          "y": 968,
+          "w": 850,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "delivery = engineering + security",
+        "key": "text: delivery = engineering + security",
+        "container": "main",
+        "boardBox": {
+          "x": 124,
+          "y": 992,
+          "w": 850,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "project management = delivery × 15%",
+        "key": "text: project management = delivery × 15%",
+        "container": "main",
+        "boardBox": {
+          "x": 124,
+          "y": 1016,
+          "w": 850,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "subtotal = delivery + project management",
+        "key": "text: subtotal = delivery + project management",
+        "container": "main",
+        "boardBox": {
+          "x": 124,
+          "y": 1040,
+          "w": 850,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "total = subtotal + project adjustment → rounded",
+        "key": "text: total = subtotal + project adjustment → rounded",
+        "container": "main",
+        "boardBox": {
+          "x": 124,
+          "y": 1064,
+          "w": 850,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "WORKED EXAMPLES · ALL 3 MATCH",
+        "key": "text: WORKED EXAMPLES · ALL 3 MATCH",
+        "container": "main",
+        "boardBox": {
+          "x": 90,
+          "y": 1114,
+          "w": 898,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "(table)",
+        "key": "table:",
+        "container": "table",
+        "boardBox": {
+          "x": 106,
+          "y": 1167,
+          "w": 866,
+          "h": 162
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "WORKED EXAMPLE",
+        "key": "columnheader: WORKED EXAMPLE",
+        "container": "table",
+        "boardBox": {
+          "x": 106,
+          "y": 1167,
+          "w": 349,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "TYPE",
+        "key": "columnheader: TYPE",
+        "container": "table",
+        "boardBox": {
+          "x": 455,
+          "y": 1167,
+          "w": 102,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "EXPECTED",
+        "key": "columnheader: EXPECTED",
+        "container": "table",
+        "boardBox": {
+          "x": 557,
+          "y": 1167,
+          "w": 151,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "RULE GIVES",
+        "key": "columnheader: RULE GIVES",
+        "container": "table",
+        "boardBox": {
+          "x": 709,
+          "y": 1167,
+          "w": 151,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Sabi Market web store (2025 quote)",
+        "key": "text: Sabi Market web store (2025 quote)",
+        "container": "table",
+        "boardBox": {
+          "x": 106,
+          "y": 1202,
+          "w": 349,
+          "h": 43
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Normal",
+        "key": "text: Normal",
+        "container": "table",
+        "boardBox": {
+          "x": 455,
+          "y": 1202,
+          "w": 102,
+          "h": 43
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦12,450,000.00",
+        "key": "text: ₦12,450,000.00",
+        "container": "table",
+        "boardBox": {
+          "x": 557,
+          "y": 1202,
+          "w": 151,
+          "h": 43
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦12,450,000.00",
+        "key": "text: ₦12,450,000.00",
+        "container": "table",
+        "boardBox": {
+          "x": 709,
+          "y": 1202,
+          "w": 151,
+          "h": 43
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Security estimate missing",
+        "key": "text: Security estimate missing",
+        "container": "table",
+        "boardBox": {
+          "x": 106,
+          "y": 1244,
+          "w": 349,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Exception",
+        "key": "text: Exception",
+        "container": "table",
+        "boardBox": {
+          "x": 455,
+          "y": 1244,
+          "w": 102,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Unknown",
+        "key": "text: Unknown",
+        "container": "table",
+        "boardBox": {
+          "x": 557,
+          "y": 1244,
+          "w": 151,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Unknown",
+        "key": "text: Unknown",
+        "container": "table",
+        "boardBox": {
+          "x": 709,
+          "y": 1244,
+          "w": 151,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Kora Logistics with +₦1,000,000 adjustment",
+        "key": "text: Kora Logistics with +₦1,000,000 adjustment",
+        "container": "table",
+        "boardBox": {
+          "x": 106,
+          "y": 1286,
+          "w": 349,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Normal",
+        "key": "text: Normal",
+        "container": "table",
+        "boardBox": {
+          "x": 455,
+          "y": 1286,
+          "w": 102,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦27,836,000.00",
+        "key": "text: ₦27,836,000.00",
+        "container": "table",
+        "boardBox": {
+          "x": 557,
+          "y": 1286,
+          "w": 151,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦27,836,000.00",
+        "key": "text: ₦27,836,000.00",
+        "container": "table",
+        "boardBox": {
+          "x": 709,
+          "y": 1286,
+          "w": 151,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Side panel",
+        "role": "complementary",
+        "name": "(side panel)",
+        "key": "complementary:",
+        "container": "main",
+        "boardBox": {
+          "x": 1012,
+          "y": 372,
+          "w": 340,
+          "h": 587
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "OWNERS",
+        "key": "text: OWNERS",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1014,
+          "y": 374,
+          "w": 336,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Rule owner",
+        "key": "text: Rule owner",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1028,
+          "y": 425,
+          "w": 71,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Ada Okafor · Finance Lead",
+        "key": "text: Ada Okafor · Finance Lead",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1166,
+          "y": 425,
+          "w": 170,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Examples owner",
+        "key": "text: Examples owner",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1028,
+          "y": 455,
+          "w": 104,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Kemi Adebayo · PMO Lead",
+        "key": "text: Kemi Adebayo · PMO Lead",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1166,
+          "y": 455,
+          "w": 170,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Confirmed",
+        "key": "text: Confirmed",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1028,
+          "y": 485,
+          "w": 66,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Both · 01 Oct 2026",
+        "key": "text: Both · 01 Oct 2026",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1215,
+          "y": 485,
+          "w": 121,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Used by",
+        "key": "text: Used by",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1028,
+          "y": 515,
+          "w": 50,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Every new costing · 3 open",
+        "key": "text: Every new costing · 3 open",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1163,
+          "y": 515,
+          "w": 173,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "The examples owner must be a different person from the rule owner.",
+        "key": "text: The examples owner must be a different person from the rule owner.",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1028,
+          "y": 545,
+          "w": 308,
+          "h": 30
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "VERSIONS",
+        "key": "text: VERSIONS",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1014,
+          "y": 607,
+          "w": 336,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "v4 · current",
+        "key": "text: v4 · current",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1028,
+          "y": 658,
+          "w": 67,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "since 01 Oct 2026 · rates for 2026",
+        "key": "text: since 01 Oct 2026 · rates for 2026",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1136,
+          "y": 658,
+          "w": 200,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "v3",
+        "key": "text: v3",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1028,
+          "y": 687,
+          "w": 14,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "01 Jan–30 Sep 2026",
+        "key": "text: 01 Jan–30 Sep 2026",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1214,
+          "y": 687,
+          "w": 122,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "v2",
+        "key": "text: v2",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1028,
+          "y": 716,
+          "w": 14,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2025",
+        "key": "text: 2025",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1305,
+          "y": 716,
+          "w": 31,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "v1",
+        "key": "text: v1",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1028,
+          "y": 745,
+          "w": 14,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2024",
+        "key": "text: 2024",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1305,
+          "y": 745,
+          "w": 31,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "New version",
+        "key": "link: New version",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1028,
+          "y": 774,
+          "w": 308,
+          "h": 50
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tola · PMO agent I can check whether this rule is still confirmed and whether the examples match. I can't change a rate or a step.",
+        "key": "text: Tola · PMO agent I can check whether this rule is still confirmed and whether the examples match. I can't change a rate or a step.",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1072,
+          "y": 866,
+          "w": 266,
+          "h": 81
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tola",
+        "key": "text: Tola",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1072,
+          "y": 867,
+          "w": 27,
+          "h": 18
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1170,
+          "y": 11,
+          "w": 36,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Account menu: Ada Okafor · Admin",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1218,
+          "y": 19,
+          "w": 122,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "heading",
+        "name": "Costing rule comes next.",
+        "container": "main",
+        "pageBox": {
+          "x": 110,
+          "y": 294,
+          "w": 248,
+          "h": 27
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "This part of Setup arrives in a later release.",
+        "container": "main",
+        "pageBox": {
+          "x": 110,
+          "y": 329,
+          "w": 268,
+          "h": 21
+        }
+      }
+    ],
+    "unexcepted": 78
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

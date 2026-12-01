@@ -1,0 +1,654 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:28:41.979Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/finance/project/SCR-55-mobile-investigating.dc.html",
+  "boardName": "SCR-55-mobile-investigating.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/3901",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "7 board item(s) are missing from the page and are not approved exceptions (coverage 22.2% with exceptions, needs 100%).",
+    "Visual match 79.3 is below 90."
+  ],
+  "scores": {
+    "coverage": 22.2,
+    "coverageWithExceptions": 22.2,
+    "visual": 79.3
+  },
+  "visual": {
+    "score": 79.3,
+    "allCellsScore": 82.4,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 9717,
+    "cell": 12,
+    "contentCells": 1997,
+    "mismatchedCells": 413
+  },
+  "coverage": {
+    "total": 9,
+    "found": 2,
+    "coverage": 22.2,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Chidi investigating",
+        "pageName": "Fixed asset schedule for PSL Technologies",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Chidi investigating\" on the board, \"Fixed asset schedule for PSL Technologies\" on the page",
+        "looks": [
+          "text size 20px on the board, 22px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 48
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← My work",
+        "key": "link: ← My work",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 73,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PPE-0006",
+        "key": "text: PPE-0006",
+        "container": "page",
+        "boardBox": {
+          "x": 224,
+          "y": 21,
+          "w": 58,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "STATION 1 OF 6 · CHIDI INVESTIGATES",
+        "key": "text: STATION 1 OF 6 · CHIDI INVESTIGATES",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 118,
+          "w": 358,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Investigating",
+        "key": "text: Investigating",
+        "container": "page",
+        "boardBox": {
+          "x": 74,
+          "y": 157,
+          "w": 179,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Chidi · Finance agent · step 3 of 4",
+        "key": "text: Chidi · Finance agent · step 3 of 4",
+        "container": "page",
+        "boardBox": {
+          "x": 74,
+          "y": 175,
+          "w": 179,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "WORKING",
+        "key": "text: WORKING",
+        "container": "page",
+        "boardBox": {
+          "x": 272,
+          "y": 163,
+          "w": 86,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Started 10:05",
+        "key": "text: Started 10:05",
+        "container": "page",
+        "boardBox": {
+          "x": 18,
+          "y": 391,
+          "w": 354,
+          "h": 36
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACTION NEEDED",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 127,
+          "w": 113,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 161,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 196,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Action needed",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 218,
+          "w": 91,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 119,
+          "y": 218,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 23 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 248,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "23 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 73,
+          "y": 248,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Chidi",
+        "container": "main",
+        "pageBox": {
+          "x": 74,
+          "y": 296,
+          "w": 33,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. Nothing more to do.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 358,
+          "w": 194,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 359,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Review the asset register",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 8577,
+          "w": 358,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "No evidence is available to attach.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 8609,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Note",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 8664,
+          "w": 358,
+          "h": 88
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Needed to return, reject or withdraw",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 8758,
+          "w": 358,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "0 / 4000",
+        "container": "main",
+        "pageBox": {
+          "x": 321,
+          "y": 8782,
+          "w": 53,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Approve register",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 8806,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "No evidence is available to attach.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 8858,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Return with a note",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 8886,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "No evidence is available to attach.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 8938,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Reject",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 8965,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "No evidence is available to attach.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 9017,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Record the dates",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 9049,
+          "w": 358,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "(optional)",
+        "container": "main",
+        "pageBox": {
+          "x": 105,
+          "y": 9161,
+          "w": 61,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Delivery date (optional)",
+        "container": "main",
+        "pageBox": {
+          "x": 30,
+          "y": 9199,
+          "w": 294,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Choose a date",
+        "container": "main",
+        "pageBox": {
+          "x": 332,
+          "y": 9187,
+          "w": 36,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "(optional)",
+        "container": "main",
+        "pageBox": {
+          "x": 118,
+          "y": 9240,
+          "w": 61,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "In-service date (optional)",
+        "container": "main",
+        "pageBox": {
+          "x": 30,
+          "y": 9278,
+          "w": 294,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Choose a date",
+        "container": "main",
+        "pageBox": {
+          "x": 332,
+          "y": 9266,
+          "w": 36,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Proof (PDF)",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 9476,
+          "w": 358,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Take a photo or choose a file",
+        "container": "main",
+        "pageBox": {
+          "x": 103,
+          "y": 9551,
+          "w": 183,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "choose a file",
+        "container": "main",
+        "pageBox": {
+          "x": 206,
+          "y": 9552,
+          "w": 81,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PDF · up to 10 MB",
+        "container": "main",
+        "pageBox": {
+          "x": 143,
+          "y": 9578,
+          "w": 105,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Record the dates",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 9630,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "No evidence is available to attach.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 9682,
+          "w": 358,
+          "h": 20
+        }
+      }
+    ],
+    "unexcepted": 7
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped).",
+    "Images: 1 /_blob/ image(s) could not be shown because they are not in the assets map: /_blob/4ac9ee52f6c83d9cdc4f91e694a3a025. They render as broken images and lower the visual score."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

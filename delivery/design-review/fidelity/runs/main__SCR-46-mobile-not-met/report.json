@@ -1,0 +1,479 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:18:16.629Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-46-mobile-not-met.dc.html",
+  "boardName": "SCR-46-mobile-not-met.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/5204",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "4 board item(s) are missing from the page and are not approved exceptions (coverage 33.3% with exceptions, needs 100%).",
+    "Visual match 72.3 is below 90."
+  ],
+  "scores": {
+    "coverage": 33.3,
+    "coverageWithExceptions": 33.3,
+    "visual": 72.3
+  },
+  "visual": {
+    "score": 72.3,
+    "allCellsScore": 72.6,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 2679,
+    "cell": 12,
+    "contentCells": 2325,
+    "mismatchedCells": 643
+  },
+  "coverage": {
+    "total": 6,
+    "found": 2,
+    "coverage": 33.3,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Hypercare not met",
+        "pageName": "Hypercare for Kora Logistics",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Hypercare not met\" on the board, \"Hypercare for Kora Logistics\" on the page",
+        "looks": [
+          "text size 20px on the board, 22px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 349,
+          "h": 24
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Delivery",
+        "key": "link: ← Delivery",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 72,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "NOT MET",
+        "key": "text: NOT MET",
+        "container": "page",
+        "boardBox": {
+          "x": 231,
+          "y": 21,
+          "w": 50,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ISS-0315 (high) is still open.",
+        "key": "text: ISS-0315 (high) is still open.",
+        "container": "page",
+        "boardBox": {
+          "x": 56,
+          "y": 114,
+          "w": 179,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Open ISS-0315",
+        "key": "link: Open ISS-0315",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PROCESSING",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 103,
+          "w": 94,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 138,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 140,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 196,
+          "y": 140,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Processing",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 195,
+          "w": 68,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 96,
+          "y": 195,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 26 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 215,
+          "y": 195,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "26 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 272,
+          "y": 195,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Evaluating hypercare",
+        "container": "main",
+        "pageBox": {
+          "x": 30,
+          "y": 237,
+          "w": 330,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Pause background work",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 282,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Continue background work",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 334,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. Nothing more to do.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 400,
+          "w": 194,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 401,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Hypercare",
+        "container": "main",
+        "pageBox": {
+          "x": 32,
+          "y": 455,
+          "w": 67,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Window ends 26 Dec 10:00NOT MET",
+        "container": "main",
+        "pageBox": {
+          "x": 119,
+          "y": 454,
+          "w": 239,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Log an observation",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1886,
+          "w": 358,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Drop-down",
+        "role": "combobox",
+        "name": "Who",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1946,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Observed at",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 2025,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Confirmed stable?",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 2077,
+          "w": 118,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Reference",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 2269,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Up to 240 characters",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 2319,
+          "w": 358,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "No proof is on this project yet.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 2345,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Record observation",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 2372,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Choose who is recording this.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 2424,
+          "w": 358,
+          "h": 20
+        }
+      }
+    ],
+    "unexcepted": 4
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

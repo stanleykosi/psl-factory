@@ -1,0 +1,1028 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:21:48.603Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-51-desktop-decide.dc.html",
+  "boardName": "SCR-51-desktop-decide.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/7202",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "16 board item(s) are missing from the page and are not approved exceptions (coverage 48.4% with exceptions, needs 100%).",
+    "Visual match 66.9 is below 90.",
+    "7 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 48.4,
+    "coverageWithExceptions": 48.4,
+    "visual": 66.9
+  },
+  "visual": {
+    "score": 66.9,
+    "allCellsScore": 84.5,
+    "width": 1440,
+    "height": 900,
+    "boardHeight": 900,
+    "pageHeight": 900,
+    "cell": 12,
+    "contentCells": 4203,
+    "mismatchedCells": 1391
+  },
+  "coverage": {
+    "total": 31,
+    "found": 15,
+    "coverage": 48.4,
+    "matched": [
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Main",
+        "pageName": "Main",
+        "pageRole": "navigation",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 56
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 19,
+          "w": 156,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 16,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [
+          "text colour #FFFFFF on the board, #C8CDD0 on the page",
+          "coloured bar under it on the board (#C8401C), none on the page"
+        ],
+        "boardBox": {
+          "x": 268,
+          "y": 1,
+          "w": 82,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 0,
+          "w": 81,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Projects",
+        "pageName": "Projects",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 350,
+          "y": 1,
+          "w": 79,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 349,
+          "y": 0,
+          "w": 79,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Overview",
+        "pageName": "Overview",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 430,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 428,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assistant",
+        "pageName": "Assistant",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 516,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 515,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Setup",
+        "pageName": "Setup",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 602,
+          "y": 1,
+          "w": 65,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 601,
+          "y": 0,
+          "w": 65,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start work",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 1015,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1192,
+          "y": 9,
+          "w": 120,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "More ways to start",
+        "pageName": "More ways to start",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "weight 400 on the board, 600 on the page",
+          "underlined on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 1133,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1312,
+          "y": 9,
+          "w": 40,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Main area",
+        "role": "main",
+        "name": "",
+        "pageName": "",
+        "pageRole": "main",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 577
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 662
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Client test data three weeks late",
+        "pageName": "Escalation for Lagoon Health",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Client test data three weeks late\" on the board, \"Escalation for Lagoon Health\" on the page",
+        "looks": [
+          "text size 32px on the board, 40px on the page"
+        ],
+        "boardBox": {
+          "x": 88,
+          "y": 119,
+          "w": 644,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 120,
+          "w": 643,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "DECIDE · PMO LEAD",
+        "pageName": "Decide · PMO Lead",
+        "pageRole": "heading",
+        "similarity": 100,
+        "note": "a heading on the page, plain text on the board",
+        "looks": [
+          "font Archivo on the board, IBM Plex Sans on the page",
+          "text size 14px on the board, 16.38px on the page",
+          "text colour #FFFFFF on the board, #1F2427 on the page",
+          "capitals on the board, not on the page",
+          "background #C8401C on the board, none on the page"
+        ],
+        "boardBox": {
+          "x": 1014,
+          "y": 244,
+          "w": 336,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 413,
+          "w": 1264,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Escalating means a formal message to the client's sponsor, reviewed before it's sent.",
+        "pageName": "Escalating means a formal message to the client’s sponsor, reviewed before it is sent.",
+        "pageRole": "text",
+        "similarity": 89,
+        "looks": [
+          "text colour #1F2427 on the board, #4A5357 on the page"
+        ],
+        "boardBox": {
+          "x": 1028,
+          "y": 293,
+          "w": 308,
+          "h": 36
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 446,
+          "w": 1264,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Escalate to the client",
+        "pageName": "Escalate to the client",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "background #22764A on the board, #2459D6 on the page"
+        ],
+        "boardBox": {
+          "x": 1028,
+          "y": 453,
+          "w": 308,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 619,
+          "w": 172,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Don't escalate",
+        "pageName": "Don’t escalate",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "text colour #1F2427 on the board, #4A5357 on the page",
+          "background #FFFFFF on the board, #C9CDC7 on the page",
+          "outlined on the board, no outline on the page"
+        ],
+        "boardBox": {
+          "x": 1028,
+          "y": 511,
+          "w": 308,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 272,
+          "y": 619,
+          "w": 129,
+          "h": 44
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Kemi Adebayo · PMO Lead",
+        "key": "text: Kemi Adebayo · PMO Lead",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1199,
+          "y": 20,
+          "w": 153,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PROJECTS / LAGOON HEALTH / REGISTERS / ESCALATIONS / ESC-0012",
+        "key": "text: PROJECTS / LAGOON HEALTH / REGISTERS / ESCALATIONS / ESC-0012",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 1264,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "PROJECTS",
+        "key": "link: PROJECTS",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 58,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "LAGOON HEALTH",
+        "key": "link: LAGOON HEALTH",
+        "container": "main",
+        "boardBox": {
+          "x": 167,
+          "y": 84,
+          "w": 94,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "YOUR DECISION",
+        "key": "text: YOUR DECISION",
+        "container": "main",
+        "boardBox": {
+          "x": 1243,
+          "y": 133,
+          "w": 109,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Project",
+        "key": "tablist: Project",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 174,
+          "w": 654,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Journey",
+        "key": "tab: Journey",
+        "container": "tablist",
+        "boardBox": {
+          "x": 90,
+          "y": 176,
+          "w": 86,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Milestones 4",
+        "key": "tab: Milestones 4",
+        "container": "tablist",
+        "boardBox": {
+          "x": 176,
+          "y": 176,
+          "w": 129,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Documents 6",
+        "key": "tab: Documents 6",
+        "container": "tablist",
+        "boardBox": {
+          "x": 305,
+          "y": 176,
+          "w": 133,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Money",
+        "key": "tab: Money",
+        "container": "tablist",
+        "boardBox": {
+          "x": 438,
+          "y": 176,
+          "w": 76,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Registers 6",
+        "key": "tab: Registers 6",
+        "container": "tablist",
+        "boardBox": {
+          "x": 514,
+          "y": 176,
+          "w": 120,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Actions 9",
+        "key": "tab: Actions 9",
+        "container": "tablist",
+        "boardBox": {
+          "x": 634,
+          "y": 176,
+          "w": 108,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "WHAT TOLA FOUND",
+        "key": "text: WHAT TOLA FOUND",
+        "container": "main",
+        "boardBox": {
+          "x": 90,
+          "y": 244,
+          "w": 898,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Side panel",
+        "role": "complementary",
+        "name": "(side panel)",
+        "key": "complementary:",
+        "container": "main",
+        "boardBox": {
+          "x": 1012,
+          "y": 242,
+          "w": 340,
+          "h": 335
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Note (needed to return or refuse)",
+        "key": "text: Note (needed to return or refuse)",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1028,
+          "y": 341,
+          "w": 308,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "(needed to return or refuse)",
+        "key": "text: (needed to return or refuse)",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1062,
+          "y": 341,
+          "w": 174,
+          "h": 18
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Link \"Start work\"",
+        "kind": "Link",
+        "name": "Start work",
+        "boardBox": {
+          "x": 1015,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1192,
+          "y": 9,
+          "w": 120,
+          "h": 40
+        },
+        "reasons": [
+          "across the page: right on the board (75% across), right on the page (87% across)"
+        ]
+      },
+      {
+        "label": "Link \"More ways to start\"",
+        "kind": "Link",
+        "name": "More ways to start",
+        "boardBox": {
+          "x": 1133,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1312,
+          "y": 9,
+          "w": 40,
+          "h": 40
+        },
+        "reasons": [
+          "across the page: right on the board (80% across), right on the page (93% across)"
+        ]
+      },
+      {
+        "label": "Text \"DECIDE · PMO LEAD\"",
+        "kind": "Text",
+        "name": "DECIDE · PMO LEAD",
+        "boardBox": {
+          "x": 1014,
+          "y": 244,
+          "w": 336,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 413,
+          "w": 1264,
+          "h": 25
+        },
+        "reasons": [
+          "inside a side panel on the board, inside the main area on the page"
+        ]
+      },
+      {
+        "label": "Text \"Escalating means a formal message to the client's sponsor, reviewed before it's sent.\"",
+        "kind": "Text",
+        "name": "Escalating means a formal message to the client's sponsor, reviewed before it's sent.",
+        "boardBox": {
+          "x": 1028,
+          "y": 293,
+          "w": 308,
+          "h": 36
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 446,
+          "w": 1264,
+          "h": 20
+        },
+        "reasons": [
+          "inside a side panel on the board, inside the main area on the page"
+        ]
+      },
+      {
+        "label": "Main area \"\"",
+        "kind": "Main area",
+        "name": "",
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 577
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 662
+        },
+        "reasons": [
+          "order: on the board it comes after Text \"Escalating means a formal message to the client's sponsor, reviewed before it's sent.\"; on the page it comes after Heading \"Client test data three weeks late\""
+        ]
+      },
+      {
+        "label": "Link \"Escalate to the client\"",
+        "kind": "Link",
+        "name": "Escalate to the client",
+        "boardBox": {
+          "x": 1028,
+          "y": 453,
+          "w": 308,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 619,
+          "w": 172,
+          "h": 44
+        },
+        "reasons": [
+          "across the page: right on the board (82% across), left on the page (12% across)",
+          "inside a side panel on the board, inside the main area on the page"
+        ]
+      },
+      {
+        "label": "Link \"Don't escalate\"",
+        "kind": "Link",
+        "name": "Don't escalate",
+        "boardBox": {
+          "x": 1028,
+          "y": 511,
+          "w": 308,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 272,
+          "y": 619,
+          "w": 129,
+          "h": 44
+        },
+        "reasons": [
+          "across the page: right on the board (82% across), left on the page (23% across)",
+          "inside a side panel on the board, inside the main area on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "navigation",
+        "pageBox": {
+          "x": 894,
+          "y": 11,
+          "w": 36,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Account menu: Ada Okafor · Finance Lead",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1018,
+          "y": 19,
+          "w": 161,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Breadcrumb",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 330,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "MY WORK / ESCALATION / WORK 7202 · ESC-0031",
+        "container": "navigation",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 330,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "MY WORK",
+        "container": "navigation",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 54,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 1199,
+          "y": 77,
+          "w": 153,
+          "h": 32
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 1201,
+          "y": 79,
+          "w": 82,
+          "h": 28
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 1283,
+          "y": 79,
+          "w": 69,
+          "h": 28
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "WAITING",
+        "container": "main",
+        "pageBox": {
+          "x": 1281,
+          "y": 120,
+          "w": 71,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Waiting for a decision",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 180,
+          "w": 134,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 234,
+          "y": 180,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 28 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 353,
+          "y": 180,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "28 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 410,
+          "y": 180,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. Nothing more to do.",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 227,
+          "w": 194,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 228,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "ASKED FOR",
+        "container": "main",
+        "pageBox": {
+          "x": 90,
+          "y": 260,
+          "w": 1260,
+          "h": 43
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Note (needed to return or refuse)",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 500,
+          "w": 1264,
+          "h": 88
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "0 / 4000",
+        "container": "main",
+        "pageBox": {
+          "x": 1299,
+          "y": 594,
+          "w": 53,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Add a note to return or refuse",
+        "container": "main",
+        "pageBox": {
+          "x": 413,
+          "y": 619,
+          "w": 172,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Return for rework",
+        "container": "main",
+        "pageBox": {
+          "x": 597,
+          "y": 619,
+          "w": 151,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Add a note to return or refuse",
+        "container": "main",
+        "pageBox": {
+          "x": 759,
+          "y": 619,
+          "w": 172,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 16
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

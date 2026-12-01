@@ -1,0 +1,411 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:23:36.912Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-52-mobile-setup.dc.html",
+  "boardName": "SCR-52-mobile-setup.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/7106",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "18 board item(s) are missing from the page and are not approved exceptions (coverage 10% with exceptions, needs 100%).",
+    "Visual match 76.7 is below 90."
+  ],
+  "scores": {
+    "coverage": 10,
+    "coverageWithExceptions": 10,
+    "visual": 76.7
+  },
+  "visual": {
+    "score": 76.7,
+    "allCellsScore": 78.2,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 844,
+    "cell": 12,
+    "contentCells": 2191,
+    "mismatchedCells": 510
+  },
+  "coverage": {
+    "total": 20,
+    "found": 2,
+    "coverage": 10,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Leadership report",
+        "pageName": "This record is unavailable.",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Leadership report\" on the board, \"This record is unavailable.\" on the page",
+        "looks": [
+          "text size 20px on the board, 24px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 103,
+          "w": 358,
+          "h": 26
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Overview",
+        "key": "link: ← Overview",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 79,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "SET UP",
+        "key": "text: SET UP",
+        "container": "page",
+        "boardBox": {
+          "x": 238,
+          "y": 21,
+          "w": 43,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Report",
+        "key": "text: Report",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 104,
+          "w": 358,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Audience",
+        "key": "text: Audience",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 191,
+          "w": 358,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "CEO, CTO, PMO Lead, Finance Lead",
+        "key": "text: CEO, CTO, PMO Lead, Finance Lead",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 216,
+          "w": 358,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Period",
+        "key": "text: Period",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 276,
+          "w": 358,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "01–31 Oct 2026",
+        "key": "text: 01–31 Oct 2026",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 301,
+          "w": 358,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Up to a year",
+        "key": "text: Up to a year",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 355,
+          "w": 358,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Include",
+        "key": "text: Include",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 384,
+          "w": 358,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "listitem",
+        "role": "listitem",
+        "name": "Meetings",
+        "key": "listitem: Meetings",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 409,
+          "w": 79,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "listitem",
+        "role": "listitem",
+        "name": "Actions",
+        "key": "listitem: Actions",
+        "container": "page",
+        "boardBox": {
+          "x": 109,
+          "y": 409,
+          "w": 69,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "listitem",
+        "role": "listitem",
+        "name": "Milestones",
+        "key": "listitem: Milestones",
+        "container": "page",
+        "boardBox": {
+          "x": 192,
+          "y": 409,
+          "w": 90,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "listitem",
+        "role": "listitem",
+        "name": "Issues",
+        "key": "listitem: Issues",
+        "container": "page",
+        "boardBox": {
+          "x": 297,
+          "y": 409,
+          "w": 64,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "listitem",
+        "role": "listitem",
+        "name": "Changes",
+        "key": "listitem: Changes",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 433,
+          "w": 76,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "listitem",
+        "role": "listitem",
+        "name": "Escalations",
+        "key": "listitem: Escalations",
+        "container": "page",
+        "boardBox": {
+          "x": 106,
+          "y": 433,
+          "w": 94,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Template",
+        "key": "text: Template",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 463,
+          "w": 358,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Test template v1 · until PSL supplies the real one",
+        "key": "text: Test template v1 · until PSL supplies the real one",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 488,
+          "w": 358,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start the report",
+        "key": "link: Start the report",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "NO ACCESS",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 72,
+          "w": 81,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to my queue",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 141,
+          "w": 174,
+          "h": 50
+        }
+      }
+    ],
+    "unexcepted": 18
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

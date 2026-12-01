@@ -1,0 +1,304 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:25:07.952Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/finance/project/SCR-37-mobile.dc.html",
+  "boardName": "SCR-37-mobile.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/finance/payroll/corrections/00000000-0000-4000-8000-000000009300",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "8 board item(s) are missing from the page and are not approved exceptions (coverage 20% with exceptions, needs 100%).",
+    "Visual match 76.1 is below 90."
+  ],
+  "scores": {
+    "coverage": 20,
+    "coverageWithExceptions": 20,
+    "visual": 76.1
+  },
+  "visual": {
+    "score": 76.1,
+    "allCellsScore": 91.1,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 844,
+    "cell": 12,
+    "contentCells": 874,
+    "mismatchedCells": 209
+  },
+  "coverage": {
+    "total": 10,
+    "found": 2,
+    "coverage": 20,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Payroll corrections",
+        "pageName": "Payroll corrections",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 24
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 72,
+          "w": 358,
+          "h": 24
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Payroll",
+        "key": "link: ← Payroll",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 63,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Restricted to HR roles.",
+        "key": "text: Restricted to HR roles.",
+        "container": "page",
+        "boardBox": {
+          "x": 56,
+          "y": 116,
+          "w": 141,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Staff record matched to the wrong business unit",
+        "key": "text: Staff record matched to the wrong business unit",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 173,
+          "w": 311,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "WAITING FOR YOU",
+        "key": "text: WAITING FOR YOU",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 197,
+          "w": 122,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Leaver still in October provider file",
+        "key": "text: Leaver still in October provider file",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 258,
+          "w": 223,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "WAITING FOR YOU",
+        "key": "text: WAITING FOR YOU",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 282,
+          "w": 122,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Duplicate staff ID in HR snapshot",
+        "key": "text: Duplicate staff ID in HR snapshot",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 343,
+          "w": 215,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "APPROVED 02 NOV",
+        "key": "text: APPROVED 02 NOV",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 367,
+          "w": 123,
+          "h": 21
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Menu",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "container": "banner",
+        "pageBox": {
+          "x": 70,
+          "y": 15,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 3 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Restricted to HR roles and the named Finance reader.",
+        "container": "main",
+        "pageBox": {
+          "x": 56,
+          "y": 126,
+          "w": 306,
+          "h": 42
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "As of 30 Nov 21:25",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 198,
+          "w": 358,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Correction #14 Requested 10 Nov WAITING FOR YOU",
+        "container": "main",
+        "pageBox": {
+          "x": 18,
+          "y": 229,
+          "w": 354,
+          "h": 73
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Correction #13 Requested 08 Nov WAITING FOR YOU",
+        "container": "main",
+        "pageBox": {
+          "x": 18,
+          "y": 304,
+          "w": 354,
+          "h": 73
+        }
+      }
+    ],
+    "unexcepted": 8
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

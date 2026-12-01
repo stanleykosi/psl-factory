@@ -1,0 +1,1162 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:55:15.058Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-05-desktop-thread.dc.html",
+  "boardName": "SCR-05-desktop-thread.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/assistant/96000000-0000-4000-8000-000000009601",
+  "viewport": {
+    "width": 1440,
+    "height": 1040
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "25 board item(s) are missing from the page and are not approved exceptions (coverage 46.8% with exceptions, needs 100%).",
+    "Visual match 75.1 is below 90.",
+    "6 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 46.8,
+    "coverageWithExceptions": 46.8,
+    "visual": 75.1
+  },
+  "visual": {
+    "score": 75.1,
+    "allCellsScore": 80.6,
+    "width": 1440,
+    "height": 1052,
+    "boardHeight": 1052,
+    "pageHeight": 1040,
+    "cell": 12,
+    "contentCells": 8226,
+    "mismatchedCells": 2045
+  },
+  "coverage": {
+    "total": 47,
+    "found": 22,
+    "coverage": 46.8,
+    "matched": [
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Main",
+        "pageName": "Main",
+        "pageRole": "navigation",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 56
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 28,
+          "y": 19,
+          "w": 156,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 16,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 208,
+          "y": 1,
+          "w": 81,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 0,
+          "w": 81,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Projects",
+        "pageName": "Projects",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 289,
+          "y": 1,
+          "w": 79,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 349,
+          "y": 0,
+          "w": 79,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assistant",
+        "pageName": "Assistant",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 368,
+          "y": 1,
+          "w": 88,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 428,
+          "y": 0,
+          "w": 88,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start work",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 1121,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1192,
+          "y": 9,
+          "w": 120,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "More ways to start",
+        "pageName": "More ways to start",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "weight 400 on the board, 600 on the page",
+          "underlined on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 1239,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1312,
+          "y": 9,
+          "w": 40,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Side panel",
+        "role": "complementary",
+        "name": "Conversations",
+        "pageName": "Conversations",
+        "pageRole": "complementary",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 56,
+          "w": 240,
+          "h": 996
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 57,
+          "w": 240,
+          "h": 983
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Agents use only records you can see. Everything they create is a draft that goes through the usual review.",
+        "pageName": "Agents use only records you can see. Everything they create is a draft that goes through the usual review.",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 970,
+          "w": 206,
+          "h": 54
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 958,
+          "w": 206,
+          "h": 66
+        }
+      },
+      {
+        "kind": "Main area",
+        "role": "main",
+        "name": "",
+        "pageName": "",
+        "pageRole": "main",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 240,
+          "y": 56,
+          "w": 939,
+          "h": 996
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 57,
+          "w": 1440,
+          "h": 983
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "TALK TO",
+        "pageName": "TALK TO",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 268,
+          "y": 83,
+          "w": 51,
+          "h": 14
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 83,
+          "w": 51,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Form",
+        "role": "form",
+        "name": "",
+        "pageName": "",
+        "pageRole": "form",
+        "similarity": 90,
+        "looks": [
+          "background #FFFFFF on the board, none on the page",
+          "coloured bar under it on the board (#1F2427), none on the page",
+          "outlined on the board, no outline on the page"
+        ],
+        "boardBox": {
+          "x": 268,
+          "y": 798,
+          "w": 883,
+          "h": 178
+        },
+        "pageBox": {
+          "x": 270,
+          "y": 879,
+          "w": 880,
+          "h": 137
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Message Chidi",
+        "pageName": "Message Tola",
+        "pageRole": "textbox",
+        "similarity": 95,
+        "looks": [
+          "text colour #000000 on the board, #1F2427 on the page",
+          "background #FFFFFF on the board, none on the page"
+        ],
+        "boardBox": {
+          "x": 270,
+          "y": 833,
+          "w": 879,
+          "h": 80
+        },
+        "pageBox": {
+          "x": 272,
+          "y": 881,
+          "w": 876,
+          "h": 72
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Speak your request",
+        "pageName": "Speak your request",
+        "pageRole": "button",
+        "similarity": 100,
+        "looks": [
+          "text colour #000000 on the board, #4A5357 on the page"
+        ],
+        "boardBox": {
+          "x": 1044,
+          "y": 922,
+          "w": 44,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 1042,
+          "y": 962,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Send",
+        "pageName": "Send",
+        "pageRole": "button",
+        "similarity": 100,
+        "looks": [
+          "text colour #000000 on the board, #626B6F on the page",
+          "background #1F2427 on the board, #C9CDC7 on the page"
+        ],
+        "boardBox": {
+          "x": 1096,
+          "y": 922,
+          "w": 44,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 1094,
+          "y": 962,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Side panel",
+        "role": "complementary",
+        "name": "Agent and context",
+        "pageName": "Agent and context",
+        "pageRole": "complementary",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 1180,
+          "y": 56,
+          "w": 260,
+          "h": 996
+        },
+        "pageBox": {
+          "x": 1180,
+          "y": 57,
+          "w": 260,
+          "h": 983
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Project",
+        "pageName": "Project",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [
+          "text size 12px on the board, 14px on the page",
+          "text colour #4A5357 on the board, #1F2427 on the page"
+        ],
+        "boardBox": {
+          "x": 1200,
+          "y": 370,
+          "w": 222,
+          "h": 15
+        },
+        "pageBox": {
+          "x": 1200,
+          "y": 399,
+          "w": 222,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Your access",
+        "pageName": "Your access",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 1200,
+          "y": 439,
+          "w": 222,
+          "h": 15
+        },
+        "pageBox": {
+          "x": 1200,
+          "y": 434,
+          "w": 222,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Agents draft, read and explain. They cannot approve, send, pay or change a record.",
+        "pageName": "Agents draft, read and explain. They cannot approve, send, pay or change a record.",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 1200,
+          "y": 947,
+          "w": 222,
+          "h": 87
+        },
+        "pageBox": {
+          "x": 1200,
+          "y": 936,
+          "w": 222,
+          "h": 87
+        }
+      }
+    ],
+    "patterns": [
+      {
+        "kind": "Repeated rows",
+        "role": "pattern",
+        "name": "Repeated blocks with 2 text field(s) each",
+        "boardCount": 5,
+        "boardBox": {
+          "x": 16,
+          "y": 158,
+          "w": 206,
+          "h": 305
+        },
+        "matched": true,
+        "pageName": "Repeated blocks with 2 text field(s) each",
+        "pageCount": 3,
+        "pageBox": {
+          "x": 331,
+          "y": 71,
+          "w": 440,
+          "h": 40
+        },
+        "notes": [
+          "board field 1 (page field 1): text colour #FFFFFF on the board, #1F2427 on the page; square on the board, rounded (999px) on the page; background none on the board, #FFFFFF on the page; outlined on the page, not on the board",
+          "board field 2 (page field 2): text size 12px on the board, 14px on the page; text colour #C8CDD0 on the board, #4A5357 on the page; capitals on the page, not on the board",
+          "item frame: weight 400 on the board, 600 on the page; text colour #FFFFFF on the board, #1F2427 on the page; square on the board, rounded (999px) on the page; background #1F2427 on the board, #FFFFFF on the page"
+        ]
+      },
+      {
+        "kind": "Repeated rows",
+        "role": "pattern",
+        "name": "Repeated blocks with 2 text field(s) each",
+        "boardCount": 3,
+        "boardBox": {
+          "x": 331,
+          "y": 70,
+          "w": 452,
+          "h": 40
+        },
+        "matched": true,
+        "pageName": "Repeated clickable cards with 3 text field(s) each",
+        "pageCount": 11,
+        "pageBox": {
+          "x": 16,
+          "y": 133,
+          "w": 206,
+          "h": 1100
+        },
+        "notes": [
+          "each item has its own outline on the board; not on the page",
+          "each item shows 2 field(s) on the board, 3 on the page",
+          "board field 1 (page field 1): text colour #000000 on the board, #FFFFFF on the page; rounded corners (999px) on the board, square on the page; background #FFFFFF on the board, none on the page; coloured bar under it on the board (#000000), none on the page; outlined on the board, no outline on the page",
+          "board field 2 (page field 2): text size 14px on the board, 12px on the page; text colour #4A5357 on the board, #C8CDD0 on the page; capitals on the board, not on the page",
+          "item frame: weight 600 on the board, 400 on the page; text colour #000000 on the board, #FFFFFF on the page; rounded corners (999px) on the board, square on the page; background #FFFFFF on the board, #1F2427 on the page"
+        ]
+      },
+      {
+        "kind": "Repeated rows",
+        "role": "pattern",
+        "name": "Repeated list items with 2 text field(s) each",
+        "boardCount": 3,
+        "boardBox": {
+          "x": 334,
+          "y": 295,
+          "w": 640,
+          "h": 141
+        },
+        "matched": true,
+        "pageName": "Repeated blocks with 2 text field(s) each",
+        "pageCount": 2,
+        "pageBox": {
+          "x": 1200,
+          "y": 377,
+          "w": 222,
+          "h": 100
+        },
+        "notes": [
+          "each item has its own outline on the board; not on the page",
+          "board field 1 (page field 1): text size 14px on the board, 12px on the page; text colour #1F2427 on the board, #4A5357 on the page",
+          "board field 2 (page field 2): font IBM Plex Mono on the board, IBM Plex Sans on the page; text size 11px on the board, 14px on the page; text colour #4A5357 on the board, #1F2427 on the page; capitals on the board, not on the page"
+        ]
+      }
+    ],
+    "missing": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tunde Bello · PMO",
+        "key": "text: Tunde Bello · PMO",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1305,
+          "y": 20,
+          "w": 107,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "+ New request",
+        "key": "button: + New request",
+        "container": "complementary",
+        "boardBox": {
+          "x": 16,
+          "y": 72,
+          "w": 206,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "TODAY",
+        "key": "text: TODAY",
+        "container": "complementary",
+        "boardBox": {
+          "x": 16,
+          "y": 134,
+          "w": 206,
+          "h": 14
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "MILESTONE · HB-M2",
+        "key": "link: MILESTONE · HB-M2",
+        "container": "main",
+        "boardBox": {
+          "x": 320,
+          "y": 509,
+          "w": 140,
+          "h": 25
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "SIGNED SOW v2 · stage 2",
+        "key": "link: SIGNED SOW v2 · stage 2",
+        "container": "main",
+        "boardBox": {
+          "x": 467,
+          "y": 509,
+          "w": 184,
+          "h": 25
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "CLIENT · Harmattan Bank",
+        "key": "link: CLIENT · Harmattan Bank",
+        "container": "main",
+        "boardBox": {
+          "x": 656,
+          "y": 509,
+          "w": 184,
+          "h": 25
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "DRAFTED · NOT REVIEWED",
+        "key": "text: DRAFTED · NOT REVIEWED",
+        "container": "main",
+        "boardBox": {
+          "x": 789,
+          "y": 556,
+          "w": 159,
+          "h": 22
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Amount",
+        "key": "text: Amount",
+        "container": "main",
+        "boardBox": {
+          "x": 336,
+          "y": 604,
+          "w": 65,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦6,800,000.00 (contract stage 2 of 3)",
+        "key": "text: ₦6,800,000.00 (contract stage 2 of 3)",
+        "container": "main",
+        "boardBox": {
+          "x": 417,
+          "y": 604,
+          "w": 531,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "To",
+        "key": "text: To",
+        "container": "main",
+        "boardBox": {
+          "x": 336,
+          "y": 630,
+          "w": 65,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "finance@harmattanbank.example",
+        "key": "text: finance@harmattanbank.example",
+        "container": "main",
+        "boardBox": {
+          "x": 417,
+          "y": 630,
+          "w": 531,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Due terms",
+        "key": "text: Due terms",
+        "container": "main",
+        "boardBox": {
+          "x": 336,
+          "y": 656,
+          "w": 65,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "From the signed SOW",
+        "key": "text: From the signed SOW",
+        "container": "main",
+        "boardBox": {
+          "x": 417,
+          "y": 656,
+          "w": 531,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Template",
+        "key": "text: Template",
+        "container": "main",
+        "boardBox": {
+          "x": 336,
+          "y": 682,
+          "w": 65,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Invoice · TEST TEMPLATE",
+        "key": "text: Invoice · TEST TEMPLATE",
+        "container": "main",
+        "boardBox": {
+          "x": 417,
+          "y": 682,
+          "w": 531,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Start this invoice",
+        "key": "button: …",
+        "container": "main",
+        "boardBox": {
+          "x": 336,
+          "y": 714,
+          "w": 141,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Edit draft",
+        "key": "button: Edit draft",
+        "container": "main",
+        "boardBox": {
+          "x": 488,
+          "y": 714,
+          "w": 92,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "@Harmattan Bank ×",
+        "key": "text: @Harmattan Bank ×",
+        "container": "form",
+        "boardBox": {
+          "x": 282,
+          "y": 810,
+          "w": 139,
+          "h": 23
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "#Milestone 2 ×",
+        "key": "text: #Milestone 2 ×",
+        "container": "form",
+        "boardBox": {
+          "x": 427,
+          "y": 810,
+          "w": 108,
+          "h": 23
+        },
+        "exception": null
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Attach a file",
+        "key": "button: Attach a file",
+        "container": "form",
+        "boardBox": {
+          "x": 280,
+          "y": 924,
+          "w": 40,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "@ Mention a project or record",
+        "key": "button: @ Mention a project or record",
+        "container": "form",
+        "boardBox": {
+          "x": 328,
+          "y": 924,
+          "w": 212,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Create an invoice",
+        "key": "button: Create an invoice",
+        "container": "main",
+        "boardBox": {
+          "x": 466,
+          "y": 988,
+          "w": 124,
+          "h": 36
+        },
+        "exception": null
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Draft a SOW",
+        "key": "button: Draft a SOW",
+        "container": "main",
+        "boardBox": {
+          "x": 598,
+          "y": 988,
+          "w": 95,
+          "h": 36
+        },
+        "exception": null
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Ask about a project",
+        "key": "button: Ask about a project",
+        "container": "main",
+        "boardBox": {
+          "x": 700,
+          "y": 988,
+          "w": 136,
+          "h": 36
+        },
+        "exception": null
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Ask about pay",
+        "key": "button: Ask about pay",
+        "container": "main",
+        "boardBox": {
+          "x": 845,
+          "y": 988,
+          "w": 106,
+          "h": 36
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Repeated blocks with 2 text field(s) each",
+        "kind": "Repeated rows",
+        "name": "Repeated blocks with 2 text field(s) each",
+        "boardBox": {
+          "x": 331,
+          "y": 70,
+          "w": 452,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 133,
+          "w": 206,
+          "h": 1100
+        },
+        "reasons": [
+          "order: on the board it comes after Text \"TALK TO\"; on the page it comes after Side panel \"Agent and context\"",
+          "across the page: middle on the board (39% across), left on the page (8% across)",
+          "inside the main area on the board, inside a side panel on the page"
+        ]
+      },
+      {
+        "label": "Repeated blocks with 2 text field(s) each",
+        "kind": "Repeated rows",
+        "name": "Repeated blocks with 2 text field(s) each",
+        "boardBox": {
+          "x": 16,
+          "y": 158,
+          "w": 206,
+          "h": 305
+        },
+        "pageBox": {
+          "x": 331,
+          "y": 71,
+          "w": 440,
+          "h": 40
+        },
+        "reasons": [
+          "across the page: left on the board (8% across), middle on the page (38% across)",
+          "inside a side panel on the board, inside the main area on the page"
+        ]
+      },
+      {
+        "label": "Repeated list items with 2 text field(s) each",
+        "kind": "Repeated rows",
+        "name": "Repeated list items with 2 text field(s) each",
+        "boardBox": {
+          "x": 334,
+          "y": 295,
+          "w": 640,
+          "h": 141
+        },
+        "pageBox": {
+          "x": 1200,
+          "y": 377,
+          "w": 222,
+          "h": 100
+        },
+        "reasons": [
+          "order: on the board it comes after Repeated blocks with 2 text field(s) each; on the page it comes after Text \"Project\"",
+          "across the page: middle on the board (45% across), right on the page (91% across)",
+          "inside the main area on the board, inside a side panel on the page"
+        ]
+      },
+      {
+        "label": "Form \"\"",
+        "kind": "Form",
+        "name": "",
+        "boardBox": {
+          "x": 268,
+          "y": 798,
+          "w": 883,
+          "h": 178
+        },
+        "pageBox": {
+          "x": 270,
+          "y": 879,
+          "w": 880,
+          "h": 137
+        },
+        "reasons": [
+          "order: on the board it comes after Side panel \"Agent and context\"; on the page it comes after Text field \"Message Chidi\""
+        ]
+      },
+      {
+        "label": "Text \"Agents use only records you can see. Everything they create is a draft that goes through the usual review.\"",
+        "kind": "Text",
+        "name": "Agents use only records you can see. Everything they create is a draft that goes through the usual review.",
+        "boardBox": {
+          "x": 16,
+          "y": 970,
+          "w": 206,
+          "h": 54
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 958,
+          "w": 206,
+          "h": 66
+        },
+        "reasons": [
+          "order: on the board it comes after Button \"Send\"; on the page it comes after Text \"Agents draft, read and explain. They cannot approve, send, pay or change a record.\""
+        ]
+      },
+      {
+        "label": "Text \"Agents draft, read and explain. They cannot approve, send, pay or change a record.\"",
+        "kind": "Text",
+        "name": "Agents draft, read and explain. They cannot approve, send, pay or change a record.",
+        "boardBox": {
+          "x": 1200,
+          "y": 947,
+          "w": 222,
+          "h": 87
+        },
+        "pageBox": {
+          "x": 1200,
+          "y": 936,
+          "w": 222,
+          "h": 87
+        },
+        "reasons": [
+          "order: on the board it comes after Text \"Agents use only records you can see. Everything they create is a draft that goes through the usual review.\"; on the page it comes after Form \"\""
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1025,
+          "y": 11,
+          "w": 36,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Account menu: Tunde Bello · PM",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1073,
+          "y": 19,
+          "w": 107,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "+ New conversation",
+        "container": "complementary",
+        "pageBox": {
+          "x": 16,
+          "y": 73,
+          "w": 206,
+          "h": 50
+        }
+      },
+      {
+        "kind": "Status message",
+        "role": "status",
+        "name": "As of 26 Nov 10:00 WAT · 11 conversations loaded",
+        "container": "complementary",
+        "pageBox": {
+          "x": 16,
+          "y": 1250,
+          "w": 206,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Ojo Foods weekly report",
+        "container": "main",
+        "pageBox": {
+          "x": 240,
+          "y": 127,
+          "w": 940,
+          "h": 45
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2 images attached",
+        "container": "main",
+        "pageBox": {
+          "x": 740,
+          "y": 233,
+          "w": 314,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Weekly report",
+        "container": "main",
+        "pageBox": {
+          "x": 350,
+          "y": 340,
+          "w": 112,
+          "h": 27
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Ojo Foods",
+        "container": "main",
+        "pageBox": {
+          "x": 468,
+          "y": 340,
+          "w": 83,
+          "h": 27
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Choose sources",
+        "container": "form",
+        "pageBox": {
+          "x": 282,
+          "y": 964,
+          "w": 125,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Attach images",
+        "container": "form",
+        "pageBox": {
+          "x": 990,
+          "y": 962,
+          "w": 44,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 25
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

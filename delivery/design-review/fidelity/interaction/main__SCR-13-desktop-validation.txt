@@ -1,0 +1,43 @@
+Skip to main content
+PSL FACTORY
+My work
+Projects
+Overview
+Assistant
+Setup
+1
+Ada Okafor · Admin
+
+SETUP
+
+Roles, rules and delegation
+Roles
+Rules
+Costing rule
+Delegation
+Payroll visibility
+Staff accounts
+Templates
+
+PSL Nigeria
+
+Delegations
+Delegations
+ROLE	FROM	TO	VALID FROM	VALID UNTIL	REASON	STATE
+Finance lead	Ada Okafor	Person not listed	01 Dec	08 Dec	Leave cover	UPCOMING
+Head of PMO	Chidi Eze	Ada Okafor	20 Nov	30 Nov		ACTIVE
+ADD A DELEGATION
+Role
+Choose a role
+From
+Choose who is delegating
+To
+Choose a delegate
+Dates
+Starts
+Ends
+Reason (optional)
+Save as draft
+Cancel
+
+Delegating can't give anyone authority they don't already have. Decisions made by the delegate are recorded under their own name.

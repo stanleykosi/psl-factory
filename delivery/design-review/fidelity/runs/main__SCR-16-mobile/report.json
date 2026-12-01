@@ -1,0 +1,548 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:02:17.704Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-16-mobile.dc.html",
+  "boardName": "SCR-16-mobile.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/W-1601/respond?task=T-1601",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "2 board item(s) are missing from the page and are not approved exceptions (coverage 80% with exceptions, needs 100%).",
+    "Visual match 79.1 is below 90.",
+    "6 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 80,
+    "coverageWithExceptions": 80,
+    "visual": 79.1
+  },
+  "visual": {
+    "score": 79.1,
+    "allCellsScore": 80.1,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 862,
+    "cell": 12,
+    "contentCells": 2234,
+    "mismatchedCells": 467
+  },
+  "coverage": {
+    "total": 10,
+    "found": 8,
+    "coverage": 80,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Record the client's UAT response",
+        "pageName": "Record the client's UAT response",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 52
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 52
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Lagoon Health · build 2.4.0 · Dr Amaka Obi",
+        "pageName": "Lagoon Health · Patient app · build 2.4.0 · Dr Amaka Obi",
+        "pageRole": "text",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 134,
+          "w": 358,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 134,
+          "w": 358,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Option",
+        "role": "radio",
+        "name": "Approved",
+        "pageName": "Approved",
+        "pageRole": "radio",
+        "similarity": 100,
+        "looks": [
+          "background none on the board, #FFFFFF on the page",
+          "bar under it on the page (#1F2427), none on the board",
+          "outlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 35,
+          "y": 182,
+          "w": 18,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 281,
+          "w": 20,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Option",
+        "role": "radio",
+        "name": "Asked for changes",
+        "pageName": "Asked for changes",
+        "pageRole": "radio",
+        "similarity": 100,
+        "looks": [
+          "background none on the board, #FFFFFF on the page",
+          "bar under it on the page (#1F2427), none on the board",
+          "outlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 35,
+          "y": 240,
+          "w": 18,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 325,
+          "w": 20,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Option",
+        "role": "radio",
+        "name": "Rejected",
+        "pageName": "Rejected",
+        "pageRole": "radio",
+        "similarity": 100,
+        "looks": [
+          "background none on the board, #FFFFFF on the page",
+          "bar under it on the page (#1F2427), none on the board",
+          "outlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 35,
+          "y": 298,
+          "w": 18,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 369,
+          "w": 20,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Checkbox",
+        "role": "checkbox",
+        "name": "I confirm this response is genuine.",
+        "pageName": "I confirm this response is genuine.",
+        "pageRole": "checkbox",
+        "similarity": 100,
+        "looks": [
+          "background none on the board, #FFFFFF on the page",
+          "bar under it on the page (#1F2427), none on the board",
+          "outlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 20,
+          "y": 394,
+          "w": 20,
+          "h": 20
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 663,
+          "w": 20,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Record response",
+        "pageName": "Record response",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "text colour #FFFFFF on the board, #4A5357 on the page",
+          "background #2459D6 on the board, #C9CDC7 on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Queue",
+        "key": "link: ← Queue",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 61,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Lagoon_UAT_signoff.pdf · 184 KB",
+        "key": "text: Lagoon_UAT_signoff.pdf · 184 KB",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 344,
+          "w": 358,
+          "h": 35
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Text \"Lagoon Health · build 2.4.0 · Dr Amaka Obi\"",
+        "kind": "Text",
+        "name": "Lagoon Health · build 2.4.0 · Dr Amaka Obi",
+        "boardBox": {
+          "x": 16,
+          "y": 134,
+          "w": 358,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 134,
+          "w": 358,
+          "h": 18
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Option \"Approved\"",
+        "kind": "Option",
+        "name": "Approved",
+        "boardBox": {
+          "x": 35,
+          "y": 182,
+          "w": 18,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 281,
+          "w": 20,
+          "h": 20
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Option \"Asked for changes\"",
+        "kind": "Option",
+        "name": "Asked for changes",
+        "boardBox": {
+          "x": 35,
+          "y": 240,
+          "w": 18,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 325,
+          "w": 20,
+          "h": 20
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Option \"Rejected\"",
+        "kind": "Option",
+        "name": "Rejected",
+        "boardBox": {
+          "x": 35,
+          "y": 298,
+          "w": 18,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 369,
+          "w": 20,
+          "h": 20
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Checkbox \"I confirm this response is genuine.\"",
+        "kind": "Checkbox",
+        "name": "I confirm this response is genuine.",
+        "boardBox": {
+          "x": 20,
+          "y": 394,
+          "w": 20,
+          "h": 20
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 663,
+          "w": 20,
+          "h": 20
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Link \"Record response\"",
+        "kind": "Link",
+        "name": "Record response",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "When they responded Choose date and time",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 191,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "What they did",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 249,
+          "w": 97,
+          "h": 19
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Proof",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 418,
+          "w": 358,
+          "h": 19
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Take a photo or choose a file",
+        "container": "form",
+        "pageBox": {
+          "x": 97,
+          "y": 491,
+          "w": 196,
+          "h": 19
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "choose a file",
+        "container": "form",
+        "pageBox": {
+          "x": 206,
+          "y": 491,
+          "w": 87,
+          "h": 19
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "(optional)",
+        "container": "form",
+        "pageBox": {
+          "x": 53,
+          "y": 548,
+          "w": 65,
+          "h": 19
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Note (optional)",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 573,
+          "w": 358,
+          "h": 47
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "0 / 2000",
+        "container": "form",
+        "pageBox": {
+          "x": 321,
+          "y": 626,
+          "w": 53,
+          "h": 14
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "I confirm this response is genuine.",
+        "container": "form",
+        "pageBox": {
+          "x": 46,
+          "y": 662,
+          "w": 215,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Choose when and what they did to record this.",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 712,
+          "w": 358,
+          "h": 38
+        }
+      }
+    ],
+    "unexcepted": 2
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

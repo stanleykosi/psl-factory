@@ -1,0 +1,103 @@
+Skip to main content
+PSL FACTORY
+My work
+Projects
+Assistant
+1
+Tunde Bello · PM
+Start work
+PROJECTS
+LAGOON HEALTH
+WEEKLY CLIENT REPORT · WCR-0216
+History
+Weekly client report · 5–11 Nov
+NEEDS FIXING
+Journey
+Delivery
+Milestones
+Documents
+Money
+Registers
+Actions
+revision 4
+DRAFTED
+In progress
+REVIEWED
+—
+Not yet
+APPROVED
+—
+Not yet
+SENT
+—
+Not yet
+RECEIPT
+RECORDED
+Unknown
+VERIFIED
+—
+Not yet
+01
+Draft
+Needs a person
+02
+Review
+Not started
+03
+Send
+Not started
+04
+Verify
+Not started
+Tola
+Cannot approve, send or pay.
+WAITING
+Next step. A person takes the next step on this page.
+Tola
+Since last week: 1 milestone completed, 3 actions now overdue, 1 new change request. I've listed the records; the words to the client are yours.
+YOUR UPDATE
+Risks · TBD
+Next steps · Finish the login fix and plan go-live.
+The report can't start before the week has ended. This week ended 11 Nov.
+MEETINGS
+Weekly sync with Lagoon Health
+10 Nov
+UAT walkthrough
+11 Nov
+MILESTONES COMPLETED
+Milestone 2 · UAT signed
+11 Nov
+ACTIONS
+Client to send test accounts
+Due 13 Nov
+3 overdue · 1 without an owner
+ISSUES OPEN
+ISS-0233 Login fails on older Android phones
+High
+CHANGES
+CR-0031 Add SMS reminders
+Being assessed
+DECIDE
+
+Next: Tola assembles the report on the client template; the PMO Lead reviews it before it goes to Lagoon Health.
+
+Send to Tola to assemble
+Save draft
+SEND TO TOLA TO ASSEMBLE
+
+Next: Tola assembles the report on the client template; the PMO Lead reviews it before it goes to Lagoon Health.
+
+Status (optional)
+Cites for status (optional)
++ cite a record
+Risks (optional)
+Cites for risks (optional)
++ cite a record
+Timeline (optional)
+Cites for timeline (optional)
++ cite a record
+Next steps (optional)
+Cites for next steps (optional)
++ cite a record
+Send to Tola to assemble
+Cancel

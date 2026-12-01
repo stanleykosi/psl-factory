@@ -1,0 +1,462 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:26:22.278Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/finance/project/SCR-53-mobile-reviews.dc.html",
+  "boardName": "SCR-53-mobile-reviews.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/8501",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "6 board item(s) are missing from the page and are not approved exceptions (coverage 25% with exceptions, needs 100%).",
+    "Visual match 71.4 is below 90."
+  ],
+  "scores": {
+    "coverage": 25,
+    "coverageWithExceptions": 25,
+    "visual": 71.4
+  },
+  "visual": {
+    "score": 71.4,
+    "allCellsScore": 72.6,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 887,
+    "cell": 12,
+    "contentCells": 2196,
+    "mismatchedCells": 627
+  },
+  "coverage": {
+    "total": 8,
+    "found": 2,
+    "coverage": 25,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Mapping rule review",
+        "pageName": "Mapping rule",
+        "pageRole": "heading",
+        "similarity": 85,
+        "looks": [
+          "heading level 1 on the board, 3 on the page",
+          "font Archivo on the board, IBM Plex Sans on the page",
+          "text size 20px on the board, 16.38px on the page",
+          "weight 800 on the board, 600 on the page",
+          "letter width 112% on the board, 100% on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 723,
+          "w": 358,
+          "h": 25
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← My work",
+        "key": "link: ← My work",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 73,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACC-0010",
+        "key": "text: ACC-0010",
+        "container": "page",
+        "boardBox": {
+          "x": 224,
+          "y": 21,
+          "w": 58,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "STATION 3 OF 7 · SIX REVIEWS",
+        "key": "text: STATION 3 OF 7 · SIX REVIEWS",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 118,
+          "w": 358,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Approve mapping",
+        "key": "link: Approve mapping",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 718,
+          "w": 358,
+          "h": 50
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Return",
+        "key": "link: Return",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 175,
+          "h": 50
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Reject",
+        "key": "link: Reject",
+        "container": "page",
+        "boardBox": {
+          "x": 199,
+          "y": 776,
+          "w": 175,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Management accounts for PSL Ltd",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACTION NEEDED",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 127,
+          "w": 113,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 161,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 196,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Action needed",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 218,
+          "w": 91,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 119,
+          "y": 218,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 29 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 248,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "29 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 73,
+          "y": 248,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. Nothing more to do.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 288,
+          "w": 194,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 289,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "REVIEWS · ONE PER PART",
+        "container": "main",
+        "pageBox": {
+          "x": 18,
+          "y": 395,
+          "w": 354,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Section",
+        "role": "region",
+        "name": "Table: Reviews · one per part",
+        "container": "main",
+        "pageBox": {
+          "x": 32,
+          "y": 432,
+          "w": 326,
+          "h": 127
+        }
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "Table: Reviews · one per part",
+        "container": "region",
+        "pageBox": {
+          "x": 34,
+          "y": 434,
+          "w": 560,
+          "h": 123
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "PART",
+        "container": "table",
+        "pageBox": {
+          "x": 34,
+          "y": 434,
+          "w": 130,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "STATUS",
+        "container": "table",
+        "pageBox": {
+          "x": 164,
+          "y": 434,
+          "w": 105,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "REVIEWED",
+        "container": "table",
+        "pageBox": {
+          "x": 270,
+          "y": 434,
+          "w": 324,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Trial balances for this project",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 655,
+          "w": 182,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Take this review",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 759,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Recheck reviewers",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 827,
+          "w": 358,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 6
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

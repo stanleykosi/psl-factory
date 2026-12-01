@@ -1,0 +1,493 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:33:30.964Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/finance/project/SCR-58-mobile-rejected.dc.html",
+  "boardName": "SCR-58-mobile-rejected.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/8105",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "5 board item(s) are missing from the page and are not approved exceptions (coverage 28.6% with exceptions, needs 100%).",
+    "Visual match 78 is below 90."
+  ],
+  "scores": {
+    "coverage": 28.6,
+    "coverageWithExceptions": 28.6,
+    "visual": 78
+  },
+  "visual": {
+    "score": 78,
+    "allCellsScore": 78.1,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 1546,
+    "cell": 12,
+    "contentCells": 2327,
+    "mismatchedCells": 512
+  },
+  "coverage": {
+    "total": 7,
+    "found": 2,
+    "coverage": 28.6,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Rejected",
+        "pageName": "Ledger source JE-7741",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Rejected\" on the board, \"Ledger source JE-7741\" on the page",
+        "looks": [
+          "text size 20px on the board, 22px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 281,
+          "h": 24
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← My work",
+        "key": "link: ← My work",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 73,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "LED-0052",
+        "key": "text: LED-0052",
+        "container": "page",
+        "boardBox": {
+          "x": 224,
+          "y": 21,
+          "w": 58,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "STATION 4 OF 5 · INDEPENDENT REVIEW",
+        "key": "text: STATION 4 OF 5 · INDEPENDENT REVIEW",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 118,
+          "w": 358,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "\"Screenshot shows JE-7714.\" · Ada Okafor",
+        "key": "text: \"Screenshot shows JE-7714.\" · Ada Okafor",
+        "container": "page",
+        "boardBox": {
+          "x": 56,
+          "y": 155,
+          "w": 268,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Correct",
+        "key": "link: Correct",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACTION NEEDED",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 103,
+          "w": 113,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 138,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 140,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 196,
+          "y": 140,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Action needed",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 195,
+          "w": 91,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 119,
+          "y": 195,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 26 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 225,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "26 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 73,
+          "y": 225,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. Nothing more to do.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 265,
+          "w": 194,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 266,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "New · no predecessor",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1008,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Correct it with the right evidence; the correction continues the same lineage.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1039,
+          "w": 358,
+          "h": 39
+        }
+      },
+      {
+        "kind": "Form",
+        "role": "form",
+        "name": "Record what you found",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1090,
+          "w": 358,
+          "h": 364
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Record what you found",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 1090,
+          "w": 358,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Drop-down",
+        "role": "combobox",
+        "name": "What you found",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 1150,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Proof",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 1202,
+          "w": 358,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Take a photo or choose a file",
+        "container": "form",
+        "pageBox": {
+          "x": 103,
+          "y": 1277,
+          "w": 183,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "choose a file",
+        "container": "form",
+        "pageBox": {
+          "x": 206,
+          "y": 1278,
+          "w": 81,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PNG or PDF · up to 10 MB",
+        "container": "form",
+        "pageBox": {
+          "x": 120,
+          "y": 1304,
+          "w": 149,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Record observation",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 1355,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Choose what you found.",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 1407,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Recording what you saw isn’t an approval.",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 1435,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "This record is unavailable. Try again",
+        "container": "main",
+        "pageBox": {
+          "x": 56,
+          "y": 1476,
+          "w": 253,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Try again",
+        "container": "main",
+        "pageBox": {
+          "x": 222,
+          "y": 1476,
+          "w": 87,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 5
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

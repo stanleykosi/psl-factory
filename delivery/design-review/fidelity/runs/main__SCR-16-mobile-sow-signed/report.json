@@ -1,0 +1,756 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:02:01.387Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-16-mobile-sow-signed.dc.html",
+  "boardName": "SCR-16-mobile-sow-signed.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/W-1602/respond?task=T-1602",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "5 board item(s) are missing from the page and are not approved exceptions (coverage 72.2% with exceptions, needs 100%).",
+    "Visual match 85.8 is below 90.",
+    "11 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 72.2,
+    "coverageWithExceptions": 72.2,
+    "visual": 85.8
+  },
+  "visual": {
+    "score": 85.8,
+    "allCellsScore": 86.3,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 1090,
+    "cell": 12,
+    "contentCells": 2268,
+    "mismatchedCells": 322
+  },
+  "coverage": {
+    "total": 18,
+    "found": 13,
+    "coverage": 72.2,
+    "matched": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "SOW-0207",
+        "pageName": "SOW-0207",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 224,
+          "y": 21,
+          "w": 58,
+          "h": 15
+        },
+        "pageBox": {
+          "x": 156,
+          "y": 19,
+          "w": 70,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "SOW signature",
+        "pageName": "SOW signature",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Document",
+        "pageName": "Document",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 104,
+          "w": 358,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 104,
+          "w": 358,
+          "h": 19
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "SOW-0207 v1 · Tamarind Loans · sent 18 Dec 10:30",
+        "pageName": "SOW-0207 v1 · Tamarind Loans · sent 18 Dec 10:30",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 129,
+          "w": 358,
+          "h": 48
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 129,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "The version the client received",
+        "pageName": "The version the client received",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 183,
+          "w": 358,
+          "h": 17
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 183,
+          "w": 358,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Who signed",
+        "pageName": "Who signed",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 212,
+          "w": 358,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 212,
+          "w": 358,
+          "h": 19
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Ngozi Bello · Head of Lending Operations, Tamarind Loans",
+        "pageName": "Ngozi Bello · Head of Lending Operations, Tamarind Loans",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 237,
+          "w": 358,
+          "h": 48
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 237,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "What they did",
+        "pageName": "What they did",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 382,
+          "w": 358,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 382,
+          "w": 97,
+          "h": 19
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Proof",
+        "pageName": "Proof",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 469,
+          "w": 358,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 549,
+          "w": 358,
+          "h": 19
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "What happens next: the SOW's 4 stages become the project's milestones, each billable once it's complete. Delivery starts with release gates.",
+        "pageName": "What happens next: the SOW's 4 stages become the project's milestones, each billable once it's complete. Delivery starts with release gates.",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 566,
+          "w": 358,
+          "h": 83
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 727,
+          "w": 358,
+          "h": 83
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "What happens next:",
+        "pageName": "What happens next:",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 28,
+          "y": 577,
+          "w": 130,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 28,
+          "y": 738,
+          "w": 130,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Record signature",
+        "pageName": "Record signature",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "text colour #FFFFFF on the board, #4A5357 on the page",
+          "background #2459D6 on the board, #C9CDC7 on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← SOW",
+        "key": "link: ← SOW",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 50,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "When",
+        "key": "text: When",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 297,
+          "w": 358,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "20 Dec 2026, 14:10",
+        "key": "text: 20 Dec 2026, 14:10",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 322,
+          "w": 358,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "SOW-0207-v1-signed.pdf",
+        "key": "text: SOW-0207-v1-signed.pdf",
+        "container": "page",
+        "boardBox": {
+          "x": 58,
+          "y": 506,
+          "w": 166,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Uploaded · 1.1 MB",
+        "key": "text: Uploaded · 1.1 MB",
+        "container": "page",
+        "boardBox": {
+          "x": 58,
+          "y": 526,
+          "w": 100,
+          "h": 15
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Text \"SOW-0207\"",
+        "kind": "Text",
+        "name": "SOW-0207",
+        "boardBox": {
+          "x": 224,
+          "y": 21,
+          "w": 58,
+          "h": 15
+        },
+        "pageBox": {
+          "x": 156,
+          "y": 19,
+          "w": 70,
+          "h": 18
+        },
+        "reasons": [
+          "across the page: right on the board (65% across), middle on the page (49% across)",
+          "inside the main area on the board, inside the top bar on the page"
+        ]
+      },
+      {
+        "label": "Text \"Document\"",
+        "kind": "Text",
+        "name": "Document",
+        "boardBox": {
+          "x": 16,
+          "y": 104,
+          "w": 358,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 104,
+          "w": 358,
+          "h": 19
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Text \"SOW-0207 v1 · Tamarind Loans · sent 18 Dec 10:30\"",
+        "kind": "Text",
+        "name": "SOW-0207 v1 · Tamarind Loans · sent 18 Dec 10:30",
+        "boardBox": {
+          "x": 16,
+          "y": 129,
+          "w": 358,
+          "h": 48
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 129,
+          "w": 358,
+          "h": 48
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Text \"The version the client received\"",
+        "kind": "Text",
+        "name": "The version the client received",
+        "boardBox": {
+          "x": 16,
+          "y": 183,
+          "w": 358,
+          "h": 17
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 183,
+          "w": 358,
+          "h": 17
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Text \"Who signed\"",
+        "kind": "Text",
+        "name": "Who signed",
+        "boardBox": {
+          "x": 16,
+          "y": 212,
+          "w": 358,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 212,
+          "w": 358,
+          "h": 19
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Text \"Ngozi Bello · Head of Lending Operations, Tamarind Loans\"",
+        "kind": "Text",
+        "name": "Ngozi Bello · Head of Lending Operations, Tamarind Loans",
+        "boardBox": {
+          "x": 16,
+          "y": 237,
+          "w": 358,
+          "h": 48
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 237,
+          "w": 358,
+          "h": 48
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Text \"What they did\"",
+        "kind": "Text",
+        "name": "What they did",
+        "boardBox": {
+          "x": 16,
+          "y": 382,
+          "w": 358,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 382,
+          "w": 97,
+          "h": 19
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Text \"Proof\"",
+        "kind": "Text",
+        "name": "Proof",
+        "boardBox": {
+          "x": 16,
+          "y": 469,
+          "w": 358,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 549,
+          "w": 358,
+          "h": 19
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Pagination \"What happens next:\"",
+        "kind": "Pagination",
+        "name": "What happens next:",
+        "boardBox": {
+          "x": 28,
+          "y": 577,
+          "w": 130,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 28,
+          "y": 738,
+          "w": 130,
+          "h": 18
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Pagination \"What happens next: the SOW's 4 stages become the project's milestones, each billable once it's complete. Delivery starts with release gates.\"",
+        "kind": "Pagination",
+        "name": "What happens next: the SOW's 4 stages become the project's milestones, each billable once it's complete. Delivery starts with release gates.",
+        "boardBox": {
+          "x": 16,
+          "y": 566,
+          "w": 358,
+          "h": 83
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 727,
+          "w": 358,
+          "h": 83
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Link \"Record signature\"",
+        "kind": "Link",
+        "name": "Record signature",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to SOW",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 46,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "When Choose date and time",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 322,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Take a photo or choose a file",
+        "container": "form",
+        "pageBox": {
+          "x": 97,
+          "y": 622,
+          "w": 196,
+          "h": 19
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "choose a file",
+        "container": "form",
+        "pageBox": {
+          "x": 206,
+          "y": 622,
+          "w": 87,
+          "h": 19
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Choose when and what they did to record this.",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 677,
+          "w": 358,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "(optional)",
+        "container": "form",
+        "pageBox": {
+          "x": 53,
+          "y": 822,
+          "w": 65,
+          "h": 19
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Note (optional)",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 847,
+          "w": 358,
+          "h": 47
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "0 / 2000",
+        "container": "form",
+        "pageBox": {
+          "x": 321,
+          "y": 900,
+          "w": 53,
+          "h": 14
+        }
+      },
+      {
+        "kind": "Checkbox",
+        "role": "checkbox",
+        "name": "I confirm this response is genuine and came from the client contact named above.",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 935,
+          "w": 20,
+          "h": 20
+        }
+      }
+    ],
+    "unexcepted": 5
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

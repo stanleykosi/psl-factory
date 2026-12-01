@@ -1,0 +1,433 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:05:38.978Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-26-mobile-review.dc.html",
+  "boardName": "SCR-26-mobile-review.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/4402",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "11 board item(s) are missing from the page and are not approved exceptions (coverage 15.4% with exceptions, needs 100%).",
+    "Visual match 70.8 is below 90."
+  ],
+  "scores": {
+    "coverage": 15.4,
+    "coverageWithExceptions": 15.4,
+    "visual": 70.8
+  },
+  "visual": {
+    "score": 70.8,
+    "allCellsScore": 71.7,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 1048,
+    "cell": 12,
+    "contentCells": 2269,
+    "mismatchedCells": 662
+  },
+  "coverage": {
+    "total": 13,
+    "found": 2,
+    "coverage": 15.4,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Suggested by Tola41",
+        "pageName": "RFP response for Lagoon Health",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Suggested by Tola41\" on the board, \"RFP response for Lagoon Health\" on the page",
+        "looks": [
+          "text size 20px on the board, 22px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 48
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← RFP",
+        "key": "link: ← RFP",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "R-07",
+        "key": "text: R-07",
+        "container": "page",
+        "boardBox": {
+          "x": 253,
+          "y": 21,
+          "w": 29,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "R-07 · RFP p.6",
+        "key": "text: R-07 · RFP p.6",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 104,
+          "w": 358,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Loan officers approve applications above a set amount",
+        "key": "text: Loan officers approve applications above a set amount",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 131,
+          "w": 358,
+          "h": 38
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Approvals above a configurable threshold go to a named loan officer; every decision is recorded.",
+        "key": "text: Approvals above a configurable threshold go to a named loan officer; every decision is recorded.",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 181,
+          "w": 358,
+          "h": 66
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "From Harmattan Bank RFP 2025 · R-12",
+        "key": "text: From Harmattan Bank RFP 2025 · R-12",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 259,
+          "w": 358,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Status",
+        "key": "text: Status",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 286,
+          "w": 358,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Edit",
+        "key": "link: Edit",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 373,
+          "w": 175,
+          "h": 50
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Reject",
+        "key": "link: Reject",
+        "container": "page",
+        "boardBox": {
+          "x": 199,
+          "y": 373,
+          "w": 175,
+          "h": 50
+        },
+        "exception": null
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "1 of 41 · swipe for the next",
+        "key": "text: 1 of 41 · swipe for the next",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 435,
+          "w": 358,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Accept answer",
+        "key": "link: Accept answer",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACTION NEEDED",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 127,
+          "w": 113,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 161,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 196,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Action needed",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 218,
+          "w": 91,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 119,
+          "y": 218,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 23 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 248,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "23 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 73,
+          "y": 248,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. No further step is needed yet.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 288,
+          "w": 255,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 289,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "R1",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 785,
+          "w": 21,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "R2",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 882,
+          "w": 21,
+          "h": 25
+        }
+      }
+    ],
+    "unexcepted": 11
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

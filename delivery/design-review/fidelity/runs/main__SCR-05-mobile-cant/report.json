@@ -1,0 +1,303 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:55:45.225Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-05-mobile-cant.dc.html",
+  "boardName": "SCR-05-mobile-cant.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/assistant/96000000-0000-4000-8000-000000009604",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "6 board item(s) are missing from the page and are not approved exceptions (coverage 14.3% with exceptions, needs 100%).",
+    "Visual match 81.8 is below 90."
+  ],
+  "scores": {
+    "coverage": 14.3,
+    "coverageWithExceptions": 14.3,
+    "visual": 81.8
+  },
+  "visual": {
+    "score": 81.8,
+    "allCellsScore": 83.2,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 844,
+    "cell": 12,
+    "contentCells": 2088,
+    "mismatchedCells": 380
+  },
+  "coverage": {
+    "total": 7,
+    "found": 1,
+    "coverage": 14.3,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Assistant",
+        "key": "link: ← Assistant",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 79,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Payroll",
+        "key": "text: Payroll",
+        "container": "page",
+        "boardBox": {
+          "x": 231,
+          "y": 21,
+          "w": 50,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "What is Musa Ibrahim’s monthly salary?",
+        "key": "text: What is Musa Ibrahim’s monthly salary?",
+        "container": "page",
+        "boardBox": {
+          "x": 101,
+          "y": 70,
+          "w": 273,
+          "h": 38
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Zainab · HR agent I can’t share an individual’s pay with you; that is restricted to HR roles. I can show staff-cost totals for your business unit instead.",
+        "key": "text: Zainab · HR agent I can’t share an individual’s pay with you; that is restricted to HR roles. I can show staff-cost totals for your business unit instead.",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 310,
+          "w": 358,
+          "h": 90
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Show staff-cost totals",
+        "key": "link: Show staff-cost totals",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 412,
+          "w": 161,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Ask HR Lead for access",
+        "key": "link: Ask HR Lead for access",
+        "container": "page",
+        "boardBox": {
+          "x": 183,
+          "y": 412,
+          "w": 170,
+          "h": 40
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Assistant",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 74,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Bid cost question",
+        "container": "main",
+        "pageBox": {
+          "x": 0,
+          "y": 56,
+          "w": 390,
+          "h": 45
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "What did we bill Ojo Foods?",
+        "container": "main",
+        "pageBox": {
+          "x": 189,
+          "y": 125,
+          "w": 173,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tola · PMO agent",
+        "container": "main",
+        "pageBox": {
+          "x": 60,
+          "y": 174,
+          "w": 314,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "I couldn’t complete this. Try again, or check that you still have access to this project.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 210,
+          "w": 358,
+          "h": 42
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Ask a different question",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 262,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Message Tola",
+        "container": "form",
+        "pageBox": {
+          "x": 18,
+          "y": 698,
+          "w": 354,
+          "h": 65
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Sources",
+        "container": "form",
+        "pageBox": {
+          "x": 28,
+          "y": 772,
+          "w": 72,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Attach images",
+        "container": "form",
+        "pageBox": {
+          "x": 266,
+          "y": 772,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Send",
+        "container": "form",
+        "pageBox": {
+          "x": 318,
+          "y": 772,
+          "w": 44,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 6
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

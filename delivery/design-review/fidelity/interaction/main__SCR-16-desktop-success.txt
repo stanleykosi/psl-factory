@@ -1,0 +1,39 @@
+Skip to main content
+PSL FACTORY
+My work
+Projects
+Assistant
+1
+Tunde Bello · PM
+Start work
+
+QUEUE / PREPARE FOR RELEASE / REL-0077 · STATION 3 OF 5
+
+Record the client's UAT response
+
+Lagoon Health's client contact doesn't log in to PSL Factory, so you record what they said and attach the proof. The release waits for this.
+
+Who responded
+Client contact · Dr Amaka Obi, Lagoon Health
+When they responded
+Choose date and time
+What they did
+Approved
+Asked for changes
+Rejected
+For which version
+Patient app · build 2.4.0 (the version sent for UAT)
+Note (optional)
+4 / 2000
+Proof
+Drop a file here or choose a file
+Signed PDF, e-signature record, or the client's email saved as PDF
+I confirm this response is genuine and came from the client contact named above.
+Choose when and what they did to record this.
+Record response
+Recorded with your name and the time. It can’t be edited later, only corrected by a new record.
+Tola · PMO agent
+
+After you record it, I'll check the PDF names build 2.4.0 and is signed by Dr Obi, and tell you if anything doesn't match.
+
+I can't record responses for you; a person has to vouch for them.

@@ -1,0 +1,501 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:12:45.220Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-39-mobile-example.dc.html",
+  "boardName": "SCR-39-mobile-example.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/setup/costing-rule",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "20 board item(s) are missing from the page and are not approved exceptions (coverage 4.8% with exceptions, needs 100%).",
+    "Visual match 77.9 is below 90."
+  ],
+  "scores": {
+    "coverage": 4.8,
+    "coverageWithExceptions": 4.8,
+    "visual": 77.9
+  },
+  "visual": {
+    "score": 77.9,
+    "allCellsScore": 79.6,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 844,
+    "cell": 12,
+    "contentCells": 2145,
+    "mismatchedCells": 473
+  },
+  "coverage": {
+    "total": 21,
+    "found": 1,
+    "coverage": 4.8,
+    "matched": [
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Worked example 2",
+        "pageName": "Roles, rules and delegation",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Worked example 2\" on the board, \"Roles, rules and delegation\" on the page",
+        "looks": [
+          "text size 20px on the board, 26px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 110,
+          "w": 358,
+          "h": 56
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Rule v5",
+        "key": "link: ← Rule v5",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 67,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2 / 3",
+        "key": "text: 2 / 3",
+        "container": "page",
+        "boardBox": {
+          "x": 245,
+          "y": 21,
+          "w": 36,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "key": "link: Start",
+        "container": "page",
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "WITH SECURITY REVIEW · 2 OF 3",
+        "key": "text: WITH SECURITY REVIEW · 2 OF 3",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 104,
+          "w": 358,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Expected total for v5",
+        "key": "text: Expected total for v5",
+        "container": "page",
+        "boardBox": {
+          "x": 28,
+          "y": 144,
+          "w": 112,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦26,910,000.00",
+        "key": "text: ₦26,910,000.00",
+        "container": "page",
+        "boardBox": {
+          "x": 28,
+          "y": 160,
+          "w": 138,
+          "h": 23
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Set by the examples owner",
+        "key": "text: Set by the examples owner",
+        "container": "page",
+        "boardBox": {
+          "x": 28,
+          "y": 186,
+          "w": 145,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "v5 calculates",
+        "key": "text: v5 calculates",
+        "container": "page",
+        "boardBox": {
+          "x": 212,
+          "y": 144,
+          "w": 71,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦26,910,000.00",
+        "key": "text: ₦26,910,000.00",
+        "container": "page",
+        "boardBox": {
+          "x": 212,
+          "y": 160,
+          "w": 138,
+          "h": 23
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "MATCHES",
+        "key": "text: MATCHES",
+        "container": "page",
+        "boardBox": {
+          "x": 212,
+          "y": 186,
+          "w": 55,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Engineering · 120 days",
+        "key": "text: Engineering · 120 days",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 238,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "v4 ₦18,000,000.00 → v5 ₦19,800,000.00",
+        "key": "text: v4 ₦18,000,000.00 → v5 ₦19,800,000.00",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 262,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Security · 20 days",
+        "key": "text: Security · 20 days",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 285,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦3,600,000.00 in both",
+        "key": "text: ₦3,600,000.00 in both",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 309,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Project management · 15%",
+        "key": "text: Project management · 15%",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 332,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "v4 ₦3,240,000.00 → v5 ₦3,510,000.00",
+        "key": "text: v4 ₦3,240,000.00 → v5 ₦3,510,000.00",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 356,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Kora Logistics quote Q-2025-118.pdf Signed SOW · tap to open",
+        "key": "link: Kora Logistics quote Q-2025-118.pdf Signed SOW · tap to open",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 399,
+          "w": 358,
+          "h": 62
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Added by Ada Okafor (examples owner), 03 Oct.",
+        "key": "text: Added by Ada Okafor (examples owner), 03 Oct.",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 473,
+          "w": 358,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Example 1",
+        "key": "link: ← Example 1",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 175,
+          "h": 50
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Example 3 →",
+        "key": "link: Example 3 →",
+        "container": "page",
+        "boardBox": {
+          "x": 199,
+          "y": 776,
+          "w": 175,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Menu",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "container": "banner",
+        "pageBox": {
+          "x": 166,
+          "y": 15,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 330,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Setup",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 186,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Roles",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 188,
+          "w": 70,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Rules",
+        "container": "tablist",
+        "pageBox": {
+          "x": 88,
+          "y": 188,
+          "w": 70,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Costing rule",
+        "container": "tablist",
+        "pageBox": {
+          "x": 157,
+          "y": 188,
+          "w": 111,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Delegation",
+        "container": "tablist",
+        "pageBox": {
+          "x": 268,
+          "y": 188,
+          "w": 103,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Payroll visibility",
+        "container": "tablist",
+        "pageBox": {
+          "x": 371,
+          "y": 188,
+          "w": 135,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "heading",
+        "name": "Costing rule comes next.",
+        "container": "main",
+        "pageBox": {
+          "x": 38,
+          "y": 288,
+          "w": 248,
+          "h": 27
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "This part of Setup arrives in a later release.",
+        "container": "main",
+        "pageBox": {
+          "x": 38,
+          "y": 323,
+          "w": 268,
+          "h": 21
+        }
+      }
+    ],
+    "unexcepted": 20
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

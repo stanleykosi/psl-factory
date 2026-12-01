@@ -1,0 +1,347 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:24:27.802Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/finance/project/SCR-18-mobile.dc.html",
+  "boardName": "SCR-18-mobile.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/projects/00000000-0000-4000-8000-000000009201/payroll/runs/402",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "8 board item(s) are missing from the page and are not approved exceptions (coverage 27.3% with exceptions, needs 100%).",
+    "Visual match 80.2 is below 90.",
+    "1 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 27.3,
+    "coverageWithExceptions": 27.3,
+    "visual": 80.2
+  },
+  "visual": {
+    "score": 80.2,
+    "allCellsScore": 84.7,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 1285,
+    "cell": 12,
+    "contentCells": 1811,
+    "mismatchedCells": 359
+  },
+  "coverage": {
+    "total": 11,
+    "found": 3,
+    "coverage": 27.3,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Payroll",
+        "pageName": "PAYROLL",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [
+          "font IBM Plex Sans on the board, IBM Plex Mono on the page",
+          "text size 15px on the board, 12px on the page",
+          "text colour #FFFFFF on the board, #2459D6 on the page",
+          "underlined on the page, not on the board",
+          "capitals on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 63,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 101,
+          "y": 59,
+          "w": 54,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Match payroll to staff",
+        "pageName": "Matching",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Match payroll to staff\" on the board, \"Matching\" on the page",
+        "looks": [
+          "text size 24px on the board, 22px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 26
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 110,
+          "w": 358,
+          "h": 24
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "RESTRICTED · HR ONLY",
+        "key": "text: RESTRICTED · HR ONLY",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 108,
+          "w": 148,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "136 matched · 2 unmatched · 2 conflicts",
+        "key": "text: 136 matched · 2 unmatched · 2 conflicts",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 141,
+          "w": 358,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Chika Nwosu · P-0415",
+        "key": "text: Chika Nwosu · P-0415",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 185,
+          "w": 330,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Unmatched · no HR record",
+        "key": "text: Unmatched · no HR record",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 210,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Sani Bello · P-0420",
+        "key": "text: Sani Bello · P-0420",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 267,
+          "w": 330,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Conflict · paid after leaving 30 Sep",
+        "key": "text: Conflict · paid after leaving 30 Sep",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 292,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Zainab · HR agent I matched 136 of 140. Sani Bello's case needs an HR Lead to decide; I can't.",
+        "key": "text: Zainab · HR agent I matched 136 of 140. Sani Bello's case needs an HR Lead to decide; I can't.",
+        "container": "page",
+        "boardBox": {
+          "x": 76,
+          "y": 347,
+          "w": 284,
+          "h": 61
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Zainab",
+        "key": "text: Zainab",
+        "container": "page",
+        "boardBox": {
+          "x": 76,
+          "y": 348,
+          "w": 45,
+          "h": 18
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Link \"← Payroll\"",
+        "kind": "Link",
+        "name": "← Payroll",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 63,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 101,
+          "y": 59,
+          "w": 54,
+          "h": 44
+        },
+        "reasons": [
+          "order: on the board it comes first; on the page it comes after Link \"Start\"",
+          "across the page: left on the board (12% across), left on the page (33% across)",
+          "inside the main area on the board, inside the top navigation on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Menu",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "container": "banner",
+        "pageBox": {
+          "x": 70,
+          "y": 15,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 3 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Breadcrumb",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 72,
+          "w": 358,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PROJECTS / PAYROLL / MATCHING",
+        "container": "navigation",
+        "pageBox": {
+          "x": 16,
+          "y": 72,
+          "w": 358,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "PROJECTS",
+        "container": "navigation",
+        "pageBox": {
+          "x": 16,
+          "y": 59,
+          "w": 61,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 8
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped).",
+    "Images: 1 /_blob/ image(s) could not be shown because they are not in the assets map: /_blob/4b19ebffae131c28db821b57e3803f92. They render as broken images and lower the visual score."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

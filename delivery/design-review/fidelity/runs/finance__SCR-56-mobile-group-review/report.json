@@ -1,0 +1,542 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:30:13.208Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/finance/project/SCR-56-mobile-group-review.dc.html",
+  "boardName": "SCR-56-mobile-group-review.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/8204",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "4 board item(s) are missing from the page and are not approved exceptions (coverage 50% with exceptions, needs 100%).",
+    "Visual match 75.7 is below 90."
+  ],
+  "scores": {
+    "coverage": 50,
+    "coverageWithExceptions": 50,
+    "visual": 75.7
+  },
+  "visual": {
+    "score": 75.7,
+    "allCellsScore": 76.5,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 1427,
+    "cell": 12,
+    "contentCells": 2270,
+    "mismatchedCells": 551
+  },
+  "coverage": {
+    "total": 8,
+    "found": 4,
+    "coverage": 50,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Group review",
+        "pageName": "Cash forecast for PSL Technologies",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Group review\" on the board, \"Cash forecast for PSL Technologies\" on the page",
+        "looks": [
+          "text size 20px on the board, 22px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Approve group version",
+        "pageName": "Approve group version",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "text colour #FFFFFF on the board, #4A5357 on the page",
+          "background #22764A on the board, #C9CDC7 on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 718,
+          "w": 358,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 1263,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Reject",
+        "pageName": "Reject",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "text colour #9A2F10 on the board, #4A5357 on the page",
+          "background #FFFFFF on the board, #C9CDC7 on the page",
+          "outlined on the board, no outline on the page"
+        ],
+        "boardBox": {
+          "x": 199,
+          "y": 776,
+          "w": 175,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 1367,
+          "w": 358,
+          "h": 44
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← My work",
+        "key": "link: ← My work",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 73,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "FC-0015",
+        "key": "text: FC-0015",
+        "container": "page",
+        "boardBox": {
+          "x": 231,
+          "y": 21,
+          "w": 50,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "STATION 5 OF 8 · GROUP REVIEW",
+        "key": "text: STATION 5 OF 8 · GROUP REVIEW",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 118,
+          "w": 358,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Return",
+        "key": "link: Return",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 175,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "WAITING",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 127,
+          "w": 71,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 161,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 196,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Waiting",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 218,
+          "w": 47,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 75,
+          "y": 218,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 30 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 194,
+          "y": 218,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "30 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 251,
+          "y": 218,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Chidi",
+        "container": "main",
+        "pageBox": {
+          "x": 74,
+          "y": 266,
+          "w": 33,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. Nothing more to do.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 328,
+          "w": 194,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 329,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "WHERE IT STANDS",
+        "container": "main",
+        "pageBox": {
+          "x": 18,
+          "y": 625,
+          "w": 354,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "FORECAST MONTHS",
+        "container": "main",
+        "pageBox": {
+          "x": 18,
+          "y": 804,
+          "w": 354,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Section",
+        "role": "region",
+        "name": "Table: Forecast months",
+        "container": "main",
+        "pageBox": {
+          "x": 32,
+          "y": 841,
+          "w": 326,
+          "h": 169
+        }
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "Table: Forecast months",
+        "container": "region",
+        "pageBox": {
+          "x": 34,
+          "y": 843,
+          "w": 600,
+          "h": 165
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "MONTH",
+        "container": "table",
+        "pageBox": {
+          "x": 34,
+          "y": 843,
+          "w": 67,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "OPENING",
+        "container": "table",
+        "pageBox": {
+          "x": 101,
+          "y": 843,
+          "w": 133,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "IN",
+        "container": "table",
+        "pageBox": {
+          "x": 234,
+          "y": 843,
+          "w": 133,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "OUT",
+        "container": "table",
+        "pageBox": {
+          "x": 368,
+          "y": 843,
+          "w": 133,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Group version review",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1030,
+          "w": 358,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Reviewing as Finance",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1062,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Note (needed)",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1117,
+          "w": 358,
+          "h": 88
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "0 / 4000",
+        "container": "main",
+        "pageBox": {
+          "x": 321,
+          "y": 1211,
+          "w": 53,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Write a note first.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1235,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Return with a note",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1315,
+          "w": 358,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 4
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

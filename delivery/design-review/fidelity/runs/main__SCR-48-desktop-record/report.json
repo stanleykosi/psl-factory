@@ -1,0 +1,1149 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:19:26.387Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-48-desktop-record.dc.html",
+  "boardName": "SCR-48-desktop-record.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/6103",
+  "viewport": {
+    "width": 1440,
+    "height": 1000
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "31 board item(s) are missing from the page and are not approved exceptions (coverage 29.5% with exceptions, needs 100%).",
+    "Visual match 70.8 is below 90.",
+    "3 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 29.5,
+    "coverageWithExceptions": 29.5,
+    "visual": 70.8
+  },
+  "visual": {
+    "score": 70.8,
+    "allCellsScore": 80.7,
+    "width": 1440,
+    "height": 1000,
+    "boardHeight": 1000,
+    "pageHeight": 1171,
+    "cell": 12,
+    "contentCells": 6667,
+    "mismatchedCells": 1947
+  },
+  "coverage": {
+    "total": 44,
+    "found": 13,
+    "coverage": 29.5,
+    "matched": [
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Main",
+        "pageName": "Main",
+        "pageRole": "navigation",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 56
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 19,
+          "w": 156,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 16,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 268,
+          "y": 1,
+          "w": 81,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 0,
+          "w": 81,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Projects",
+        "pageName": "Projects",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [
+          "text colour #FFFFFF on the board, #C8CDD0 on the page",
+          "coloured bar under it on the board (#C8401C), none on the page"
+        ],
+        "boardBox": {
+          "x": 349,
+          "y": 1,
+          "w": 80,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 349,
+          "y": 0,
+          "w": 79,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assistant",
+        "pageName": "Assistant",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 430,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 515,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start work",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 1061,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1192,
+          "y": 9,
+          "w": 120,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "More ways to start",
+        "pageName": "More ways to start",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "weight 400 on the board, 600 on the page",
+          "underlined on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 1179,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1312,
+          "y": 9,
+          "w": 40,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Main area",
+        "role": "main",
+        "name": "",
+        "pageName": "",
+        "pageRole": "main",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 860
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 1114
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Tamarind Loans · loan origination",
+        "pageName": "Support handover for Kora Logistics",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Tamarind Loans · loan origination\" on the board, \"Support handover for Kora Logistics\" on the page",
+        "looks": [
+          "text size 32px on the board, 40px on the page"
+        ],
+        "boardBox": {
+          "x": 88,
+          "y": 119,
+          "w": 651,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 120,
+          "w": 797,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "pageName": "Overview",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [
+          "text colour #1F2427 on the board, #FFFFFF on the page",
+          "background #FFFFFF on the board, #1F2427 on the page",
+          "outlined on the board, no outline on the page"
+        ],
+        "boardBox": {
+          "x": 88,
+          "y": 242,
+          "w": 82,
+          "h": 36
+        },
+        "pageBox": {
+          "x": 1201,
+          "y": 79,
+          "w": 82,
+          "h": 28
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "RECORD SUPPORT'S REPLY",
+        "pageName": "Record Support’s reply",
+        "pageRole": "heading",
+        "similarity": 100,
+        "note": "a heading on the page, plain text on the board",
+        "looks": [
+          "font Archivo on the board, IBM Plex Sans on the page",
+          "text size 14px on the board, 16.38px on the page",
+          "capitals on the board, not on the page",
+          "coloured bar under it on the board (#1F2427), none on the page"
+        ],
+        "boardBox": {
+          "x": 90,
+          "y": 300,
+          "w": 898,
+          "h": 37
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 445,
+          "w": 1264,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "What Support said",
+        "pageName": "What Support said",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [
+          "weight 600 on the board, 400 on the page"
+        ],
+        "boardBox": {
+          "x": 104,
+          "y": 435,
+          "w": 870,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 770,
+          "w": 1264,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Record reply",
+        "pageName": "Record reply",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "text colour #FFFFFF on the board, #4A5357 on the page",
+          "background #2459D6 on the board, #C9CDC7 on the page"
+        ],
+        "boardBox": {
+          "x": 104,
+          "y": 794,
+          "w": 320,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 1071,
+          "w": 118,
+          "h": 44
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tunde Bello · PMO",
+        "key": "text: Tunde Bello · PMO",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1245,
+          "y": 20,
+          "w": 107,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PROJECTS / TAMARIND LOANS / DELIVERY / HND-0048",
+        "key": "text: PROJECTS / TAMARIND LOANS / DELIVERY / HND-0048",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 1264,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "PROJECTS",
+        "key": "link: PROJECTS",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 58,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "HANDOVER · PUBLISHED 08 APR",
+        "key": "text: HANDOVER · PUBLISHED 08 APR",
+        "container": "main",
+        "boardBox": {
+          "x": 1029,
+          "y": 133,
+          "w": 201,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PM TUNDE BELLO",
+        "key": "text: PM TUNDE BELLO",
+        "container": "main",
+        "boardBox": {
+          "x": 1238,
+          "y": 133,
+          "w": 114,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Project",
+        "key": "tablist: Project",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 174,
+          "w": 831,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Journey",
+        "key": "tab: Journey",
+        "container": "tablist",
+        "boardBox": {
+          "x": 90,
+          "y": 176,
+          "w": 86,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Planning",
+        "key": "tab: Planning",
+        "container": "tablist",
+        "boardBox": {
+          "x": 176,
+          "y": 176,
+          "w": 90,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Delivery",
+        "key": "tab: Delivery",
+        "container": "tablist",
+        "boardBox": {
+          "x": 266,
+          "y": 176,
+          "w": 87,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Milestones 4",
+        "key": "tab: Milestones 4",
+        "container": "tablist",
+        "boardBox": {
+          "x": 352,
+          "y": 176,
+          "w": 129,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Documents 3",
+        "key": "tab: Documents 3",
+        "container": "tablist",
+        "boardBox": {
+          "x": 482,
+          "y": 176,
+          "w": 133,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Money",
+        "key": "tab: Money",
+        "container": "tablist",
+        "boardBox": {
+          "x": 615,
+          "y": 176,
+          "w": 76,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Registers 2",
+        "key": "tab: Registers 2",
+        "container": "tablist",
+        "boardBox": {
+          "x": 691,
+          "y": 176,
+          "w": 120,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Actions 5",
+        "key": "tab: Actions 5",
+        "container": "tablist",
+        "boardBox": {
+          "x": 811,
+          "y": 176,
+          "w": 108,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Delivery lines",
+        "key": "tablist: Delivery lines",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 242,
+          "w": 1264,
+          "h": 36
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Release",
+        "key": "tab: Release",
+        "container": "tablist",
+        "boardBox": {
+          "x": 174,
+          "y": 242,
+          "w": 74,
+          "h": 36
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Go-live",
+        "key": "tab: Go-live",
+        "container": "tablist",
+        "boardBox": {
+          "x": 252,
+          "y": 242,
+          "w": 69,
+          "h": 36
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Hypercare",
+        "key": "tab: Hypercare",
+        "container": "tablist",
+        "boardBox": {
+          "x": 325,
+          "y": 242,
+          "w": 89,
+          "h": 36
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Archive",
+        "key": "tab: Archive",
+        "container": "tablist",
+        "boardBox": {
+          "x": 418,
+          "y": 242,
+          "w": 71,
+          "h": 36
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Handover",
+        "key": "tab: Handover",
+        "container": "tablist",
+        "boardBox": {
+          "x": 493,
+          "y": 242,
+          "w": 87,
+          "h": 36
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Closure",
+        "key": "tab: Closure",
+        "container": "tablist",
+        "boardBox": {
+          "x": 584,
+          "y": 242,
+          "w": 72,
+          "h": 36
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Support replied",
+        "key": "text: Support replied",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 351,
+          "w": 870,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Femi Ojo · Support lead · 10 Apr 2027, 11:00",
+        "key": "text: Femi Ojo · Support lead · 10 Apr 2027, 11:00",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 375,
+          "w": 870,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Gaps",
+        "key": "text: Gaps",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 521,
+          "w": 870,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "1. No contact for the credit bureau outage. 2. Runbook misses the nightly export restart.",
+        "key": "text: 1. No contact for the credit bureau outage. 2. Runbook misses the nightly export restart.",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 545,
+          "w": 870,
+          "h": 112
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "support-reply-10apr.pdf",
+        "key": "text: support-reply-10apr.pdf",
+        "container": "main",
+        "boardBox": {
+          "x": 146,
+          "y": 681,
+          "w": 158,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Uploaded · 40 KB",
+        "key": "text: Uploaded · 40 KB",
+        "container": "main",
+        "boardBox": {
+          "x": 146,
+          "y": 701,
+          "w": 94,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "What happens next: gaps go back to Tola for v2 of the handover. If they received it with no gaps, the handover is acknowledged.",
+        "key": "text: What happens next: gaps go back to Tola for v2 of the handover. If they received it with no gaps, the handover is acknowledged.",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 741,
+          "w": 870,
+          "h": 41
+        },
+        "exception": null
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "What happens next:",
+        "key": "text: What happens next:",
+        "container": "main",
+        "boardBox": {
+          "x": 116,
+          "y": 752,
+          "w": 130,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Side panel",
+        "role": "complementary",
+        "name": "(side panel)",
+        "key": "complementary:",
+        "container": "main",
+        "boardBox": {
+          "x": 1012,
+          "y": 298,
+          "w": 340,
+          "h": 62
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Support doesn't log in. You record their reply with proof, and the record keeps your name.",
+        "key": "text: Support doesn't log in. You record their reply with proof, and the record keeps your name.",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1052,
+          "y": 308,
+          "w": 288,
+          "h": 42
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Heading \"Tamarind Loans · loan origination\"",
+        "kind": "Heading",
+        "name": "Tamarind Loans · loan origination",
+        "boardBox": {
+          "x": 88,
+          "y": 119,
+          "w": 651,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 120,
+          "w": 797,
+          "h": 40
+        },
+        "reasons": [
+          "order: on the board it comes after Link \"More ways to start\"; on the page it comes after Tab \"Overview\""
+        ]
+      },
+      {
+        "label": "Tab \"Overview\"",
+        "kind": "Tab",
+        "name": "Overview",
+        "boardBox": {
+          "x": 88,
+          "y": 242,
+          "w": 82,
+          "h": 36
+        },
+        "pageBox": {
+          "x": 1201,
+          "y": 79,
+          "w": 82,
+          "h": 28
+        },
+        "reasons": [
+          "across the page: left on the board (9% across), right on the page (86% across)"
+        ]
+      },
+      {
+        "label": "Text \"What Support said\"",
+        "kind": "Text",
+        "name": "What Support said",
+        "boardBox": {
+          "x": 104,
+          "y": 435,
+          "w": 870,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 770,
+          "w": 1264,
+          "h": 21
+        },
+        "reasons": [
+          "order: on the board it comes after Text \"RECORD SUPPORT'S REPLY\"; on the page it comes after Main area \"\""
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Overview",
+        "container": "navigation",
+        "pageBox": {
+          "x": 428,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Setup",
+        "container": "navigation",
+        "pageBox": {
+          "x": 601,
+          "y": 0,
+          "w": 65,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "navigation",
+        "pageBox": {
+          "x": 894,
+          "y": 11,
+          "w": 36,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Account menu: Ada Okafor · Finance Lead",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1018,
+          "y": 19,
+          "w": 161,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Breadcrumb",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 399,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "MY WORK / HANDOVER TO SUPPORT / WORK 6103 · HND-0071",
+        "container": "navigation",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 399,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "MY WORK",
+        "container": "navigation",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 54,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 1199,
+          "y": 77,
+          "w": 153,
+          "h": 32
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 1283,
+          "y": 79,
+          "w": 69,
+          "h": 28
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "WAITING",
+        "container": "main",
+        "pageBox": {
+          "x": 1281,
+          "y": 120,
+          "w": 71,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Waiting",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 180,
+          "w": 47,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 147,
+          "y": 180,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 26 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 266,
+          "y": 180,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "26 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 323,
+          "y": 180,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. Nothing more to do.",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 227,
+          "w": 194,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 228,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "SUPPORT’S REPLY",
+        "container": "main",
+        "pageBox": {
+          "x": 90,
+          "y": 332,
+          "w": 1260,
+          "h": 43
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Recorded by you for Support.",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 478,
+          "w": 1264,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Who replied",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 532,
+          "w": 1264,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Recording as Support lead",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 584,
+          "w": 1264,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "When they replied",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 718,
+          "w": 1264,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Note",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 874,
+          "w": 1264,
+          "h": 88
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "0 / 4000",
+        "container": "main",
+        "pageBox": {
+          "x": 1299,
+          "y": 968,
+          "w": 53,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Add who replied.",
+        "container": "main",
+        "pageBox": {
+          "x": 218,
+          "y": 1071,
+          "w": 99,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 31
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

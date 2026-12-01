@@ -1,0 +1,818 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:32:03.962Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/finance/project/SCR-57-mobile-result-review.dc.html",
+  "boardName": "SCR-57-mobile-result-review.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/7604",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "15 board item(s) are missing from the page and are not approved exceptions (coverage 34.8% with exceptions, needs 100%).",
+    "Visual match 72.9 is below 90.",
+    "3 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 34.8,
+    "coverageWithExceptions": 34.8,
+    "visual": 72.9
+  },
+  "visual": {
+    "score": 72.9,
+    "allCellsScore": 75.2,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 1186,
+    "cell": 12,
+    "contentCells": 2136,
+    "mismatchedCells": 579
+  },
+  "coverage": {
+    "total": 23,
+    "found": 8,
+    "coverage": 34.8,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Result review",
+        "pageName": "BU totals for October",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Result review\" on the board, \"BU totals for October\" on the page",
+        "looks": [
+          "text size 20px on the board, 22px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 259,
+          "h": 24
+        }
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "",
+        "pageName": "Table: Totals · aggregates only",
+        "pageRole": "table",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 32,
+          "y": 161,
+          "w": 640,
+          "h": 192
+        },
+        "pageBox": {
+          "x": 34,
+          "y": 441,
+          "w": 560,
+          "h": 165
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "BUSINESS UNIT",
+        "pageName": "BUSINESS UNIT",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 32,
+          "y": 161,
+          "w": 284,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 34,
+          "y": 441,
+          "w": 277,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "STAFF COST",
+        "pageName": "STAFF COST",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 432,
+          "y": 161,
+          "w": 240,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 311,
+          "y": 441,
+          "w": 283,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Delivery",
+        "pageName": "Delivery",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 32,
+          "y": 196,
+          "w": 284,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 34,
+          "y": 521,
+          "w": 277,
+          "h": 42
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Approve totals",
+        "pageName": "Approve",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "text colour #FFFFFF on the board, #4A5357 on the page",
+          "background #22764A on the board, #C9CDC7 on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 718,
+          "w": 358,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 1022,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Return",
+        "pageName": "Return",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "text colour #1F2427 on the board, #4A5357 on the page",
+          "background #FFFFFF on the board, #C9CDC7 on the page",
+          "outlined on the board, no outline on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 1074,
+          "w": 358,
+          "h": 44
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← My work",
+        "key": "link: ← My work",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 73,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "BU-0031",
+        "key": "text: BU-0031",
+        "container": "page",
+        "boardBox": {
+          "x": 231,
+          "y": 21,
+          "w": 50,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "STATION 4 OF 7 · RESULT REVIEW",
+        "key": "text: STATION 4 OF 7 · RESULT REVIEW",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 118,
+          "w": 358,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "STAFF",
+        "key": "columnheader: STAFF",
+        "container": "table",
+        "boardBox": {
+          "x": 316,
+          "y": 161,
+          "w": 116,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "58",
+        "key": "text: 58",
+        "container": "table",
+        "boardBox": {
+          "x": 316,
+          "y": 196,
+          "w": 116,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦61,400,000.00",
+        "key": "text: ₦61,400,000.00",
+        "container": "table",
+        "boardBox": {
+          "x": 432,
+          "y": 196,
+          "w": 240,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Design",
+        "key": "text: Design",
+        "container": "table",
+        "boardBox": {
+          "x": 32,
+          "y": 235,
+          "w": 284,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "21",
+        "key": "text: 21",
+        "container": "table",
+        "boardBox": {
+          "x": 316,
+          "y": 235,
+          "w": 116,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦19,800,000.00",
+        "key": "text: ₦19,800,000.00",
+        "container": "table",
+        "boardBox": {
+          "x": 432,
+          "y": 235,
+          "w": 240,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Finance",
+        "key": "text: Finance",
+        "container": "table",
+        "boardBox": {
+          "x": 32,
+          "y": 274,
+          "w": 284,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "9",
+        "key": "text: 9",
+        "container": "table",
+        "boardBox": {
+          "x": 316,
+          "y": 274,
+          "w": 116,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦8,100,000.00",
+        "key": "text: ₦8,100,000.00",
+        "container": "table",
+        "boardBox": {
+          "x": 432,
+          "y": 274,
+          "w": 240,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Other (Legal, Admin)",
+        "key": "text: Other (Legal, Admin)",
+        "container": "table",
+        "boardBox": {
+          "x": 32,
+          "y": 313,
+          "w": 284,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "11",
+        "key": "text: 11",
+        "container": "table",
+        "boardBox": {
+          "x": 316,
+          "y": 313,
+          "w": 116,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦9,900,000.00",
+        "key": "text: ₦9,900,000.00",
+        "container": "table",
+        "boardBox": {
+          "x": 432,
+          "y": 313,
+          "w": 240,
+          "h": 39
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Table column \"STAFF COST\"",
+        "kind": "Table column",
+        "name": "STAFF COST",
+        "boardBox": {
+          "x": 432,
+          "y": 161,
+          "w": 240,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 311,
+          "y": 441,
+          "w": 283,
+          "h": 38
+        },
+        "reasons": [
+          "across the page: right on the board (142% across), right on the page (116% across)"
+        ]
+      },
+      {
+        "label": "Text \"Delivery\"",
+        "kind": "Text",
+        "name": "Delivery",
+        "boardBox": {
+          "x": 32,
+          "y": 196,
+          "w": 284,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 34,
+          "y": 521,
+          "w": 277,
+          "h": 42
+        },
+        "reasons": [
+          "order: on the board it comes after Table column \"STAFF COST\"; on the page it comes after Table \"\""
+        ]
+      },
+      {
+        "label": "Table \"\"",
+        "kind": "Table",
+        "name": "",
+        "boardBox": {
+          "x": 32,
+          "y": 161,
+          "w": 640,
+          "h": 192
+        },
+        "pageBox": {
+          "x": 34,
+          "y": 441,
+          "w": 560,
+          "h": 165
+        },
+        "reasons": [
+          "inside the table frame on the board, inside a section on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACTION NEEDED",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 103,
+          "w": 113,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 138,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 140,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 196,
+          "y": 140,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Action needed",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 195,
+          "w": 91,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 119,
+          "y": 195,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 27 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 225,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "27 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 73,
+          "y": 225,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. Nothing more to do.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 265,
+          "w": 194,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 266,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "TOTALS · AGGREGATES ONLY",
+        "container": "main",
+        "pageBox": {
+          "x": 18,
+          "y": 372,
+          "w": 354,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Section",
+        "role": "region",
+        "name": "Table: Totals · aggregates only",
+        "container": "main",
+        "pageBox": {
+          "x": 32,
+          "y": 439,
+          "w": 326,
+          "h": 169
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Decide · BU reviewer",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 627,
+          "w": 358,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "A historical review is added if this replaces a period already published.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 660,
+          "w": 358,
+          "h": 39
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Evidence",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 707,
+          "w": 59,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Option",
+        "role": "radio",
+        "name": "pdf copy · version 1",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 741,
+          "w": 20,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Choose the evidence this decision rests on.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 784,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Staff totals",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 811,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Approve",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 839,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Return",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 891,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Withdraw approval",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 943,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Historical review",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 995,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Withdraw approval",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1126,
+          "w": 358,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 15
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

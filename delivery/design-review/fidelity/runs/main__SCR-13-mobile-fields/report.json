@@ -1,0 +1,361 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:59:05.440Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-13-mobile-fields.dc.html",
+  "boardName": "SCR-13-mobile-fields.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/setup/payroll-visibility",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "10 board item(s) are missing from the page and are not approved exceptions (coverage 9.1% with exceptions, needs 100%).",
+    "Visual match 70.1 is below 90."
+  ],
+  "scores": {
+    "coverage": 9.1,
+    "coverageWithExceptions": 9.1,
+    "visual": 70.1
+  },
+  "visual": {
+    "score": 70.1,
+    "allCellsScore": 73.2,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 844,
+    "cell": 12,
+    "contentCells": 2090,
+    "mismatchedCells": 625
+  },
+  "coverage": {
+    "total": 11,
+    "found": 1,
+    "coverage": 9.1,
+    "matched": [
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "What Finance may see",
+        "pageName": "Roles, rules and delegation",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"What Finance may see\" on the board, \"Roles, rules and delegation\" on the page",
+        "looks": [
+          "text size 24px on the board, 26px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 26
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 110,
+          "w": 358,
+          "h": 56
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Setup",
+        "key": "link: ← Setup",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 56,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "key": "link: Start",
+        "container": "page",
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Only the HR Lead can change this.",
+        "key": "text: Only the HR Lead can change this.",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 108,
+          "w": 358,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Staff ID",
+        "key": "text: Staff ID",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 153,
+          "w": 51,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Business unit",
+        "key": "text: Business unit",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 215,
+          "w": 90,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Gross pay",
+        "key": "text: Gross pay",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 277,
+          "w": 66,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Deductions",
+        "key": "text: Deductions",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 339,
+          "w": 76,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Bank account",
+        "key": "text: Bank account",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 401,
+          "w": 91,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Home address",
+        "key": "text: Home address",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 463,
+          "w": 97,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Save version 3",
+        "key": "link: Save version 3",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Menu",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "container": "banner",
+        "pageBox": {
+          "x": 166,
+          "y": 15,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 330,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Setup",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 186,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Roles",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 188,
+          "w": 70,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Rules",
+        "container": "tablist",
+        "pageBox": {
+          "x": 88,
+          "y": 188,
+          "w": 70,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Costing rule",
+        "container": "tablist",
+        "pageBox": {
+          "x": 157,
+          "y": 188,
+          "w": 111,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Delegation",
+        "container": "tablist",
+        "pageBox": {
+          "x": 268,
+          "y": 188,
+          "w": 103,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Payroll visibility",
+        "container": "tablist",
+        "pageBox": {
+          "x": 371,
+          "y": 188,
+          "w": 135,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "heading",
+        "name": "Payroll visibility comes next.",
+        "container": "main",
+        "pageBox": {
+          "x": 38,
+          "y": 288,
+          "w": 283,
+          "h": 27
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "This part of Setup arrives in a later release.",
+        "container": "main",
+        "pageBox": {
+          "x": 38,
+          "y": 323,
+          "w": 268,
+          "h": 21
+        }
+      }
+    ],
+    "unexcepted": 10
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

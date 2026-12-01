@@ -1,0 +1,1313 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:58:40.419Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-13-desktop-rules.dc.html",
+  "boardName": "SCR-13-desktop-rules.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/setup/rules",
+  "viewport": {
+    "width": 1440,
+    "height": 1060
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "27 board item(s) are missing from the page and are not approved exceptions (coverage 53.4% with exceptions, needs 100%).",
+    "Visual match 76.5 is below 90.",
+    "7 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 53.4,
+    "coverageWithExceptions": 53.4,
+    "visual": 76.5
+  },
+  "visual": {
+    "score": 76.5,
+    "allCellsScore": 84,
+    "width": 1440,
+    "height": 1090,
+    "boardHeight": 1090,
+    "pageHeight": 1060,
+    "cell": 12,
+    "contentCells": 7449,
+    "mismatchedCells": 1750
+  },
+  "coverage": {
+    "total": 58,
+    "found": 31,
+    "coverage": 53.4,
+    "matched": [
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Main",
+        "pageName": "Main",
+        "pageRole": "navigation",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 56
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 19,
+          "w": 156,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 16,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 268,
+          "y": 1,
+          "w": 81,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 0,
+          "w": 81,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Projects",
+        "pageName": "Projects",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 349,
+          "y": 1,
+          "w": 79,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 349,
+          "y": 0,
+          "w": 79,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Overview",
+        "pageName": "Overview",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 428,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 428,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assistant",
+        "pageName": "Assistant",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 515,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 515,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Setup",
+        "pageName": "Setup",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 601,
+          "y": 1,
+          "w": 66,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 601,
+          "y": 0,
+          "w": 66,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Main area",
+        "role": "main",
+        "name": "",
+        "pageName": "",
+        "pageRole": "main",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 1034
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 992
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "SETUP",
+        "pageName": "SETUP",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 1264,
+          "h": 15
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 1264,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Roles, rules and delegation",
+        "pageName": "Roles, rules and delegation",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 119,
+          "w": 1264,
+          "h": 37
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 123,
+          "w": 1264,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Setup",
+        "pageName": "Setup",
+        "pageRole": "tablist",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 176,
+          "w": 769,
+          "h": 48
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 180,
+          "w": 743,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Roles 2",
+        "pageName": "Roles",
+        "pageRole": "tab",
+        "similarity": 89,
+        "looks": [],
+        "boardBox": {
+          "x": 90,
+          "y": 178,
+          "w": 96,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 182,
+          "w": 70,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Rules 8",
+        "pageName": "Rules 2",
+        "pageRole": "tab",
+        "similarity": 86,
+        "looks": [],
+        "boardBox": {
+          "x": 186,
+          "y": 178,
+          "w": 96,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 160,
+          "y": 182,
+          "w": 96,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Costing rule",
+        "pageName": "Costing rule",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 281,
+          "y": 178,
+          "w": 111,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 255,
+          "y": 182,
+          "w": 111,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Delegation",
+        "pageName": "Delegation",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 392,
+          "y": 178,
+          "w": 103,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 366,
+          "y": 182,
+          "w": 103,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Payroll visibility",
+        "pageName": "Payroll visibility",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 495,
+          "y": 178,
+          "w": 135,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 469,
+          "y": 182,
+          "w": 135,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Staff accounts",
+        "pageName": "Staff accounts",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 630,
+          "y": 178,
+          "w": 126,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 604,
+          "y": 182,
+          "w": 126,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Templates",
+        "pageName": "Templates",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 756,
+          "y": 178,
+          "w": 101,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 730,
+          "y": 182,
+          "w": 101,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "8 rules aren't set yet. Work that needs them waits as \"Setup needed\"; nothing guesses a rule. These are PSL's decisions (see the approvals worksheet).",
+        "pageName": "2 rules aren’t set yet. Work that needs them waits as “Setup needed”; nothing guesses a rule. These are PSL’s decisions (see the approvals worksheet).",
+        "pageRole": "text",
+        "similarity": 96,
+        "looks": [],
+        "boardBox": {
+          "x": 128,
+          "y": 254,
+          "w": 942,
+          "h": 21
+        },
+        "pageBox": {
+          "x": 128,
+          "y": 342,
+          "w": 944,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "",
+        "pageName": "Rules and their current values",
+        "pageRole": "table",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 90,
+          "y": 307,
+          "w": 918,
+          "h": 447
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 395,
+          "w": 1260,
+          "h": 570
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "RULE",
+        "pageName": "RULE",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 90,
+          "y": 307,
+          "w": 371,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 395,
+          "w": 529,
+          "h": 35
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "AREA",
+        "pageName": "AREA",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 461,
+          "y": 307,
+          "w": 117,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 619,
+          "y": 395,
+          "w": 158,
+          "h": 35
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "CURRENT VALUE",
+        "pageName": "CURRENT VALUE",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 577,
+          "y": 307,
+          "w": 254,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 777,
+          "y": 395,
+          "w": 347,
+          "h": 35
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "VERSION",
+        "pageName": "VERSION",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 831,
+          "y": 307,
+          "w": 176,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 1123,
+          "y": 395,
+          "w": 111,
+          "h": 35
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "All lines",
+        "pageName": "All lines",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 461,
+          "y": 384,
+          "w": 117,
+          "h": 39
+        },
+        "pageBox": {
+          "x": 619,
+          "y": 431,
+          "w": 158,
+          "h": 72
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Finance",
+        "pageName": "Finance",
+        "pageRole": "link",
+        "similarity": 100,
+        "note": "a link on the page, plain text on the board",
+        "looks": [
+          "text colour #1F2427 on the board, #2459D6 on the page",
+          "underlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 461,
+          "y": 462,
+          "w": 117,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 633,
+          "y": 784,
+          "w": 49,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Delivery",
+        "pageName": "Delivery",
+        "pageRole": "link",
+        "similarity": 100,
+        "note": "a link on the page, plain text on the board",
+        "looks": [
+          "text colour #1F2427 on the board, #2459D6 on the page",
+          "underlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 461,
+          "y": 504,
+          "w": 117,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 633,
+          "y": 729,
+          "w": 51,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Delivery",
+        "pageName": "Delivery",
+        "pageRole": "link",
+        "similarity": 100,
+        "note": "a link on the page, plain text on the board",
+        "looks": [
+          "text colour #1F2427 on the board, #2459D6 on the page",
+          "underlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 461,
+          "y": 546,
+          "w": 117,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 633,
+          "y": 681,
+          "w": 51,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Finance",
+        "pageName": "Finance",
+        "pageRole": "link",
+        "similarity": 100,
+        "note": "a link on the page, plain text on the board",
+        "looks": [
+          "text colour #1F2427 on the board, #2459D6 on the page",
+          "underlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 461,
+          "y": 588,
+          "w": 117,
+          "h": 39
+        },
+        "pageBox": {
+          "x": 633,
+          "y": 633,
+          "w": 49,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Pre-sale",
+        "pageName": "Pre-sale",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 461,
+          "y": 627,
+          "w": 117,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 619,
+          "y": 559,
+          "w": 158,
+          "h": 63
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Pre-sale",
+        "pageName": "Pre-sale",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 461,
+          "y": 711,
+          "w": 117,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 619,
+          "y": 829,
+          "w": 158,
+          "h": 39
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start work",
+        "key": "link: Start work",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1077,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "More ways to start",
+        "key": "link: More ways to start",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1195,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Admin · sample",
+        "key": "text: Admin · sample",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1261,
+          "y": 20,
+          "w": 91,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Pre-sale",
+        "key": "text: Pre-sale",
+        "container": "table",
+        "boardBox": {
+          "x": 461,
+          "y": 342,
+          "w": 117,
+          "h": 43
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PMO Lead",
+        "key": "text: PMO Lead",
+        "container": "table",
+        "boardBox": {
+          "x": 577,
+          "y": 384,
+          "w": 254,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Pre-sale",
+        "key": "text: Pre-sale",
+        "container": "table",
+        "boardBox": {
+          "x": 461,
+          "y": 423,
+          "w": 117,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "PSL standard pricing v4",
+        "key": "link: PSL standard pricing v4",
+        "container": "table",
+        "boardBox": {
+          "x": 591,
+          "y": 434,
+          "w": 147,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "From each signed SOW",
+        "key": "text: From each signed SOW",
+        "container": "table",
+        "boardBox": {
+          "x": 577,
+          "y": 588,
+          "w": 254,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Pre-sale",
+        "key": "text: Pre-sale",
+        "container": "table",
+        "boardBox": {
+          "x": 461,
+          "y": 669,
+          "w": 117,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Side panel",
+        "role": "complementary",
+        "name": "(side panel)",
+        "key": "complementary:",
+        "container": "main",
+        "boardBox": {
+          "x": 1032,
+          "y": 305,
+          "w": 320,
+          "h": 729
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "SET A RULE",
+        "key": "text: SET A RULE",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1034,
+          "y": 307,
+          "w": 316,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Rule",
+        "key": "text: Rule",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 356,
+          "w": 288,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Who may assign an RFP to a PM",
+        "key": "text: Who may assign an RFP to a PM",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 380,
+          "w": 288,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Roles allowed",
+        "key": "text: Roles allowed",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 440,
+          "w": 288,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Checkbox",
+        "role": "checkbox",
+        "name": "PMO Lead",
+        "key": "checkbox: PMO Lead",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 479,
+          "w": 18,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Checkbox",
+        "role": "checkbox",
+        "name": "PMO Lead",
+        "key": "checkbox: PMO Lead",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 527,
+          "w": 18,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Checkbox",
+        "role": "checkbox",
+        "name": "CEO",
+        "key": "checkbox: CEO",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 575,
+          "w": 18,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Checkbox",
+        "role": "checkbox",
+        "name": "PMO",
+        "key": "checkbox: PMO",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 623,
+          "w": 18,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Starts",
+        "key": "text: Starts",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 662,
+          "w": 288,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Today, 12 Nov 2026",
+        "key": "text: Today, 12 Nov 2026",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 686,
+          "w": 288,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Why",
+        "key": "text: Why",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 746,
+          "w": 288,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Agreed at the PSL leadership meeting, 12 Nov",
+        "key": "text: Agreed at the PSL leadership meeting, 12 Nov",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 770,
+          "w": 288,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Proof",
+        "key": "text: Proof",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 830,
+          "w": 288,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "leadership-minutes-12nov.pdf",
+        "key": "text: leadership-minutes-12nov.pdf",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1090,
+          "y": 866,
+          "w": 198,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Uploaded · 120 KB",
+        "key": "text: Uploaded · 120 KB",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1090,
+          "y": 886,
+          "w": 101,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Save as version 1",
+        "key": "link: Save as version 1",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 926,
+          "w": 288,
+          "h": 50
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Rules are versioned. Work already decided keeps the version it was decided under.",
+        "key": "text: Rules are versioned. Work already decided keeps the version it was decided under.",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 988,
+          "w": 288,
+          "h": 30
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Table column \"CURRENT VALUE\"",
+        "kind": "Table column",
+        "name": "CURRENT VALUE",
+        "boardBox": {
+          "x": 577,
+          "y": 307,
+          "w": 254,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 777,
+          "y": 395,
+          "w": 347,
+          "h": 35
+        },
+        "reasons": [
+          "across the page: middle on the board (49% across), right on the page (66% across)"
+        ]
+      },
+      {
+        "label": "Table column \"VERSION\"",
+        "kind": "Table column",
+        "name": "VERSION",
+        "boardBox": {
+          "x": 831,
+          "y": 307,
+          "w": 176,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 1123,
+          "y": 395,
+          "w": 111,
+          "h": 35
+        },
+        "reasons": [
+          "across the page: middle on the board (64% across), right on the page (82% across)"
+        ]
+      },
+      {
+        "label": "Text \"Finance\"",
+        "kind": "Text",
+        "name": "Finance",
+        "boardBox": {
+          "x": 461,
+          "y": 462,
+          "w": 117,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 633,
+          "y": 784,
+          "w": 49,
+          "h": 18
+        },
+        "reasons": [
+          "order: on the board it comes after Text \"All lines\"; on the page it comes after Text \"Delivery\""
+        ]
+      },
+      {
+        "label": "Table \"\"",
+        "kind": "Table",
+        "name": "",
+        "boardBox": {
+          "x": 90,
+          "y": 307,
+          "w": 918,
+          "h": 447
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 395,
+          "w": 1260,
+          "h": 570
+        },
+        "reasons": [
+          "order: on the board it comes after Text \"Finance\"; on the page it comes after Text \"Finance\"",
+          "inside the table frame on the board, inside a section on the page"
+        ]
+      },
+      {
+        "label": "Text \"Delivery\"",
+        "kind": "Text",
+        "name": "Delivery",
+        "boardBox": {
+          "x": 461,
+          "y": 504,
+          "w": 117,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 633,
+          "y": 729,
+          "w": 51,
+          "h": 18
+        },
+        "reasons": [
+          "order: on the board it comes after Table \"\"; on the page it comes after Text \"Delivery\""
+        ]
+      },
+      {
+        "label": "Text \"Delivery\"",
+        "kind": "Text",
+        "name": "Delivery",
+        "boardBox": {
+          "x": 461,
+          "y": 546,
+          "w": 117,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 633,
+          "y": 681,
+          "w": 51,
+          "h": 18
+        },
+        "reasons": [
+          "order: on the board it comes after Text \"Delivery\"; on the page it comes after Table \"\""
+        ]
+      },
+      {
+        "label": "Text \"Finance\"",
+        "kind": "Text",
+        "name": "Finance",
+        "boardBox": {
+          "x": 461,
+          "y": 588,
+          "w": 117,
+          "h": 39
+        },
+        "pageBox": {
+          "x": 633,
+          "y": 633,
+          "w": 49,
+          "h": 18
+        },
+        "reasons": [
+          "order: on the board it comes after Main area \"\"; on the page it comes after Text \"Pre-sale\""
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1170,
+          "y": 11,
+          "w": 36,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Account menu: Ada Okafor · Admin",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1218,
+          "y": 19,
+          "w": 122,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL Nigeria",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 272,
+          "w": 94,
+          "h": 24
+        }
+      },
+      {
+        "kind": "Section",
+        "role": "region",
+        "name": "Rules and their current values",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 393,
+          "w": 1264,
+          "h": 574
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "More",
+        "container": "table",
+        "pageBox": {
+          "x": 1234,
+          "y": 395,
+          "w": 116,
+          "h": 35
+        }
+      }
+    ],
+    "unexcepted": 27
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

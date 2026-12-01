@@ -1,0 +1,342 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:59:19.423Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-13-mobile-permission.dc.html",
+  "boardName": "SCR-13-mobile-permission.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/setup/rules",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "11 board item(s) are missing from the page and are not approved exceptions (coverage 15.4% with exceptions, needs 100%).",
+    "Visual match 76.3 is below 90."
+  ],
+  "scores": {
+    "coverage": 15.4,
+    "coverageWithExceptions": 15.4,
+    "visual": 76.3
+  },
+  "visual": {
+    "score": 76.3,
+    "allCellsScore": 80.1,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 1381,
+    "cell": 12,
+    "contentCells": 1970,
+    "mismatchedCells": 466
+  },
+  "coverage": {
+    "total": 13,
+    "found": 2,
+    "coverage": 15.4,
+    "matched": [
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Roles",
+        "pageName": "Rules · 2 not set",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Roles\" on the board, \"Rules · 2 not set\" on the page",
+        "looks": [
+          "text size 24px on the board, 22px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 26
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 120,
+          "w": 358,
+          "h": 24
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Finance Lead",
+        "pageName": "Finance",
+        "pageRole": "link",
+        "similarity": 83,
+        "note": "a link on the page, plain text on the board",
+        "looks": [
+          "text size 15px on the board, 13px on the page",
+          "weight 700 on the board, 400 on the page",
+          "text colour #1F2427 on the board, #2459D6 on the page",
+          "underlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 30,
+          "y": 190,
+          "w": 330,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 30,
+          "y": 932,
+          "w": 46,
+          "h": 17
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Setup",
+        "key": "link: ← Setup",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 56,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "key": "link: Start",
+        "container": "page",
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "View only. Only an admin or the matching Lead can change these.",
+        "key": "text: View only. Only an admin or the matching Lead can change these.",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 108,
+          "w": 358,
+          "h": 56
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "View only.",
+        "key": "text: View only.",
+        "container": "page",
+        "boardBox": {
+          "x": 28,
+          "y": 118,
+          "w": 66,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Lagoon Health · Nobody yet",
+        "key": "text: Lagoon Health · Nobody yet",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 215,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PMO Lead",
+        "key": "text: PMO Lead",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 272,
+          "w": 330,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "All projects · Kemi Adebayo",
+        "key": "text: All projects · Kemi Adebayo",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 297,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PMO",
+        "key": "text: PMO",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 354,
+          "w": 330,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Lagoon Health · Tunde Bello",
+        "key": "text: Lagoon Health · Tunde Bello",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 379,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "HR Lead",
+        "key": "text: HR Lead",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 436,
+          "w": 330,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Payroll · Ngozi Eze",
+        "key": "text: Payroll · Ngozi Eze",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 461,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Setup",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 53,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 330,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL Nigeria",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 72,
+          "w": 94,
+          "h": 24
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Open Costing rule",
+        "container": "main",
+        "pageBox": {
+          "x": 30,
+          "y": 514,
+          "w": 330,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Delivery",
+        "container": "main",
+        "pageBox": {
+          "x": 30,
+          "y": 701,
+          "w": 47,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Delivery",
+        "container": "main",
+        "pageBox": {
+          "x": 30,
+          "y": 1289,
+          "w": 47,
+          "h": 17
+        }
+      }
+    ],
+    "unexcepted": 11
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

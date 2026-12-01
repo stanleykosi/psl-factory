@@ -1,0 +1,366 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:59:28.884Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-13-mobile-rules.dc.html",
+  "boardName": "SCR-13-mobile-rules.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/setup/rules",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "13 board item(s) are missing from the page and are not approved exceptions (coverage 13.3% with exceptions, needs 100%).",
+    "Visual match 74 is below 90."
+  ],
+  "scores": {
+    "coverage": 13.3,
+    "coverageWithExceptions": 13.3,
+    "visual": 74
+  },
+  "visual": {
+    "score": 74,
+    "allCellsScore": 78.1,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 1381,
+    "cell": 12,
+    "contentCells": 1975,
+    "mismatchedCells": 514
+  },
+  "coverage": {
+    "total": 15,
+    "found": 2,
+    "coverage": 13.3,
+    "matched": [
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Rules · 6 not set",
+        "pageName": "Rules · 2 not set",
+        "pageRole": "heading",
+        "similarity": 94,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 24
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 120,
+          "w": 358,
+          "h": 24
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Costing rule",
+        "pageName": "Open Costing rule",
+        "pageRole": "link",
+        "similarity": 88,
+        "note": "a link on the page, plain text on the board",
+        "looks": [
+          "weight 700 on the board, 400 on the page",
+          "text colour #1F2427 on the board, #2459D6 on the page",
+          "underlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 30,
+          "y": 282,
+          "w": 330,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 30,
+          "y": 514,
+          "w": 330,
+          "h": 18
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Setup",
+        "key": "link: ← Setup",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 56,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "key": "link: Start",
+        "container": "page",
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Who may assign an RFP to a PM",
+        "key": "text: Who may assign an RFP to a PM",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 120,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Not set · Pre-sale",
+        "key": "text: Not set · Pre-sale",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 144,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Who reviews client documents",
+        "key": "text: Who reviews client documents",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 201,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PMO Lead · All lines",
+        "key": "text: PMO Lead · All lines",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 225,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Rate card v4 · Pre-sale",
+        "key": "text: Rate card v4 · Pre-sale",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 306,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Short payments (e.g. tax deducted)",
+        "key": "text: Short payments (e.g. tax deducted)",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 363,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Not set · Finance",
+        "key": "text: Not set · Finance",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 387,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Hypercare criteria",
+        "key": "text: Hypercare criteria",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 444,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Not set · Delivery",
+        "key": "text: Not set · Delivery",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 468,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Archive storage and retention",
+        "key": "text: Archive storage and retention",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 525,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Not set · Delivery",
+        "key": "text: Not set · Delivery",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 549,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Setup",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 53,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 330,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL Nigeria",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 72,
+          "w": 94,
+          "h": 24
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Delivery",
+        "container": "main",
+        "pageBox": {
+          "x": 30,
+          "y": 701,
+          "w": 47,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Finance",
+        "container": "main",
+        "pageBox": {
+          "x": 30,
+          "y": 932,
+          "w": 46,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Delivery",
+        "container": "main",
+        "pageBox": {
+          "x": 30,
+          "y": 1289,
+          "w": 47,
+          "h": 17
+        }
+      }
+    ],
+    "unexcepted": 13
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

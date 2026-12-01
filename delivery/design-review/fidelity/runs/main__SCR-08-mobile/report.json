@@ -1,0 +1,479 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:57:01.729Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-08-mobile.dc.html",
+  "boardName": "SCR-08-mobile.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/projects/P-0101/documents/abc",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "22 board item(s) are missing from the page and are not approved exceptions (coverage 8.3% with exceptions, needs 100%).",
+    "Visual match 74.4 is below 90."
+  ],
+  "scores": {
+    "coverage": 8.3,
+    "coverageWithExceptions": 8.3,
+    "visual": 74.4
+  },
+  "visual": {
+    "score": 74.4,
+    "allCellsScore": 77,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 844,
+    "cell": 12,
+    "contentCells": 2021,
+    "mismatchedCells": 517
+  },
+  "coverage": {
+    "total": 24,
+    "found": 2,
+    "coverage": 8.3,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "SOW · v2",
+        "pageName": "You can’t open this document",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"SOW · v2\" on the board, \"You can’t open this document\" on the page",
+        "looks": [
+          "text size 24px on the board, 26px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 26
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 123,
+          "w": 326,
+          "h": 56
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Lagoon Health",
+        "key": "link: ← Lagoon Health",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 114,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "SOW-0198",
+        "key": "text: SOW-0198",
+        "container": "page",
+        "boardBox": {
+          "x": 224,
+          "y": 21,
+          "w": 58,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Project",
+        "key": "tablist: Project",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 108,
+          "w": 374,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Journey",
+        "key": "tab: Journey",
+        "container": "tablist",
+        "boardBox": {
+          "x": 18,
+          "y": 110,
+          "w": 84,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Milestones",
+        "key": "tab: Milestones",
+        "container": "tablist",
+        "boardBox": {
+          "x": 102,
+          "y": 110,
+          "w": 103,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Documents",
+        "key": "tab: Documents",
+        "container": "tablist",
+        "boardBox": {
+          "x": 205,
+          "y": 110,
+          "w": 107,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Money",
+        "key": "tab: Money",
+        "container": "tablist",
+        "boardBox": {
+          "x": 312,
+          "y": 110,
+          "w": 75,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Registers",
+        "key": "tab: Registers",
+        "container": "tablist",
+        "boardBox": {
+          "x": 387,
+          "y": 110,
+          "w": 93,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "AWAITING PMO LEAD REVIEW",
+        "key": "text: AWAITING PMO LEAD REVIEW",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 168,
+          "w": 188,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "TEST TEMPLATE",
+        "key": "text: TEST TEMPLATE",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 201,
+          "w": 107,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "AMOUNTS MATCH COSTING",
+        "key": "text: AMOUNTS MATCH COSTING",
+        "container": "page",
+        "boardBox": {
+          "x": 129,
+          "y": 201,
+          "w": 172,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "1. Scope",
+        "key": "text: 1. Scope",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 246,
+          "w": 60,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "The patient app covers booking, reminders and results for 3 clinics.",
+        "key": "text: The patient app covers booking, reminders and results for 3 clinics.",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 266,
+          "w": 295,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2. Deliverables",
+        "key": "text: 2. Deliverables",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 324,
+          "w": 104,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Android and iOS apps; staff web console; handover pack.",
+        "key": "text: Android and iOS apps; staff web console; handover pack.",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 344,
+          "w": 319,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "3. Milestones and stages",
+        "key": "text: 3. Milestones and stages",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 402,
+          "w": 171,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "4 stages; amounts from the costing approved 24 Jun.",
+        "key": "text: 4 stages; amounts from the costing approved 24 Jun.",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 422,
+          "w": 303,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "4. Assumptions",
+        "key": "text: 4. Assumptions",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 480,
+          "w": 108,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Client supplies clinic data by week 2.",
+        "key": "text: Client supplies clinic data by week 2.",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 500,
+          "w": 231,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tola flagged section 4: the minutes say \"week 3\".",
+        "key": "text: Tola flagged section 4: the minutes say \"week 3\".",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 543,
+          "w": 358,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Return",
+        "key": "link: Return",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 175,
+          "h": 50
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Approve",
+        "key": "link: Approve",
+        "container": "page",
+        "boardBox": {
+          "x": 199,
+          "y": 776,
+          "w": 175,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Projects",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 67,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "NOT OPEN TO YOU",
+        "container": "main",
+        "pageBox": {
+          "x": 32,
+          "y": 88,
+          "w": 326,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "It belongs to a project you don’t have access to, or it isn’t there. Nothing about it is shown here.",
+        "container": "main",
+        "pageBox": {
+          "x": 32,
+          "y": 191,
+          "w": 326,
+          "h": 42
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to projects",
+        "container": "main",
+        "pageBox": {
+          "x": 32,
+          "y": 245,
+          "w": 141,
+          "h": 50
+        }
+      }
+    ],
+    "unexcepted": 22
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

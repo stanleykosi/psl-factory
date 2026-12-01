@@ -61,3 +61,7 @@ Each feature below was built, passed the GitHub Actions checks (lint, typecheck,
 | F-110B | #182 | payroll publish, replace, restart, ask HR; review/withdraw held | no reviews; external publish, restricted |
 | F-59 | merged 30 Nov | password reset (ask, link, set, sign in) | SECURITY review first: token handling, no account enumeration |
 | F-93 | merged 30 Nov | record what happened to an uncertain send (shared work item) | no reviews; shared LiveWorkItemView change |
+| F-139 | #192 | Start work: engagement, planning, RFP response, commercial forms | no reviews |
+| F-140 | #193 | Start work: six delivery line forms; shared SourcePicker emptyText, useStart prefix clear | no reviews |
+| F-141 | #194 | Start work: six Finance line forms (payroll restricted); engine `fixed` option | no reviews; money/payroll forms |
+| be-read-memo | #195 | My work rows cached 60s per reader+access; per-read memo of require/active/policy resolve | SECURITY/technical review: access answers remembered within one read; 12 related backend tests already fail on main (test_source_access, test_native_station_role_access, test_rfp_assignment_queue, test_work_access_requests, test_staff_access_api) |

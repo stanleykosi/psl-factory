@@ -1,0 +1,1007 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:01:26.097Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-16-desktop-team-input.dc.html",
+  "boardName": "SCR-16-desktop-team-input.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/W-2603/respond?task=T-2603",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "25 board item(s) are missing from the page and are not approved exceptions (coverage 35.9% with exceptions, needs 100%).",
+    "Visual match 63.8 is below 90.",
+    "5 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 35.9,
+    "coverageWithExceptions": 35.9,
+    "visual": 63.8
+  },
+  "visual": {
+    "score": 63.8,
+    "allCellsScore": 81.3,
+    "width": 1440,
+    "height": 932,
+    "boardHeight": 932,
+    "pageHeight": 900,
+    "cell": 12,
+    "contentCells": 4839,
+    "mismatchedCells": 1752
+  },
+  "coverage": {
+    "total": 39,
+    "found": 14,
+    "coverage": 35.9,
+    "matched": [
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Main",
+        "pageName": "Main",
+        "pageRole": "navigation",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 56
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 19,
+          "w": 156,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 16,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 268,
+          "y": 1,
+          "w": 81,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 0,
+          "w": 81,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Projects",
+        "pageName": "Projects",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [
+          "text colour #FFFFFF on the board, #C8CDD0 on the page",
+          "coloured bar under it on the board (#C8401C), none on the page"
+        ],
+        "boardBox": {
+          "x": 349,
+          "y": 1,
+          "w": 80,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 349,
+          "y": 0,
+          "w": 79,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assistant",
+        "pageName": "Assistant",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 430,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 428,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start work",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 1061,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1192,
+          "y": 9,
+          "w": 120,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "More ways to start",
+        "pageName": "More ways to start",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "weight 400 on the board, 600 on the page",
+          "underlined on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 1179,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1312,
+          "y": 9,
+          "w": 40,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Main area",
+        "role": "main",
+        "name": "",
+        "pageName": "",
+        "pageRole": "main",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 876
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 837
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Tamarind Loans · loan origination RFP",
+        "pageName": "Record department input",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Tamarind Loans · loan origination RFP\" on the board, \"Record department input\" on the page",
+        "looks": [
+          "text size 32px on the board, 34px on the page"
+        ],
+        "boardBox": {
+          "x": 88,
+          "y": 119,
+          "w": 744,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 106,
+          "w": 1264,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "RECORD TEAM INPUT",
+        "pageName": "RECORD TEAM INPUT",
+        "pageRole": "heading",
+        "similarity": 100,
+        "note": "a heading on the page, plain text on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 90,
+          "y": 244,
+          "w": 720,
+          "h": 37
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 165,
+          "w": 716,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "For the RFP response and the costing sheet.",
+        "pageName": "For the RFP response and the costing sheet.",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 104,
+          "y": 295,
+          "w": 692,
+          "h": 17
+        },
+        "pageBox": {
+          "x": 104,
+          "y": 216,
+          "w": 688,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Team",
+        "pageName": "Team",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 104,
+          "y": 324,
+          "w": 692,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 104,
+          "y": 245,
+          "w": 688,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Proof",
+        "pageName": "Proof",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 104,
+          "y": 630,
+          "w": 692,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 104,
+          "y": 497,
+          "w": 336,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Record input",
+        "pageName": "Record input",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "text colour #FFFFFF on the board, #4A5357 on the page",
+          "background #2459D6 on the board, #C9CDC7 on the page"
+        ],
+        "boardBox": {
+          "x": 104,
+          "y": 810,
+          "w": 692,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 104,
+          "y": 774,
+          "w": 688,
+          "h": 48
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tunde Bello · PMO",
+        "key": "text: Tunde Bello · PMO",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1245,
+          "y": 20,
+          "w": 107,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PRE-SALE / RFP · TL-RFP-2026-014",
+        "key": "text: PRE-SALE / RFP · TL-RFP-2026-014",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 1264,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "DEADLINE 28 NOV · 16 DAYS",
+        "key": "text: DEADLINE 28 NOV · 16 DAYS",
+        "container": "main",
+        "boardBox": {
+          "x": 1053,
+          "y": 133,
+          "w": 176,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PM TUNDE BELLO",
+        "key": "text: PM TUNDE BELLO",
+        "container": "main",
+        "boardBox": {
+          "x": 1238,
+          "y": 133,
+          "w": 114,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "RFP",
+        "key": "tablist: RFP",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 174,
+          "w": 579,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Requirements 64",
+        "key": "tab: Requirements 64",
+        "container": "tablist",
+        "boardBox": {
+          "x": 90,
+          "y": 176,
+          "w": 155,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Team input 2/4",
+        "key": "tab: Team input 2/4",
+        "container": "tablist",
+        "boardBox": {
+          "x": 245,
+          "y": 176,
+          "w": 143,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Pricing",
+        "key": "tab: Pricing",
+        "container": "tablist",
+        "boardBox": {
+          "x": 389,
+          "y": 176,
+          "w": 78,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Submission",
+        "key": "tab: Submission",
+        "container": "tablist",
+        "boardBox": {
+          "x": 467,
+          "y": 176,
+          "w": 108,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Outcome",
+        "key": "tab: Outcome",
+        "container": "tablist",
+        "boardBox": {
+          "x": 575,
+          "y": 176,
+          "w": 92,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Option",
+        "role": "radio",
+        "name": "Engineering, given",
+        "key": "radio: Engineering, given",
+        "container": "main",
+        "boardBox": {
+          "x": 106,
+          "y": 356,
+          "w": 197,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Option",
+        "role": "radio",
+        "name": "QA, given",
+        "key": "radio: QA, given",
+        "container": "main",
+        "boardBox": {
+          "x": 303,
+          "y": 356,
+          "w": 142,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Option",
+        "role": "radio",
+        "name": "Security, missing, blocks review",
+        "key": "radio: Security, missing, blocks review",
+        "container": "main",
+        "boardBox": {
+          "x": 445,
+          "y": 356,
+          "w": 177,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Option",
+        "role": "radio",
+        "name": "Product, missing, blocks review",
+        "key": "radio: Product, missing, blocks review",
+        "container": "main",
+        "boardBox": {
+          "x": 622,
+          "y": 356,
+          "w": 174,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Security and Product haven't given input yet. Review can't start until they do.",
+        "key": "text: Security and Product haven't given input yet. Review can't start until they do.",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 410,
+          "w": 692,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Estimate (person-days)",
+        "key": "text: Estimate (person-days)",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 439,
+          "w": 692,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "18",
+        "key": "text: 18",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 463,
+          "w": 692,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Needed for the costing sheet. Shown for Engineering and Security.",
+        "key": "text: Needed for the costing sheet. Shown for Engineering and Security.",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 517,
+          "w": 692,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "What they gave",
+        "key": "text: What they gave",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 546,
+          "w": 692,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Security estimate and data-protection notes",
+        "key": "text: Security estimate and data-protection notes",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 570,
+          "w": 692,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "security-estimate-tamarind.xlsx",
+        "key": "text: security-estimate-tamarind.xlsx",
+        "container": "main",
+        "boardBox": {
+          "x": 146,
+          "y": 666,
+          "w": 210,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Uploaded · 64 KB",
+        "key": "text: Uploaded · 64 KB",
+        "container": "main",
+        "boardBox": {
+          "x": 146,
+          "y": 686,
+          "w": 94,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Received",
+        "key": "text: Received",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 726,
+          "w": 692,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "12 Nov 2026, 15:10",
+        "key": "text: 12 Nov 2026, 15:10",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 750,
+          "w": 692,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Engineering, QA, Security and Product don't log in. You record their input with proof, and the record keeps your name.",
+        "key": "text: Engineering, QA, Security and Product don't log in. You record their input with proof, and the record keeps your name.",
+        "container": "main",
+        "boardBox": {
+          "x": 890,
+          "y": 268,
+          "w": 300,
+          "h": 63
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Text \"RECORD TEAM INPUT\"",
+        "kind": "Text",
+        "name": "RECORD TEAM INPUT",
+        "boardBox": {
+          "x": 90,
+          "y": 244,
+          "w": 720,
+          "h": 37
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 165,
+          "w": 716,
+          "h": 37
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Text \"For the RFP response and the costing sheet.\"",
+        "kind": "Text",
+        "name": "For the RFP response and the costing sheet.",
+        "boardBox": {
+          "x": 104,
+          "y": 295,
+          "w": 692,
+          "h": 17
+        },
+        "pageBox": {
+          "x": 104,
+          "y": 216,
+          "w": 688,
+          "h": 17
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Text \"Team\"",
+        "kind": "Text",
+        "name": "Team",
+        "boardBox": {
+          "x": 104,
+          "y": 324,
+          "w": 692,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 104,
+          "y": 245,
+          "w": 688,
+          "h": 18
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Text \"Proof\"",
+        "kind": "Text",
+        "name": "Proof",
+        "boardBox": {
+          "x": 104,
+          "y": 630,
+          "w": 692,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 104,
+          "y": 497,
+          "w": 336,
+          "h": 18
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      },
+      {
+        "label": "Link \"Record input\"",
+        "kind": "Link",
+        "name": "Record input",
+        "boardBox": {
+          "x": 104,
+          "y": 810,
+          "w": 692,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 104,
+          "y": 774,
+          "w": 688,
+          "h": 48
+        },
+        "reasons": [
+          "inside the main area on the board, inside a form on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1025,
+          "y": 11,
+          "w": 36,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Account menu: Tunde Bello · PM",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1073,
+          "y": 19,
+          "w": 107,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "QUEUE / PLAN A PROJECT / PLN-0031 · STATION 2 OF 3",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 1264,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "QUEUE",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 38,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "What they gave",
+        "container": "form",
+        "pageBox": {
+          "x": 104,
+          "y": 437,
+          "w": 688,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Drop a file here or choose a file",
+        "container": "form",
+        "pageBox": {
+          "x": 172,
+          "y": 569,
+          "w": 200,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "choose a file",
+        "container": "form",
+        "pageBox": {
+          "x": 291,
+          "y": 569,
+          "w": 81,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Checkbox",
+        "role": "checkbox",
+        "name": "I confirm this input came from the team named above.",
+        "container": "form",
+        "pageBox": {
+          "x": 456,
+          "y": 564,
+          "w": 20,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Received Choose date and time",
+        "container": "form",
+        "pageBox": {
+          "x": 104,
+          "y": 647,
+          "w": 336,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "(optional)",
+        "container": "form",
+        "pageBox": {
+          "x": 490,
+          "y": 623,
+          "w": 61,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Note (optional)",
+        "container": "form",
+        "pageBox": {
+          "x": 456,
+          "y": 647,
+          "w": 336,
+          "h": 45
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "0 / 2000",
+        "container": "form",
+        "pageBox": {
+          "x": 739,
+          "y": 698,
+          "w": 53,
+          "h": 14
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Add the team, who gave it, what they gave and when it was received to record this.",
+        "container": "form",
+        "pageBox": {
+          "x": 104,
+          "y": 724,
+          "w": 688,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Side panel",
+        "role": "complementary",
+        "name": "About team input",
+        "container": "main",
+        "pageBox": {
+          "x": 830,
+          "y": 163,
+          "w": 380,
+          "h": 94
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "QA doesn't log in. This records their input under your name, with the proof attached.",
+        "container": "complementary",
+        "pageBox": {
+          "x": 886,
+          "y": 189,
+          "w": 296,
+          "h": 42
+        }
+      }
+    ],
+    "unexcepted": 25
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

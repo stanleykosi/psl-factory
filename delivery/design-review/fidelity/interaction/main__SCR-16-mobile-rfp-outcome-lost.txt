@@ -1,0 +1,23 @@
+Skip to main content
+← RFP
+1
+Start
+Record team input
+Team
+Engineering
+QA
+Security
+Product
+
+Security and Product haven't given input yet. Review can't start until they do.
+
+What they gave
+Proof
+Take a photo or choose a file
+Received
+Choose date and time
+Note (optional)
+0 / 2000
+I confirm this input came from the team named above.
+Add the team, what they gave and when it was received to record this.
+Record input

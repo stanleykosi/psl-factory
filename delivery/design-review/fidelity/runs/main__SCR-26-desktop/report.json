@@ -1,0 +1,1193 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:05:20.218Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-26-desktop.dc.html",
+  "boardName": "SCR-26-desktop.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/4401",
+  "viewport": {
+    "width": 1440,
+    "height": 1120
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "32 board item(s) are missing from the page and are not approved exceptions (coverage 27.3% with exceptions, needs 100%).",
+    "Visual match 71.4 is below 90.",
+    "3 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 27.3,
+    "coverageWithExceptions": 27.3,
+    "visual": 71.4
+  },
+  "visual": {
+    "score": 71.4,
+    "allCellsScore": 83.7,
+    "width": 1440,
+    "height": 1120,
+    "boardHeight": 1120,
+    "pageHeight": 1908,
+    "cell": 12,
+    "contentCells": 6425,
+    "mismatchedCells": 1839
+  },
+  "coverage": {
+    "total": 44,
+    "found": 12,
+    "coverage": 27.3,
+    "matched": [
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Main",
+        "pageName": "Main",
+        "pageRole": "navigation",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 56
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 19,
+          "w": 156,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 16,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 268,
+          "y": 1,
+          "w": 81,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 0,
+          "w": 81,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Projects",
+        "pageName": "Projects",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [
+          "text colour #FFFFFF on the board, #C8CDD0 on the page",
+          "coloured bar under it on the board (#C8401C), none on the page"
+        ],
+        "boardBox": {
+          "x": 349,
+          "y": 1,
+          "w": 80,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 349,
+          "y": 0,
+          "w": 79,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assistant",
+        "pageName": "Assistant",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 430,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 515,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start work",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 1061,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1192,
+          "y": 9,
+          "w": 120,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "More ways to start",
+        "pageName": "More ways to start",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "weight 400 on the board, 600 on the page",
+          "underlined on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 1179,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1312,
+          "y": 9,
+          "w": 40,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Main area",
+        "role": "main",
+        "name": "",
+        "pageName": "",
+        "pageRole": "main",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 1015
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 1851
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Tamarind Loans · loan origination RFP",
+        "pageName": "RFP response for Lagoon Health",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Tamarind Loans · loan origination RFP\" on the board, \"RFP response for Lagoon Health\" on the page",
+        "looks": [
+          "text size 32px on the board, 40px on the page"
+        ],
+        "boardBox": {
+          "x": 88,
+          "y": 119,
+          "w": 744,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 120,
+          "w": 715,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "REQUIREMENT",
+        "pageName": "Requirements",
+        "pageRole": "text",
+        "similarity": 97,
+        "note": "not a table column header on the page",
+        "looks": [
+          "font IBM Plex Mono on the board, IBM Plex Sans on the page",
+          "text size 11px on the board, 14px on the page",
+          "text colour #4A5357 on the board, #1F2427 on the page",
+          "capitals on the board, not on the page",
+          "coloured bar under it on the board (#1F2427), none on the page"
+        ],
+        "boardBox": {
+          "x": 147,
+          "y": 308,
+          "w": 273,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 104,
+          "y": 327,
+          "w": 91,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tola",
+        "pageName": "Ask Tola",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, plain text on the board",
+        "looks": [
+          "text colour #16388F on the board, #1F2427 on the page",
+          "background none on the board, #FFFFFF on the page",
+          "outlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 1092,
+          "y": 506,
+          "w": 27,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 294,
+          "y": 1516,
+          "w": 91,
+          "h": 71
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Send for review",
+        "pageName": "Send for review",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "text colour #4A5357 on the board, #FFFFFF on the page",
+          "background #C9CDC7 on the board, #2459D6 on the page"
+        ],
+        "boardBox": {
+          "x": 1048,
+          "y": 892,
+          "w": 288,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 1808,
+          "w": 137,
+          "h": 44
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tunde Bello · PMO",
+        "key": "text: Tunde Bello · PMO",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1245,
+          "y": 20,
+          "w": 107,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PRE-SALE / RFP · TL-RFP-2026-014",
+        "key": "text: PRE-SALE / RFP · TL-RFP-2026-014",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 1264,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "DEADLINE 28 NOV · 16 DAYS",
+        "key": "text: DEADLINE 28 NOV · 16 DAYS",
+        "container": "main",
+        "boardBox": {
+          "x": 1053,
+          "y": 133,
+          "w": 176,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PM TUNDE BELLO",
+        "key": "text: PM TUNDE BELLO",
+        "container": "main",
+        "boardBox": {
+          "x": 1238,
+          "y": 133,
+          "w": 114,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "RFP",
+        "key": "tablist: RFP",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 174,
+          "w": 579,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Requirements 64",
+        "key": "tab: Requirements 64",
+        "container": "tablist",
+        "boardBox": {
+          "x": 90,
+          "y": 176,
+          "w": 155,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Team input 2/4",
+        "key": "tab: Team input 2/4",
+        "container": "tablist",
+        "boardBox": {
+          "x": 245,
+          "y": 176,
+          "w": 143,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Pricing",
+        "key": "tab: Pricing",
+        "container": "tablist",
+        "boardBox": {
+          "x": 389,
+          "y": 176,
+          "w": 78,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Submission",
+        "key": "tab: Submission",
+        "container": "tablist",
+        "boardBox": {
+          "x": 467,
+          "y": 176,
+          "w": 108,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Outcome",
+        "key": "tab: Outcome",
+        "container": "tablist",
+        "boardBox": {
+          "x": 575,
+          "y": 176,
+          "w": 92,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Search area",
+        "role": "search",
+        "name": "(search area)",
+        "key": "search:",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 242,
+          "w": 1264,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Search box",
+        "role": "searchbox",
+        "name": "Search",
+        "key": "searchbox: Search",
+        "container": "search",
+        "boardBox": {
+          "x": 88,
+          "y": 242,
+          "w": 460,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Filter",
+        "role": "button",
+        "name": "Filter",
+        "key": "button: Filter",
+        "container": "search",
+        "boardBox": {
+          "x": 558,
+          "y": 242,
+          "w": 88,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "64 ROWS",
+        "key": "text: 64 ROWS",
+        "container": "search",
+        "boardBox": {
+          "x": 1302,
+          "y": 256,
+          "w": 50,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "(table)",
+        "key": "table:",
+        "container": "table",
+        "boardBox": {
+          "x": 90,
+          "y": 308,
+          "w": 918,
+          "h": 450
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "#",
+        "key": "columnheader: #",
+        "container": "table",
+        "boardBox": {
+          "x": 90,
+          "y": 308,
+          "w": 57,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "OUR RESPONSE",
+        "key": "columnheader: OUR RESPONSE",
+        "container": "table",
+        "boardBox": {
+          "x": 420,
+          "y": 308,
+          "w": 411,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "STATUS",
+        "key": "columnheader: STATUS",
+        "container": "table",
+        "boardBox": {
+          "x": 831,
+          "y": 308,
+          "w": 177,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "+ Add a requirement from the RFP",
+        "key": "link: + Add a requirement from the RFP",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 774,
+          "w": 922,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Side panel",
+        "role": "complementary",
+        "name": "(side panel)",
+        "key": "complementary:",
+        "container": "main",
+        "boardBox": {
+          "x": 1032,
+          "y": 306,
+          "w": 320,
+          "h": 709
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PROGRESS",
+        "key": "text: PROGRESS",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1034,
+          "y": 308,
+          "w": 316,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "38 of 64 requirements answered · 4 need clarification · 2 out of scope",
+        "key": "text: 38 of 64 requirements answered · 4 need clarification · 2 out of scope",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 359,
+          "w": 288,
+          "h": 36
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Up to 100 rows. Every row cites the RFP page it answers.",
+        "key": "text: Up to 100 rows. Every row cites the RFP page it answers.",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 433,
+          "w": 288,
+          "h": 30
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tola · PMO agent I matched 41 requirements to answers PSL gave in past bids. I've marked them \"suggested\"; check each one before it counts.",
+        "key": "text: Tola · PMO agent I matched 41 requirements to answers PSL gave in past bids. I've marked them \"suggested\"; check each one before it counts.",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1092,
+          "y": 505,
+          "w": 246,
+          "h": 101
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "BEFORE REVIEW",
+        "key": "text: BEFORE REVIEW",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1034,
+          "y": 634,
+          "w": 316,
+          "h": 37
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Team input",
+        "key": "text: Team input",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 685,
+          "w": 73,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2 OF 4",
+        "key": "text: 2 OF 4",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1294,
+          "y": 688,
+          "w": 42,
+          "h": 14
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "estimate-eng.xlsx",
+        "key": "link: estimate-eng.xlsx",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1240,
+          "y": 729,
+          "w": 96,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "qa-plan.pdf",
+        "key": "link: qa-plan.pdf",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1273,
+          "y": 770,
+          "w": 63,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Record",
+        "key": "link: Record",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1294,
+          "y": 800,
+          "w": 42,
+          "h": 36
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Record",
+        "key": "link: Record",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1294,
+          "y": 841,
+          "w": 42,
+          "h": 36
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Reviewers: PMO Lead and Engineering Lead. Available once every requirement has an answer and all four teams have given input.",
+        "key": "text: Reviewers: PMO Lead and Engineering Lead. Available once every requirement has an answer and all four teams have given input.",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 954,
+          "w": 288,
+          "h": 45
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Table column \"REQUIREMENT\"",
+        "kind": "Table column",
+        "name": "REQUIREMENT",
+        "boardBox": {
+          "x": 147,
+          "y": 308,
+          "w": 273,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 104,
+          "y": 327,
+          "w": 91,
+          "h": 21
+        },
+        "reasons": [
+          "inside the table frame on the board, inside the main area on the page"
+        ]
+      },
+      {
+        "label": "Text \"Tola\"",
+        "kind": "Text",
+        "name": "Tola",
+        "boardBox": {
+          "x": 1092,
+          "y": 506,
+          "w": 27,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 294,
+          "y": 1516,
+          "w": 91,
+          "h": 71
+        },
+        "reasons": [
+          "order: on the board it comes after Table column \"REQUIREMENT\"; on the page it comes after Main area \"\"",
+          "across the page: right on the board (77% across), left on the page (24% across)",
+          "inside a side panel on the board, inside the main area on the page"
+        ]
+      },
+      {
+        "label": "Link \"Send for review\"",
+        "kind": "Link",
+        "name": "Send for review",
+        "boardBox": {
+          "x": 1048,
+          "y": 892,
+          "w": 288,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 1808,
+          "w": 137,
+          "h": 44
+        },
+        "reasons": [
+          "across the page: right on the board (83% across), left on the page (11% across)",
+          "inside a side panel on the board, inside the main area on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Overview",
+        "container": "navigation",
+        "pageBox": {
+          "x": 428,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Setup",
+        "container": "navigation",
+        "pageBox": {
+          "x": 601,
+          "y": 0,
+          "w": 65,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "navigation",
+        "pageBox": {
+          "x": 894,
+          "y": 11,
+          "w": 36,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Account menu: Ada Okafor · Finance Lead",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1018,
+          "y": 19,
+          "w": 161,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Breadcrumb",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 261,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "MY WORK / RFP RESPONSE / WORK 4401",
+        "container": "navigation",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 261,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "MY WORK",
+        "container": "navigation",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 54,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 1199,
+          "y": 77,
+          "w": 153,
+          "h": 32
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 1201,
+          "y": 79,
+          "w": 82,
+          "h": 28
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 1283,
+          "y": 79,
+          "w": 69,
+          "h": 28
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACTION NEEDED",
+        "container": "main",
+        "pageBox": {
+          "x": 1239,
+          "y": 120,
+          "w": 113,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Action needed",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 180,
+          "w": 91,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 191,
+          "y": 180,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 23 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 309,
+          "y": 180,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "23 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 367,
+          "y": 180,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. No further step is needed yet.",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 227,
+          "w": 255,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 228,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "REQUIREMENTS",
+        "container": "main",
+        "pageBox": {
+          "x": 90,
+          "y": 260,
+          "w": 1260,
+          "h": 43
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "R2",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 674,
+          "w": 21,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Accept",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 840,
+          "w": 81,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Edit",
+        "container": "main",
+        "pageBox": {
+          "x": 193,
+          "y": 840,
+          "w": 62,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Write your own",
+        "container": "main",
+        "pageBox": {
+          "x": 267,
+          "y": 840,
+          "w": 134,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "R6",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 1254,
+          "w": 21,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "R7",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 1377,
+          "w": 21,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Drop-down",
+        "role": "combobox",
+        "name": "Start from an earlier answer",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 1543,
+          "w": 182,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "R8",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 1623,
+          "w": 21,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Drop-down",
+        "role": "combobox",
+        "name": "Start from an earlier answer",
+        "container": "main",
+        "pageBox": {
+          "x": 100,
+          "y": 1740,
+          "w": 182,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Ask Tola",
+        "container": "main",
+        "pageBox": {
+          "x": 294,
+          "y": 1713,
+          "w": 91,
+          "h": 71
+        }
+      }
+    ],
+    "unexcepted": 32
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

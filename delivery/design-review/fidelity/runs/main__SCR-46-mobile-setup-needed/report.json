@@ -1,0 +1,537 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:18:31.195Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-46-mobile-setup-needed.dc.html",
+  "boardName": "SCR-46-mobile-setup-needed.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/5201",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "3 board item(s) are missing from the page and are not approved exceptions (coverage 40% with exceptions, needs 100%).",
+    "Visual match 72.7 is below 90."
+  ],
+  "scores": {
+    "coverage": 40,
+    "coverageWithExceptions": 40,
+    "visual": 72.7
+  },
+  "visual": {
+    "score": 72.7,
+    "allCellsScore": 79,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 2117,
+    "cell": 12,
+    "contentCells": 1802,
+    "mismatchedCells": 492
+  },
+  "coverage": {
+    "total": 5,
+    "found": 2,
+    "coverage": 40,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Setup needed",
+        "pageName": "Hypercare for Kora Logistics",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Setup needed\" on the board, \"Hypercare for Kora Logistics\" on the page",
+        "looks": [
+          "text size 20px on the board, 22px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 349,
+          "h": 24
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Delivery",
+        "key": "link: ← Delivery",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 72,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "SETUP",
+        "key": "text: SETUP",
+        "container": "page",
+        "boardBox": {
+          "x": 245,
+          "y": 21,
+          "w": 36,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Hypercare criteria aren't set yet. An admin sets them in Setup › Rules.",
+        "key": "text: Hypercare criteria aren't set yet. An admin sets them in Setup › Rules.",
+        "container": "page",
+        "boardBox": {
+          "x": 56,
+          "y": 114,
+          "w": 306,
+          "h": 42
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PROCESSING",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 103,
+          "w": 94,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 138,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 140,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 196,
+          "y": 140,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Processing",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 195,
+          "w": 68,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 96,
+          "y": 195,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 26 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 215,
+          "y": 195,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "26 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 272,
+          "y": 195,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Evaluating hypercare",
+        "container": "main",
+        "pageBox": {
+          "x": 30,
+          "y": 237,
+          "w": 330,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Pause background work",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 282,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Continue background work",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 334,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. Nothing more to do.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 400,
+          "w": 194,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 401,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Hypercare",
+        "container": "main",
+        "pageBox": {
+          "x": 32,
+          "y": 455,
+          "w": 67,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "CHECKS",
+        "container": "main",
+        "pageBox": {
+          "x": 18,
+          "y": 609,
+          "w": 354,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "OPEN ISSUES",
+        "container": "main",
+        "pageBox": {
+          "x": 18,
+          "y": 788,
+          "w": 354,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Set the criteria",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 885,
+          "w": 358,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Window length (hours)",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 944,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Counted in hours from the release",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 996,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Who confirms stability",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1024,
+          "w": 146,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Metric 1",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1151,
+          "w": 53,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Drop-down",
+        "role": "combobox",
+        "name": "Owner (metric 1)",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1357,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Drop-down",
+        "role": "combobox",
+        "name": "Rule (metric 1)",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1434,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Add a metric",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1563,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Financial controls stay independent",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1615,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Add a policy decision to this project first.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1642,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Effective from",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1697,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Save the draft",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1749,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Enter the window length in hours.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 1801,
+          "w": 358,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "RELEASE AND ACCEPTANCE",
+        "container": "main",
+        "pageBox": {
+          "x": 18,
+          "y": 1834,
+          "w": 354,
+          "h": 37
+        }
+      }
+    ],
+    "unexcepted": 3
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

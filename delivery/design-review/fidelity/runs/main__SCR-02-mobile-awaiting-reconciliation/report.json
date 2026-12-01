@@ -1,0 +1,936 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:51:39.710Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-02-mobile-awaiting-reconciliation.dc.html",
+  "boardName": "SCR-02-mobile-awaiting-reconciliation.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/W-1711",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "4 board item(s) are missing from the page and are not approved exceptions (coverage 85.7% with exceptions, needs 100%).",
+    "Visual match 75.6 is below 90.",
+    "9 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 85.7,
+    "coverageWithExceptions": 85.7,
+    "visual": 75.6
+  },
+  "visual": {
+    "score": 75.6,
+    "allCellsScore": 76,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 951,
+    "cell": 12,
+    "contentCells": 2312,
+    "mismatchedCells": 563
+  },
+  "coverage": {
+    "total": 28,
+    "found": 24,
+    "coverage": 85.7,
+    "matched": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "INV-0412",
+        "pageName": "INV-0412",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 223,
+          "y": 21,
+          "w": 58,
+          "h": 14
+        },
+        "pageBox": {
+          "x": 174,
+          "y": 0,
+          "w": 58,
+          "h": 56
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 292,
+          "y": 6,
+          "w": 82,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Lagoon Health · Milestone 2 invoice",
+        "pageName": "Lagoon Health · Milestone 2 invoice Lagoon Health · Milestone 2 invoice",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 48
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 319,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "AWAITING RECONCILIATION",
+        "pageName": "AWAITING RECONCILIATION",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 130,
+          "w": 184,
+          "h": 21
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 127,
+          "w": 186,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "DRAFTED",
+        "pageName": "DRAFTED",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 26,
+          "y": 173,
+          "w": 100,
+          "h": 12
+        },
+        "pageBox": {
+          "x": 26,
+          "y": 232,
+          "w": 100,
+          "h": 14
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "v2",
+        "pageName": "v2",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 26,
+          "y": 185,
+          "w": 18,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 26,
+          "y": 246,
+          "w": 100,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "REVIEWED",
+        "pageName": "REVIEWED",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 144,
+          "y": 173,
+          "w": 100,
+          "h": 12
+        },
+        "pageBox": {
+          "x": 144,
+          "y": 232,
+          "w": 100,
+          "h": 14
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Ada Okafor",
+        "pageName": "Ada Okafor",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 144,
+          "y": 185,
+          "w": 82,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 144,
+          "y": 246,
+          "w": 100,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "APPROVED",
+        "pageName": "APPROVED",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 262,
+          "y": 173,
+          "w": 102,
+          "h": 12
+        },
+        "pageBox": {
+          "x": 262,
+          "y": 232,
+          "w": 102,
+          "h": 14
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Ada Okafor",
+        "pageName": "Ada Okafor",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 262,
+          "y": 185,
+          "w": 82,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 262,
+          "y": 246,
+          "w": 102,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "SENT",
+        "pageName": "SENT",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 26,
+          "y": 221,
+          "w": 100,
+          "h": 12
+        },
+        "pageBox": {
+          "x": 26,
+          "y": 282,
+          "w": 100,
+          "h": 14
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Unknown",
+        "pageName": "Unknown",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 26,
+          "y": 233,
+          "w": 69,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 26,
+          "y": 296,
+          "w": 100,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "RECEIPT",
+        "pageName": "RECEIPT",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 144,
+          "y": 221,
+          "w": 100,
+          "h": 12
+        },
+        "pageBox": {
+          "x": 144,
+          "y": 282,
+          "w": 100,
+          "h": 14
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Not found",
+        "pageName": "Not found",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 144,
+          "y": 233,
+          "w": 73,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 144,
+          "y": 296,
+          "w": 100,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "VERIFIED",
+        "pageName": "VERIFIED",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 262,
+          "y": 221,
+          "w": 102,
+          "h": 12
+        },
+        "pageBox": {
+          "x": 262,
+          "y": 282,
+          "w": 102,
+          "h": 14
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "—",
+        "pageName": "—",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 262,
+          "y": 233,
+          "w": 13,
+          "h": 18
+        },
+        "pageBox": {
+          "x": 262,
+          "y": 296,
+          "w": 102,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "No receipt found after 6 checks. Confirm what happened before anything is resent.",
+        "pageName": "No receipt found after 6 checks. Confirm what happened before anything is resent.",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 58,
+          "y": 285,
+          "w": 302,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 56,
+          "y": 357,
+          "w": 306,
+          "h": 42
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "radio",
+        "name": "It arrived. I have proof the client received it (upload it next).",
+        "pageName": "It arrived. I have proof the client received it (upload it next).",
+        "pageRole": "radio",
+        "similarity": 100,
+        "looks": [
+          "background none on the board, #FFFFFF on the page",
+          "bar under it on the page (#1F2427), none on the board",
+          "outlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 26,
+          "y": 361,
+          "w": 16,
+          "h": 20
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 433,
+          "w": 20,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "It arrived. I have proof the client received it (upload it next).",
+        "pageName": "It arrived. I have proof the client received it (upload it next).",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [
+          "weight 400 on the board, 700 on the page"
+        ],
+        "boardBox": {
+          "x": 52,
+          "y": 361,
+          "w": 312,
+          "h": 34
+        },
+        "pageBox": {
+          "x": 64,
+          "y": 432,
+          "w": 281,
+          "h": 39
+        }
+      },
+      {
+        "kind": "Option",
+        "role": "radio",
+        "name": "It didn't arrive. Allow one resend of the same version.",
+        "pageName": "It didn’t arrive. Allow one resend of the same version.",
+        "pageRole": "radio",
+        "similarity": 100,
+        "looks": [
+          "background none on the board, #FFFFFF on the page",
+          "bar under it on the page (#1F2427), none on the board",
+          "outlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 26,
+          "y": 427,
+          "w": 18,
+          "h": 20
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 511,
+          "w": 20,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "It didn't arrive. Allow one resend of the same version.",
+        "pageName": "It didn’t arrive. Allow one resend of the same version.",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [
+          "weight 400 on the board, 700 on the page"
+        ],
+        "boardBox": {
+          "x": 54,
+          "y": 427,
+          "w": 310,
+          "h": 34
+        },
+        "pageBox": {
+          "x": 64,
+          "y": 510,
+          "w": 292,
+          "h": 39
+        }
+      },
+      {
+        "kind": "Option",
+        "role": "radio",
+        "name": "I can't tell yet. Keep it held and remind me tomorrow.",
+        "pageName": "I can’t tell yet. Keep it held and remind me tomorrow.",
+        "pageRole": "radio",
+        "similarity": 100,
+        "looks": [
+          "background none on the board, #FFFFFF on the page",
+          "bar under it on the page (#1F2427), none on the board",
+          "outlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 26,
+          "y": 493,
+          "w": 18,
+          "h": 20
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 589,
+          "w": 20,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "I can't tell yet. Keep it held and remind me tomorrow.",
+        "pageName": "I can’t tell yet. Keep it held and remind me tomorrow.",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [
+          "weight 400 on the board, 700 on the page"
+        ],
+        "boardBox": {
+          "x": 54,
+          "y": 493,
+          "w": 310,
+          "h": 34
+        },
+        "pageBox": {
+          "x": 64,
+          "y": 588,
+          "w": 275,
+          "h": 39
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Record and continue",
+        "pageName": "Record and continue",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Queue",
+        "key": "link: ← Queue",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 62,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "It arrived.",
+        "key": "text: It arrived.",
+        "container": "page",
+        "boardBox": {
+          "x": 52,
+          "y": 361,
+          "w": 67,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "It didn't arrive.",
+        "key": "text: It didn't arrive.",
+        "container": "page",
+        "boardBox": {
+          "x": 54,
+          "y": 427,
+          "w": 102,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "I can't tell yet.",
+        "key": "text: I can't tell yet.",
+        "container": "page",
+        "boardBox": {
+          "x": 54,
+          "y": 493,
+          "w": 98,
+          "h": 17
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Text \"INV-0412\"",
+        "kind": "Text",
+        "name": "INV-0412",
+        "boardBox": {
+          "x": 223,
+          "y": 21,
+          "w": 58,
+          "h": 14
+        },
+        "pageBox": {
+          "x": 174,
+          "y": 0,
+          "w": 58,
+          "h": 56
+        },
+        "reasons": [
+          "across the page: right on the board (65% across), middle on the page (52% across)"
+        ]
+      },
+      {
+        "label": "Text \"No receipt found after 6 checks. Confirm what happened before anything is resent.\"",
+        "kind": "Text",
+        "name": "No receipt found after 6 checks. Confirm what happened before anything is resent.",
+        "boardBox": {
+          "x": 58,
+          "y": 285,
+          "w": 302,
+          "h": 42
+        },
+        "pageBox": {
+          "x": 56,
+          "y": 357,
+          "w": 306,
+          "h": 42
+        },
+        "reasons": [
+          "inside the main area on the board, inside a side panel on the page"
+        ]
+      },
+      {
+        "label": "Pagination \"It arrived. I have proof the client received it (upload it next).\"",
+        "kind": "Pagination",
+        "name": "It arrived. I have proof the client received it (upload it next).",
+        "boardBox": {
+          "x": 26,
+          "y": 361,
+          "w": 16,
+          "h": 20
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 433,
+          "w": 20,
+          "h": 20
+        },
+        "reasons": [
+          "inside the main area on the board, inside a side panel on the page"
+        ]
+      },
+      {
+        "label": "Pagination \"It arrived. I have proof the client received it (upload it next).\"",
+        "kind": "Pagination",
+        "name": "It arrived. I have proof the client received it (upload it next).",
+        "boardBox": {
+          "x": 52,
+          "y": 361,
+          "w": 312,
+          "h": 34
+        },
+        "pageBox": {
+          "x": 64,
+          "y": 432,
+          "w": 281,
+          "h": 39
+        },
+        "reasons": [
+          "inside the main area on the board, inside a side panel on the page"
+        ]
+      },
+      {
+        "label": "Option \"It didn't arrive. Allow one resend of the same version.\"",
+        "kind": "Option",
+        "name": "It didn't arrive. Allow one resend of the same version.",
+        "boardBox": {
+          "x": 26,
+          "y": 427,
+          "w": 18,
+          "h": 20
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 511,
+          "w": 20,
+          "h": 20
+        },
+        "reasons": [
+          "inside the main area on the board, inside a side panel on the page"
+        ]
+      },
+      {
+        "label": "Text \"It didn't arrive. Allow one resend of the same version.\"",
+        "kind": "Text",
+        "name": "It didn't arrive. Allow one resend of the same version.",
+        "boardBox": {
+          "x": 54,
+          "y": 427,
+          "w": 310,
+          "h": 34
+        },
+        "pageBox": {
+          "x": 64,
+          "y": 510,
+          "w": 292,
+          "h": 39
+        },
+        "reasons": [
+          "inside the main area on the board, inside a side panel on the page"
+        ]
+      },
+      {
+        "label": "Option \"I can't tell yet. Keep it held and remind me tomorrow.\"",
+        "kind": "Option",
+        "name": "I can't tell yet. Keep it held and remind me tomorrow.",
+        "boardBox": {
+          "x": 26,
+          "y": 493,
+          "w": 18,
+          "h": 20
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 589,
+          "w": 20,
+          "h": 20
+        },
+        "reasons": [
+          "inside the main area on the board, inside a side panel on the page"
+        ]
+      },
+      {
+        "label": "Text \"I can't tell yet. Keep it held and remind me tomorrow.\"",
+        "kind": "Text",
+        "name": "I can't tell yet. Keep it held and remind me tomorrow.",
+        "boardBox": {
+          "x": 54,
+          "y": 493,
+          "w": 310,
+          "h": 34
+        },
+        "pageBox": {
+          "x": 64,
+          "y": 588,
+          "w": 275,
+          "h": 39
+        },
+        "reasons": [
+          "inside the main area on the board, inside a side panel on the page"
+        ]
+      },
+      {
+        "label": "Link \"Record and continue\"",
+        "kind": "Link",
+        "name": "Record and continue",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "reasons": [
+          "inside the main area on the board, inside a side panel on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 161,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 196,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "list",
+        "role": "list",
+        "name": "Facts",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 221,
+          "w": 358,
+          "h": 102
+        }
+      },
+      {
+        "kind": "Side panel",
+        "role": "complementary",
+        "name": "Confirm what happened",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 347,
+          "w": 358,
+          "h": 436
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Your choice is recorded with your name. A resend reuses the same invoice number.",
+        "container": "complementary",
+        "pageBox": {
+          "x": 16,
+          "y": 651,
+          "w": 358,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "See all exceptions",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 795,
+          "w": 358,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 4
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped).",
+    "Fonts: Google Fonts could not be reached (fonts.googleapis.com); the board was drawn with fallback fonts, so text widths may differ slightly. The run continues."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

@@ -1,0 +1,57 @@
+Skip to main content
+PSL FACTORY
+5
+Start
+My work
+Needs me
+3
+Waiting on others
+5
+Started by me
+6
+Active
+8
+Decisions
+1
+Exceptions
+20+
+Unassigned
+1
+Verified
+28
+DECIDE
+Lagoon Health · Milestone 2 invoice
+2h
+WAITING
+Chidi Okafor
+FIX
+Harmattan Bank · go-live report
+40m
+EFFECT UNCERTAIN
+Bisi Ade
+FIX
+Ojo Foods · ordering app plan
+3d
+OWNER NEEDED
+Tunde Bello
+All 3 showing
+ROWS PER PAGE
+10
+20
+50
+
+As of 10 Nov 10:42
+
+FILTER
+Clear
+Line
+Prepare an invoice
+Obtain go-live acceptance
+Plan a project
+Commercial submission
+All 6 lines
+Project
+Any project
+State
+Any state
+Show 3 items

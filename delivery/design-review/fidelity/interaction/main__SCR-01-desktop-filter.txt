@@ -1,0 +1,90 @@
+Skip to main content
+PSL FACTORY
+My work
+Projects
+Overview
+Assistant
+Setup
+5
+3 need you
+Ada Okafor · Finance Lead
+Start work
+My work
+
+8 open records you can see · updated 10:42
+
+Needs me
+3
+Waiting on others
+5
+Started by me
+6
+Active
+8
+Decisions
+1
+Exceptions
+20+
+Unassigned
+1
+Verified
+28
+Filter
+FILTER
+Line
+Prepare an invoice
+Obtain go-live acceptance
+Plan a project
+Commercial submission
+Show all 6 lines
+Project
+Any project
+State
+Any state
+Clear
+Show 3 items
+3 ITEMS
+Your work
+WORK	WHERE ON ITS LINE	STATE	STARTED
+DECIDE
+Lagoon Health · Milestone 2 invoice
+Prepare an invoice ·
+INV-0412
+	
+Station 4 of 7 · Finance review
+	WAITING
+You · Finance Lead (Chidi drafted v2)
+Chidi Okafor
+	2h
+Updated 10 Nov 09:12
+
+FIX
+Harmattan Bank · go-live report
+Obtain go-live acceptance ·
+GLV-0087
+	
+Station 4 of 5 · Deliver report
+	EFFECT UNCERTAIN
+Checking delivery before any resend
+Bisi Ade
+	40m
+Updated 10 Nov 10:32
+
+FIX
+Ojo Foods · ordering app plan
+Plan a project ·
+PLN-0151
+	
+Station 3 of 6 · Design sign-off
+	OWNER NEEDED
+No Design Lead role set up
+Tunde Bello
+	3d
+Updated 07 Nov 11:12
+All 3 showing
+ROWS PER PAGE
+10
+20
+50
+
+As of 10 Nov 10:42

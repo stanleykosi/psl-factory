@@ -1,0 +1,56 @@
+Skip to main content
+PSL FACTORY
+My work
+Projects
+Overview
+Assistant
+Setup
+5
+3 need you
+Ada Okafor · Finance Lead
+Start work
+
+MY WORK / RFP RESPONSE / WORK 4402
+
+Overview
+History
+RFP response for Lagoon Health
+ACTION NEEDED
+Action needed
+With Tunde Bello
+Updated 23 Nov 10:00
+Next step. No further step is needed yet.
+REQUIREMENTS
+Requirements
+3
+With an answer
+1
+Needing clarification
+1
+Reviewed
+0
+Not shown to you
+1
+Listed below
+2
+ENGINEERING REVIEW
+Engineering Lead: returned
+24 Nov 09:00
+“The hosting answer needs the region names.”
+R1
+ADDRESSED
+CURRENT
+
+We host the service in two regions.
+
+R2
+NEEDS CLARIFICATION
+SUGGESTION READY
+
+No answer saved.
+
+Tola suggests
+
+A suggestion you cannot act on.
+
+Source: synthetic:lagoon-rfp, version 1

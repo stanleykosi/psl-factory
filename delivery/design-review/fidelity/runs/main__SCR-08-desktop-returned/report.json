@@ -1,0 +1,588 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:56:40.970Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-08-desktop-returned.dc.html",
+  "boardName": "SCR-08-desktop-returned.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/projects/P-0101/documents/abc",
+  "viewport": {
+    "width": 1440,
+    "height": 760
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "19 board item(s) are missing from the page and are not approved exceptions (coverage 32.1% with exceptions, needs 100%).",
+    "Visual match 71.8 is below 90."
+  ],
+  "scores": {
+    "coverage": 32.1,
+    "coverageWithExceptions": 32.1,
+    "visual": 71.8
+  },
+  "visual": {
+    "score": 71.8,
+    "allCellsScore": 90.4,
+    "width": 1440,
+    "height": 760,
+    "boardHeight": 760,
+    "pageHeight": 760,
+    "cell": 12,
+    "contentCells": 2625,
+    "mismatchedCells": 739
+  },
+  "coverage": {
+    "total": 28,
+    "found": 9,
+    "coverage": 32.1,
+    "matched": [
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Main",
+        "pageName": "Main",
+        "pageRole": "navigation",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 56
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 19,
+          "w": 156,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 16,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 268,
+          "y": 1,
+          "w": 81,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 0,
+          "w": 81,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Projects",
+        "pageName": "Projects",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 349,
+          "y": 1,
+          "w": 80,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 349,
+          "y": 0,
+          "w": 80,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assistant",
+        "pageName": "Assistant",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 430,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 430,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start work",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 1061,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1192,
+          "y": 9,
+          "w": 120,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "More ways to start",
+        "pageName": "More ways to start",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "weight 400 on the board, 600 on the page",
+          "underlined on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 1179,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1312,
+          "y": 9,
+          "w": 40,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Main area",
+        "role": "main",
+        "name": "",
+        "pageName": "",
+        "pageRole": "main",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 495
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 289
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Statement of work · v2",
+        "pageName": "You can’t open this document",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Statement of work · v2\" on the board, \"You can’t open this document\" on the page",
+        "looks": [
+          "text size 36px on the board, 40px on the page"
+        ],
+        "boardBox": {
+          "x": 88,
+          "y": 128,
+          "w": 505,
+          "h": 39
+        },
+        "pageBox": {
+          "x": 104,
+          "y": 136,
+          "w": 688,
+          "h": 43
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tunde Bello · PMO",
+        "key": "text: Tunde Bello · PMO",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1245,
+          "y": 20,
+          "w": 107,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "LAGOON HEALTH / DOCUMENTS / SOW-0198",
+        "key": "text: LAGOON HEALTH / DOCUMENTS / SOW-0198",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 1264,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "LAGOON HEALTH",
+        "key": "link: LAGOON HEALTH",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 94,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Project",
+        "key": "tablist: Project",
+        "container": "main",
+        "boardBox": {
+          "x": 698,
+          "y": 119,
+          "w": 654,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Journey",
+        "key": "tab: Journey",
+        "container": "tablist",
+        "boardBox": {
+          "x": 700,
+          "y": 121,
+          "w": 86,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Milestones 4",
+        "key": "tab: Milestones 4",
+        "container": "tablist",
+        "boardBox": {
+          "x": 785,
+          "y": 121,
+          "w": 129,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Documents 6",
+        "key": "tab: Documents 6",
+        "container": "tablist",
+        "boardBox": {
+          "x": 915,
+          "y": 121,
+          "w": 133,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Money",
+        "key": "tab: Money",
+        "container": "tablist",
+        "boardBox": {
+          "x": 1048,
+          "y": 121,
+          "w": 76,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Registers 6",
+        "key": "tab: Registers 6",
+        "container": "tablist",
+        "boardBox": {
+          "x": 1124,
+          "y": 121,
+          "w": 120,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Actions 9",
+        "key": "tab: Actions 9",
+        "container": "tablist",
+        "boardBox": {
+          "x": 1244,
+          "y": 121,
+          "w": 108,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "RETURNED TO PM",
+        "key": "text: RETURNED TO PM",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 179,
+          "w": 117,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Returned by Kemi Adebayo (PMO Lead) · 14:20 today",
+        "key": "text: Returned by Kemi Adebayo (PMO Lead) · 14:20 today",
+        "container": "main",
+        "boardBox": {
+          "x": 90,
+          "y": 222,
+          "w": 820,
+          "h": 38
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "\"Section 4: confirm week 2 or week 3 with the client and match the minutes. Everything else is fine.\"",
+        "key": "text: \"Section 4: confirm week 2 or week 3 with the client and match the minutes. Everything else is fine.\"",
+        "container": "main",
+        "boardBox": {
+          "x": 106,
+          "y": 276,
+          "w": 788,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "v2 is kept as returned. Your fix becomes v3 and goes back to the PMO Lead. Approval on v2 is not carried over.",
+        "key": "text: v2 is kept as returned. Your fix becomes v3 and goes back to the PMO Lead. Approval on v2 is not carried over.",
+        "container": "main",
+        "boardBox": {
+          "x": 106,
+          "y": 305,
+          "w": 788,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tola · PMO agent I can draft v3 with section 4 changed to match the minutes. You'd still check it before it goes back. Ask Tola to draft v3",
+        "key": "text: Tola · PMO agent I can draft v3 with section 4 changed to match the minutes. You'd still check it before it goes back. Ask Tola to draft v3",
+        "container": "main",
+        "boardBox": {
+          "x": 148,
+          "y": 372,
+          "w": 738,
+          "h": 41
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tola",
+        "key": "text: Tola",
+        "container": "main",
+        "boardBox": {
+          "x": 148,
+          "y": 373,
+          "w": 27,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Ask Tola to draft v3",
+        "key": "link: Ask Tola to draft v3",
+        "container": "main",
+        "boardBox": {
+          "x": 765,
+          "y": 393,
+          "w": 121,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Edit as v3",
+        "key": "link: Edit as v3",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 445,
+          "w": 255,
+          "h": 50
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Compare v1 and v2",
+        "key": "link: Compare v1 and v2",
+        "container": "main",
+        "boardBox": {
+          "x": 353,
+          "y": 445,
+          "w": 255,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1025,
+          "y": 11,
+          "w": 36,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Account menu: Tunde Bello · PM",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1073,
+          "y": 19,
+          "w": 107,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "NOT OPEN TO YOU",
+        "container": "main",
+        "pageBox": {
+          "x": 104,
+          "y": 101,
+          "w": 688,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "It belongs to a project you don’t have access to, or it isn’t there. Nothing about it is shown here.",
+        "container": "main",
+        "pageBox": {
+          "x": 104,
+          "y": 191,
+          "w": 688,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to projects",
+        "container": "main",
+        "pageBox": {
+          "x": 104,
+          "y": 224,
+          "w": 141,
+          "h": 50
+        }
+      }
+    ],
+    "unexcepted": 19
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

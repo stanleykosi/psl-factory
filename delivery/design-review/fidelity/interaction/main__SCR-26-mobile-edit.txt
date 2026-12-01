@@ -1,0 +1,101 @@
+Skip to main content
+← Queue
+5
+Start
+RFP response for Lagoon Health
+ACTION NEEDED
+Overview
+History
+Action needed
+With Tunde Bello
+Updated 23 Nov 10:00
+Next step. No further step is needed yet.
+REQUIREMENTS
+Requirements
+8
+With an answer
+3
+Needing clarification
+1
+Reviewed
+1
+R1
+ADDRESSED
+CURRENT
+
+We host the service in two regions.
+
+Start from an earlier answer
+Start fresh
+Ask Tola
+R2
+ADDRESSED
+SUGGESTION READY
+
+“The supplier shall encrypt client data.” (page 12)
+
+No answer saved.
+
+Tola suggests
+
+Data is encrypted at rest and in transit.
+
+Source: synthetic:lagoon-rfp, version 1
+
+Accept
+Edit
+Write your own
+R3
+ADDRESSED
+REVIEWED
+
+Support is available on every business day.
+
+Undo
+R4
+ADDRESSED
+QUEUED
+
+No answer saved.
+
+R5
+ADDRESSED
+TOLA IS WORKING
+
+No answer saved.
+
+R6
+ADDRESSED
+ON HOLD
+
+No answer saved.
+
+Tola’s answer for this requirement is on hold.
+
+R7
+ADDRESSED
+OUT OF DATE
+
+An older answer.
+
+Tola suggests
+
+A suggestion for the old source.
+
+Source: synthetic:lagoon-rfp, version 1
+
+Start from an earlier answer
+Start fresh
+Ask Tola
+R8
+NEEDS CLARIFICATION
+CURRENT
+
+“Describe how the service meets local data rules.”
+
+No answer saved.
+
+Start from an earlier answer
+Start fresh
+Ask Tola
+Send for review

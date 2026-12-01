@@ -1,0 +1,67 @@
+Skip to main content
+← Queue
+5
+Start
+RFP response and project handoff
+WAITING
+Overview
+History
+Waiting
+With Tunde Bello
+Updated 25 Nov 10:00
+Next step. Nothing more to do.
+ABOUT THESE FIGURES
+This costing uses the template rule, not PSL’s final rule. The engineering lead is a placeholder.
+WHAT THE COSTING IS BUILT FROM
+Table: What the costing is built from
+INPUT	VERSION
+Requirements	1
+Delivery plan	2
+Engineering estimate	1
+Security estimate	1
+Costing source	Not recorded
+CALCULATED FIGURES
+Table: Calculated figures
+FIGURE	AMOUNT
+Engineering	25000000.00 NGN
+Security	6000000.00 NGN
+Project management	3500000.00 NGN
+Total	34500000.00 NGN
+COSTING RULE USED
+Template rule (placeholder)
+Version 1
+APPROVALS
+Table: Approvals
+APPROVAL	STATE	RECORDED
+Project manager
+WAITING
+Not yet
+Head of project management
+WAITING
+Not yet
+Chief executive
+WAITING
+Not yet
+WHAT MAY BE ADJUSTED
+Engineering
+Up to 2000000.00 NGN
+Security
+Up to 500000.00 NGN
+Your approval: Project manager
+
+The server checks that you are the person for this step. A new price change starts the approvals again.
+
+Note
+Needed to return or refuse
+0 / 4000
+Approve
+Return with a note
+Refuse
+Propose a price change
+What to adjust
+Choose a line
+Amount
+In naira (NGN); a negative amount lowers the price
+Reason
+0 / 2000
+Propose the change

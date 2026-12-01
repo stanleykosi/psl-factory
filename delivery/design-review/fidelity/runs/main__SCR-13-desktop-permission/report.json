@@ -1,0 +1,829 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:58:30.026Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-13-desktop-permission.dc.html",
+  "boardName": "SCR-13-desktop-permission.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/setup/rules",
+  "viewport": {
+    "width": 1440,
+    "height": 720
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "19 board item(s) are missing from the page and are not approved exceptions (coverage 34.5% with exceptions, needs 100%).",
+    "Visual match 84.5 is below 90.",
+    "2 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 34.5,
+    "coverageWithExceptions": 34.5,
+    "visual": 84.5
+  },
+  "visual": {
+    "score": 84.5,
+    "allCellsScore": 88.8,
+    "width": 1440,
+    "height": 720,
+    "boardHeight": 720,
+    "pageHeight": 1049,
+    "cell": 12,
+    "contentCells": 5207,
+    "mismatchedCells": 807
+  },
+  "coverage": {
+    "total": 29,
+    "found": 10,
+    "coverage": 34.5,
+    "matched": [
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Main",
+        "pageName": "Main",
+        "pageRole": "navigation",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 56
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 19,
+          "w": 156,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 16,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 268,
+          "y": 1,
+          "w": 81,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 0,
+          "w": 81,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Projects",
+        "pageName": "Projects",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 349,
+          "y": 1,
+          "w": 79,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 349,
+          "y": 0,
+          "w": 79,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assistant",
+        "pageName": "Assistant",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 428,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 515,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Main area",
+        "role": "main",
+        "name": "",
+        "pageName": "",
+        "pageRole": "main",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 436
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 992
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "SETUP",
+        "pageName": "SETUP",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 1264,
+          "h": 15
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 1264,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Roles, rules and delegation",
+        "pageName": "Roles, rules and delegation",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [
+          "text size 36px on the board, 34px on the page"
+        ],
+        "boardBox": {
+          "x": 88,
+          "y": 119,
+          "w": 1264,
+          "h": 39
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 123,
+          "w": 1264,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "",
+        "pageName": "Rules and their current values",
+        "pageRole": "table",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 90,
+          "y": 242,
+          "w": 1260,
+          "h": 192
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 395,
+          "w": 1260,
+          "h": 570
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Finance Lead",
+        "pageName": "Finance",
+        "pageRole": "link",
+        "similarity": 83,
+        "note": "a link on the page, plain text on the board",
+        "looks": [
+          "text colour #1F2427 on the board, #2459D6 on the page",
+          "underlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 90,
+          "y": 277,
+          "w": 402,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 633,
+          "y": 633,
+          "w": 49,
+          "h": 18
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start work",
+        "key": "link: Start work",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1061,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "More ways to start",
+        "key": "link: More ways to start",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1179,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tunde Bello · PMO",
+        "key": "text: Tunde Bello · PMO",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1245,
+          "y": 20,
+          "w": 107,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "View only. You can see who holds each role, but only an admin or the matching Lead can change roles, rules or delegation.",
+        "key": "text: View only. You can see who holds each role, but only an admin or the matching Lead can change roles, rules or delegation.",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 178,
+          "w": 848,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "View only.",
+        "key": "text: View only.",
+        "container": "main",
+        "boardBox": {
+          "x": 102,
+          "y": 190,
+          "w": 66,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "ROLE",
+        "key": "columnheader: ROLE",
+        "container": "table",
+        "boardBox": {
+          "x": 90,
+          "y": 242,
+          "w": 402,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "SCOPE",
+        "key": "columnheader: SCOPE",
+        "container": "table",
+        "boardBox": {
+          "x": 492,
+          "y": 242,
+          "w": 429,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "HELD BY",
+        "key": "columnheader: HELD BY",
+        "container": "table",
+        "boardBox": {
+          "x": 921,
+          "y": 242,
+          "w": 429,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Lagoon Health",
+        "key": "text: Lagoon Health",
+        "container": "table",
+        "boardBox": {
+          "x": 492,
+          "y": 277,
+          "w": 429,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Nobody yet",
+        "key": "text: Nobody yet",
+        "container": "table",
+        "boardBox": {
+          "x": 921,
+          "y": 277,
+          "w": 429,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PMO Lead",
+        "key": "text: PMO Lead",
+        "container": "table",
+        "boardBox": {
+          "x": 90,
+          "y": 316,
+          "w": 402,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "All projects",
+        "key": "text: All projects",
+        "container": "table",
+        "boardBox": {
+          "x": 492,
+          "y": 316,
+          "w": 429,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Kemi Adebayo",
+        "key": "text: Kemi Adebayo",
+        "container": "table",
+        "boardBox": {
+          "x": 921,
+          "y": 316,
+          "w": 429,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PMO",
+        "key": "text: PMO",
+        "container": "table",
+        "boardBox": {
+          "x": 90,
+          "y": 355,
+          "w": 402,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Lagoon Health",
+        "key": "text: Lagoon Health",
+        "container": "table",
+        "boardBox": {
+          "x": 492,
+          "y": 355,
+          "w": 429,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tunde Bello",
+        "key": "text: Tunde Bello",
+        "container": "table",
+        "boardBox": {
+          "x": 921,
+          "y": 355,
+          "w": 429,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "HR Lead",
+        "key": "text: HR Lead",
+        "container": "table",
+        "boardBox": {
+          "x": 90,
+          "y": 394,
+          "w": 402,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Payroll",
+        "key": "text: Payroll",
+        "container": "table",
+        "boardBox": {
+          "x": 492,
+          "y": 394,
+          "w": 429,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Ngozi Eze",
+        "key": "text: Ngozi Eze",
+        "container": "table",
+        "boardBox": {
+          "x": 921,
+          "y": 394,
+          "w": 429,
+          "h": 39
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Text \"Finance Lead\"",
+        "kind": "Text",
+        "name": "Finance Lead",
+        "boardBox": {
+          "x": 90,
+          "y": 277,
+          "w": 402,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 633,
+          "y": 633,
+          "w": 49,
+          "h": 18
+        },
+        "reasons": [
+          "across the page: left on the board (20% across), middle on the page (46% across)"
+        ]
+      },
+      {
+        "label": "Table \"\"",
+        "kind": "Table",
+        "name": "",
+        "boardBox": {
+          "x": 90,
+          "y": 242,
+          "w": 1260,
+          "h": 192
+        },
+        "pageBox": {
+          "x": 90,
+          "y": 395,
+          "w": 1260,
+          "h": 570
+        },
+        "reasons": [
+          "inside the table frame on the board, inside a section on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Overview",
+        "container": "navigation",
+        "pageBox": {
+          "x": 428,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Setup",
+        "container": "navigation",
+        "pageBox": {
+          "x": 601,
+          "y": 0,
+          "w": 66,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1170,
+          "y": 11,
+          "w": 36,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Account menu: Ada Okafor · Admin",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1218,
+          "y": 19,
+          "w": 122,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Setup",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 180,
+          "w": 743,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Roles",
+        "container": "tablist",
+        "pageBox": {
+          "x": 90,
+          "y": 182,
+          "w": 70,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Rules 2",
+        "container": "tablist",
+        "pageBox": {
+          "x": 160,
+          "y": 182,
+          "w": 96,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Costing rule",
+        "container": "tablist",
+        "pageBox": {
+          "x": 255,
+          "y": 182,
+          "w": 111,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Delegation",
+        "container": "tablist",
+        "pageBox": {
+          "x": 366,
+          "y": 182,
+          "w": 103,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Payroll visibility",
+        "container": "tablist",
+        "pageBox": {
+          "x": 469,
+          "y": 182,
+          "w": 135,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Staff accounts",
+        "container": "tablist",
+        "pageBox": {
+          "x": 604,
+          "y": 182,
+          "w": 126,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Templates",
+        "container": "tablist",
+        "pageBox": {
+          "x": 730,
+          "y": 182,
+          "w": 101,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL Nigeria",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 272,
+          "w": 94,
+          "h": 24
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2 rules aren’t set yet. Work that needs them waits as “Setup needed”; nothing guesses a rule. These are PSL’s decisions (see the approvals worksheet).",
+        "container": "main",
+        "pageBox": {
+          "x": 128,
+          "y": 342,
+          "w": 944,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Section",
+        "role": "region",
+        "name": "Rules and their current values",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 393,
+          "w": 1264,
+          "h": 574
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "RULE",
+        "container": "table",
+        "pageBox": {
+          "x": 90,
+          "y": 395,
+          "w": 529,
+          "h": 35
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "AREA",
+        "container": "table",
+        "pageBox": {
+          "x": 619,
+          "y": 395,
+          "w": 158,
+          "h": 35
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "CURRENT VALUE",
+        "container": "table",
+        "pageBox": {
+          "x": 777,
+          "y": 395,
+          "w": 347,
+          "h": 35
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "VERSION",
+        "container": "table",
+        "pageBox": {
+          "x": 1123,
+          "y": 395,
+          "w": 111,
+          "h": 35
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "More",
+        "container": "table",
+        "pageBox": {
+          "x": 1234,
+          "y": 395,
+          "w": 116,
+          "h": 35
+        }
+      }
+    ],
+    "unexcepted": 19
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

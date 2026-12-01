@@ -1,0 +1,430 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:24:06.888Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/finance/project/SCR-09-mobile.dc.html",
+  "boardName": "SCR-09-mobile.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/projects/00000000-0000-4000-8000-000000009201/payroll/1",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "11 board item(s) are missing from the page and are not approved exceptions (coverage 26.7% with exceptions, needs 100%).",
+    "Visual match 79.9 is below 90.",
+    "1 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 26.7,
+    "coverageWithExceptions": 26.7,
+    "visual": 79.9
+  },
+  "visual": {
+    "score": 79.9,
+    "allCellsScore": 80.5,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 2422,
+    "cell": 12,
+    "contentCells": 2258,
+    "mismatchedCells": 454
+  },
+  "coverage": {
+    "total": 15,
+    "found": 4,
+    "coverage": 26.7,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "October payroll inputs",
+        "pageName": "PAY-0010",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"October payroll inputs\" on the board, \"PAY-0010\" on the page",
+        "looks": [
+          "text size 24px on the board, 22px on the page",
+          "capitals on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 26
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 110,
+          "w": 358,
+          "h": 24
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Payroll provider export",
+        "pageName": "Payroll provider",
+        "pageRole": "text",
+        "similarity": 88,
+        "looks": [
+          "weight 600 on the board, 400 on the page"
+        ],
+        "boardBox": {
+          "x": 30,
+          "y": 155,
+          "w": 330,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 62,
+          "y": 1183,
+          "w": 99,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Continue to matching · 140 rows",
+        "pageName": "Continue to matching · 1 row",
+        "pageRole": "button",
+        "similarity": 90,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 1009,
+          "w": 326,
+          "h": 44
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Queue",
+        "key": "link: ← Queue",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 61,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "RESTRICTED · HR ONLY",
+        "key": "text: RESTRICTED · HR ONLY",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 108,
+          "w": 148,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "142 rows checked",
+        "key": "text: 142 rows checked",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 180,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2 PROBLEMS",
+        "key": "text: 2 PROBLEMS",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 203,
+          "w": 89,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "HR staff and BU list",
+        "key": "text: HR staff and BU list",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 264,
+          "w": 330,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "139 rows checked",
+        "key": "text: 139 rows checked",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 289,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ALL CHECKS PASSED",
+        "key": "text: ALL CHECKS PASSED",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 312,
+          "w": 134,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Row 57 · staff ID twice",
+        "key": "text: Row 57 · staff ID twice",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 373,
+          "w": 330,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Both rows held until HR says which is right",
+        "key": "text: Both rows held until HR says which is right",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 398,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Row 131 · no currency",
+        "key": "text: Row 131 · no currency",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 455,
+          "w": 330,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Shown as Unknown, not 0",
+        "key": "text: Shown as Unknown, not 0",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 480,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Text \"Payroll provider export\"",
+        "kind": "Text",
+        "name": "Payroll provider export",
+        "boardBox": {
+          "x": 30,
+          "y": 155,
+          "w": 330,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 62,
+          "y": 1183,
+          "w": 99,
+          "h": 21
+        },
+        "reasons": [
+          "order: on the board it comes after Heading \"October payroll inputs\"; on the page it comes after Link \"Continue to matching · 140 rows\"",
+          "inside the main area on the board, inside a form on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Menu",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "container": "banner",
+        "pageBox": {
+          "x": 70,
+          "y": 15,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 3 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Breadcrumb",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 72,
+          "w": 358,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PROJECTS / PAYROLL / PAY-0010",
+        "container": "navigation",
+        "pageBox": {
+          "x": 16,
+          "y": 72,
+          "w": 358,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "PROJECTS",
+        "container": "navigation",
+        "pageBox": {
+          "x": 16,
+          "y": 59,
+          "w": 61,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "PAYROLL",
+        "container": "navigation",
+        "pageBox": {
+          "x": 101,
+          "y": 59,
+          "w": 54,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2026-10 · NGN · Payroll provider and HR system",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 154,
+          "w": 358,
+          "h": 21
+        }
+      }
+    ],
+    "unexcepted": 11
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

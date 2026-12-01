@@ -1,0 +1,787 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:23:58.053Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/finance/project/SCR-09-desktop.dc.html",
+  "boardName": "SCR-09-desktop.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/projects/00000000-0000-4000-8000-000000009201/payroll/1",
+  "viewport": {
+    "width": 1440,
+    "height": 940
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "22 board item(s) are missing from the page and are not approved exceptions (coverage 37.1% with exceptions, needs 100%).",
+    "Visual match 77.7 is below 90.",
+    "2 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 37.1,
+    "coverageWithExceptions": 37.1,
+    "visual": 77.7
+  },
+  "visual": {
+    "score": 77.7,
+    "allCellsScore": 83.4,
+    "width": 1440,
+    "height": 940,
+    "boardHeight": 940,
+    "pageHeight": 1520,
+    "cell": 12,
+    "contentCells": 7026,
+    "mismatchedCells": 1570
+  },
+  "coverage": {
+    "total": 35,
+    "found": 13,
+    "coverage": 37.1,
+    "matched": [
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Main",
+        "pageName": "Main",
+        "pageRole": "navigation",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 56
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 19,
+          "w": 156,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 16,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 268,
+          "y": 1,
+          "w": 81,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 0,
+          "w": 81,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assistant",
+        "pageName": "Assistant",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 436,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 349,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start work",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 1053,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1192,
+          "y": 9,
+          "w": 120,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "More ways to start",
+        "pageName": "More ways to start",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "weight 400 on the board, 600 on the page",
+          "underlined on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 1171,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1312,
+          "y": 9,
+          "w": 40,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Main area",
+        "role": "main",
+        "name": "",
+        "pageName": "",
+        "pageRole": "main",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 592
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 1463
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "October payroll inputs",
+        "pageName": "PAY-0010",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"October payroll inputs\" on the board, \"PAY-0010\" on the page",
+        "looks": [
+          "capitals on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 88,
+          "y": 105,
+          "w": 1264,
+          "h": 37
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 123,
+          "w": 1264,
+          "h": 37
+        }
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "",
+        "pageName": "2 rows need HR before matching can finish",
+        "pageRole": "table",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 90,
+          "y": 408,
+          "w": 1260,
+          "h": 114
+        },
+        "pageBox": {
+          "x": 119,
+          "y": 590,
+          "w": 840,
+          "h": 126
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "ROW",
+        "pageName": "Row",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [
+          "capitals on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 90,
+          "y": 408,
+          "w": 268,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 119,
+          "y": 590,
+          "w": 98,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "WHAT'S WRONG",
+        "pageName": "What is wrong",
+        "pageRole": "columnheader",
+        "similarity": 85,
+        "looks": [
+          "capitals on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 358,
+          "y": 408,
+          "w": 525,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 373,
+          "y": 590,
+          "w": 255,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "WHAT HAPPENS",
+        "pageName": "What happens",
+        "pageRole": "columnheader",
+        "similarity": 100,
+        "looks": [
+          "capitals on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 883,
+          "y": 408,
+          "w": 467,
+          "h": 35
+        },
+        "pageBox": {
+          "x": 791,
+          "y": 590,
+          "w": 168,
+          "h": 38
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Continue to matching · 140 rows",
+        "pageName": "Continue to matching · 1 row",
+        "pageRole": "button",
+        "similarity": 90,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 544,
+          "w": 250,
+          "h": 48
+        },
+        "pageBox": {
+          "x": 104,
+          "y": 903,
+          "w": 223,
+          "h": 44
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Overview",
+        "key": "link: Overview",
+        "container": "navigation",
+        "boardBox": {
+          "x": 349,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Setup",
+        "key": "link: Setup",
+        "container": "navigation",
+        "boardBox": {
+          "x": 522,
+          "y": 1,
+          "w": 65,
+          "h": 55
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Ngozi Eze · HR Lead",
+        "key": "text: Ngozi Eze · HR Lead",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1237,
+          "y": 20,
+          "w": 115,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "COORDINATE RESTRICTED PAYROLL / PAY-0010 · STATION 1 OF 9 · INPUT REVIEW",
+        "key": "text: COORDINATE RESTRICTED PAYROLL / PAY-0010 · STATION 1 OF 9 · INPUT REVIEW",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 1264,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Restricted: only HR roles see individual rows. Finance receives business-unit totals only.",
+        "key": "text: Restricted: only HR roles see individual rows. Finance receives business-unit totals only.",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 148,
+          "w": 1264,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "(table)",
+        "key": "table:",
+        "container": "table",
+        "boardBox": {
+          "x": 90,
+          "y": 188,
+          "w": 1260,
+          "h": 150
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "FILE",
+        "key": "columnheader: FILE",
+        "container": "table",
+        "boardBox": {
+          "x": 90,
+          "y": 188,
+          "w": 695,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "ROWS",
+        "key": "columnheader: ROWS",
+        "container": "table",
+        "boardBox": {
+          "x": 785,
+          "y": 188,
+          "w": 108,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "CHECKED",
+        "key": "columnheader: CHECKED",
+        "container": "table",
+        "boardBox": {
+          "x": 893,
+          "y": 188,
+          "w": 150,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "PROBLEMS",
+        "key": "columnheader: PROBLEMS",
+        "container": "table",
+        "boardBox": {
+          "x": 1043,
+          "y": 188,
+          "w": 307,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "142",
+        "key": "text: 142",
+        "container": "table",
+        "boardBox": {
+          "x": 785,
+          "y": 223,
+          "w": 108,
+          "h": 58
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "142",
+        "key": "text: 142",
+        "container": "table",
+        "boardBox": {
+          "x": 893,
+          "y": 223,
+          "w": 150,
+          "h": 58
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "139",
+        "key": "text: 139",
+        "container": "table",
+        "boardBox": {
+          "x": 785,
+          "y": 281,
+          "w": 108,
+          "h": 57
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "139",
+        "key": "text: 139",
+        "container": "table",
+        "boardBox": {
+          "x": 893,
+          "y": 281,
+          "w": 150,
+          "h": 57
+        },
+        "exception": null
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "2 rows need HR before matching can finish",
+        "key": "heading: 2 rows need HR before matching can finish",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 366,
+          "w": 1264,
+          "h": 20
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "payroll_oct.csv · row 57",
+        "key": "text: payroll_oct.csv · row 57",
+        "container": "table",
+        "boardBox": {
+          "x": 90,
+          "y": 443,
+          "w": 268,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Staff ID P-0412 appears twice with different amounts",
+        "key": "text: Staff ID P-0412 appears twice with different amounts",
+        "container": "table",
+        "boardBox": {
+          "x": 358,
+          "y": 443,
+          "w": 525,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Both rows held; HR must say which is right",
+        "key": "text: Both rows held; HR must say which is right",
+        "container": "table",
+        "boardBox": {
+          "x": 883,
+          "y": 443,
+          "w": 467,
+          "h": 40
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "payroll_oct.csv · row 131",
+        "key": "text: payroll_oct.csv · row 131",
+        "container": "table",
+        "boardBox": {
+          "x": 90,
+          "y": 483,
+          "w": 268,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Currency column is empty",
+        "key": "text: Currency column is empty",
+        "container": "table",
+        "boardBox": {
+          "x": 358,
+          "y": 483,
+          "w": 525,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Row held; the total is shown as Unknown, not 0",
+        "key": "text: Row held; the total is shown as Unknown, not 0",
+        "container": "table",
+        "boardBox": {
+          "x": 883,
+          "y": 483,
+          "w": 467,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "The 2 held rows wait; everything else continues.",
+        "key": "text: The 2 held rows wait; everything else continues.",
+        "container": "main",
+        "boardBox": {
+          "x": 350,
+          "y": 560,
+          "w": 280,
+          "h": 17
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Main area \"\"",
+        "kind": "Main area",
+        "name": "",
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 592
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 1463
+        },
+        "reasons": [
+          "order: on the board it comes after Heading \"October payroll inputs\"; on the page it comes after Table \"\""
+        ]
+      },
+      {
+        "label": "Table \"\"",
+        "kind": "Table",
+        "name": "",
+        "boardBox": {
+          "x": 90,
+          "y": 408,
+          "w": 1260,
+          "h": 114
+        },
+        "pageBox": {
+          "x": 119,
+          "y": 590,
+          "w": 840,
+          "h": 126
+        },
+        "reasons": [
+          "inside the table frame on the board, inside a section on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 3 unread",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1031,
+          "y": 11,
+          "w": 36,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Account menu: Amaka Obi · HR",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1079,
+          "y": 19,
+          "w": 100,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Breadcrumb",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 1264,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PROJECTS / PAYROLL / PAY-0010",
+        "container": "navigation",
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 1264,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "PROJECTS",
+        "container": "navigation",
+        "pageBox": {
+          "x": 88,
+          "y": 86,
+          "w": 61,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "PAYROLL",
+        "container": "navigation",
+        "pageBox": {
+          "x": 173,
+          "y": 86,
+          "w": 54,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2026-10 · NGN · Payroll provider and HR system",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 180,
+          "w": 1264,
+          "h": 21
+        }
+      }
+    ],
+    "unexcepted": 22
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

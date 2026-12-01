@@ -1,0 +1,479 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:54:27.931Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-03-mobile-ceo-costing.dc.html",
+  "boardName": "SCR-03-mobile-ceo-costing.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/W-1206/decide?task=T-1206",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "22 board item(s) are missing from the page and are not approved exceptions (coverage 8.3% with exceptions, needs 100%).",
+    "Visual match 76.3 is below 90."
+  ],
+  "scores": {
+    "coverage": 8.3,
+    "coverageWithExceptions": 8.3,
+    "visual": 76.3
+  },
+  "visual": {
+    "score": 76.3,
+    "allCellsScore": 77.8,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 844,
+    "cell": 12,
+    "contentCells": 2196,
+    "mismatchedCells": 521
+  },
+  "coverage": {
+    "total": 24,
+    "found": 2,
+    "coverage": 8.3,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Final costing · Kora Logistics phase 2",
+        "pageName": "Decision",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Final costing · Kora Logistics phase 2\" on the board, \"Decision\" on the page",
+        "looks": [
+          "text size 22px on the board, 26px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 48
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 72,
+          "w": 126,
+          "h": 28
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Queue",
+        "key": "link: ← Queue",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 61,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "COM-0233",
+        "key": "text: COM-0233",
+        "container": "page",
+        "boardBox": {
+          "x": 224,
+          "y": 21,
+          "w": 58,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "TOTAL",
+        "key": "text: TOTAL",
+        "container": "page",
+        "boardBox": {
+          "x": 26,
+          "y": 140,
+          "w": 100,
+          "h": 13
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "₦38,400,000.00",
+        "key": "text: ₦38,400,000.00",
+        "container": "page",
+        "boardBox": {
+          "x": 26,
+          "y": 153,
+          "w": 115,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "MARGIN",
+        "key": "text: MARGIN",
+        "container": "page",
+        "boardBox": {
+          "x": 144,
+          "y": 140,
+          "w": 100,
+          "h": 13
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "31%",
+        "key": "text: 31%",
+        "container": "page",
+        "boardBox": {
+          "x": 144,
+          "y": 153,
+          "w": 32,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "STEP",
+        "key": "text: STEP",
+        "container": "page",
+        "boardBox": {
+          "x": 262,
+          "y": 140,
+          "w": 102,
+          "h": 13
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "3 of 4",
+        "key": "text: 3 of 4",
+        "container": "page",
+        "boardBox": {
+          "x": 262,
+          "y": 153,
+          "w": 39,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "SENT",
+        "key": "text: SENT",
+        "container": "page",
+        "boardBox": {
+          "x": 26,
+          "y": 190,
+          "w": 100,
+          "h": 13
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "—",
+        "key": "text: —",
+        "container": "page",
+        "boardBox": {
+          "x": 26,
+          "y": 203,
+          "w": 12,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "RECEIPT",
+        "key": "text: RECEIPT",
+        "container": "page",
+        "boardBox": {
+          "x": 144,
+          "y": 190,
+          "w": 100,
+          "h": 13
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "—",
+        "key": "text: —",
+        "container": "page",
+        "boardBox": {
+          "x": 144,
+          "y": 203,
+          "w": 12,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "VERIFIED",
+        "key": "text: VERIFIED",
+        "container": "page",
+        "boardBox": {
+          "x": 262,
+          "y": 190,
+          "w": 102,
+          "h": 13
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "—",
+        "key": "text: —",
+        "container": "page",
+        "boardBox": {
+          "x": 262,
+          "y": 203,
+          "w": 12,
+          "h": 19
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Engineering estimate 210 days and Security estimate 18 days (recorded by Tunde Bello with proof), priced with PSL standard pricing v4. See every figure",
+        "key": "text: Engineering estimate 210 days and Security estimate 18 days (recorded by Tunde Bello with proof), priced with PSL standard pricing v4. See every figure",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 244,
+          "w": 358,
+          "h": 54
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "See every figure",
+        "key": "link: See every figure",
+        "container": "page",
+        "boardBox": {
+          "x": 170,
+          "y": 280,
+          "w": 100,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PM · Tunde Bello · approved 08 Nov",
+        "key": "text: PM · Tunde Bello · approved 08 Nov",
+        "container": "page",
+        "boardBox": {
+          "x": 36,
+          "y": 304,
+          "w": 338,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PMO Lead · approved 09 Nov",
+        "key": "text: PMO Lead · approved 09 Nov",
+        "container": "page",
+        "boardBox": {
+          "x": 36,
+          "y": 326,
+          "w": 338,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Yours is the last approval",
+        "key": "text: Yours is the last approval",
+        "container": "page",
+        "boardBox": {
+          "x": 36,
+          "y": 348,
+          "w": 338,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Approve costing",
+        "key": "link: Approve costing",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 718,
+          "w": 358,
+          "h": 50
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Return",
+        "key": "link: Return",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 175,
+          "h": 50
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Reject",
+        "key": "link: Reject",
+        "container": "page",
+        "boardBox": {
+          "x": 199,
+          "y": 776,
+          "w": 175,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 4 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "This decision isn’t open here",
+        "container": "main",
+        "pageBox": {
+          "x": 38,
+          "y": 134,
+          "w": 284,
+          "h": 27
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "It may have been decided, withdrawn or moved. The work item shows where things stand. Open the work item",
+        "container": "main",
+        "pageBox": {
+          "x": 38,
+          "y": 169,
+          "w": 314,
+          "h": 63
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Open the work item",
+        "container": "main",
+        "pageBox": {
+          "x": 38,
+          "y": 212,
+          "w": 123,
+          "h": 18
+        }
+      }
+    ],
+    "unexcepted": 22
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

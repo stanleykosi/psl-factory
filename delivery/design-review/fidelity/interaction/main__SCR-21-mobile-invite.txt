@@ -1,0 +1,273 @@
+Skip to main content
+← Setup
+1
+
+SETUP
+
+Roles, rules and delegation
+Roles
+Rules
+Costing rule
+Delegation
+Payroll visibility
+Staff accounts
+Templates
+Staff accounts
+All
+Active
+Inactive
+
+31 PEOPLE
+
+Ada Okafor
+ada.okafor@psl.example
+Finance Lead
+ACTIVE
+23 Nov 2026
+Tunde Bello
+tunde.bello@psl.example
+PMO
+ACTIVE
+22 Nov 2026
+Chidi Eze
+chidi.eze@psl.example
+No access
+ACTIVE
+21 Nov 2026
+Ngozi Adeyemi
+ngozi.adeyemi@psl.example
+Finance
+ACTIVE
+20 Nov 2026
+Emeka Obi
+emeka.obi@psl.example
+HR
+ACTIVE
+19 Nov 2026
+Funke Alade
+funke.alade@psl.example
+Delivery lead
+ACTIVE
+18 Nov 2026
+Kunle Bakare
+kunle.bakare@psl.example
+Finance Lead
+ACTIVE
+Never signed in
+Zainab Musa
+zainab.musa@psl.example
+PMO
+ACTIVE
+Never signed in
+Yusuf Danjuma
+yusuf.danjuma@psl.example
+Head of PMO
+ACTIVE
+15 Nov 2026
+Amaka Nwosu
+amaka.nwosu@psl.example
+Finance
+ACTIVE
+14 Nov 2026
+Ife Johnson
+ife.johnson@psl.example
+No access
+DEACTIVATED 30 OCT
+13 Nov 2026
+Bisi Coker
+bisi.coker@psl.example
+Delivery lead
+ACTIVE
+12 Nov 2026
+Dayo Lawal
+dayo.lawal@psl.example
+Finance Lead
+ACTIVE
+23 Nov 2026
+Efe Idowu
+efe.idowu@psl.example
+PMO
+ACTIVE
+22 Nov 2026
+Femi Ojo
+femi.ojo@psl.example
+Head of PMO
+ACTIVE
+21 Nov 2026
+Gbenga Ade
+gbenga.ade@psl.example
+Finance
+ACTIVE
+20 Nov 2026
+Hauwa Sani
+hauwa.sani@psl.example
+No access
+DEACTIVATED 12 OCT
+19 Nov 2026
+Ibrahim Lawan
+ibrahim.lawan@psl.example
+Delivery lead
+ACTIVE
+18 Nov 2026
+Jide Cole
+jide.cole@psl.example
+Finance Lead
+ACTIVE
+17 Nov 2026
+Kemi Balogun
+kemi.balogun@psl.example
+PMO
+ACTIVE
+16 Nov 2026
+Lola Fashola
+lola.fashola@psl.example
+Head of PMO
+ACTIVE
+15 Nov 2026
+Musa Garba
+musa.garba@psl.example
+Finance
+ACTIVE
+14 Nov 2026
+Nneka Eze
+nneka.eze@psl.example
+HR
+ACTIVE
+13 Nov 2026
+Obinna Uche
+obinna.uche@psl.example
+Delivery lead
+ACTIVE
+12 Nov 2026
+Peter Akin
+peter.akin@psl.example
+Finance Lead
+ACTIVE
+23 Nov 2026
+Show more
+Invited, not set up
+26
+Sola Martins
+sola.martins@psl.example
+PMO
+Invite sent 9 days ago
+Expires 26 Nov 2026
+Invitee 02
+invitee.02@psl.example
+Finance
+Invite sent 19 days ago
+Expired 16 Nov 2026
+Invitee 03
+invitee.03@psl.example
+PMO
+Accepted
+Invitee 04
+invitee.04@psl.example
+Finance
+Replaced by a newer invitation
+Invitee 05
+invitee.05@psl.example
+PMO
+Invite sent 16 days ago
+Expires 19 Nov 2026
+Invitee 06
+invitee.06@psl.example
+Finance
+Invite sent 15 days ago
+Expires 20 Nov 2026
+Invitee 07
+invitee.07@psl.example
+PMO
+Invite sent 14 days ago
+Expires 21 Nov 2026
+Invitee 08
+invitee.08@psl.example
+Finance
+Invite sent 13 days ago
+Expires 22 Nov 2026
+Invitee 09
+invitee.09@psl.example
+PMO
+Invite sent 12 days ago
+Expires 23 Nov 2026
+Invitee 10
+invitee.10@psl.example
+Finance
+Invite sent 11 days ago
+Expires 24 Nov 2026
+Invitee 11
+invitee.11@psl.example
+PMO
+Invite sent 10 days ago
+Expires 25 Nov 2026
+Invitee 12
+invitee.12@psl.example
+Finance
+Invite sent 9 days ago
+Expires 26 Nov 2026
+Invitee 13
+invitee.13@psl.example
+PMO
+Invite sent 20 days ago
+Expires 15 Nov 2026
+Invitee 14
+invitee.14@psl.example
+Finance
+Invite sent 19 days ago
+Expires 16 Nov 2026
+Invitee 15
+invitee.15@psl.example
+PMO
+Invite sent 18 days ago
+Expires 17 Nov 2026
+Invitee 16
+invitee.16@psl.example
+Finance
+Invite sent 17 days ago
+Expires 18 Nov 2026
+Invitee 17
+invitee.17@psl.example
+PMO
+Invite sent 16 days ago
+Expires 19 Nov 2026
+Invitee 18
+invitee.18@psl.example
+Finance
+Invite sent 15 days ago
+Expires 20 Nov 2026
+Invitee 19
+invitee.19@psl.example
+PMO
+Invite sent 14 days ago
+Expires 21 Nov 2026
+Invitee 20
+invitee.20@psl.example
+Finance
+Invite sent 13 days ago
+Expires 22 Nov 2026
+Invitee 21
+invitee.21@psl.example
+PMO
+Invite sent 12 days ago
+Expires 23 Nov 2026
+Invitee 22
+invitee.22@psl.example
+Finance
+Invite sent 11 days ago
+Expires 24 Nov 2026
+Invitee 23
+invitee.23@psl.example
+PMO
+Invite sent 10 days ago
+Expires 25 Nov 2026
+Invitee 24
+invitee.24@psl.example
+Finance
+Invite sent 9 days ago
+Expires 26 Nov 2026
+Invitee 25
+invitee.25@psl.example
+PMO
+Invite sent 20 days ago
+Expires 15 Nov 2026
+Show more

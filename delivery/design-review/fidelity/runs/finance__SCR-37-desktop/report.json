@@ -1,0 +1,632 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:25:04.408Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/finance/project/SCR-37-desktop.dc.html",
+  "boardName": "SCR-37-desktop.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/finance/payroll/corrections/00000000-0000-4000-8000-000000009300",
+  "viewport": {
+    "width": 1440,
+    "height": 860
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "20 board item(s) are missing from the page and are not approved exceptions (coverage 33.3% with exceptions, needs 100%).",
+    "Visual match 71.9 is below 90."
+  ],
+  "scores": {
+    "coverage": 33.3,
+    "coverageWithExceptions": 33.3,
+    "visual": 71.9
+  },
+  "visual": {
+    "score": 71.9,
+    "allCellsScore": 89.1,
+    "width": 1440,
+    "height": 860,
+    "boardHeight": 860,
+    "pageHeight": 860,
+    "cell": 12,
+    "contentCells": 3337,
+    "mismatchedCells": 938
+  },
+  "coverage": {
+    "total": 30,
+    "found": 10,
+    "coverage": 33.3,
+    "matched": [
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Main",
+        "pageName": "Main",
+        "pageRole": "navigation",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 56
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 19,
+          "w": 156,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 16,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 268,
+          "y": 1,
+          "w": 81,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 0,
+          "w": 81,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Overview",
+        "pageName": "Overview",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 349,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 349,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assistant",
+        "pageName": "Assistant",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 436,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 436,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start work",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 1053,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1192,
+          "y": 9,
+          "w": 120,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "More ways to start",
+        "pageName": "More ways to start",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "weight 400 on the board, 600 on the page",
+          "underlined on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 1171,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1312,
+          "y": 9,
+          "w": 40,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Main area",
+        "role": "main",
+        "name": "",
+        "pageName": "",
+        "pageRole": "main",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 671
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 365
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PAYROLL / CORRECTIONS · RESTRICTED",
+        "pageName": "PAYROLL / CORRECTIONS · RESTRICTED",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 1264,
+          "h": 15
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 85,
+          "w": 1264,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Payroll corrections",
+        "pageName": "Payroll corrections",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 119,
+          "w": 1264,
+          "h": 37
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 120,
+          "w": 1264,
+          "h": 37
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Setup",
+        "key": "link: Setup",
+        "container": "navigation",
+        "boardBox": {
+          "x": 522,
+          "y": 1,
+          "w": 65,
+          "h": 55
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Ngozi Eze · HR Lead",
+        "key": "text: Ngozi Eze · HR Lead",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1237,
+          "y": 20,
+          "w": 115,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Restricted to HR roles. Finance only ever sees business-unit totals, never these records.",
+        "key": "text: Restricted to HR roles. Finance only ever sees business-unit totals, never these records.",
+        "container": "main",
+        "boardBox": {
+          "x": 128,
+          "y": 186,
+          "w": 549,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Search area",
+        "role": "search",
+        "name": "(search area)",
+        "key": "search:",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 237,
+          "w": 922,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Search box",
+        "role": "searchbox",
+        "name": "Search",
+        "key": "searchbox: Search",
+        "container": "search",
+        "boardBox": {
+          "x": 88,
+          "y": 237,
+          "w": 460,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Filter",
+        "role": "button",
+        "name": "Filter",
+        "key": "button: Filter",
+        "container": "search",
+        "boardBox": {
+          "x": 558,
+          "y": 237,
+          "w": 88,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "3 CORRECTIONS · 2 WAITING",
+        "key": "text: 3 CORRECTIONS · 2 WAITING",
+        "container": "search",
+        "boardBox": {
+          "x": 830,
+          "y": 251,
+          "w": 180,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table",
+        "role": "table",
+        "name": "(table)",
+        "key": "table:",
+        "container": "table",
+        "boardBox": {
+          "x": 90,
+          "y": 297,
+          "w": 918,
+          "h": 207
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "#",
+        "key": "columnheader: #",
+        "container": "table",
+        "boardBox": {
+          "x": 90,
+          "y": 297,
+          "w": 116,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "CORRECTION",
+        "key": "columnheader: CORRECTION",
+        "container": "table",
+        "boardBox": {
+          "x": 206,
+          "y": 297,
+          "w": 554,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Table column",
+        "role": "columnheader",
+        "name": "STATE",
+        "key": "columnheader: STATE",
+        "container": "table",
+        "boardBox": {
+          "x": 761,
+          "y": 297,
+          "w": 247,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Side panel",
+        "role": "complementary",
+        "name": "(side panel)",
+        "key": "complementary:",
+        "container": "main",
+        "boardBox": {
+          "x": 1032,
+          "y": 237,
+          "w": 320,
+          "h": 434
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "DECIDE · HR LEAD",
+        "key": "text: DECIDE · HR LEAD",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1034,
+          "y": 239,
+          "w": 316,
+          "h": 35
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PC-014 · Wrong business unit",
+        "key": "text: PC-014 · Wrong business unit",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 288,
+          "w": 288,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "HR says staff record S-●●●41 is in Lagos Delivery but works in Abuja Delivery since September. Proof: signed transfer letter.",
+        "key": "text: HR says staff record S-●●●41 is in Lagos Delivery but works in Abuja Delivery since September. Proof: signed transfer letter.",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 318,
+          "w": 288,
+          "h": 63
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Names and pay are hidden here; open the restricted record to see them.",
+        "key": "text: Names and pay are hidden here; open the restricted record to see them.",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 393,
+          "w": 288,
+          "h": 30
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Your decision",
+        "key": "text: Your decision",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 435,
+          "w": 288,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Note",
+        "key": "text: Note",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 521,
+          "w": 288,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Matches the transfer letter.",
+        "key": "text: Matches the transfer letter.",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 545,
+          "w": 288,
+          "h": 48
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Record decision",
+        "key": "link: Record decision",
+        "container": "complementary",
+        "boardBox": {
+          "x": 1048,
+          "y": 605,
+          "w": 288,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 3 unread",
+        "container": "navigation",
+        "pageBox": {
+          "x": 977,
+          "y": 11,
+          "w": 36,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Account menu: Ngozi Adeyemi · HR Lead",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1025,
+          "y": 19,
+          "w": 155,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Restricted to HR roles and the named Finance reader.",
+        "container": "main",
+        "pageBox": {
+          "x": 128,
+          "y": 187,
+          "w": 334,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "As of 30 Nov 21:25",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 238,
+          "w": 1264,
+          "h": 15
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Correction #14 Requested 10 Nov WAITING FOR YOU",
+        "container": "main",
+        "pageBox": {
+          "x": 90,
+          "y": 269,
+          "w": 1260,
+          "h": 47
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Correction #13 Requested 08 Nov WAITING FOR YOU",
+        "container": "main",
+        "pageBox": {
+          "x": 90,
+          "y": 318,
+          "w": 1260,
+          "h": 47
+        }
+      }
+    ],
+    "unexcepted": 20
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

@@ -1,0 +1,743 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:03:32.434Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-21-mobile.dc.html",
+  "boardName": "SCR-21-mobile.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/setup/staff",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "18 board item(s) are missing from the page and are not approved exceptions (coverage 28% with exceptions, needs 100%).",
+    "Visual match 68.9 is below 90.",
+    "4 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 28,
+    "coverageWithExceptions": 28,
+    "visual": 68.9
+  },
+  "visual": {
+    "score": 68.9,
+    "allCellsScore": 70.7,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 8679,
+    "cell": 12,
+    "contentCells": 2159,
+    "mismatchedCells": 671
+  },
+  "coverage": {
+    "total": 25,
+    "found": 7,
+    "coverage": 28,
+    "matched": [
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Staff accounts",
+        "pageName": "Staff accounts",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [
+          "heading level 1 on the board, 2 on the page",
+          "font Archivo on the board, IBM Plex Sans on the page",
+          "text size 26px on the board, 24px on the page",
+          "letter width 112% on the board, 100% on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 28
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 266,
+          "w": 358,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Search area",
+        "role": "search",
+        "name": "",
+        "pageName": "",
+        "pageRole": "search",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 110,
+          "w": 358,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 322,
+          "w": 358,
+          "h": 102
+        }
+      },
+      {
+        "kind": "Search box",
+        "role": "searchbox",
+        "name": "Search",
+        "pageName": "Search staff",
+        "pageRole": "searchbox",
+        "similarity": 80,
+        "looks": [
+          "text colour #000000 on the board, #1F2427 on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 110,
+          "w": 306,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 322,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Ada Okafor",
+        "pageName": "Ada Okafor",
+        "pageRole": "link",
+        "similarity": 100,
+        "note": "a link on the page, plain text on the board",
+        "looks": [
+          "text colour #1F2427 on the board, #2459D6 on the page",
+          "underlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 30,
+          "y": 180,
+          "w": 78,
+          "h": 21
+        },
+        "pageBox": {
+          "x": 30,
+          "y": 496,
+          "w": 330,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACTIVE",
+        "pageName": "Active",
+        "pageRole": "radio",
+        "similarity": 100,
+        "note": "a radio on the page, plain text on the board",
+        "looks": [
+          "text size 12px on the board, 15px on the page",
+          "weight 600 on the board, 400 on the page",
+          "capitals on the board, not on the page",
+          "bar under it on the page (#1F2427), none on the board"
+        ],
+        "boardBox": {
+          "x": 302,
+          "y": 180,
+          "w": 58,
+          "h": 21
+        },
+        "pageBox": {
+          "x": 62,
+          "y": 380,
+          "w": 68,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACTIVE",
+        "pageName": "Inactive",
+        "pageRole": "radio",
+        "similarity": 90,
+        "note": "a radio on the page, plain text on the board",
+        "looks": [
+          "text size 12px on the board, 15px on the page",
+          "weight 600 on the board, 400 on the page",
+          "capitals on the board, not on the page",
+          "bar under it on the page (#1F2427), none on the board"
+        ],
+        "boardBox": {
+          "x": 302,
+          "y": 264,
+          "w": 58,
+          "h": 21
+        },
+        "pageBox": {
+          "x": 129,
+          "y": 380,
+          "w": 81,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Tunde Bello",
+        "pageName": "Tunde Bello",
+        "pageRole": "link",
+        "similarity": 100,
+        "note": "a link on the page, plain text on the board",
+        "looks": [
+          "text colour #1F2427 on the board, #2459D6 on the page",
+          "underlined on the page, not on the board"
+        ],
+        "boardBox": {
+          "x": 30,
+          "y": 348,
+          "w": 82,
+          "h": 21
+        },
+        "pageBox": {
+          "x": 30,
+          "y": 659,
+          "w": 330,
+          "h": 21
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Setup",
+        "key": "link: ← Setup",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 56,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "key": "link: Start",
+        "container": "page",
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Filter",
+        "role": "button",
+        "name": "Filter",
+        "key": "button: Filter",
+        "container": "search",
+        "boardBox": {
+          "x": 330,
+          "y": 110,
+          "w": 44,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Finance Lead · Lagoon Health, Harmattan Bank",
+        "key": "text: Finance Lead · Lagoon Health, Harmattan Bank",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 207,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Bisi Adeyemi",
+        "key": "text: Bisi Adeyemi",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 264,
+          "w": 90,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Finance · all projects",
+        "key": "text: Finance · all projects",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 291,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACTIVE",
+        "key": "text: ACTIVE",
+        "container": "page",
+        "boardBox": {
+          "x": 302,
+          "y": 348,
+          "w": 58,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PMO · Lagoon Health, Kora Logistics",
+        "key": "text: PMO · Lagoon Health, Kora Logistics",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 375,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Kemi Adebayo",
+        "key": "text: Kemi Adebayo",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 432,
+          "w": 100,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACTIVE",
+        "key": "text: ACTIVE",
+        "container": "page",
+        "boardBox": {
+          "x": 302,
+          "y": 432,
+          "w": 58,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PMO Lead · all projects",
+        "key": "text: PMO Lead · all projects",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 459,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Ngozi Eze",
+        "key": "text: Ngozi Eze",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 516,
+          "w": 67,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACTIVE",
+        "key": "text: ACTIVE",
+        "container": "page",
+        "boardBox": {
+          "x": 302,
+          "y": 516,
+          "w": 58,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "HR Lead · payroll",
+        "key": "text: HR Lead · payroll",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 543,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Sola Martins",
+        "key": "text: Sola Martins",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 600,
+          "w": 87,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "INVITED",
+        "key": "text: INVITED",
+        "container": "page",
+        "boardBox": {
+          "x": 295,
+          "y": 600,
+          "w": 65,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PMO · Ojo Foods",
+        "key": "text: PMO · Ojo Foods",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 627,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Invite someone",
+        "key": "link: Invite someone",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Search area \"\"",
+        "kind": "Search area",
+        "name": "",
+        "boardBox": {
+          "x": 16,
+          "y": 110,
+          "w": 358,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 322,
+          "w": 358,
+          "h": 102
+        },
+        "reasons": [
+          "order: on the board it comes after Heading \"Staff accounts\"; on the page it comes after Search box \"Search\""
+        ]
+      },
+      {
+        "label": "Text \"Ada Okafor\"",
+        "kind": "Text",
+        "name": "Ada Okafor",
+        "boardBox": {
+          "x": 30,
+          "y": 180,
+          "w": 78,
+          "h": 21
+        },
+        "pageBox": {
+          "x": 30,
+          "y": 496,
+          "w": 330,
+          "h": 21
+        },
+        "reasons": [
+          "order: on the board it comes after Search box \"Search\"; on the page it comes after Text \"ACTIVE\""
+        ]
+      },
+      {
+        "label": "Text \"ACTIVE\"",
+        "kind": "Text",
+        "name": "ACTIVE",
+        "boardBox": {
+          "x": 302,
+          "y": 180,
+          "w": 58,
+          "h": 21
+        },
+        "pageBox": {
+          "x": 62,
+          "y": 380,
+          "w": 68,
+          "h": 44
+        },
+        "reasons": [
+          "across the page: right on the board (85% across), left on the page (25% across)",
+          "inside the main area on the board, inside the search bar on the page"
+        ]
+      },
+      {
+        "label": "Text \"ACTIVE\"",
+        "kind": "Text",
+        "name": "ACTIVE",
+        "boardBox": {
+          "x": 302,
+          "y": 264,
+          "w": 58,
+          "h": 21
+        },
+        "pageBox": {
+          "x": 129,
+          "y": 380,
+          "w": 81,
+          "h": 44
+        },
+        "reasons": [
+          "across the page: right on the board (85% across), middle on the page (43% across)",
+          "inside the main area on the board, inside the search bar on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Setup",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 53,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 1 unread",
+        "container": "page",
+        "pageBox": {
+          "x": 330,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Roles, rules and delegation",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 110,
+          "w": 358,
+          "h": 56
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Setup",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 186,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Roles",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 188,
+          "w": 70,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Rules",
+        "container": "tablist",
+        "pageBox": {
+          "x": 88,
+          "y": 188,
+          "w": 70,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Costing rule",
+        "container": "tablist",
+        "pageBox": {
+          "x": 157,
+          "y": 188,
+          "w": 111,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Delegation",
+        "container": "tablist",
+        "pageBox": {
+          "x": 268,
+          "y": 188,
+          "w": 103,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Payroll visibility",
+        "container": "tablist",
+        "pageBox": {
+          "x": 371,
+          "y": 188,
+          "w": 135,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Option",
+        "role": "radio",
+        "name": "All",
+        "container": "search",
+        "pageBox": {
+          "x": 18,
+          "y": 380,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "31 PEOPLE",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 444,
+          "w": 358,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "button",
+        "name": "Show more",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 4573,
+          "w": 109,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Invited, not set up 26",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 4637,
+          "w": 358,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "button",
+        "name": "Show more",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 8619,
+          "w": 109,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 18
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

@@ -1,0 +1,415 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:10:04.153Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-31-mobile-closed.dc.html",
+  "boardName": "SCR-31-mobile-closed.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/work/7710",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "2 board item(s) are missing from the page and are not approved exceptions (coverage 60% with exceptions, needs 100%).",
+    "Visual match 76.7 is below 90.",
+    "2 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 60,
+    "coverageWithExceptions": 60,
+    "visual": 76.7
+  },
+  "visual": {
+    "score": 76.7,
+    "allCellsScore": 82.8,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 2862,
+    "cell": 12,
+    "contentCells": 1732,
+    "mismatchedCells": 403
+  },
+  "coverage": {
+    "total": 5,
+    "found": 3,
+    "coverage": 60,
+    "matched": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "CLOSED",
+        "pageName": "Closed",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [
+          "font IBM Plex Mono on the board, IBM Plex Sans on the page",
+          "text size 12px on the board, 14px on the page",
+          "weight 400 on the board, 600 on the page",
+          "text colour #FFFFFF on the board, #1F2427 on the page",
+          "capitals on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 238,
+          "y": 21,
+          "w": 43,
+          "h": 15
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 2447,
+          "w": 44,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Restart",
+        "pageRole": "button",
+        "similarity": 89,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "text colour #FFFFFF on the board, #4A5357 on the page",
+          "background #C8401C on the board, #C9CDC7 on the page"
+        ],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 2774,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Change closed",
+        "pageName": "Add SMS appointment reminders",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Change closed\" on the board, \"Add SMS appointment reminders\" on the page",
+        "looks": [
+          "text size 20px on the board, 22px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 48
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Project",
+        "key": "link: ← Project",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 64,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Signed 22 Nov, verified.",
+        "key": "text: Signed 22 Nov, verified.",
+        "container": "page",
+        "boardBox": {
+          "x": 56,
+          "y": 114,
+          "w": 148,
+          "h": 21
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Text \"CLOSED\"",
+        "kind": "Text",
+        "name": "CLOSED",
+        "boardBox": {
+          "x": 238,
+          "y": 21,
+          "w": 43,
+          "h": 15
+        },
+        "pageBox": {
+          "x": 32,
+          "y": 2447,
+          "w": 44,
+          "h": 21
+        },
+        "reasons": [
+          "across the page: right on the board (67% across), left on the page (14% across)"
+        ]
+      },
+      {
+        "label": "Heading \"Change closed\"",
+        "kind": "Heading",
+        "name": "Change closed",
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 22
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 48
+        },
+        "reasons": [
+          "order: on the board it comes after Link \"Start\"; on the page it comes first"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Queue",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 57,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Start work",
+        "container": "page",
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "ACTION NEEDED",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 127,
+          "w": 113,
+          "h": 23
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "Work item",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 161,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Overview",
+        "container": "tablist",
+        "pageBox": {
+          "x": 18,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "History",
+        "container": "tablist",
+        "pageBox": {
+          "x": 196,
+          "y": 163,
+          "w": 178,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Action needed",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 218,
+          "w": 91,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "With Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 119,
+          "y": 218,
+          "w": 107,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Updated 26 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 248,
+          "w": 143,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "26 Nov 10:00",
+        "container": "main",
+        "pageBox": {
+          "x": 73,
+          "y": 248,
+          "w": 86,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step. Nothing more to do.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 288,
+          "w": 194,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Pagination",
+        "role": "text",
+        "name": "Next step.",
+        "container": "main",
+        "pageBox": {
+          "x": 28,
+          "y": 289,
+          "w": 66,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Restart the change",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 2596,
+          "w": 358,
+          "h": 25
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Why restart",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 2656,
+          "w": 358,
+          "h": 88
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "0 / 2000",
+        "container": "main",
+        "pageBox": {
+          "x": 321,
+          "y": 2750,
+          "w": 53,
+          "h": 17
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Add a reason.",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 2826,
+          "w": 358,
+          "h": 20
+        }
+      }
+    ],
+    "unexcepted": 2
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

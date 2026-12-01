@@ -1,0 +1,939 @@
+[
+ {
+  "board": "main__SCR-01-desktop-filter",
+  "screen": "SCR-01",
+  "state": "filter",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "click Filter",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /^filter/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-01-mobile-filter",
+  "screen": "SCR-01",
+  "state": "filter",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "click Filter",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /^filter/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-03-desktop-done",
+  "screen": "SCR-03",
+  "state": "done",
+  "width": 1440,
+  "entry_page": "/work/17/decide?task=41",
+  "steps": "choose the \"client email\" evidence radio, press Approve v2",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok choose /client email/i",
+   "ok click /approve v2/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/work/17/decide?task=41"
+ },
+ {
+  "board": "main__SCR-03-desktop-stale",
+  "screen": "SCR-03",
+  "state": "stale",
+  "width": 1440,
+  "entry_page": "/work/17/decide?task=41",
+  "steps": "set cookie psl_mock_decide=stale, choose evidence, press Approve v2",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok choose /client email/i",
+   "ok click /approve v2/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/work/17/decide?task=41"
+ },
+ {
+  "board": "main__SCR-03-mobile-done",
+  "screen": "SCR-03",
+  "state": "done",
+  "width": 390,
+  "entry_page": "/work/17/decide?task=41",
+  "steps": "choose the \"client email\" evidence radio, press Approve v2",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok choose /client email/i",
+   "ok click /approve v2/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/work/17/decide?task=41"
+ },
+ {
+  "board": "main__SCR-03-mobile-stale",
+  "screen": "SCR-03",
+  "state": "stale",
+  "width": 390,
+  "entry_page": "/work/17/decide?task=41",
+  "steps": "set cookie psl_mock_decide=stale, choose evidence, press Approve v2",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok choose /client email/i",
+   "ok click /approve v2/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/work/17/decide?task=41"
+ },
+ {
+  "board": "main__SCR-04-desktop-accounts",
+  "screen": "SCR-04",
+  "state": "accounts",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"accounts\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /accounts/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-bu",
+  "screen": "SCR-04",
+  "state": "bu",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"bu\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /bu/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-change",
+  "screen": "SCR-04",
+  "state": "change",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"change\" line, Next",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i",
+   "ok choose /change/i",
+   "ok click /^next/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-escalation",
+  "screen": "SCR-04",
+  "state": "escalation",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"escalation\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /escalation/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-forecast",
+  "screen": "SCR-04",
+  "state": "forecast",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"forecast\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /forecast/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-incident",
+  "screen": "SCR-04",
+  "state": "incident",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"incident\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /incident/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-issue",
+  "screen": "SCR-04",
+  "state": "issue",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"issue\" line, Next",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i",
+   "ok choose /issue/i",
+   "ok click /^next/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-leadership",
+  "screen": "SCR-04",
+  "state": "leadership",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"leadership\" line, Next",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i",
+   "ok choose /leadership/i",
+   "ok click /^next/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-ledger",
+  "screen": "SCR-04",
+  "state": "ledger",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"ledger\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /ledger/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-lines",
+  "screen": "SCR-04",
+  "state": "lines",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "click Start work (chooser lists lines)",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-minutes",
+  "screen": "SCR-04",
+  "state": "minutes",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"minutes\" line, Next",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i",
+   "ok choose /minutes/i",
+   "ok click /^next/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-payroll",
+  "screen": "SCR-04",
+  "state": "payroll",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"payroll\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /payroll/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-ppe",
+  "screen": "SCR-04",
+  "state": "ppe",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"ppe\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /ppe/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-schedules",
+  "screen": "SCR-04",
+  "state": "schedules",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"schedules\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /schedules/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-validation",
+  "screen": "SCR-04",
+  "state": "validation",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "open a start form and press submit with required fields empty",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /./: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop-weekly",
+  "screen": "SCR-04",
+  "state": "weekly",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose \"Weekly client report\", Next",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i",
+   "ok choose /Weekly client report/i",
+   "ok click /^next/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-desktop",
+  "screen": "SCR-04",
+  "state": "default",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "click \"Start work\" in the top nav (phone: bar button)",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-accounts",
+  "screen": "SCR-04",
+  "state": "accounts",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"accounts\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /accounts/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-bu",
+  "screen": "SCR-04",
+  "state": "bu",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"bu\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /bu/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-change",
+  "screen": "SCR-04",
+  "state": "change",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"change\" line, Next",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i",
+   "ok choose /change/i",
+   "ok click /^next/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-escalation",
+  "screen": "SCR-04",
+  "state": "escalation",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"escalation\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /escalation/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-forecast",
+  "screen": "SCR-04",
+  "state": "forecast",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"forecast\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /forecast/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-incident",
+  "screen": "SCR-04",
+  "state": "incident",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"incident\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /incident/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-issue",
+  "screen": "SCR-04",
+  "state": "issue",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"issue\" line, Next",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i",
+   "ok choose /issue/i",
+   "ok click /^next/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-leadership",
+  "screen": "SCR-04",
+  "state": "leadership",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"leadership\" line, Next",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i",
+   "ok choose /leadership/i",
+   "ok click /^next/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-ledger",
+  "screen": "SCR-04",
+  "state": "ledger",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"ledger\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /ledger/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-lines",
+  "screen": "SCR-04",
+  "state": "lines",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "click Start work (chooser lists lines)",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-minutes",
+  "screen": "SCR-04",
+  "state": "minutes",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"minutes\" line, Next",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i",
+   "ok choose /minutes/i",
+   "ok click /^next/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-payroll",
+  "screen": "SCR-04",
+  "state": "payroll",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"payroll\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /payroll/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-ppe",
+  "screen": "SCR-04",
+  "state": "ppe",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"ppe\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /ppe/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-schedules",
+  "screen": "SCR-04",
+  "state": "schedules",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the \"schedules\" line, Next",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /schedules/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-validation",
+  "screen": "SCR-04",
+  "state": "validation",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "open a start form and press submit with required fields empty",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /start work/i",
+   "FAILED choose /./: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile-weekly",
+  "screen": "SCR-04",
+  "state": "weekly",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose \"Weekly client report\", Next",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i",
+   "ok choose /Weekly client report/i",
+   "ok click /^next/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-04-mobile",
+  "screen": "SCR-04",
+  "state": "default",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "click \"Start work\" in the top nav (phone: bar button)",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-13-desktop-validation",
+  "screen": "SCR-13",
+  "state": "validation",
+  "width": 1440,
+  "entry_page": "/setup/delegation",
+  "steps": "press Add delegation, then Save with required fields empty",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /add delegation/i",
+   "FAILED click /^save/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/setup/delegation?company=PSL+Nigeria"
+ },
+ {
+  "board": "main__SCR-13-mobile-validation",
+  "screen": "SCR-13",
+  "state": "validation",
+  "width": 390,
+  "entry_page": "/setup/delegation",
+  "steps": "press Add delegation, then Save with required fields empty",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok click /add delegation/i",
+   "FAILED click /^save/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/setup/delegation?company=PSL+Nigeria"
+ },
+ {
+  "board": "main__SCR-16-desktop-rfp-outcome-lost",
+  "screen": "SCR-16",
+  "state": "rfp-outcome-lost",
+  "width": 1440,
+  "entry_page": "/work/W-2101/respond?task=T-2101",
+  "steps": "choose the \"lost\" outcome in the form",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED choose /lost/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/W-2101/respond?task=T-2101"
+ },
+ {
+  "board": "main__SCR-16-desktop-rfp-outcome-pending",
+  "screen": "SCR-16",
+  "state": "rfp-outcome-pending",
+  "width": 1440,
+  "entry_page": "/work/W-2101/respond?task=T-2101",
+  "steps": "choose the \"pending\" outcome in the form",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED choose /pending/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/W-2101/respond?task=T-2101"
+ },
+ {
+  "board": "main__SCR-16-desktop-rfp-outcome-unknown",
+  "screen": "SCR-16",
+  "state": "rfp-outcome-unknown",
+  "width": 1440,
+  "entry_page": "/work/W-2101/respond?task=T-2101",
+  "steps": "choose the \"unknown\" outcome in the form",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED choose /unknown/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/W-2101/respond?task=T-2101"
+ },
+ {
+  "board": "main__SCR-16-desktop-success",
+  "screen": "SCR-16",
+  "state": "success",
+  "width": 1440,
+  "entry_page": "/work/W-1601/respond?task=T-1601",
+  "steps": "fill the form and press Record",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok fill",
+   "FAILED click /^record/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/W-1601/respond?task=T-1601"
+ },
+ {
+  "board": "main__SCR-16-desktop-validation",
+  "screen": "SCR-16",
+  "state": "validation",
+  "width": 1440,
+  "entry_page": "/work/W-1601/respond?task=T-1601",
+  "steps": "press Record with fields empty",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED click /^record/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/W-1601/respond?task=T-1601"
+ },
+ {
+  "board": "main__SCR-16-mobile-rfp-outcome-lost",
+  "screen": "SCR-16",
+  "state": "rfp-outcome-lost",
+  "width": 390,
+  "entry_page": "/work/W-2101/respond?task=T-2101",
+  "steps": "choose the \"lost\" outcome in the form",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED choose /lost/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/W-2101/respond?task=T-2101"
+ },
+ {
+  "board": "main__SCR-16-mobile-rfp-outcome-pending",
+  "screen": "SCR-16",
+  "state": "rfp-outcome-pending",
+  "width": 390,
+  "entry_page": "/work/W-2101/respond?task=T-2101",
+  "steps": "choose the \"pending\" outcome in the form",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED choose /pending/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/W-2101/respond?task=T-2101"
+ },
+ {
+  "board": "main__SCR-16-mobile-rfp-outcome-unknown",
+  "screen": "SCR-16",
+  "state": "rfp-outcome-unknown",
+  "width": 390,
+  "entry_page": "/work/W-2101/respond?task=T-2101",
+  "steps": "choose the \"unknown\" outcome in the form",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED choose /unknown/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/W-2101/respond?task=T-2101"
+ },
+ {
+  "board": "main__SCR-16-mobile-success",
+  "screen": "SCR-16",
+  "state": "success",
+  "width": 390,
+  "entry_page": "/work/W-1601/respond?task=T-1601",
+  "steps": "fill the form and press Record",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok fill",
+   "FAILED click /^record/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/W-1601/respond?task=T-1601"
+ },
+ {
+  "board": "main__SCR-16-mobile-validation",
+  "screen": "SCR-16",
+  "state": "validation",
+  "width": 390,
+  "entry_page": "/work/W-1601/respond?task=T-1601",
+  "steps": "press Record with fields empty",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED click /^record/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/W-1601/respond?task=T-1601"
+ },
+ {
+  "board": "main__SCR-17-desktop-error",
+  "screen": "SCR-17",
+  "state": "error",
+  "width": 1440,
+  "entry_page": "/sign-in",
+  "steps": "enter any username/password other than the sample pair and submit",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok fillsignin",
+   "ok click /sign in|log in|submit/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/sign-in"
+ },
+ {
+  "board": "main__SCR-17-mobile-error",
+  "screen": "SCR-17",
+  "state": "error",
+  "width": 390,
+  "entry_page": "/sign-in",
+  "steps": "enter any username/password other than the sample pair and submit",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok fillsignin",
+   "ok click /sign in|log in|submit/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/sign-in"
+ },
+ {
+  "board": "main__SCR-21-desktop-invite",
+  "screen": "SCR-21",
+  "state": "invite",
+  "width": 1440,
+  "entry_page": "/setup/staff",
+  "steps": "press Invite",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED click /invite/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/setup/staff"
+ },
+ {
+  "board": "main__SCR-21-mobile-invite",
+  "screen": "SCR-21",
+  "state": "invite",
+  "width": 390,
+  "entry_page": "/setup/staff",
+  "steps": "press Invite",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED click /invite/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/setup/staff"
+ },
+ {
+  "board": "main__SCR-23-desktop",
+  "screen": "SCR-23",
+  "state": "default",
+  "width": 1440,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the received-RFP line",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i",
+   "ok choose /rfp/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-23-mobile",
+  "screen": "SCR-23",
+  "state": "default",
+  "width": 390,
+  "entry_page": "/my-work",
+  "steps": "Start work, choose the received-RFP line",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /start work/i",
+   "ok choose /rfp/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/my-work"
+ },
+ {
+  "board": "main__SCR-25-desktop-invalid",
+  "screen": "SCR-25",
+  "state": "invalid",
+  "width": 1440,
+  "entry_page": "/work/W-2202",
+  "steps": "press Send (mock answers 422)",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /^send/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/work/W-2202"
+ },
+ {
+  "board": "main__SCR-25-mobile-invalid",
+  "screen": "SCR-25",
+  "state": "invalid",
+  "width": 390,
+  "entry_page": "/work/W-2202",
+  "steps": "press Send (mock answers 422)",
+  "status": "interaction (manual compare): steps performed",
+  "log": [
+   "ok click /^send/i"
+  ],
+  "final_url": "http://127.0.0.1:4700/work/W-2202"
+ },
+ {
+  "board": "main__SCR-26-desktop-edit",
+  "screen": "SCR-26",
+  "state": "edit",
+  "width": 1440,
+  "entry_page": "/work/4401",
+  "steps": "open a row and press Edit",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED row: locator.click: Timeout 3000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/4401"
+ },
+ {
+  "board": "main__SCR-26-desktop-reject",
+  "screen": "SCR-26",
+  "state": "reject",
+  "width": 1440,
+  "entry_page": "/work/4402",
+  "steps": "press Reject on a review",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED click /^reject/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/4402"
+ },
+ {
+  "board": "main__SCR-26-mobile-edit",
+  "screen": "SCR-26",
+  "state": "edit",
+  "width": 390,
+  "entry_page": "/work/4401",
+  "steps": "open a row and press Edit",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED row: locator.click: Timeout 3000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/4401"
+ },
+ {
+  "board": "main__SCR-26-mobile-reject",
+  "screen": "SCR-26",
+  "state": "reject",
+  "width": 390,
+  "entry_page": "/work/4402",
+  "steps": "press Reject on a review",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED click /^reject/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/4402"
+ },
+ {
+  "board": "main__SCR-27-desktop-ask",
+  "screen": "SCR-27",
+  "state": "ask",
+  "width": 1440,
+  "entry_page": "/work/4700",
+  "steps": "press Ask Tola",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED click /ask tola/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/4700"
+ },
+ {
+  "board": "main__SCR-27-mobile-ask",
+  "screen": "SCR-27",
+  "state": "ask",
+  "width": 390,
+  "entry_page": "/work/4700",
+  "steps": "press Ask Tola",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED click /ask tola/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/work/4700"
+ },
+ {
+  "board": "finance__SCR-20-desktop-record",
+  "screen": "SCR-20",
+  "state": "record",
+  "width": 1440,
+  "entry_page": "/finance/payments",
+  "steps": "open a row and press Record receipt",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "ok row",
+   "FAILED click /record receipt/i: locator.click: Timeout 5000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/finance/payments"
+ },
+ {
+  "board": "finance__SCR-20-mobile-record",
+  "screen": "SCR-20",
+  "state": "record",
+  "width": 390,
+  "entry_page": "/finance/payments",
+  "steps": "open a row and press Record receipt",
+  "status": "interaction (manual compare): steps partly performed",
+  "log": [
+   "FAILED row: locator.click: Timeout 3000ms exceeded."
+  ],
+  "final_url": "http://127.0.0.1:4700/finance/payments"
+ }
+]

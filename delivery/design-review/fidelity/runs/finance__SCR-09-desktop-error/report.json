@@ -1,0 +1,461 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:23:53.769Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/finance/project/SCR-09-desktop-error.dc.html",
+  "boardName": "SCR-09-desktop-error.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/projects/00000000-0000-4000-8000-000000009201/payroll/999",
+  "viewport": {
+    "width": 1440,
+    "height": 720
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "14 board item(s) are missing from the page and are not approved exceptions (coverage 33.3% with exceptions, needs 100%).",
+    "Visual match 75.5 is below 90."
+  ],
+  "scores": {
+    "coverage": 33.3,
+    "coverageWithExceptions": 33.3,
+    "visual": 75.5
+  },
+  "visual": {
+    "score": 75.5,
+    "allCellsScore": 92.4,
+    "width": 1440,
+    "height": 720,
+    "boardHeight": 720,
+    "pageHeight": 720,
+    "cell": 12,
+    "contentCells": 2225,
+    "mismatchedCells": 546
+  },
+  "coverage": {
+    "total": 21,
+    "found": 7,
+    "coverage": 33.3,
+    "matched": [
+      {
+        "kind": "Navigation area",
+        "role": "navigation",
+        "name": "Main",
+        "pageName": "Main",
+        "pageRole": "navigation",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 56
+        },
+        "pageBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 88,
+          "y": 19,
+          "w": 156,
+          "h": 19
+        },
+        "pageBox": {
+          "x": 88,
+          "y": 16,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 268,
+          "y": 1,
+          "w": 81,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 268,
+          "y": 0,
+          "w": 81,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Assistant",
+        "pageName": "Assistant",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 436,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "pageBox": {
+          "x": 349,
+          "y": 0,
+          "w": 86,
+          "h": 57
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start work",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 1053,
+          "y": 8,
+          "w": 118,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1192,
+          "y": 9,
+          "w": 120,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "More ways to start",
+        "pageName": "More ways to start",
+        "pageRole": "button",
+        "similarity": 100,
+        "note": "a button on the page, a link on the board",
+        "looks": [
+          "weight 400 on the board, 600 on the page",
+          "underlined on the board, not on the page"
+        ],
+        "boardBox": {
+          "x": 1171,
+          "y": 8,
+          "w": 42,
+          "h": 40
+        },
+        "pageBox": {
+          "x": 1312,
+          "y": 9,
+          "w": 40,
+          "h": 40
+        }
+      },
+      {
+        "kind": "Main area",
+        "role": "main",
+        "name": "",
+        "pageName": "",
+        "pageRole": "main",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 60,
+          "y": 56,
+          "w": 1320,
+          "h": 471
+        },
+        "pageBox": {
+          "x": 60,
+          "y": 57,
+          "w": 1320,
+          "h": 181
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Overview",
+        "key": "link: Overview",
+        "container": "navigation",
+        "boardBox": {
+          "x": 349,
+          "y": 1,
+          "w": 86,
+          "h": 55
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Setup",
+        "key": "link: Setup",
+        "container": "navigation",
+        "boardBox": {
+          "x": 522,
+          "y": 1,
+          "w": 65,
+          "h": 55
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Ngozi Eze · HR Lead",
+        "key": "text: Ngozi Eze · HR Lead",
+        "container": "navigation",
+        "boardBox": {
+          "x": 1237,
+          "y": 20,
+          "w": 115,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "IMPORT · OCTOBER PAYROLL INPUTS",
+        "key": "text: IMPORT · OCTOBER PAYROLL INPUTS",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 84,
+          "w": 1264,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Import payroll inputs",
+        "key": "heading: Import payroll inputs",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 119,
+          "w": 1264,
+          "h": 39
+        },
+        "exception": null
+      },
+      {
+        "kind": "alert",
+        "role": "alert",
+        "name": "We couldn't read this file. \"payroll-oct.xlsx\" has no sheet called \"Inputs\", and the columns don't match the payroll input template.",
+        "key": "alert: We couldn't read this file. \"payroll-oct.xlsx\" has no sheet called \"Inputs\", and the columns don't match the payroll input template.",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 178,
+          "w": 760,
+          "h": 56
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "What we expected",
+        "key": "text: What we expected",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 264,
+          "w": 728,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "A sheet named Inputs with columns: Staff ID, Business unit, Gross, Deductions, Month",
+        "key": "text: A sheet named Inputs with columns: Staff ID, Business unit, Gross, Deductions, Month",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 288,
+          "w": 728,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Inputs",
+        "key": "text: Inputs",
+        "container": "main",
+        "boardBox": {
+          "x": 201,
+          "y": 289,
+          "w": 50,
+          "h": 16
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "What we found",
+        "key": "text: What we found",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 318,
+          "w": 728,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Sheets Sheet1, Summary",
+        "key": "text: Sheets Sheet1, Summary",
+        "container": "main",
+        "boardBox": {
+          "x": 104,
+          "y": 342,
+          "w": 728,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Nothing was imported and nothing was changed. Fix the file or download the template, then upload again.",
+        "key": "text: Nothing was imported and nothing was changed. Fix the file or download the template, then upload again.",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 390,
+          "w": 760,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Upload again",
+        "key": "link: Upload again",
+        "container": "main",
+        "boardBox": {
+          "x": 88,
+          "y": 421,
+          "w": 255,
+          "h": 50
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Download template",
+        "key": "link: Download template",
+        "container": "main",
+        "boardBox": {
+          "x": 353,
+          "y": 421,
+          "w": 255,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 3 unread",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1031,
+          "y": 11,
+          "w": 36,
+          "h": 36
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Account menu: Amaka Obi · HR",
+        "container": "navigation",
+        "pageBox": {
+          "x": 1079,
+          "y": 19,
+          "w": 100,
+          "h": 20
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "This payroll record wasn’t found.",
+        "container": "main",
+        "pageBox": {
+          "x": 128,
+          "y": 95,
+          "w": 205,
+          "h": 21
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to the project",
+        "container": "main",
+        "pageBox": {
+          "x": 88,
+          "y": 138,
+          "w": 1264,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 14
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

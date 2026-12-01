@@ -1,0 +1,350 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:24:46.489Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/finance/project/SCR-32-mobile.dc.html",
+  "boardName": "SCR-32-mobile.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/finance/payments/00000000-0000-4000-8000-000000007501/invoices/7501/reminder",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "7 board item(s) are missing from the page and are not approved exceptions (coverage 30% with exceptions, needs 100%).",
+    "Visual match 78.2 is below 90.",
+    "1 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 30,
+    "coverageWithExceptions": 30,
+    "visual": 78.2
+  },
+  "visual": {
+    "score": 78.2,
+    "allCellsScore": 78.7,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 905,
+    "cell": 12,
+    "contentCells": 2297,
+    "mismatchedCells": 500
+  },
+  "coverage": {
+    "total": 10,
+    "found": 3,
+    "coverage": 30,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Payments",
+        "pageName": "← Payments",
+        "pageRole": "link",
+        "similarity": 100,
+        "looks": [
+          "text colour #FFFFFF on the board, #2459D6 on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 112,
+          "w": 358,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Reminder · Harmattan Bank",
+        "pageName": "Payment reminder",
+        "pageRole": "heading",
+        "similarity": 80,
+        "note": "main heading reads \"Reminder · Harmattan Bank\" on the board, \"Payment reminder\" on the page",
+        "looks": [
+          "text size 22px on the board, 26px on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 48
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 72,
+          "w": 358,
+          "h": 28
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "INV-0391",
+        "key": "text: INV-0391",
+        "container": "page",
+        "boardBox": {
+          "x": 224,
+          "y": 21,
+          "w": 58,
+          "h": 15
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Chidi drafted this. Nothing is sent until you press Send.",
+        "key": "text: Chidi drafted this. Nothing is sent until you press Send.",
+        "container": "page",
+        "boardBox": {
+          "x": 56,
+          "y": 140,
+          "w": 306,
+          "h": 42
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "INV-0391 · ₦6,800,000.00",
+        "key": "text: INV-0391 · ₦6,800,000.00",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 218,
+          "w": 330,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "21 days overdue · no reminders yet",
+        "key": "text: 21 days overdue · no reminders yet",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 242,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "To finance@harmattanbank.example",
+        "key": "text: To finance@harmattanbank.example",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 299,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Our records show invoice INV-0391 for ₦6,800,000.00 was due on 22 Oct and hasn't been paid yet…",
+        "key": "text: Our records show invoice INV-0391 for ₦6,800,000.00 was due on 22 Oct and hasn't been paid yet…",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 322,
+          "w": 330,
+          "h": 63
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Send reminder",
+        "key": "link: Send reminder",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Link \"← Payments\"",
+        "kind": "Link",
+        "name": "← Payments",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 112,
+          "w": 358,
+          "h": 18
+        },
+        "reasons": [
+          "order: on the board it comes first; on the page it comes after Heading \"Reminder · Harmattan Bank\""
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Back to Payments",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 78,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Subject",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 482,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text field",
+        "role": "textbox",
+        "name": "Message",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 562,
+          "w": 358,
+          "h": 171
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "145 / 10000",
+        "container": "form",
+        "pageBox": {
+          "x": 301,
+          "y": 739,
+          "w": 73,
+          "h": 14
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "(optional)",
+        "container": "form",
+        "pageBox": {
+          "x": 96,
+          "y": 765,
+          "w": 61,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Drop-down",
+        "role": "combobox",
+        "name": "Attachment (optional)",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 789,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Save draft",
+        "container": "form",
+        "pageBox": {
+          "x": 16,
+          "y": 845,
+          "w": 358,
+          "h": 44
+        }
+      }
+    ],
+    "unexcepted": 7
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

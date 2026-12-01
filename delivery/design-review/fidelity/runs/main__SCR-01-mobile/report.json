@@ -1,0 +1,477 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T19:49:21.088Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/project/SCR-01-mobile.dc.html",
+  "boardName": "SCR-01-mobile.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/my-work",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "3 board item(s) are missing from the page and are not approved exceptions (coverage 76.9% with exceptions, needs 100%).",
+    "Visual match 79.3 is below 90.",
+    "1 item(s) are in a different place; review them (not part of the pass rule unless --strict-position)."
+  ],
+  "scores": {
+    "coverage": 76.9,
+    "coverageWithExceptions": 76.9,
+    "visual": 79.3
+  },
+  "visual": {
+    "score": 79.3,
+    "allCellsScore": 85.6,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 844,
+    "cell": 12,
+    "contentCells": 1627,
+    "mismatchedCells": 337
+  },
+  "coverage": {
+    "total": 13,
+    "found": 10,
+    "coverage": 76.9,
+    "matched": [
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "pageName": "PSL FACTORY",
+        "pageRole": "text",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 20,
+          "w": 144,
+          "h": 17
+        },
+        "pageBox": {
+          "x": 70,
+          "y": 15,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "heading",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 28
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 72,
+          "w": 122,
+          "h": 28
+        }
+      },
+      {
+        "kind": "Tabs",
+        "role": "tablist",
+        "name": "My work",
+        "pageName": "My work",
+        "pageRole": "tablist",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 108,
+          "w": 358,
+          "h": 48
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 112,
+          "w": 358,
+          "h": 48
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Needs me 3",
+        "pageName": "Needs me 3",
+        "pageRole": "tab",
+        "similarity": 100,
+        "looks": [],
+        "boardBox": {
+          "x": 18,
+          "y": 110,
+          "w": 124,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 18,
+          "y": 114,
+          "w": 125,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Waiting on others 2",
+        "pageName": "Waiting on others 5",
+        "pageRole": "tab",
+        "similarity": 95,
+        "looks": [],
+        "boardBox": {
+          "x": 142,
+          "y": 110,
+          "w": 174,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 143,
+          "y": 114,
+          "w": 176,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Search area",
+        "role": "search",
+        "name": "",
+        "pageName": "",
+        "pageRole": "search",
+        "similarity": 90,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 166,
+          "w": 358,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 172,
+          "w": 358,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Search box",
+        "role": "searchbox",
+        "name": "Search",
+        "pageName": "Search",
+        "pageRole": "searchbox",
+        "similarity": 100,
+        "looks": [
+          "text colour #000000 on the board, #1F2427 on the page"
+        ],
+        "boardBox": {
+          "x": 16,
+          "y": 166,
+          "w": 306,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 172,
+          "w": 304,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Filter",
+        "role": "button",
+        "name": "Filter",
+        "pageName": "Filter",
+        "pageRole": "button",
+        "similarity": 100,
+        "looks": [
+          "coloured bar under it on the board (#1F2427), none on the page"
+        ],
+        "boardBox": {
+          "x": 330,
+          "y": 166,
+          "w": 44,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 330,
+          "y": 172,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "FIX Harmattan Bank · go-live report 40m EFFECT UNCERTAIN Checking delivery",
+        "pageName": "FIX Harmattan Bank · go-live report 40m EFFECT UNCERTAIN Bisi Ade",
+        "pageRole": "link",
+        "similarity": 82,
+        "looks": [],
+        "boardBox": {
+          "x": 16,
+          "y": 331,
+          "w": 358,
+          "h": 105
+        },
+        "pageBox": {
+          "x": 16,
+          "y": 342,
+          "w": 358,
+          "h": 106
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Done 28",
+        "key": "tab: Done 28",
+        "container": "tablist",
+        "boardBox": {
+          "x": 316,
+          "y": 110,
+          "w": 96,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "DECIDE Lagoon Health · M2 invoice 2h AWAITING FINANCE DECISION Finance review · you",
+        "key": "link: DECIDE Lagoon Health · M2 invoice 2h AWAITING FINANCE DECISION Finance review · you",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 218,
+          "w": 358,
+          "h": 105
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "FIX Ojo Foods · ordering app plan 3d OWNER NEEDED No Design Lead role set",
+        "key": "link: FIX Ojo Foods · ordering app plan 3d OWNER NEEDED No Design Lead role set",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 444,
+          "w": 358,
+          "h": 105
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [
+      {
+        "label": "Text \"PSL FACTORY\"",
+        "kind": "Text",
+        "name": "PSL FACTORY",
+        "boardBox": {
+          "x": 16,
+          "y": 20,
+          "w": 144,
+          "h": 17
+        },
+        "pageBox": {
+          "x": 70,
+          "y": 15,
+          "w": 156,
+          "h": 26
+        },
+        "reasons": [
+          "across the page: left on the board (23% across), middle on the page (38% across)",
+          "inside the main area on the board, inside the top bar on the page"
+        ]
+      }
+    ],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Menu",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Tab",
+        "role": "tab",
+        "name": "Started by me 6",
+        "container": "tablist",
+        "pageBox": {
+          "x": 319,
+          "y": 114,
+          "w": 152,
+          "h": 44
+        }
+      },
+      {
+        "kind": "tabpanel",
+        "role": "tabpanel",
+        "name": "Needs me",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 228,
+          "w": 358,
+          "h": 456
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "DECIDE Lagoon Health · Milestone 2 invoice 2h WAITING Chidi Okafor",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 228,
+          "w": 358,
+          "h": 106
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "FIX Ojo Foods · ordering app plan 3d OWNER NEEDED Tunde Bello",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 456,
+          "w": 358,
+          "h": 106
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "All 3 showing",
+        "container": "main",
+        "pageBox": {
+          "x": 32,
+          "y": 582,
+          "w": 94,
+          "h": 18
+        }
+      },
+      {
+        "kind": "Option",
+        "role": "radio",
+        "name": "10",
+        "container": "main",
+        "pageBox": {
+          "x": 226,
+          "y": 610,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Option",
+        "role": "radio",
+        "name": "20",
+        "container": "main",
+        "pageBox": {
+          "x": 270,
+          "y": 610,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Option",
+        "role": "radio",
+        "name": "50",
+        "container": "main",
+        "pageBox": {
+          "x": 314,
+          "y": 610,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "As of 10 Nov 10:42",
+        "container": "main",
+        "pageBox": {
+          "x": 16,
+          "y": 666,
+          "w": 358,
+          "h": 18
+        }
+      }
+    ],
+    "unexcepted": 3
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}

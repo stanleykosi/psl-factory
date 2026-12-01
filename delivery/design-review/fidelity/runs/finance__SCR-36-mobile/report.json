@@ -1,0 +1,469 @@
+{
+  "tool": "design-fidelity-check",
+  "version": 1,
+  "generatedAt": "2026-11-30T20:24:56.383Z",
+  "boardPath": "/Users/Hunchoo/psl-factory/design/canvas/finance/project/SCR-36-mobile.dc.html",
+  "boardName": "SCR-36-mobile.dc.html",
+  "pageUrl": "http://127.0.0.1:4700/finance/month-end",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "rules": {
+    "minVisual": 90,
+    "minCoverage": 100,
+    "threshold": 0.8,
+    "strictPosition": false
+  },
+  "exceptionsPath": null,
+  "pass": false,
+  "passReasons": [
+    "23 board item(s) are missing from the page and are not approved exceptions (coverage 4.2% with exceptions, needs 100%).",
+    "Visual match 67.3 is below 90."
+  ],
+  "scores": {
+    "coverage": 4.2,
+    "coverageWithExceptions": 4.2,
+    "visual": 67.3
+  },
+  "visual": {
+    "score": 67.3,
+    "allCellsScore": 74.3,
+    "width": 390,
+    "height": 844,
+    "boardHeight": 844,
+    "pageHeight": 844,
+    "cell": 12,
+    "contentCells": 1836,
+    "mismatchedCells": 601
+  },
+  "coverage": {
+    "total": 24,
+    "found": 1,
+    "coverage": 4.2,
+    "matched": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Start",
+        "pageName": "Start work",
+        "pageRole": "button",
+        "similarity": 80,
+        "note": "a button on the page, a link on the board",
+        "looks": [],
+        "boardBox": {
+          "x": 293,
+          "y": 6,
+          "w": 81,
+          "h": 44
+        },
+        "pageBox": {
+          "x": 290,
+          "y": 6,
+          "w": 84,
+          "h": 44
+        }
+      }
+    ],
+    "patterns": [],
+    "missing": [
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "← Finance",
+        "key": "link: ← Finance",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 6,
+          "w": 70,
+          "h": 44
+        },
+        "exception": null
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "Month-end · Oct",
+        "key": "heading: Month-end · Oct",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 70,
+          "w": 358,
+          "h": 24
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2 of 7 done · 3 waiting",
+        "key": "text: 2 of 7 done · 3 waiting",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 106,
+          "w": 358,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2 of 7",
+        "key": "text: 2 of 7",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 106,
+          "w": 36,
+          "h": 18
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Bank statements",
+        "key": "text: Bank statements",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 150,
+          "w": 110,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "WAITING",
+        "key": "text: WAITING",
+        "container": "page",
+        "boardBox": {
+          "x": 291,
+          "y": 150,
+          "w": 69,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "2 of 3 accounts imported",
+        "key": "text: 2 of 3 accounts imported",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 177,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Management accounts",
+        "key": "text: Management accounts",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 234,
+          "w": 146,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "NEEDS FINANCE DECISION",
+        "key": "text: NEEDS FINANCE DECISION",
+        "container": "page",
+        "boardBox": {
+          "x": 190,
+          "y": 234,
+          "w": 170,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "In review · Finance reviewer",
+        "key": "text: In review · Finance reviewer",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 261,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Income detail and schedules",
+        "key": "text: Income detail and schedules",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 318,
+          "w": 187,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "DONE",
+        "key": "text: DONE",
+        "container": "page",
+        "boardBox": {
+          "x": 311,
+          "y": 318,
+          "w": 49,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Verified 05 Nov",
+        "key": "text: Verified 05 Nov",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 345,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Fixed asset schedule",
+        "key": "text: Fixed asset schedule",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 402,
+          "w": 136,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "WAITING",
+        "key": "text: WAITING",
+        "container": "page",
+        "boardBox": {
+          "x": 291,
+          "y": 402,
+          "w": 69,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Waiting for register review",
+        "key": "text: Waiting for register review",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 429,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Cash forecast",
+        "key": "text: Cash forecast",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 486,
+          "w": 88,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "DONE",
+        "key": "text: DONE",
+        "container": "page",
+        "boardBox": {
+          "x": 311,
+          "y": 486,
+          "w": 49,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Published 06 Nov",
+        "key": "text: Published 06 Nov",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 513,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Business-unit totals",
+        "key": "text: Business-unit totals",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 570,
+          "w": 130,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "WAITING",
+        "key": "text: WAITING",
+        "container": "page",
+        "boardBox": {
+          "x": 291,
+          "y": 570,
+          "w": 69,
+          "h": 21
+        },
+        "exception": null
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "Waiting for payroll matching",
+        "key": "text: Waiting for payroll matching",
+        "container": "page",
+        "boardBox": {
+          "x": 30,
+          "y": 597,
+          "w": 330,
+          "h": 17
+        },
+        "exception": null
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Import the missing statement",
+        "key": "link: Import the missing statement",
+        "container": "page",
+        "boardBox": {
+          "x": 16,
+          "y": 776,
+          "w": 358,
+          "h": 50
+        },
+        "exception": null
+      }
+    ],
+    "misplaced": [],
+    "extra": [
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Menu",
+        "container": "banner",
+        "pageBox": {
+          "x": 16,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Text",
+        "role": "text",
+        "name": "PSL FACTORY",
+        "container": "banner",
+        "pageBox": {
+          "x": 70,
+          "y": 15,
+          "w": 156,
+          "h": 26
+        }
+      },
+      {
+        "kind": "Button",
+        "role": "button",
+        "name": "Alerts, 5 unread, 3 need you",
+        "container": "page",
+        "pageBox": {
+          "x": 238,
+          "y": 6,
+          "w": 44,
+          "h": 44
+        }
+      },
+      {
+        "kind": "Heading",
+        "role": "heading",
+        "name": "This page doesn’t exist.",
+        "container": "main",
+        "pageBox": {
+          "x": 38,
+          "y": 94,
+          "w": 237,
+          "h": 27
+        }
+      },
+      {
+        "kind": "Link",
+        "role": "link",
+        "name": "Go to My work",
+        "container": "main",
+        "pageBox": {
+          "x": 38,
+          "y": 130,
+          "w": 90,
+          "h": 18
+        }
+      }
+    ],
+    "unexcepted": 23
+  },
+  "warnings": [
+    "Images: /_blob/ images are served from /Users/Hunchoo/psl-factory/design/mascots/canvas-assets.json (19 mapped)."
+  ],
+  "images": {
+    "board": "board.png",
+    "page": "page.png",
+    "sideBySide": "side-by-side.png",
+    "diff": "diff.png",
+    "boardMarked": "board-marked.png",
+    "pageMarked": "page-marked.png"
+  }
+}
