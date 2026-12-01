@@ -310,6 +310,13 @@ def _resolution_candidate(component, case):
 
 
 def resolve(component, case, at=None, expected_revision=None, *, budget=None):
+    if at is None and expected_revision is None and budget is None:
+        from apps.core.read_observation import observed_value
+        return observed_value(('policy.resolve', component, case.pk), lambda: _resolve(component, case))
+    return _resolve(component, case, at, expected_revision, budget=budget)
+
+
+def _resolve(component, case, at=None, expected_revision=None, *, budget=None):
     at = at or timezone.now()
     config = _resolution_candidate(component, case)
     if config is None:

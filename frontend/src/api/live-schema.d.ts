@@ -1588,6 +1588,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/staff-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the steps staff record for roles with no login, who may record them and why any is held */
+        get: operations["staff_records_detail"];
+        put?: never;
+        /** Record the decision a no-login role reported to you, with its proof; it reads "Recorded by you for the role" */
+        post: operations["staff_records_record"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/aggregate-receipt": {
         parameters: {
             query?: never;
@@ -5005,12 +5023,35 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Error: {
+            /** @description Stable refusal code. Start work codes: existing_work, other_initiator, rfp_intake_missing, engagement_missing, planning_packet_stale, engagement_source_missing, meeting_exists, meeting_version_stale, meeting_reference_mismatch, meeting_version_unknown, commercial_intake_stale, commercial_intake_invalid, reference_invalid, bu_inputs_invalid, existing_work_changed, leadership_selection_not_allowed, schedule_evidence_invalid, storage_unavailable, stale_version. */
             code: string;
             message: string;
             fields?: {
                 name: string;
                 message: string;
             }[];
+            /** @description What the person can do about a refused request, when the next step is known. */
+            next?: {
+                /** @constant */
+                action: "start_line";
+                line: string;
+                /** Format: uuid */
+                case_id: string;
+            } | {
+                /** @constant */
+                action: "open_work";
+                work_id: number;
+            } | {
+                /** @constant */
+                action: "ask_person";
+                name: string | null;
+                role: string | null;
+            } | {
+                /** @constant */
+                action: "open_project";
+                /** Format: uuid */
+                case_id: string;
+            };
         };
     };
     responses: {
@@ -8228,7 +8269,7 @@ export interface operations {
                 "multipart/form-data": {
                     case_revision: number;
                     idempotency_key: string;
-                    reference: string;
+                    reference?: string;
                     template_id: number;
                     meeting_version_id?: number;
                     /** @enum {string} */
@@ -9086,14 +9127,14 @@ export interface operations {
                     intake: {
                         inputs: {
                             template_id: number | null;
-                            content_id: number | null;
+                            content_id?: number | null;
                             start_at?: string;
                             end_at?: string;
                             /** @enum {unknown} */
                             kind: "internal_tuesday" | "monthly_executive";
                             /** @enum {unknown} */
                             audience: "internal" | "management";
-                            selections: {
+                            selections?: {
                                 meetings: number[];
                                 actions: number[];
                                 milestones: number[];
@@ -9101,7 +9142,7 @@ export interface operations {
                                 changes: number[];
                                 escalations: number[];
                             };
-                            scope: {
+                            scope?: {
                                 /** @constant */
                                 mode: "all_authorised_projects";
                                 actor: number;
@@ -9191,7 +9232,7 @@ export interface operations {
                             publish: boolean;
                         };
                     };
-                    reference: string;
+                    reference?: string;
                 } | {
                     /** @constant */
                     line: "pmo-escalation/v1";
@@ -9260,6 +9301,7 @@ export interface operations {
                             }[];
                         } | null;
                     };
+                    /** @description Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters. */
                     reference: string;
                 } | {
                     /** @constant */
@@ -9274,6 +9316,7 @@ export interface operations {
                         prior_id: number | null;
                         ledger_id: number | null;
                     };
+                    /** @description Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters. */
                     reference: string;
                 } | {
                     /** @constant */
@@ -9409,6 +9452,7 @@ export interface operations {
                         due_date: string | null;
                         invoice_id: number | null;
                     };
+                    /** @description Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters. */
                     reference: string;
                 } | {
                     /** @constant */
@@ -10136,6 +10180,15 @@ export interface operations {
                         };
                         tracking_url: string | null;
                         proofs_url: string | null;
+                        staff_records?: {
+                            key: string;
+                            for_role: string;
+                            label: string;
+                            can_record: boolean;
+                            recorders: string[];
+                            held_reason: string | null;
+                            url: string;
+                        }[];
                     };
                 };
             };
@@ -12646,14 +12699,14 @@ export interface operations {
                     source: {
                         inputs: {
                             template_id: number | null;
-                            content_id: number | null;
+                            content_id?: number | null;
                             start_at?: string;
                             end_at?: string;
                             /** @enum {unknown} */
                             kind: "internal_tuesday" | "monthly_executive";
                             /** @enum {unknown} */
                             audience: "internal" | "management";
-                            selections: {
+                            selections?: {
                                 meetings: number[];
                                 actions: number[];
                                 milestones: number[];
@@ -12661,7 +12714,7 @@ export interface operations {
                                 changes: number[];
                                 escalations: number[];
                             };
-                            scope: {
+                            scope?: {
                                 /** @constant */
                                 mode: "all_authorised_projects";
                                 actor: number;
@@ -14725,6 +14778,149 @@ export interface operations {
                     responded_at: string;
                     role: string;
                     gaps?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                        record_id: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    staff_records_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        expected_revision: number;
+                        case_revision: number;
+                        /** @enum {string} */
+                        line: "change" | "go_live" | "handover";
+                        steps: {
+                            key: string;
+                            for_role: string;
+                            label: string;
+                            status: string;
+                            can_record: boolean;
+                            recorders: string[];
+                            held_reason: string | null;
+                            url: string;
+                            action: string | null;
+                            verdicts: ("approve" | "return" | "reject")[];
+                            channels: string[];
+                        }[];
+                        records: {
+                            id: number;
+                            for_role: string;
+                            outcome: string;
+                            reported_by: string | null;
+                            reported_at: string | null;
+                            received_via: string | null;
+                            evidence_id: number | null;
+                            recorded_by: string;
+                            /** Format: date-time */
+                            recorded_at: string;
+                            label: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    staff_records_record: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    action: "record_change_decision";
+                    expected_revision: number;
+                    case_revision: number;
+                    change_version_id: number;
+                    /** @enum {string} */
+                    role: "Client" | "Engineering Lead" | "Security Manager";
+                    /** @enum {string} */
+                    verdict: "approve" | "return" | "reject";
+                    reported_by: string;
+                    /** Format: date-time */
+                    reported_at: string;
+                    /** @enum {string} */
+                    received_via: "email" | "meeting" | "phone" | "document";
+                    evidence_id: number;
+                    note: string;
                 };
             };
         };

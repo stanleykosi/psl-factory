@@ -70,6 +70,10 @@ DETAIL = obj({
     'current_activity': obj({'label': TEXT, 'watching': BOOLEAN}),
     'tracking_url': nullable(TEXT), 'proofs_url': nullable(TEXT),
 }, optional=('department_handoff_url', 'profile_adoption', 'current_activity'))
+# Optional: steps staff record for roles with no login (change, go-live, handover lines only).
+STAFF_RECORD_STEPS = array(obj({'key': TEXT, 'for_role': TEXT, 'label': TEXT, 'can_record': BOOLEAN,
+    'recorders': array(TEXT, limit=20), 'held_reason': nullable(TEXT), 'url': TEXT}), limit=10)
+DETAIL['properties']['staff_records'] = STAFF_RECORD_STEPS
 COUNT = {'type': 'integer', 'minimum': 0}
 PAGE_SIZE = {'type': 'integer', 'enum': [8, 10, 15, 20, 50]}
 QUEUE = obj({
@@ -258,7 +262,7 @@ def counts(request):
     for item in candidates[:50]:
         try:
             with observation_scope(), limit_queries(1400, deadline=deadline):
-                row = factory_views.presentation(actor, item)
+                row = factory_views.listed_presentation(actor, item)
         except ReadLimit:
             continue
         evaluated += 1
@@ -532,7 +536,14 @@ def detail(request, work_id):
                     for key in SCREENS.get(work.definition, {})],
         'progress': {'status': progress.status, 'updated_at': progress.updated_at} if progress else None,
         **({'current_activity': activity} if activity else {}),
+        **staff_record_steps(request.user, work),
     }
+
+
+def staff_record_steps(actor, work):
+    from .staff_records import summary as staff_summary
+    steps = staff_summary(actor, work)
+    return {'staff_records': steps} if steps is not None else {}
 
 
 ATTEMPT = obj({'at': DATETIME, 'station': TEXT, 'status': TEXT, 'task_id': ID, 'actor': TEXT, 'reason': {'type': 'string'},
