@@ -26,6 +26,41 @@ def read_observation(fn):
     return observe
 
 
+def observed_check(key, check):
+    """Within one read-only observation, ask the same yes/no access question once.
+
+    Commands cannot run inside an observation (assert_command_allowed), so a remembered answer is never used to
+    authorise an effect; it lives only as long as this one read. A refusal is remembered as a refusal and raised again.
+    """
+    frame=_frame.get()
+    if frame is None:return check()
+    answers=frame.setdefault('__checks__',{})
+    if key in answers:
+        if answers[key] is not None:raise answers[key]
+        return None
+    try:check()
+    except Exception as error:
+        answers[key]=error;raise
+    answers[key]=None
+    return None
+
+
+def observed_value(key, compute):
+    """Within one read-only observation, compute the same policy lookup once (its value, or its refusal)."""
+    frame=_frame.get()
+    if frame is None:return compute()
+    values=frame.setdefault('__values__',{})
+    if key in values:
+        ok,value=values[key]
+        if ok:return value
+        raise value
+    try:value=compute()
+    except Exception as error:
+        values[key]=(False,error);raise
+    values[key]=(True,value)
+    return value
+
+
 def assert_command_allowed():
     if _frame.get() is not None:raise ValidationError('Read-only observation cannot execute a domain command; start a fresh authorised command')
 

@@ -258,7 +258,7 @@ def counts(request):
     for item in candidates[:50]:
         try:
             with observation_scope(), limit_queries(1400, deadline=deadline):
-                row = factory_views.presentation(actor, item)
+                row = factory_views.listed_presentation(actor, item)
         except ReadLimit:
             continue
         evaluated += 1

@@ -211,6 +211,27 @@ def presentation(actor,work,*,focus=None,include_progress=False):
     from apps.agents.factory_coordinator import decorate
     return decorate(actor,work,_presentation(actor,work,focus=focus,include_progress=include_progress))
 
+LIST_ROW_SECONDS=60
+
+def listed_presentation(actor,work):
+    """presentation() for a queue or count row, remembered for a minute (reads only; the work page stays uncached).
+
+    My work and its counts present up to 50 rows per poll, about a second each. The key holds the reader, the work
+    item's revision and last change, and the reader's active grants and staff memberships, so any change to the work
+    or to the reader's access rebuilds the row on the next read. Other records shown in a row may lag by up to a minute."""
+    import hashlib
+    from django.core.cache import cache
+    from apps.identity.models import Grant, StaffMembership
+    access=[list(Grant.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk',flat=True)),
+            list(StaffMembership.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk','mode','role'))]
+    key='work-row:'+hashlib.sha256('|'.join([str(actor.pk),str(work.pk),str(work.revision),
+        work.updated_at.isoformat() if work.updated_at else '',repr(access)]).encode()).hexdigest()
+    row=cache.get(key)
+    if row is None:
+        row=presentation(actor,work)
+        cache.set(key,row,LIST_ROW_SECONDS)
+    return row
+
 def _presentation(actor,work,*,focus=None,include_progress=False):
     if work.definition=='pmo-issues/v1':
         from .factory_issue_views import presentation as issue_presentation
@@ -769,7 +790,7 @@ def queue_context(actor, values, *, scope=None, page_size=8, empty_page_lookahea
         for work in candidates:
             try:
                 with observation_scope(), limit_queries(1400, deadline=deadline):
-                    row=presentation(actor,work)
+                    row=listed_presentation(actor,work)
             except ReadLimit:
                 deferred.append(work)
                 continue
