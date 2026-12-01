@@ -106,8 +106,8 @@ class SeedPslDemoTests(TestCase):
             client = self.client_for(key)
             me = client.get('/api/v1/me')
             self.assertEqual(me.status_code, 200, key)
-            # The PMO Lead is placed in each escalation workspace she decides on, so the same position can repeat.
-            self.assertEqual(sorted({item['name'] for item in me.json()['positions']}), POSITIONS[key], key)
+            # The PMO Lead is placed in each escalation workspace she decides on; /me lists the position once.
+            self.assertEqual([item['name'] for item in me.json()['positions']], POSITIONS[key], key)
             items = self.all_projects(client, key)
             self.assertTrue(PROJECTS_SEEN[key] <= {item['title'] for item in items}, key)
             self.assertTrue(all(item['sample'] for item in items), key)
