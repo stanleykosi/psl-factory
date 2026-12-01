@@ -75,7 +75,9 @@ def me(request):
                           if settings.PSL_DJANGO_UI else url}
                          for key, label, route, url, available in destinations],
         'startable_lines': [line['definition'] for line in intake_options(actor)],
-        'csrf_token': get_token(request), 'assistant_agents': personas, 'positions': positions,
+        'csrf_token': get_token(request), 'assistant_agents': personas,
+        # A person placed in several workspaces for one position (the PMO Lead on each escalation) shows it once.
+        'positions': list({position['name']: position for position in reversed(positions)}.values())[::-1],
     }
 
 

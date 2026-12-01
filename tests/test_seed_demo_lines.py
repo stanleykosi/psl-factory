@@ -28,9 +28,9 @@ SEEN_BY = {
 }
 
 
-# Payroll and BU work is open only to its named source readers and recipients, not to the leads' staff scopes, so no
-# demo lead lists or opens it; the work exists and stays closed to them.
-RESTRICTED = ('finance-payroll/v1', 'finance-bu/v1')
+# BU and payroll work stay out of the general lists: their own workbenches own discovery. BU work opens only to its named
+# source readers and recipients, so no demo lead opens it. Payroll opens only to the HR readers its rule names.
+RESTRICTED = ('finance-bu/v1', 'finance-payroll/v1')
 
 
 class SeedDemoLinesTests(TestCase):
@@ -71,12 +71,52 @@ class SeedDemoLinesTests(TestCase):
             detail = self.client_for(person).get(f'/api/v1/work/{min(ids)}')
             self.assertEqual(detail.status_code, 200, (line, detail.content))
 
-    def test_restricted_payroll_and_business_unit_work_exists_and_stays_closed_to_the_leads(self):
-        for line in RESTRICTED:
+    def test_restricted_business_unit_work_exists_and_stays_closed_to_the_leads(self):
+        for line in ('finance-bu/v1',):
             work = FactoryWork.objects.get(definition=line)
             self.assertEqual(work.case.tenant, 'psl-demo')
             for person in ('ada', 'kemi', 'ngozi', 'amaka'):
                 self.assertEqual(self.client_for(person).get(f'/api/v1/work/{work.pk}').status_code, 404, (line, person))
+
+    def payroll_work(self):
+        return FactoryWork.objects.get(definition='finance-payroll/v1')
+
+    def test_ngozi_and_amaka_are_named_payroll_readers_and_nobody_else_gains_access(self):
+        work = self.payroll_work()
+        for person in ('ngozi', 'amaka'):
+            response = self.client_for(person).get(f'/api/v1/work/{work.pk}')
+            self.assertEqual(response.status_code, 200, (person, response.content))
+            self.assertEqual(response.json()['line'], 'finance-payroll/v1')
+        for person in ('kemi', 'ada', 'tunde', 'chinedu'):
+            self.assertEqual(self.client_for(person).get(f'/api/v1/work/{work.pk}').status_code, 404, person)
+        # Naming them for payroll opens nothing else to them.
+        bu = FactoryWork.objects.get(definition='finance-bu/v1')
+        for person in ('ngozi', 'amaka'):
+            self.assertEqual(self.client_for(person).get(f'/api/v1/work/{bu.pk}').status_code, 404, person)
+
+    def test_each_named_reader_recorded_the_hr_receipt_as_themselves(self):
+        from apps.finance.hrfinance_models import HRHandoffRecord
+        work = self.payroll_work()
+        actors = set(HRHandoffRecord.objects.filter(kind='receipt', contract__need__case=work.case)
+                     .values_list('actor__username', flat=True))
+        self.assertTrue({'ngozi.adeyemi@psl-demo.test', 'amaka.obi@psl-demo.test'} <= actors, actors)
+
+    def test_removing_a_name_from_the_rule_removes_that_readers_access_on_the_next_read(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.policy.payroll_drafts import draft_payroll_policy
+        from apps.policy.payroll_validators import ACCESS
+        from apps.policy.services import active_component, reference_values, transition
+        work = self.payroll_work()
+        amaka = get_user_model().objects.get(username='amaka.obi@psl-demo.test')
+        rule = reference_values(active_component(ACCESS, work.case))[0]
+        rule = dict(rule, reader_ids=[pk for pk in rule['reader_ids'] if pk != amaka.pk])
+        proof = work.case.evidence.filter(kind='policy_decision').order_by('pk').first()
+        revised = draft_payroll_policy(work.actor, work.case.pk, ACCESS, rule, proof.pk, timezone.now() - timedelta(seconds=1))
+        transition(work.actor, revised.pk, 'validated')
+        transition(work.actor, revised.pk, 'active')
+        self.assertEqual(self.client_for('amaka').get(f'/api/v1/work/{work.pk}').status_code, 404)
+        self.assertEqual(self.client_for('ngozi').get(f'/api/v1/work/{work.pk}').status_code, 200)
 
     def test_the_demo_cast_and_synthetic_projects_stay_synthetic(self):
         cases = Case.objects.filter(tenant='psl-demo')
@@ -87,6 +127,116 @@ class SeedDemoLinesTests(TestCase):
         for user in get_user_model().objects.filter(username__endswith='@psl-demo.test'):
             if user.username.split('@')[0] not in SIGN_IN.values():
                 self.assertFalse(user.has_usable_password(), user.username)
+
+    def lines_of(self, key):
+        body = self.client_for(key).get('/api/v1/lines').json()
+        return {item['key'] for item in body['items']}
+
+    def test_the_ceo_may_start_every_line_except_bu_totals_and_payroll(self):
+        from apps.core.factory_api.intake import STARTS
+        self.assertEqual(self.lines_of('folake'), set(STARTS) - set(RESTRICTED))
+
+    def test_ngozi_and_amaka_start_payroll_on_the_hr_project_and_nothing_else(self):
+        for person in ('ngozi', 'amaka'):
+            self.assertEqual(self.lines_of(person), {'finance-payroll/v1'}, person)
+            projects = self.client_for(person).get('/api/v1/lines/projects', {'line': 'finance-payroll/v1'}).json()
+            self.assertEqual([item['title'] for item in projects['items']], ['PSL HR \u00b7 payroll run, December', 'PSL HR \u00b7 payroll run, November'])
+        self.assertNotIn('finance-payroll/v1', self.lines_of('kemi') | self.lines_of('ada') | self.lines_of('folake'))
+        self.assertFalse(self.lines_of('ada') & {'finance-bu/v1', 'finance-payroll/v1'})
+
+    def test_kemi_alone_may_log_a_received_bid(self):
+        for person in SIGN_IN:
+            body = self.client_for(person).get('/api/v1/received-bids/organisations').json()
+            self.assertEqual([item['organisation'] for item in body['items']],
+                             ['psl-demo'] if person == 'kemi' else [], person)
+
+    def test_each_line_project_holds_the_execution_rules_a_person_needs(self):
+        from apps.policy.services import active_component
+        for title, component in (('Lekki Retail \u00b7 loyalty app', 'OPS.factory_delivery_execution'),
+                                 ('Yaba Learning \u00b7 classroom app', 'OPS.factory_archive_execution'),
+                                 ('Yaba Learning \u00b7 classroom app', 'OPS.factory_hypercare_execution'),
+                                 ('Sabi Market \u00b7 web store', 'OPS.factory_rfp_execution'),
+                                 ('Kora Logistics \u00b7 fleet tracker', 'OPS.factory_reporting_execution'),
+                                 ('Delta Foods \u00b7 ordering app', 'OPS.factory_reporting_execution'),
+                                 ('Ajah Water \u00b7 metering app', 'OPS.factory_engagement_execution')):
+            case = Case.objects.get(tenant='psl-demo', title=title)
+            self.assertEqual(active_component(component, case).component, component, (title, component))
+
+    def start(self, person, line, title, build, reference='CHECK-1'):
+        client = self.client_for(person)
+        case = Case.objects.get(tenant='psl-demo', title=title)
+        source = f'/api/v1/projects/{case.pk}/intake-sources'
+        fields = {}
+        for field in client.get(source, {'line': line}).json()['fields']:
+            fields[field] = client.get(source, {'line': line, 'field': field}).json()['items']
+        body = {'line': line, 'case_id': str(case.pk), 'case_revision': case.revision, 'idempotency_key': 'seed-' + line.split('/')[0],
+                'intake': build(case, {key: rows[0]['id'] for key, rows in fields.items() if rows}), 'background': False}
+        if line != 'finance-ledger/v1':
+            body['reference'] = reference
+        return client.post('/api/v1/work', body, content_type='application/json')
+
+    @staticmethod
+    def second_payroll(case, fields):
+        from apps.finance.hrfinance_models import HRReadSnapshot
+        from apps.workflows.factory_payroll import PayrollInput, PayrollRequest
+        request = PayrollRequest.objects.get(case=case)
+        return {'request_id': request.pk, 'inputs': {
+            'hr_snapshot_id': HRReadSnapshot.objects.filter(contract__need__case=case).order_by('-pk').first().pk,
+            'input_ids': list(PayrollInput.objects.filter(request=request).values_list('pk', flat=True))}}
+
+    def test_hypercare_rules_carry_the_stability_values_surulere_runs_on(self):
+        from apps.policy.models import RegisteredReference
+        from apps.policy.services import active_component, reference_values
+        surulere = Case.objects.get(tenant='psl-demo', title='Surulere Pay \u00b7 wallet app')
+        expected = reference_values(active_component('D11.hypercare_criteria_ref', surulere))
+        for title in ('Yaba Learning \u00b7 classroom app', 'Lekki Retail \u00b7 loyalty app'):
+            case = Case.objects.get(tenant='psl-demo', title=title)
+            self.assertEqual(reference_values(active_component('D11.hypercare_criteria_ref', case)), expected, title)
+
+    def test_the_pmo_lead_holds_the_escalation_decision_on_oshodi_too(self):
+        from apps.identity.team_models import StaffAssignment
+        work = FactoryWork.objects.get(definition='pmo-escalation/v1', case__title='Oshodi Transit \u00b7 ticketing app')
+        assignment = StaffAssignment.objects.get(work=work, factory_kind='escalation')
+        self.assertEqual(assignment.membership.user.username, 'kemi.adebayo@psl-demo.test')
+
+    def test_a_demo_person_can_start_each_second_source(self):
+        from apps.core.models import Evidence
+        titles = {'ledger': 'PSL Finance \u00b7 ledger source check, November', 'ppe': 'PSL Finance \u00b7 fixed asset schedule, November',
+                  'forecast': 'PSL Finance \u00b7 cash forecast, November', 'accounts': 'PSL Finance \u00b7 management accounts, November'}
+        runs = [
+            ('ada', 'finance-ledger/v1', titles['ledger'], lambda c, f: {'evidence_id': f['evidence_id'], 'predecessor_id': None}),
+            ('ada', 'finance-ppe/v1', titles['ppe'], lambda c, f: {'register_id': f['register_id'], 'prior_id': None, 'ledger_id': f['ledger_id']}),
+            ('ada', 'finance-accounts/v1', titles['accounts'], lambda c, f: {'source_id': f['source_id'], 'adjustment_ids': []}),
+            ('tunde', 'planning/v1', 'Agege Bank \u00b7 loyalty app', lambda c, f: {'packet_id': f['packet_id']}),
+            ('ngozi', 'finance-payroll/v1', 'PSL HR \u00b7 payroll run, December', self.second_payroll),
+            ('tunde', 'engagement/v1', 'Ajah Water \u00b7 metering app', lambda c, f: {
+                'route': 'C', 'evidence_id': Evidence.objects.get(case=c, kind='product_input').pk, 'rfp_disposition': None}),
+            ('tunde', 'pmo-emergency/v1', 'Ikorodu Gas \u00b7 meter app', lambda c, f: {
+                'profile_id': f['profile_id'], 'inputs': {'template_id': f['inputs.template_id'], 'authorization_id': None,
+                                                         'outcome_id': None, 'audience': 'client'}}),
+            ('tunde', 'delivery-closure/v1', 'Mushin Bank \u00b7 mobile app', lambda c, f: {
+                'dossier_id': f['dossier_id'], 'inputs': {'report_evidence_id': f['inputs.report_evidence_id'],
+                    'retrospective_id': f['inputs.retrospective_id'], 'template_id': f['inputs.template_id']}}),
+        ]
+        for person, line, title, build in runs:
+            response = self.start(person, line, title, build, reference='CHECK-' + line.split('/')[0].upper())
+            self.assertEqual(response.status_code, 200, (line, response.content))
+            self.assertEqual(FactoryWork.objects.get(pk=response.json()['work_id']).actor.username.split('@')[0],
+                             SIGN_IN[person], line)
+
+    def test_the_pmo_lead_records_the_client_escalation_decision_on_lagoon(self):
+        from apps.identity.team_models import StaffAssignment
+        work = FactoryWork.objects.get(definition='pmo-escalation/v1', case__title='Lagoon Health \u00b7 patient app')
+        assignment = StaffAssignment.objects.get(work=work, factory_kind='escalation')
+        client = self.client_for('kemi')
+        detail = client.get(f'/api/v1/role-work/{assignment.pk}').json()
+        self.assertEqual(detail['review']['role'], 'PMO Lead')
+        self.assertEqual(detail['review']['verdicts'], ['approve'])
+        result = client.post(f'/api/v1/role-work/{assignment.pk}/decision', {
+            'expected': detail['revision'], 'case_expected': detail['case_revision'], 'verdict': 'approve',
+            'note': 'The PMO Lead approves this client escalation.', 'token': detail['review']['token']},
+            content_type='application/json')
+        self.assertEqual(result.status_code, 200, result.content)
 
     def test_a_second_run_adds_nothing(self):
         before = (Case.objects.count(), FactoryWork.objects.count(), get_user_model().objects.count())

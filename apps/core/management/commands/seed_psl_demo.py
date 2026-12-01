@@ -154,12 +154,12 @@ class Command(JourneyMixin, BaseCommand):
             'staff_lifecycle': {'invite_minutes': 60, 'allow_invite': True, 'allow_deactivation': True,
                                 'allow_profile_edit': True, 'allow_roster': True},
         }, timezone.now() + timedelta(days=180), True, 'Synthetic PSL demo set-up; not operational access.')
-        root.is_active = False
-        root.save()
         self.users = {}
         for key, (first, last, _) in PEOPLE.items():
             self.users[key] = user_model.objects.create_user(
                 username(key), email=username(key), password=self.passwords[key], first_name=first, last_name=last)
+        root.is_active = False
+        root.save()
         for key, project in PROJECTS.items():
             case = intake.create_case(self.admin, TENANT, 'PSL-DEMO-' + key.upper(), project['title'], 'project')
             self.cases[key] = case

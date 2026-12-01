@@ -168,10 +168,45 @@ def emergency(case, who):
     return 'pmo-emergency/v1'
 
 
+def name_pmo_lead(case, who, work):
+    """Kemi is the PMO Lead: she is named for the PMO Lead and Head of PMO roles and holds the escalation decision."""
+    from apps.identity import role_factory_decisions
+    from apps.identity.team_models import StaffMembership
+    from apps.policy.role_assignments import COMPONENT, draft
+    from apps.policy.services import active_component, reference_values, transition
+    from tests.helpers import rev
+    admin = get_user_model().objects.get(username='psl-demo-setup')
+    operate(case, admin)
+    proof = case.evidence.filter(kind='policy_decision').order_by('pk').first()
+    current = reference_values(active_component(COMPONENT, case))
+    roles = [dict(row, user_id=who['kemi'].pk) if row['role'] in ('PMO Lead', 'Head of PMO') else row
+             for row in current]
+    if roles != current:
+        config = draft(admin, case.pk, roles, proof.pk, timezone.now())
+        transition(admin, config.pk, 'validated')
+        transition(admin, config.pk, 'active')
+    member = StaffMembership.objects.filter(case=case, user=who['kemi'], active=True, role='pmo-lead').first()
+    if member is None:
+        # Kemi's staff role is placed in one workspace; a work assignment needs her placed in this one too.
+        from uuid import uuid4
+        from apps.identity import scope_moves, teams
+        from apps.identity.team_models import StaffTeam
+        grant(case, who['kemi'], ['case.read'])
+        team = (StaffTeam.objects.filter(case=case, role='pmo-lead').first()
+                or teams.create_team(admin, case.pk, 'pmo-lead', 'Project management'))
+        case.refresh_from_db()
+        preview = scope_moves.prepare(admin, case, who['kemi'].pk, 'pmo-lead', 'lead', team.pk)
+        scope_moves.apply(admin, case.pk, who['kemi'].pk, 'pmo-lead', 'lead', team.pk, preview['fingerprint'],
+                          str(uuid4()), 'Kemi Adebayo holds the PMO Lead decisions on this project in the PSL demo')
+        member = StaffMembership.objects.get(case=case, user=who['kemi'], active=True, role='pmo-lead')
+    role_factory_decisions.assign(admin, case.pk, member.pk, work.pk, 'escalation', None, None, rev(case))
+
+
 def escalation(case, who):
     from tests.railway_batch_walkthrough_seed import prepare_escalation
     operate(case, who['tunde'])
-    prepare_escalation(who['tunde'], case)
+    work = prepare_escalation(who['tunde'], case)
+    name_pmo_lead(case, who, work)
     return 'pmo-escalation/v1'
 
 
@@ -281,31 +316,97 @@ def bu_totals(case, who):
     return 'finance-bu/v1'
 
 
-def payroll(case, who):
-    from tests.helpers import rev
-    from tests.payroll_helpers import fixture
+def payroll(case, who, start=True):
+    """A payroll run whose access rule (F16) names Ngozi and Amaka as its restricted readers.
+
+    They are HR staff, so the nomination is the only thing that opens this project's payroll to them: the same policy
+    path the rest of the demo uses (access rule, HR disclosure and authority, role assignment), then the HR receipt each
+    of them records as a named recipient. Nobody else gains access.
+    """
+    from apps.finance import hrfinance
+    from apps.policy.hrfinance_validators import AUTHORITY as HR_AUTH, DISCLOSURE as HR_DATA
     from apps.policy.operator_drafts import draft_operator_policy
-    from apps.policy.services import transition
+    from apps.policy.payroll_validators import ACCESS
+    from apps.policy.services import register_reference, transition
     from apps.workflows import factory_payroll
+    from tests import payroll_helpers
+    from tests.helpers import rev
     operator, users = maker(case, 'Payroll preparer (automated)'), get_user_model().objects
+    # Fresh objects: a person's payroll-reader answer is kept on the object, and a project made earlier in this run
+    # (the second payroll project) must not be answered from that.
+    readers = [get_user_model().objects.get(pk=who[key].pk) for key in ('ngozi', 'amaka')]
+    ids = [reader.pk for reader in readers]
 
     def principal(role):
         return operator if role == 'preparer' else users.create_user(f'payroll-{role}', first_name=f'Payroll {role} (automated)')
 
     columns = {'row_ref': 'Ref', 'employee_id': 'Staff ID', 'component': 'Pay code', 'amount': 'Total'}
-    sample = fixture(employee_ids=['DEMO-STAFF-001', 'DEMO-STAFF-002'], context=(operator, case), principal=principal,
-                     payroll_layouts=[{'format': 'csv', 'delimiter': ',', 'columns': columns},
-                                      {'format': 'xlsx', 'sheet': 'Payroll', 'columns': columns}])
+    originals = payroll_helpers.policy, payroll_helpers.hr_policy, payroll_helpers.activate, hrfinance.need
+
+    def policy(f, key, value):
+        if key == ACCESS:
+            value = dict(value, reader_ids=[*value['reader_ids'], *ids])
+        return originals[0](f, key, value)
+
+    def hr_policy(owner, c, key, value, evidence):
+        if key == HR_AUTH:
+            value = dict(value, assignments=[*value['assignments'], *({'user_id': pk, 'role': 'Finance', 'purpose': 'receive'}
+                                                                      for pk in ids)])
+        if key == HR_DATA:
+            value = dict(value, recipient_ids=[*value['recipient_ids'], *ids])
+        return originals[1](owner, c, key, value, evidence)
+
+    def activate(owner, c, component, refs, evidence):
+        if component == 'D05.role_principal_assignments':
+            refs = [*refs, *(register_reference(owner, c.pk, f'payroll-role:{pk}:Finance', 'schema:psl/role-assignment/v1',
+                                                {'user_id': pk, 'role': 'Finance'}, evidence.pk).ref for pk in ids)]
+        return originals[2](owner, c, component, refs, evidence)
+
+    def need(actor, case_id, reference, payload, *rest):
+        return originals[3](actor, case_id, reference, dict(payload, recipient_ids=[*payload['recipient_ids'], *ids]), *rest)
+
+    with (patch.object(payroll_helpers, 'policy', policy), patch.object(payroll_helpers, 'hr_policy', hr_policy),
+          patch.object(payroll_helpers, 'activate', activate), patch.object(hrfinance, 'need', need)):
+        sample = payroll_helpers.fixture(
+            employee_ids=['DEMO-STAFF-001', 'DEMO-STAFF-002'], context=(operator, case), principal=principal,
+            payroll_layouts=[{'format': 'csv', 'delimiter': ',', 'columns': columns},
+                             {'format': 'xlsx', 'sheet': 'Payroll', 'columns': columns}])
+    for reader in readers:
+        hrfinance.receive(reader, case.pk, sample['hr'].pk, f'hr-receipt:{reader.pk}',
+                          sample['e']['hr_disclosure_decision'].pk, rev(case))
     value = json.loads(Path(settings.BASE_DIR, 'fixtures/factory-payroll.json').read_text())
     value.pop('classification')
     config = draft_operator_policy(operator, case.pk, 'OPS.factory_payroll_execution', value,
                                    sample['e']['policy_decision'].pk, timezone.now())
     transition(operator, config.pk, 'validated')
     transition(operator, config.pk, 'active')
+    if not start:
+        return None
     selection = {'input_ids': [row.pk for row in sample['inputs']], 'hr_snapshot_id': sample['hr'].pk}
     factory_payroll.start(operator, case.pk, 'PSL-DEMO-PAYROLL', sample['request'].pk, selection,
                           'Payroll run for the demo staff (synthetic)', rev(case))
     return 'finance-payroll/v1'
+
+
+def payroll_second(case, who):
+    """A second payroll run for the same readers, with its request and inputs ready and no work started."""
+    return payroll(case, who, start=False)
+
+
+def planning_second(case, who):
+    """A project with a planning packet and its department rules, and no planning work started."""
+    from apps.policy.operator_drafts import draft_operator_policy
+    from apps.policy.services import transition
+    from tests import planning_helpers
+    operate(case, who['tunde'])
+    sample = planning_helpers.fixture(configured=True, username='planning-human', context=(who['tunde'], case))
+    value = json.loads(Path(settings.BASE_DIR, 'fixtures/factory-planning.json').read_text())
+    value.pop('classification')
+    config = draft_operator_policy(who['tunde'], case.pk, 'OPS.factory_planning_execution', value,
+                                   sample['e']['policy_decision'].pk, timezone.now())
+    transition(who['tunde'], config.pk, 'validated')
+    transition(who['tunde'], config.pk, 'active')
+    return None
 
 
 def payments(case, who):
@@ -325,6 +426,133 @@ def payments(case, who):
     settlement.assign(ada, case, receipt, coverage, evidence)
     from apps.finance.models import InvoiceIssue
     settlement.allocate(ada, case, lot, InvoiceIssue.objects.get(invoice=invoice), '2.00', evidence, key='demo-short-payment')
+    return None
+
+
+# -- second sources ------------------------------------------------------------------------------------------------
+# The first project of a line holds work that a no-sign-in preparer started, so a demo person who opens the same source
+# is told to correct that work. These projects hold the same kind of source and no work: the person whose role does the
+# work starts it. Nothing on them is PSL policy.
+
+def ledger_second(case, who):
+    from tests import ledger_helpers, test_factory_ledger
+    m = maker(case, 'Ledger preparer (automated)')
+    sample = test_factory_ledger.FactoryLedgerTests()
+    with patch.object(ledger_helpers, 'setup_case', return_value=(m, case)):
+        sample.fixture_factory = lambda: ledger_helpers.fixture(reviewer_username='ledger-independent-reviewer')
+        sample.setUp()
+    return None
+
+
+def assets_second(case, who):
+    from tests import finance_analysis_helpers, test_factory_ppe
+    m = maker(case, 'Asset schedule preparer (automated)')
+    with patch.object(finance_analysis_helpers, 'setup_case', return_value=(m, case)):
+        test_factory_ppe.FactoryPPETests().setUp()
+    return None
+
+
+def forecast_second(case, who):
+    from tests import forecast_helpers, test_factory_forecast
+    m = maker(case, 'Cash forecast preparer (automated)')
+    with patch.object(forecast_helpers, 'setup_case', return_value=(m, case)):
+        test_factory_forecast.ForecastFactoryTests().setUp()
+    return None
+
+
+def accounts_second(case, who):
+    from apps.workflows import factory_accounting
+    from tests import factory_accounting_helpers, finance_analysis_helpers as source
+    m = maker(case, 'Accounts preparer (automated)')
+    with patch.object(source, 'setup_case', return_value=(m, case)):
+        _, _, evidence, _, _, ledger, template, _ = source.fixture()
+    with patch.object(factory_accounting, 'start', return_value=None):
+        factory_accounting_helpers.configured(m, case, evidence, ledger, template, source.METRICS)
+    return None
+
+
+def emergency_second(case, who):
+    from tests import test_commercial_changes, test_emergencies, test_factory_emergency
+    operate(case, who['tunde'])
+    with patch.object(test_emergencies, 'fixture', side_effect=lambda *, existing:
+                      test_commercial_changes.fixture(existing=existing, context=(who['tunde'], case))):
+        entry = test_factory_emergency.FactoryEmergencyTests()
+        entry.setUp()
+    entry.policies()
+    entry.clocks()
+    entry.glpi()
+    return None
+
+
+def closure_second(case, who):
+    """The closure report and retrospective of a second project, with no closure work started."""
+    from apps.policy.role_assignments import COMPONENT, draft
+    from apps.policy.services import active_component, reference_values, transition
+    from tests import test_delivery, test_factory_closure
+    from tests.document_helpers import artifact
+    from tests.helpers import rev
+    from tests.railway_closure_walkthrough_seed import HEAD_ACTIONS, QUALITY_ACTIONS
+    from tests.signature_helpers import reaffirm_for
+    quality, head, pm = who['kemi'], who['folake'], who['tunde']
+    sponsor = get_user_model().objects.create_user(f'closure-report-builder-{case.pk.hex[:8]}',
+                                                   first_name='Closure report builder (automated)')
+    grant(case, sponsor, ACTIONS)
+    grant(case, quality, QUALITY_ACTIONS)
+    grant(case, head, HEAD_ACTIONS)
+    operate(case, pm)
+    entry = test_delivery.DeliveryFixture()
+    entry.setup_delivery(context=(sponsor, case))
+    proof = entry.evidence('policy_decision', 'Synthetic appointments for this closure sample.')
+    roles = [row for row in reference_values(active_component(COMPONENT, case)) if row['role'] != 'Head of PMO']
+    roles += [{'role': 'Head of PMO', 'user_id': head.pk}, {'role': 'PMO Lead', 'user_id': quality.pk}]
+    assignments = draft(sponsor, case.pk, roles, proof.pk, timezone.now())
+    transition(sponsor, assignments.pk, 'validated')
+    transition(sponsor, assignments.pk, 'active')
+    reaffirm_for(sponsor, case)
+    artifact(sponsor, case, 'D05.decision_action_matrix', 'schema:psl/decision-actions/v1',
+             {'rules': [{'role': 'Head of PMO', 'actions': ['return']}]}, proof)
+    entry.closure_selected = entry.closing()
+    test_factory_closure.setup(base=entry, review=True, capture=False)
+    return None
+
+
+def engagement_second(case, who):
+    """A project with the route C source and the PMO Lead's engagement rules, and no engagement work started."""
+    from apps.policy.change_drafts import draft_standard_policy
+    from apps.policy.engagement_validators import ASSIGN, REGISTER
+    from apps.policy.operator_drafts import draft_operator_policy
+    from apps.policy.services import transition
+    from .seed_psl_demo import Command
+    users = get_user_model().objects
+    admin = users.get(username='psl-demo-setup')
+    operate(case, admin)
+    operate(case, who['tunde'])
+    owner = add_evidence(admin, case.pk, 'policy_decision', 'Synthetic engagement rules for the demo (not PSL policy).',
+                         'synthetic:psl-demo')
+    add_evidence(admin, case.pk, 'product_input', 'Product paper for the Ajah Water metering app (demo record).',
+                 'synthetic:psl-demo')
+    seed = Command()
+    seed.admin = admin
+    seed.users = {**who, 'placeholder_eng': users.get(username='psl-demo-placeholder-engineering-lead'),
+                  'placeholder_po': users.get(username='psl-demo-placeholder-product-owner')}
+    seed.roles(case, owner, 'tunde')
+    matrix = json.loads(Path(settings.BASE_DIR, 'fixtures/rfp.json').read_text())['decision_matrix']
+    matrix['rfp']['assignment_roles'] = ['PMO Lead']
+    config = draft_standard_policy(admin, case.pk, 'D05.decision_action_matrix', matrix, owner.pk,
+                                   timezone.now() - timedelta(minutes=1))
+    transition(admin, config.pk, 'validated')
+    transition(admin, config.pk, 'active')
+    value = json.loads(Path(settings.BASE_DIR, 'fixtures/engagement-intake.json').read_text())
+    for component, rules in ((ASSIGN, value['assignment']), (REGISTER, value['registration'])):
+        config = draft_operator_policy(admin, case.pk, component, rules, owner.pk, timezone.now() - timedelta(minutes=1))
+        transition(admin, config.pk, 'validated')
+        transition(admin, config.pk, 'active')
+    profile = json.loads(Path(settings.BASE_DIR, 'fixtures/factory-engagement.json').read_text())
+    profile.pop('classification')
+    config = draft_operator_policy(admin, case.pk, 'OPS.factory_engagement_execution', profile, owner.pk,
+                                   timezone.now() - timedelta(minutes=1))
+    transition(admin, config.pk, 'validated')
+    transition(admin, config.pk, 'active')
     return None
 
 
@@ -348,8 +576,17 @@ LINES = [
     ('forecast', 'PSL Finance · cash forecast', forecast),
     ('ledger', 'PSL Finance · ledger source check', ledger),
     ('bu-totals', 'PSL Finance · business unit totals', bu_totals),
-    ('payroll', 'PSL HR · payroll run', payroll),
+    ('payroll-readers', 'PSL HR · payroll run, November', payroll),
     ('payments', 'PSL Finance · client payments', payments),
+    ('payroll-second', 'PSL HR · payroll run, December', payroll_second),
+    ('planning-second', 'Agege Bank · loyalty app', planning_second),
+    ('ledger-second', 'PSL Finance · ledger source check, November', ledger_second),
+    ('assets-second', 'PSL Finance · fixed asset schedule, November', assets_second),
+    ('forecast-second', 'PSL Finance · cash forecast, November', forecast_second),
+    ('accounts-second', 'PSL Finance · management accounts, November', accounts_second),
+    ('emergency-second', 'Ikorodu Gas · meter app', emergency_second),
+    ('closure-second', 'Mushin Bank · mobile app', closure_second),
+    ('engagement-second', 'Ajah Water · metering app', engagement_second),
 ]
 
 
