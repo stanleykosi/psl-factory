@@ -90,3 +90,41 @@ class LeadExecuteTests(TestCase):
         for action in ('document.publish', 'decision.record', 'policy.configure', 'factory.manage', 'bu.private.read'):
             with self.assertRaises(PermissionDenied, msg=action):
                 require(self.ceo, self.case, action)
+
+
+class LeadReceivedBidTests(LeadExecuteTests):
+    """1 Dec 2026: the PMO Lead logs received bids. A bid opens a new workspace; a staff member reaches it through the
+    role, so the record, the receipt and the original document all work for the lead, and not for a stranger."""
+
+    def test_the_pmo_lead_logs_a_bid_and_reads_its_receipt_and_document(self):
+        from unittest.mock import patch
+
+        from apps.pmo import rfp_fresh_intake
+        from tests.test_rfp_intake_upload import pdf_file
+
+        root = get_user_model().objects.get(username='lead-exec-root')
+        actions = sorted(rfp_fresh_intake.GRANTS)
+        authority = intake.provision(root, self.pmo, 'lead-exec', {
+            'format': 'psl.tenant-access/v3', 'create_cases': True, 'manage_access': False, 'kinds': ['project'],
+            'allowed_actions': actions, 'initial_actions': actions, 'classification': 'synthetic',
+        }, timezone.now() + timedelta(days=1), True, 'Synthetic: the PMO Lead logs received bids.')
+        document = pdf_file()
+        original = document.read()
+        document.seek(0)
+        self.client.force_login(self.pmo)
+        with patch('adapters.case_uploads.put'):
+            recorded = self.client.post('/api/v1/received-bids', {
+                'definition': rfp_fresh_intake.LINE, 'authority': authority.pk, 'start_key': uuid4(),
+                'reference': 'LEAD-BID-1', 'received_at': (timezone.now() - timedelta(minutes=5)).isoformat(),
+                'deadline_status': 'unknown', 'document': document})
+        self.assertEqual(recorded.status_code, 200, recorded.content)
+        case_id, receipt_id = recorded.json()['case_id'], recorded.json()['receipt_id']
+        receipt = self.client.get(f'/api/v1/received-bids/{case_id}/receipts/{receipt_id}')
+        self.assertEqual(receipt.status_code, 200, receipt.content)
+        with patch('adapters.case_uploads.read', return_value=original):
+            download = self.client.get(receipt.json()['original']['download_url'])
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(b''.join(download.streaming_content), original)
+
+        self.client.force_login(get_user_model().objects.create_user('lead-exec-stranger'))
+        self.assertEqual(self.client.get(f'/api/v1/received-bids/{case_id}/receipts/{receipt_id}').status_code, 404)

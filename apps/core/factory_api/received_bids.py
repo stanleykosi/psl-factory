@@ -23,7 +23,7 @@ FACTS = obj({'prospect_name': nullable(TEXT), 'submission_method': nullable(METH
           summary='Read one exact private received bid receipt and its authorised original file link')
 def receipt(request, case_id, receipt_id):
     actor = request.user
-    case = accessible_case(actor, case_id)
+    case = rfp_intake_upload.bid_workspace(actor, case_id)
     rfp_intake_upload.require_read(actor, case)
     intake = get_object_or_404(RFPIntake.objects.select_related('rfp', 'actor').defer('actor__password'),
                                rfp__case=case, pk=receipt_id)

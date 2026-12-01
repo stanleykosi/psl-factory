@@ -111,7 +111,7 @@ def workbench(request,case_id):
 @never_cache
 @require_safe
 def intake_attachment(request, case_id, intake_id):
-    case = accessible_case(request.user, case_id)
+    case = rfp_intake_upload.bid_workspace(request.user, case_id)
     rfp_intake_upload.require_read(request.user, case)
     intake = get_object_or_404(RFPIntake.objects.select_related('rfp', 'actor').defer('actor__password'),
                                rfp__case=case, pk=intake_id)
