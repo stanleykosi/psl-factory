@@ -238,6 +238,20 @@ class SeedDemoLinesTests(TestCase):
             content_type='application/json')
         self.assertEqual(result.status_code, 200, result.content)
 
+    def test_the_seed_reaches_the_escalation_decision_on_lagoon(self):
+        from apps.core.management.commands._psl_demo_complete import escalation_decision
+        from apps.identity.team_models import StaffAssignment
+        from apps.pmo.escalations import current_profile
+        from apps.pmo.models import EscalationProfile
+        case = Case.objects.get(title='Lagoon Health \u00b7 patient app')
+        profile = EscalationProfile.objects.filter(state__issue__case=case).order_by('-pk').first()
+        self.assertEqual(current_profile(case, profile.pk).pk, profile.pk)
+        work = FactoryWork.objects.get(definition='pmo-escalation/v1', case=case)
+        self.assertTrue(StaffAssignment.objects.filter(work=work, factory_kind='escalation').exists())
+        lines = []
+        escalation_decision(lines.append)
+        self.assertEqual(lines, [])
+
     def test_a_second_run_adds_nothing(self):
         before = (Case.objects.count(), FactoryWork.objects.count(), get_user_model().objects.count())
         call_command('seed_demo_lines', stdout=StringIO())

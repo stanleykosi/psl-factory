@@ -1,7 +1,7 @@
 'use client';
 
 // SCR-23 Log a received RFP (F-88, contract 1.26.0). The line has its own endpoint, so it owns its whole drawer (`ownsSubmit`): no project
-// picker, no `POST /work`. The client comes from `GET /received-bids/organisations`; one `POST /received-bids` carries the
+// picker, no `POST /work`. The organisation comes from `GET /received-bids/organisations`; one `POST /received-bids` carries the
 // fields and the file; the receipt is read back before "RFP logged." is said. `start_key` is made when the drawer opens and reused for
 // every resend of the same input ("Check again" never makes a second RFP); it changes only after a failure that recorded nothing, once
 // a field is changed. A 5xx, timeout or network failure is uncertain: the form locks until "Check again". Nothing is resent by itself.
@@ -101,7 +101,7 @@ export function refuseDocument(file: Pick<File, 'name' | 'size'>): string | null
 /** What is missing or wrong before anything is sent, by control, in the order drawn. */
 export function problemsOf(draft: Draft): Record<string, string> {
   const out: Record<string, string> = {};
-  if (!draft.authority) out.authority = 'Client is required.';
+  if (!draft.authority) out.authority = 'Organisation is required.';
   if (!draft.reference.trim()) out.reference = 'RFP reference is required.';
   else if (draft.reference.trim().length > NAME_MAX) out.reference = `Use ${NAME_MAX} characters or fewer.`;
   if (!draft.document) out.document = 'RFP document is required.';
@@ -363,7 +363,7 @@ function OwnDrawer({ onBack, onClose, pathname }: { onBack: () => void; onClose:
   const organisations = orgs.status === 'ready' ? orgs.items : [];
   const none = orgs.status === 'ready' && organisations.length === 0;
   const off = orgs.status !== 'ready' || none;
-  const offReason = orgs.status === 'loading' ? 'The client list is still loading.' : none ? NO_ORGANISATIONS : 'The client list could not be loaded.';
+  const offReason = orgs.status === 'loading' ? 'The organisation list is still loading.' : none ? NO_ORGANISATIONS : 'The organisation list could not be loaded.';
   const optionalFilled = draft.prospectName.trim() !== '' || draft.submissionMethod !== undefined || draft.submissionTarget.trim() !== '';
   const footer = (
     <>
@@ -405,7 +405,7 @@ function OwnDrawer({ onBack, onClose, pathname }: { onBack: () => void; onClose:
       {orgs.status === 'loading' && <Loading>Loading…</Loading>}
       {fail && (
         <>
-          <Callout kind="problem" announce={false}>{fail.kind === 'forbidden' ? FORBIDDEN : 'We couldn’t load your clients. Nothing was logged.'}</Callout>
+          <Callout kind="problem" announce={false}>{fail.kind === 'forbidden' ? FORBIDDEN : 'We couldn’t load your organisations. Nothing was logged.'}</Callout>
           {fail.kind !== 'forbidden' && (
             <Button kind="secondary" className="sw-retry" onClick={() => void loadOrganisations()}>
               Try again
@@ -419,10 +419,10 @@ function OwnDrawer({ onBack, onClose, pathname }: { onBack: () => void; onClose:
           <div className="psl-field sw-field" data-field="authority">
             <Select
               id={fieldId('authority')}
-              label="Client"
+              label="Organisation"
               options={organisations.map((o) => ({ value: String(o.id), label: o.organisation }))}
               value={draft.authority || undefined}
-              placeholder="Choose a client"
+              placeholder="Choose an organisation"
               disabled={readOnly}
               error={errors.authority}
               onChange={(value) => set('authority', value, 'authority')}
