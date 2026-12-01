@@ -279,7 +279,18 @@ def escalation_decision(log):
     from apps.workflows.models import FactoryWork
     from ._psl_demo_lines import name_pmo_lead, person, PEOPLE
     case = Case.objects.filter(tenant=TENANT, synthetic=True, title='Lagoon Health · patient app').first()
-    profile = EscalationProfile.objects.filter(state__issue__case=case).order_by('-pk').first() if case else None
+    from django.core.exceptions import ValidationError as Stale
+    from apps.pmo.escalations import current_profile
+    # The newest profile that is still current for its issue: on a demo already in use an issue may have moved on.
+    profile = None
+    for candidate in (EscalationProfile.objects.filter(state__issue__case=case).order_by('-pk') if case else []):
+        try:
+            profile = current_profile(case, candidate.pk)
+            break
+        except Stale:
+            continue
+    if profile is None:
+        log('escalation decision: no current escalation profile on Lagoon; skipped')
     if profile is None or FactoryWork.objects.filter(case=case, definition=factory_escalation.DEFINITION).exists():
         return
     who = {key: person(key) for key in PEOPLE}
