@@ -397,6 +397,9 @@ def human_action(actor,work_id,expected,case_expected,version_id,action,values):
     if v.category=='Emergency':raise ValidationError('Use the separate native Emergency preauthorization and retrospective route')
     if action=='assess':result=changes.assess_change(actor,w.case_id,v.pk,values['contributor'],values['cost_impact'],values['timeline_impact'],values['client_facing'],values['evidence'],values['note'],case_expected,**{k:values.get(k) for k in ['outputs','production_impact','scope_items','effort_person_days','proof_upload']})
     elif action=='decide':result=changes.decide_change(actor,w.case_id,v.pk,values['role'],values['verdict'],values['evidence'],values['note'],case_expected)
+    elif action=='staff_record':
+        from apps.pmo.staff_records import record_change_decision
+        result=record_change_decision(actor,w.case_id,v.pk,values['role'],values['verdict'],values['reported_by'],values['reported_at'],values['received_via'],values['evidence_id'],values['note'],case_expected)
     elif action=='authorize':result=changes.authorize_change(actor,w.case_id,v.pk,values.get('commercial'),case_expected)
     elif action=='execution':
         auth=authorization(w,data);result=native.record_execution(actor,w.case_id,auth.pk,values['kind'],values['evidence'],values['note'],case_expected,scope_items=values.get('scope_items'),dossier_id=values.get('dossier_id'),candidate_id=values.get('candidate_id'))
