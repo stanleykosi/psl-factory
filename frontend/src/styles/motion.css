@@ -76,3 +76,21 @@
   .cmp-toasts > .psl-toast.is-leaving { animation: psl-m-fade-out 150ms ease both; }
   .psl-btn:active, .psl-iconbtn:active { transform: none !important; }
 }
+
+/* Tabs and segmented choices: the ink fill slides to the chosen option (components/SlidingFill.tsx). A copy of the row,
+   all ink, is clipped to the selected option; the real row's selection is drawn by the copy while it is there. */
+.psl-tabs, .psl-seg { position: relative; }
+.cmp-slide { position: absolute; top: 0; left: 0; bottom: 0; display: flex; pointer-events: none; transition: clip-path 300ms var(--ease-out-strong); }
+.psl-seg > .cmp-slide { bottom: auto; }
+.cmp-slide > * { flex-shrink: 0; }
+.cmp-slide > .psl-tab, .cmp-slide > .psl-seg__opt { background: var(--ink); color: var(--on-strong); }
+.cmp-slide .psl-badge { background: var(--on-strong-tint); color: var(--on-strong); }
+.cmp-slide [data-text]::before { content: attr(data-text); }
+.psl-tabs.is-sliding > .psl-tab[aria-selected="true"], .psl-seg.is-sliding > .psl-seg__opt[aria-checked="true"] { background: var(--surface); color: var(--ink); }
+.psl-tabs.is-sliding > .psl-tab[aria-selected="true"] > .psl-badge, .psl-seg.is-sliding > .psl-seg__opt[aria-checked="true"] > .psl-badge { background: var(--neutral-tint); color: var(--ink-muted); }
+/* The selected option's keyboard focus ring is drawn on the copy, which covers it. */
+.psl-tabs.is-sliding:has(> .psl-tab[aria-selected="true"]:focus-visible) > .cmp-slide > .is-on,
+.psl-seg.is-sliding:has(> .psl-seg__opt[aria-checked="true"]:focus-visible) > .cmp-slide > .is-on { box-shadow: inset 0 0 0 2px var(--focus-on-strong); }
+@media (prefers-reduced-motion: reduce) {
+  .cmp-slide { transition: none; }
+}
