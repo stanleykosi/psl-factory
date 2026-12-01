@@ -1,6 +1,6 @@
 // F-92: a line's served `request_schema` plus its config, resolved into the controls to draw, or 'unsupported'.
 import type { EngineConfig, Source } from './config';
-import { leavesOf, referenceOf, type Leaf } from './schema';
+import { leavesOf, referenceOf, type Leaf, type ReferenceRule } from './schema';
 
 export type EngineField = {
   /** The control's name: the schema path without the config's `strip`. */
@@ -33,7 +33,7 @@ export type Plan = {
   /** Constants the schema fixes; sent as served, never drawn. */
   consts: { path: string; value: unknown }[];
   /** The `reference` text, or null when the schema has none (the server derives it). */
-  reference: { maxLength?: number } | null;
+  reference: ReferenceRule | null;
   /** The notes file control, when the line takes one. */
   upload: { name: string; label: string } | null;
 };

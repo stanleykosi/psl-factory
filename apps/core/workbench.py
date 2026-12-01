@@ -14,6 +14,11 @@ from .models import Case
 CURSOR_SALT='psl.workbench.cases.v1'
 
 def active(actor):
+    from apps.core.read_observation import observed_check
+
+    return observed_check(('active', actor.pk), lambda: _active(actor))
+
+def _active(actor):
     if not actor.is_authenticated or not get_user_model().objects.filter(pk=actor.pk,is_active=True).exists():raise PermissionDenied('Current authenticated principal required')
 
 def granted(actor,actions,*,include_roles=True):

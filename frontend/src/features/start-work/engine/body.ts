@@ -3,6 +3,7 @@ import type { FieldValue, Values } from '../intake';
 import type { Missing, StartContext } from '../lines';
 import type { StartBody } from '../types';
 import { activeFields, type EngineField, type Plan } from './plan';
+import { referenceProblem } from './schema';
 
 export type Picked = { value: string; label: string };
 
@@ -43,7 +44,7 @@ export function jsonBody(key: string, plan: Plan, values: Values, ctx: StartCont
     case_revision: ctx.caseRevision,
     idempotency_key: ctx.idempotencyKey,
     intake,
-    ...(plan.reference ? { reference: textOf(values.reference) } : {}),
+    ...(plan.reference && (!plan.reference.optional || textOf(values.reference)) ? { reference: textOf(values.reference) } : {}),
   } as StartBody;
 }
 
@@ -52,7 +53,12 @@ export function missingOf(plan: Plan, values: Values): Missing[] {
   const out: Missing[] = [];
   for (const field of activeFields(plan, values)) if (field.required && sentValue(field, values[field.name]) == null) out.push({ name: field.name, label: field.label });
   if (plan.upload && !fileOf(values[plan.upload.name])) out.push({ name: plan.upload.name, label: plan.upload.label });
-  if (plan.reference && !textOf(values.reference)) out.push({ name: 'reference', label: 'Reference' });
+  if (plan.reference) {
+    const text = textOf(values.reference);
+    const refused = referenceProblem(plan.reference, text);
+    if (!text && !plan.reference.optional) out.push({ name: 'reference', label: 'Reference' });
+    else if (refused) out.push({ name: 'reference', label: 'Reference', message: refused });
+  }
   return out;
 }
 

@@ -13,7 +13,8 @@ from apps.finance.models import BillingCoverage, BillingPreparation, FinanceAdju
 from apps.finance.models import ForecastScenario, Handoff, Invoice, LedgerLineage, ScheduleWork
 from apps.identity.services import require
 from apps.pmo.issue_access import public_current_issues
-from apps.pmo.models import ChangeAuthorization, ChangeVersion, CommercialRevision, DeliveryDossier, DeliveryRecord
+from apps.pmo import commercial_intake
+from apps.pmo.models import ChangeAuthorization, ChangeVersion, DeliveryDossier, DeliveryRecord
 from apps.pmo.models import EmergencyAuthorization, EmergencyOutcome, EmergencyProfile, MeetingVersion
 from apps.workflows import factory, factory_archive, factory_forecast_sources, factory_go_live, factory_handover
 
@@ -54,18 +55,61 @@ TEMPLATE_FIELDS = {key: 'inputs.template_id' for key in TEMPLATE_TYPES} | {
 }
 
 
+KIND_NAMES = {
+    'rfp_intake': 'RFP intake', 'rfp_response': 'RFP response', 'rfp_commercial_terms': 'Public commercial terms',
+    'rfp_lessons': 'Lessons from earlier bids', 'sow': 'Statement of work', 'uat': 'UAT sign-off',
+    'ledger_source': 'Ledger source file', 'income_detail': 'Income schedule detail',
+    'schedule_inventory': 'Fixed asset schedule inventory',
+}
+
+
+def day(value):
+    return f'{value.day} {value:%b %Y}'
+
+
+def plain(slug):
+    """A stored slug as a plain phrase: 'closure_report' becomes 'Closure report'."""
+    return KIND_NAMES.get(slug) or str(slug).replace('_', ' ').replace('-', ' ').strip().capitalize()
+
+
+def titled(kind, version, source, created_at):
+    """A document's own file name or title when it has one, else its plain kind name."""
+    own = str(source or '').strip()
+    internal = own.startswith('psl:') or '://' in own or '/' in own or own.startswith('synthetic:') or not own
+    return f'{plain(kind) if internal else own[:80]}, v{version}, {day(created_at)}'
+
+
+EVIDENCE = ('kind', 'version', 'source', 'created_at')
+
+
+def version_text(name, version, created_at=None):
+    return f'{name}, v{version}' + (f', {day(created_at)}' if created_at else '')
+
+
+MEETING = ('meeting__reference', 'purpose', 'number', 'occurred_at')
+MAPPING = ('source__entity', 'created_at')
+
+
+def meeting_text(reference, purpose, number, occurred_at):
+    return f'{purpose} ({reference}), v{number}, {day(occurred_at)}'
+
+
+def mapping_text(entity, made):
+    return f'Mapping notes for {entity}, {day(made)}'
+
+
 def source_choices(actor, case, line, parent_id):
     evidence = case.evidence.all()
     public = public_evidence(evidence)
     choices = {
-        field: (public.filter(kind__in=kinds), ('kind', 'version'))
+        field: (public.filter(kind__in=kinds), EVIDENCE, titled)
         for field, kinds in EVIDENCE_FIELDS.get(line, {}).items()
     }
     if line in DELIVERY_LINES:
         dossiers = DeliveryDossier.objects.filter(case=case)
         if line in ('delivery-handover/v1', 'delivery-archive/v1', 'delivery-release/v1'):
             dossiers = dossiers.exclude(Exists(DeliveryRecord.objects.filter(dossier_id=OuterRef('pk'), kind='closure')))
-        choices['dossier_id'] = (dossiers, ('candidate__reference',))
+        choices['dossier_id'] = (dossiers, ('candidate__reference', 'created_at'), lambda name, made: f'{name}, {day(made)}')
     if line in TEMPLATE_FIELDS:
         # A line grant does not admit a restricted template or a bound report.
         try:
@@ -74,47 +118,55 @@ def source_choices(actor, case, line, parent_id):
             pass
         else:
             templates = Template.objects.filter(case=case, definition__document_type__in=TEMPLATE_TYPES[line])
-            choices[TEMPLATE_FIELDS[line]] = (templates, ('name', 'version'))
+            choices[TEMPLATE_FIELDS[line]] = (templates, ('name', 'version'), version_text)
     if line == 'delivery-archive/v1':
-        choices.update({f'inventory.{kind}': (public.filter(kind=kind), ('kind', 'version'))
+        choices.update({f'inventory.{kind}': (public.filter(kind=kind), EVIDENCE, titled)
                         for kind in factory_archive.required_kinds(case)})
     if line == 'planning/v1':
         latest = evidence.filter(kind='planning_packet').order_by('-version').values('pk')[:1]
-        choices['packet_id'] = (evidence.filter(pk__in=latest), ('kind', 'version'))
+        choices['packet_id'] = (evidence.filter(pk__in=latest), EVIDENCE, titled)
     if line == 'commercial/v1':
-        heads = CommercialRevision.objects.filter(dossier__case=case, dossier__current_id=F('pk'))
-        choices['head_id'] = (heads, ('number',))
+        # The start takes the current commercial intake record, not a commercial revision.
+        latest = evidence.filter(kind=commercial_intake.KIND).order_by('-version').values('pk')[:1]
+        choices['head_id'] = (evidence.filter(pk__in=latest), ('version', 'created_at'),
+                              lambda version, made: f'Commercial intake, v{version}, {day(made)}')
     if line == 'pmo-issues/v1':
         issues = public_current_issues(case).filter(current__status__in=('Open', 'In Progress'))
-        choices['issue_id'] = (issues, ('reference', 'current__title'))
+        choices['issue_id'] = (issues, ('reference', 'current__title'), lambda ref, title: f'{ref} · {title}')
     if line == 'pmo-change/v1':
         versions = ChangeVersion.objects.filter(change__case=case, change__current_id=F('pk'),
             category__in=['Normal', 'Standard'], evidence__in=public)
-        choices['version_id'] = (versions, ('change__reference', 'category', 'number'))
+        choices['version_id'] = (versions, ('change__reference', 'category', 'number'),
+                                 lambda ref, category, number: f'{ref}, {category} change, v{number}')
         choices['inputs.authorization_id'] = (ChangeAuthorization.objects.filter(version__in=versions, version_id=parent_id),
-                                              ('version__change__reference',))
+                                              ('version__change__reference', 'created_at'),
+                                              lambda ref, made: f'Authorisation for {ref}, {day(made)}')
     if line == 'pmo-emergency/v1':
         current = EmergencyProfile.objects.filter(version__change__case=case, version__change__current_id=F('version_id'),
             version__incident__in=public, evidence__in=public)
         current = current.exclude(Exists(current.filter(version_id=OuterRef('version_id'), pk__gt=OuterRef('pk'))))
-        choices['profile_id'] = (current, ('version__change__reference', 'version__number'))
+        choices['profile_id'] = (current, ('version__change__reference', 'version__description', 'version__number'),
+                                 lambda ref, text, number: f'{ref}, v{number}: {text[:70]}')
         selected = current.filter(pk=parent_id)
-        choices['inputs.authorization_id'] = (EmergencyAuthorization.objects.filter(profile__in=selected), ('created_at',))
-        choices['inputs.outcome_id'] = (EmergencyOutcome.objects.filter(profile__in=selected), ('implemented_at',))
+        choices['inputs.authorization_id'] = (EmergencyAuthorization.objects.filter(profile__in=selected), ('created_at',),
+                                              lambda made: f'Authorised {day(made)}')
+        choices['inputs.outcome_id'] = (EmergencyOutcome.objects.filter(profile__in=selected), ('implemented_at',),
+                                        lambda made: f'Implemented {day(made)}')
     if line == 'pmo-finance/v1':
         coverage = BillingCoverage.objects.filter(case=case)
         current = coverage.exclude(Exists(coverage.filter(reference=OuterRef('reference'), version__gt=OuterRef('version'))))
-        choices['coverage_id'] = (current, ('reference', 'version'))
-        choices['handoff_id'] = (Handoff.objects.filter(case=case), ('milestone__name',))
+        choices['coverage_id'] = (current, ('reference', 'version'), version_text)
+        choices['handoff_id'] = (Handoff.objects.filter(case=case), ('milestone__name',), lambda name: name)
         preparation = BillingPreparation.objects.filter(case=case).filter(
             Q(kind='fixed_contract') | Q(kind='usage', usage__collective_acceptance__isnull=False))
-        choices['preparation_id'] = (preparation, ('kind', 'coverage__reference'))
+        choices['preparation_id'] = (preparation, ('kind', 'coverage__reference'),
+                                     lambda kind, ref: f'{plain(kind)} billing, {ref}')
         choices['invoice_id'] = (Invoice.objects.filter(case=case, preparation__in=preparation, preparation_id=parent_id),
-                                 ('reference', 'version'))
+                                 ('reference', 'version'), version_text)
     if line == 'finance-forecast/v1':
         scenarios = ForecastScenario.objects.filter(case=case)
         current = scenarios.exclude(Exists(scenarios.filter(reference=OuterRef('reference'), number__gt=OuterRef('number'))))
-        choices['value.scenario_id'] = (current, ('reference', 'number'))
+        choices['value.scenario_id'] = (current, ('reference', 'number', 'created_at'), version_text)
     if line in ('pmo-minutes/v1', 'delivery-closure/v1'):
         # Retrospective metadata inherits the meeting source boundary.
         meetings = MeetingVersion.objects.filter(meeting__case=case, meeting__current_id=F('pk'),
@@ -125,29 +177,31 @@ def source_choices(actor, case, line, parent_id):
             except PermissionDenied:
                 pass
             else:
-                choices['inputs.retrospective_id'] = (meetings.filter(kind='retrospective'), ('meeting__reference', 'number'))
+                choices['inputs.retrospective_id'] = (meetings.filter(kind='retrospective'), MEETING, meeting_text)
         else:
-            choices['data.meeting_version_id'] = (meetings, ('meeting__reference', 'number'))
+            choices['data.meeting_version_id'] = (meetings, MEETING, meeting_text)
     if line == 'finance-ledger/v1':
         # factory.access has already enforced the ledger-private reader here.
-        choices['evidence_id'] = (evidence.filter(kind='ledger_source'), ('kind', 'version'))
-        choices['predecessor_id'] = (LedgerLineage.objects.filter(case=case), ('evidence_id',))
+        choices['evidence_id'] = (evidence.filter(kind='ledger_source'), EVIDENCE, titled)
+        choices['predecessor_id'] = (LedgerLineage.objects.filter(case=case),
+                                     ('evidence__kind', 'evidence__version', 'evidence__source', 'evidence__created_at'),
+                                     lambda *values: f'Earlier reference: {titled(*values)}')
     if line in ('finance-schedules/v1', 'finance-ppe/v1'):
         mapping = FinanceRun.objects.filter(case=case, kind='mapping')
         if line == 'finance-ppe/v1':
             schedules = ScheduleWork.objects.filter(case=case)
-            choices.update({'register_id': (schedules.filter(kind='ppe_register'), ('reference',)),
-                            'prior_id': (schedules.filter(kind='ppe_schedule'), ('reference',)),
-                            'ledger_id': (mapping, ('source_id',))})
+            choices.update({'register_id': (schedules.filter(kind='ppe_register'), ('reference', 'version'), version_text),
+                            'prior_id': (schedules.filter(kind='ppe_schedule'), ('reference', 'version'), version_text),
+                            'ledger_id': (mapping, MAPPING, mapping_text)})
         else:
-            choices['parent_id'] = (mapping, ('source_id',))
+            choices['parent_id'] = (mapping, MAPPING, mapping_text)
     if line == 'finance-accounts/v1':
         sources = FinanceSource.objects.filter(case=case)
         heads = sources.values('batch_id').annotate(head=Max('pk')).values('head')
         sources = sources.filter(pk__in=heads)
-        choices['source_id'] = (sources, ('entity', 'extracted_at'))
+        choices['source_id'] = (sources, ('entity', 'extracted_at'), lambda entity, at: f'{entity}, extracted {day(at)}')
         adjustments = FinanceAdjustment.objects.filter(source_id__in=sources.values('pk'), source_id=parent_id)
-        choices['adjustment_ids'] = (adjustments, ('reference', 'number'))
+        choices['adjustment_ids'] = (adjustments, ('reference', 'number'), version_text)
     return choices
 
 
@@ -199,7 +253,8 @@ def options(request, case_id):
             return answer
         if field not in choices:
             raise Problem(422, 'invalid_filter', 'Choose a supported source field for this intake.')
-        queryset, columns = choices[field]
+        queryset, columns, *labels = choices[field]
+        label = labels[0] if labels else lambda *values: ' · '.join(str(value) for value in values)
         if before is not None:
             queryset = queryset.filter(pk__lt=before)
         rows = list(queryset.order_by('-pk').values_list('pk', *columns)[:PAGE_SIZE + 1])
@@ -220,8 +275,7 @@ def options(request, case_id):
             more = False
         if more:
             answer['next_before'] = rows[-1][0]
-        answer['items'] = [{'id': pk, 'label': ' · '.join(str(value) for value in values) + f' · #{pk}'}
-                           for pk, *values in rows]
+        answer['items'] = [{'id': pk, 'label': label(*values)} for pk, *values in rows]
     return answer
 
 

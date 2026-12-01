@@ -58,8 +58,8 @@ for (const [label, viewport, phone] of [
       await openMyWork(page, context);
       await openLine(page, phone, /Minutes after a meeting/, 'Minutes after a meeting');
       await dialog(page).getByRole('button', { name: 'Start minutes' }).click();
-      await expect(dialog(page).getByRole('alert')).toContainText('5 things to fix');
-      for (const text of ['Project is required.', 'Template is required.', 'Audience is required.', 'Notes file is required.', 'Reference is required.']) {
+      await expect(dialog(page).getByRole('alert')).toContainText('4 things to fix');
+      for (const text of ['Project is required.', 'Template is required.', 'Audience is required.', 'Notes file is required.']) {
         await expect(dialog(page).getByText(text).first()).toBeVisible();
       }
       const seen = await log(page);

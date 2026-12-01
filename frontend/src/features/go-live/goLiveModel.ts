@@ -5,6 +5,7 @@
 // available", never 0 and never blank.
 import type { paths } from '@/api/live-schema';
 import { formatDayTime } from '@/components';
+import type { StaffRecords } from '@/features/staff-records/staffRecords';
 import { makeCommand, type CommandDescriptor, type LineContext } from '@/features/workspace/adapter';
 import type { Item, Section } from '@/features/workspace/labels';
 
@@ -15,7 +16,7 @@ export type Decline = Get<'/api/v1/work/{work_id}/go-live-replies/decline'>;
 export type Reply = Replies['replies'][number];
 /** ok: the person read the sign-off; not_pm: the read answered 403 or 404; failed: any other failure of that read. */
 export type Access = 'ok' | 'not_pm' | 'failed';
-export type Readback = { signoff: Signoff | null; access: Access; replies: Replies | null; decline: Decline | null };
+export type Readback = { signoff: Signoff | null; access: Access; replies: Replies | null; decline: Decline | null; staff?: StaffRecords | null };
 
 export const TEXT = {
   notSent: 'The go-live document hasn’t been sent to the client yet.',

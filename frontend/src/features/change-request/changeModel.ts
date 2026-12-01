@@ -5,6 +5,7 @@
 // "Not recorded" or "Not given yet", never 0. Notice, execution, go-live note, closure, retry and restart are F-112B (followSections.ts).
 import type { operations } from '@/api/live-schema';
 import { makeCommand, type CommandDescriptor, type LineContext } from '@/features/workspace/adapter';
+import { recordCommand, type StaffRecords } from '@/features/staff-records/staffRecords';
 import type { Item, Section } from '@/features/workspace/labels';
 
 export type Change = operations['changes_detail']['responses'][200]['content']['application/json'];
@@ -13,7 +14,7 @@ export type Team = Change['assessors'][number];
 export type Decider = Change['decisions'][number];
 export type Verdict = Decider['verdicts'][number];
 /** `register` is the project's ordinary-changes read; null when it could not be read (the reference and module are then left out). */
-export type Readback = { change: Change; register: Register | null };
+export type Readback = { change: Change; register: Register | null; staff?: StaffRecords | null };
 
 export const TEXT = {
   noToken: 'We don’t have this change’s current version yet. Reload and try again.',
@@ -249,7 +250,7 @@ export const authorizeInputs = (c: Change, commercial: string | undefined): Reco
   commercial: commercial !== undefined && c.authorization_choices.some((id) => String(id) === commercial) ? Number(commercial) : null,
 });
 
-export const IDS = ['change.assess', 'change.decide', 'change.authorize'];
+export const IDS = ['change.assess', 'change.decide', 'change.authorize', 'change.record_decision'];
 
 /** The three descriptors, from the read. The body carries `action`, both revisions from the read and `change_version_id` whatever the
  *  inputs say. A null revision is unknown: the write is disabled. */
@@ -264,5 +265,6 @@ export function changeCommands(rb: Readback, ctx: Pick<LineContext, 'workId' | '
     makeCommand({ id: 'change.assess', label: 'Record assessment', ...base, ...reason(unknown ?? (c.assessors.length === 0 ? 'No assessment is open to you.' : undefined)) }),
     makeCommand({ id: 'change.decide', label: 'Record a decision', ...base, ...reason(unknown ?? (c.decisions.every((d) => d.verdicts.length === 0) ? 'No decision is open to you.' : undefined)) }),
     makeCommand({ id: 'change.authorize', label: 'Record the authorisation', ...base, ...reason(unknown ?? (authorizeOffered(c) ? undefined : 'The authorisation isn’t open to you.')) }),
+    ...[recordCommand(ctx.workId, rb.staff, c.change_version_id)].filter((x) => x !== null),
   ];
 }

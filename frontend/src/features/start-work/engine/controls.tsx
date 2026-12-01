@@ -146,10 +146,10 @@ export function ChoiceControl({ field, value, onChange, disabled, error }: { fie
   );
 }
 
-export function TextControl({ name, label, required, maxLength, date, value, onChange, disabled, error }: { name: string; label: string; required: boolean; maxLength?: number; date?: boolean; value: string; onChange: (value: string) => void; disabled: boolean; error: string | undefined }) {
+export function TextControl({ name, label, required, maxLength, date, hint, value, onChange, disabled, error }: { name: string; label: string; required: boolean; maxLength?: number; date?: boolean; hint?: string; value: string; onChange: (value: string) => void; disabled: boolean; error: string | undefined }) {
   return (
     <Field name={name}>
-      <TextField label={label} type={date ? 'date' : undefined} optional={!required} maxLength={maxLength} value={value} readOnly={disabled} error={error} aria-required={required || undefined} onChange={(event) => onChange(event.target.value)} />
+      <TextField label={label} type={date ? 'date' : undefined} optional={!required} maxLength={maxLength} hint={hint} value={value} readOnly={disabled} error={error} aria-required={required || undefined} onChange={(event) => onChange(event.target.value)} />
     </Field>
   );
 }

@@ -8,6 +8,9 @@
 import { useState } from 'react';
 
 import { Button, Callout, Dialog, Select, TextArea, type SelectOption } from '@/components';
+import { StaffRecordForm } from '@/features/staff-records/StaffRecordForm';
+import { StaffRecordsBlock } from '@/features/staff-records/StaffRecordsBlock';
+import { RECORD_ID } from '@/features/staff-records/staffRecords';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
@@ -124,6 +127,11 @@ export function ChangeActions({ readback, ctx, commands, reload, onAccessLost }:
           })}
         </section>
       )}
+
+      <StaffRecordsBlock
+        staff={readback.staff}
+        form={(step) => <StaffRecordForm step={step} command={byId(RECORD_ID) ?? null} send={send} proofs={c.evidence.map((p) => ({ id: p.id, label: proofLabel(p) }))} blocked={blocked(RECORD_ID)} />}
+      />
 
       {authorize && authorizeOffered(c) && (
         <section className="wr-block" aria-label="Record the authorisation">

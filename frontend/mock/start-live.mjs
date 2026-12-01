@@ -43,6 +43,10 @@ const CSRF_FAILED = { code: 'csrf_failed', message: 'Your session check failed. 
 const ID = { type: 'integer', minimum: 1, maximum: 9223372036854775807 };
 const NID = { anyOf: [ID, { type: 'null' }] };
 const obj = (properties, optional = []) => ({ type: 'object', properties, required: Object.keys(properties).filter((k) => !optional.includes(k)), additionalProperties: false });
+// API 1.29: Finance schedules, fixed assets and the invoice line serve a bounded reference; minutes' reference is optional.
+const BOUNDED_REFERENCE = new Set(['finance-schedules/v1', 'finance-ppe/v1', 'pmo-finance/v1']);
+const REFERENCE = (line) =>
+  BOUNDED_REFERENCE.has(line) ? { type: 'string', minLength: 1, maxLength: 100, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$' } : { type: 'string', minLength: 1, maxLength: 160 };
 const work = (line, intake, derivedReference = false) =>
   obj(
     {
@@ -52,9 +56,9 @@ const work = (line, intake, derivedReference = false) =>
       idempotency_key: { type: 'string', minLength: 1, maxLength: 100, pattern: '^[ -~]+$' },
       background: { type: 'boolean' },
       intake,
-      ...(derivedReference ? {} : { reference: { type: 'string', minLength: 1, maxLength: 160 } }),
+      ...(derivedReference ? {} : { reference: REFERENCE(line) }),
     },
-    ['background'],
+    ['background', ...(line === 'pmo-minutes/v1' ? ['reference'] : [])],
   );
 const EMERGENCY_INPUTS = obj({ template_id: NID, authorization_id: NID, outcome_id: NID, audience: { enum: ['internal', 'client', null] } });
 const CHANGE_INPUTS = obj({ template_id: NID, authorization_id: NID });
@@ -260,6 +264,16 @@ function schemaProblems(validate, body) {
   });
 }
 
+// F-142: coded refusals with a next step (API 1.29). Cookie scenarios: refuse_intake (422, start the received RFP first),
+// refuse_existing (409, open the existing work), refuse_person (422, only a named person), refuse_stale (409, open the project).
+const refusal = (scenario, caseId) =>
+  ({
+    refuse_intake: [422, { code: 'rfp_intake_missing', message: 'Log this case RFP intake first', next: { action: 'start_line', line: 'received-bid', case_id: caseId } }],
+    refuse_existing: [409, { code: 'existing_work', message: 'Idempotency key was used.', next: { action: 'open_work', work_id: 4102 } }],
+    refuse_person: [422, { code: 'other_initiator', message: 'Idempotency key was used.', next: { action: 'ask_person', name: 'Tunde Bello', role: 'PM' } }],
+    refuse_stale: [409, { code: 'stale_version', message: 'Reload the project.', next: { action: 'open_project', case_id: caseId } }],
+  })[scenario] ?? null;
+
 function start({ raw, scenario, csrfOk }) {
   let body;
   try {
@@ -277,6 +291,7 @@ function start({ raw, scenario, csrfOk }) {
   if (scenario === 'csrf_failed' || !csrfOk) return reply(403, CSRF_FAILED);
   if (scenario === 'start_denied') return reply(403, BODIES[403]);
   if (scenario === 'start_missing') return reply(404, BODIES[404]);
+  if (refusal(scenario, body.case_id)) return reply(...refusal(scenario, body.case_id));
   if (!VALIDATORS[body.line] || body.line === 'pmo-minutes/v1' || body.line === 'pmo-leadership-report/v1') {
     return reply(422, { ...BODIES[422], fields: [{ name: 'line', message: 'This line cannot be started here.' }] });
   }
@@ -308,6 +323,7 @@ function minutes({ url, rawBytes, contentType, scenario, csrfOk }) {
   if (scenario === 'csrf_failed' || !csrfOk) return reply(403, CSRF_FAILED);
   if (scenario === 'start_denied') return reply(403, BODIES[403]);
   if (scenario === 'start_missing') return reply(404, BODIES[404]);
+  if (refusal(scenario, caseOf(url.pathname.split('/')[4]))) return reply(...refusal(scenario, caseOf(url.pathname.split('/')[4])));
   const { fields, files } = form;
   const problems = [];
   const problem = (name, message) => problems.push({ name, message });
@@ -315,7 +331,7 @@ function minutes({ url, rawBytes, contentType, scenario, csrfOk }) {
   const whole = (v) => /^[1-9]\d*$/.test(v ?? '');
   if (!whole(fields.case_revision)) problem('case_revision', 'Enter a whole number.');
   if (!/^[A-Za-z0-9_.:-]{1,100}$/.test(fields.idempotency_key ?? '')) problem('idempotency_key', 'Enter a valid value.');
-  if (!fields.reference || fields.reference.length > 160) problem('reference', fields.reference ? 'Use 160 characters or fewer.' : 'This field is required.');
+  if (fields.reference !== undefined && fields.reference.length > 160) problem('reference', 'Use 160 characters or fewer.');
   if (!whole(fields.template_id)) problem('template_id', fields.template_id === undefined ? 'This field is required.' : 'Enter a whole number.');
   if (fields.meeting_version_id !== undefined && !whole(fields.meeting_version_id)) problem('meeting_version_id', 'Enter a whole number.');
   if (!['internal', 'client'].includes(fields.audience)) problem('audience', fields.audience === undefined ? 'This field is required.' : 'Select a valid choice.');

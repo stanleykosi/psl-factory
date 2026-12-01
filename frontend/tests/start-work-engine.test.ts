@@ -72,8 +72,8 @@ describe('fieldsOf: the served schema to controls (AC1)', () => {
     expect(pmoChange.missing({}, served('pmo-change/v1'))).toEqual([{ name: 'version_id', label: 'Change version' }, { name: 'reference', label: 'Reference' }]);
   });
 
-  it('minutes: template, audience, notes file and reference required; meeting optional', () => {
-    expect(pmoMinutes.missing({}, served('pmo-minutes/v1')).map((m) => m.name)).toEqual(['template_id', 'audience', 'notes_file', 'reference']);
+  it('minutes: template, audience and notes file required; reference and meeting optional (API 1.29)', () => {
+    expect(pmoMinutes.missing({}, served('pmo-minutes/v1')).map((m) => m.name)).toEqual(['template_id', 'audience', 'notes_file']);
   });
 
   it('the leadership schema (array and object leaves) is unsupported by the engine; its own form (F-122) makes the row startable', () => {
@@ -216,7 +216,7 @@ describe('minutes parts (AC7)', () => {
     const plan = planOf({ key: 'm', drawerTitle: '', startLabel: '', strip: 'data.', skip: ['data.protocol', 'data.evidence_id', 'data.publish'], labels: { template_id: { label: 'T' }, meeting_version_id: { label: 'M' }, audience: { label: 'A' } }, sources: { template_id: { kind: 'sources', field: 'a' }, meeting_version_id: { kind: 'sources', field: 'b' } }, needs: [], upload: { name: 'notes_file', label: 'N' } }, line.request_schema);
     expect(plan).not.toBe('unsupported');
     if (plan === 'unsupported') return;
-    expect(missingOf(plan, {}).map((m) => m.name)).toEqual(['template_id', 'audience', 'notes_file', 'reference']);
+    expect(missingOf(plan, {}).map((m) => m.name)).toEqual(['template_id', 'audience', 'notes_file']);
     expect([...minutesParts(plan, { template_id: pick(1), audience: 'internal', notes_file: file, reference: 'r' }, CTX).form.keys()]).toContain('notes_file');
   });
 });

@@ -12,13 +12,13 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 
 import { Icon } from './Icon';
 import { IconButton } from './IconButton';
-import { cx } from './internal';
+import { afterMotion, cx } from './internal';
 
 export const TOAST_MS = 6000;
 
 export type ToastAction = { label: string; onClick: () => void } | { label: string; href: string };
 
-export function Toast({ kind = 'success', children, action, dismissible = false, onDismiss }: {
+export function Toast({ kind = 'success', children, action, dismissible = false, onDismiss, leaving = false, onGone }: {
   kind?: 'success' | 'problem';
   children: ReactNode;
   /** Undo, or the link to the fix on a problem toast. */
@@ -27,7 +27,19 @@ export function Toast({ kind = 'success', children, action, dismissible = false,
   dismissible?: boolean;
   /** Called after 6 seconds (unless hovered or focused) and on dismiss. */
   onDismiss: () => void;
+  /** Plays the exit (styles/motion.css), then calls `onGone`. */
+  leaving?: boolean;
+  onGone?: () => void;
 }) {
+  const root = useRef<HTMLDivElement>(null);
+  const gone = useRef(onGone);
+  useEffect(() => {
+    gone.current = onGone;
+  });
+  useEffect(() => {
+    if (!leaving) return undefined;
+    return afterMotion(root.current, () => gone.current?.());
+  }, [leaving]);
   const [held, setHeld] = useState(false);
   const [written, setWritten] = useState(false);
   useEffect(() => {
@@ -39,14 +51,15 @@ export function Toast({ kind = 'success', children, action, dismissible = false,
     dismiss.current = onDismiss;
   });
   useEffect(() => {
-    if (held) return undefined;
+    if (held || leaving) return undefined;
     const timer = setTimeout(() => dismiss.current(), TOAST_MS);
     return () => clearTimeout(timer);
-  }, [held]);
+  }, [held, leaving]);
 
   return (
     <div
-      className={cx('psl-toast psl-on-dark', kind === 'problem' && 'psl-toast--problem')}
+      ref={root}
+      className={cx('psl-toast psl-on-dark', kind === 'problem' && 'psl-toast--problem', leaving && 'is-leaving')}
       role={kind === 'problem' ? 'alert' : 'status'}
       onMouseEnter={() => setHeld(true)}
       onMouseLeave={() => setHeld(false)}
@@ -87,7 +100,7 @@ function undoThenClose(action: ToastAction | undefined, close: () => void): Toas
 }
 
 type ToastOptions = { kind?: 'success' | 'problem'; action?: ToastAction; dismissible?: boolean };
-type ToastItem = ToastOptions & { id: number; message: ReactNode };
+type ToastItem = ToastOptions & { id: number; message: ReactNode; leaving?: boolean };
 type ToastApi = { show: (message: ReactNode, options?: ToastOptions) => void };
 
 const ToastContext = createContext<ToastApi | null>(null);
@@ -150,7 +163,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }),
     [],
   );
-  const remove = useCallback((id: number) => setItems((all) => all.filter((item) => item.id !== id)), []);
+  // A dismissed toast plays its exit first, then leaves the list.
+  const remove = useCallback((id: number) => setItems((all) => all.map((item) => (item.id === id ? { ...item, leaving: true } : item))), []);
+  const drop = useCallback((id: number) => setItems((all) => all.filter((item) => item.id !== id)), []);
 
   // Phones: measure the bars pinned to the bottom edge and sit above the tallest one. With a drawer or dialog open,
   // only its own bars count (the page's bars are behind it), and a sticky action bar may end a gutter above the edge.
@@ -195,6 +210,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               dismissible={item.dismissible}
               action={undoThenClose(item.action, () => remove(item.id))}
               onDismiss={() => remove(item.id)}
+              leaving={item.leaving}
+              onGone={() => drop(item.id)}
             >
               {item.message}
             </Toast>

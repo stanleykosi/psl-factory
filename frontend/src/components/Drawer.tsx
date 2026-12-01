@@ -9,7 +9,7 @@
 import { useId, useRef, type ReactNode, type RefObject } from 'react';
 
 import { IconButton } from './IconButton';
-import { cx, useModal, usePhone } from './internal';
+import { cx, useClosing, useModal, usePhone } from './internal';
 import { Layer } from './Overlay';
 
 export function Drawer({ title, eyebrow, subline, onClose, footer, children, initialFocus, keepTop = false, className }: {
@@ -29,10 +29,11 @@ export function Drawer({ title, eyebrow, subline, onClose, footer, children, ini
   const phone = usePhone();
   const panel = useRef<HTMLElement>(null);
   const titleId = useId();
-  const onKeyDown = useModal(panel, onClose, initialFocus);
+  const { closing, requestClose } = useClosing(panel, onClose);
+  const onKeyDown = useModal(panel, requestClose, initialFocus);
   const kind = phone ? 'psl-sheet' : 'psl-drawer';
   return (
-    <Layer kind={phone ? 'sheet' : 'drawer'} onScrim={onClose}>
+    <Layer kind={phone ? 'sheet' : 'drawer'} onScrim={requestClose} closing={closing}>
       {/* Esc and the Tab loop are handled for the whole surface. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <aside
@@ -53,7 +54,7 @@ export function Drawer({ title, eyebrow, subline, onClose, footer, children, ini
             </span>
             {subline && <span className="psl-hint">{subline}</span>}
           </span>
-          <IconButton bare icon="close" label="Close" onClick={onClose} />
+          <IconButton bare icon="close" label="Close" onClick={requestClose} />
         </div>
         <div className={cx(`${kind}__body`, 'cmp-scroll')}>{children}</div>
         {footer && <div className={`${kind}__foot`}>{footer}</div>}

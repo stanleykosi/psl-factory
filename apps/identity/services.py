@@ -26,6 +26,13 @@ def subject_actions(actor, case, actions):
 
 
 def require(actor, case, action):
+    from apps.core.read_observation import observed_check
+
+    scope = _subject_actions.get()
+    return observed_check(('require', actor.pk, case.pk, action, scope), lambda: _require(actor, case, action))
+
+
+def _require(actor, case, action):
     if not actor.is_authenticated or not actor.is_active:
         raise PermissionDenied('This record/action has no active grant')
     scope = _subject_actions.get()

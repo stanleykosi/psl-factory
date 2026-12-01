@@ -63,7 +63,8 @@ def start(actor,case_id,key,coverage_id,handoff_id,reference,expected):
     if case.kind!='project':raise ValidationError('This definition requires an exact PMO project completion handoff')
     if not isinstance(key,str) or not 1<=len(key)<=100 or not key.isascii():raise ValidationError('Bounded work identity required')
     from adapters.billing_usage import KEY
-    if not isinstance(reference,str) or not KEY.fullmatch(reference):raise ValidationError('Bounded invoice reference required')
+    from .reference_rule import MESSAGE
+    if not isinstance(reference,str) or not KEY.fullmatch(reference):raise ValidationError(MESSAGE)
     cov=BillingCoverage.objects.filter(case=case,pk=coverage_id).first()
     handoff=Handoff.objects.filter(case=case,pk=handoff_id).first()
     if not cov or not handoff:raise ValidationError('Exact same-case contract coverage and native PMO handoff required')
