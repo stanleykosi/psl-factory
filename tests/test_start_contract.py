@@ -49,7 +49,7 @@ class ServedSchemaTests(SimpleTestCase):
         self.assertIn('next', urls.ERROR['properties'])
         self.assertNotIn('next', urls.ERROR['required'])
         document = urls.contract()
-        self.assertEqual(document['info']['version'], '1.28.0')
+        self.assertEqual(document['info']['version'], '1.29.0')
         self.assertIn('rfp_intake_missing', document['components']['schemas']['Error']['properties']['code']['description'])
 
 
