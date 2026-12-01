@@ -140,7 +140,7 @@ class SeedDemoLinesTests(TestCase):
         for person in ('ngozi', 'amaka'):
             self.assertEqual(self.lines_of(person), {'finance-payroll/v1'}, person)
             projects = self.client_for(person).get('/api/v1/lines/projects', {'line': 'finance-payroll/v1'}).json()
-            self.assertEqual([item['title'] for item in projects['items']], ['PSL HR \u00b7 payroll run, November'])
+            self.assertEqual([item['title'] for item in projects['items']], ['PSL HR \u00b7 payroll run, December', 'PSL HR \u00b7 payroll run, November'])
         self.assertNotIn('finance-payroll/v1', self.lines_of('kemi') | self.lines_of('ada') | self.lines_of('folake'))
         self.assertFalse(self.lines_of('ada') & {'finance-bu/v1', 'finance-payroll/v1'})
 

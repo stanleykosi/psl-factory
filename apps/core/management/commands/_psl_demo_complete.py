@@ -120,7 +120,7 @@ PRINCIPAL_FIELDS = ('information_resolver_id', 'executor_id', 'preparer_id')
 # What a named worker needs on the project for the rules to accept them (the same checks the line's own seed meets).
 PRINCIPAL_ACTIONS = ('case.read', 'factory.read', 'factory.execute', 'factory.information', 'issue.read',
                      'issue.escalate', 'document.draft', 'document.publish', 'document.request_review',
-                     'delivery.read', 'delivery.manage', 'change.read', 'change.manage', 'planning.read')
+                     'delivery.read', 'delivery.manage', 'change.read', 'change.manage', 'planning.read', 'rfp.read', 'rfp.submit')
 
 
 def active_value(component, case):

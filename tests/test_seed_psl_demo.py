@@ -106,7 +106,8 @@ class SeedPslDemoTests(TestCase):
             client = self.client_for(key)
             me = client.get('/api/v1/me')
             self.assertEqual(me.status_code, 200, key)
-            self.assertEqual([item['name'] for item in me.json()['positions']], POSITIONS[key], key)
+            # The PMO Lead is placed in each escalation workspace she decides on, so the same position can repeat.
+            self.assertEqual(sorted({item['name'] for item in me.json()['positions']}), POSITIONS[key], key)
             items = self.all_projects(client, key)
             self.assertTrue(PROJECTS_SEEN[key] <= {item['title'] for item in items}, key)
             self.assertTrue(all(item['sample'] for item in items), key)
@@ -141,8 +142,10 @@ class SeedPslDemoTests(TestCase):
     def test_pmo_lead_has_the_weekly_report_review_in_my_work(self):
         dashboard = self.client_for('kemi').get('/api/v1/role-dashboard').json()
         lagoon = [row for row in dashboard['decisions'] if row['workspace'] == LAGOON]
-        self.assertEqual([row['title'] for row in lagoon], ['Document review'])
-        detail = self.client_for('kemi').get(f'/api/v1/role-work/{lagoon[0]["id"]}')
+        # The report review, and the client escalation she decides as PMO Lead.
+        self.assertEqual(sorted(row['title'] for row in lagoon), ['Client escalation', 'Document review'])
+        review = next(row for row in lagoon if row['title'] == 'Document review')
+        detail = self.client_for('kemi').get(f'/api/v1/role-work/{review["id"]}')
         self.assertEqual(detail.json()['review']['verdicts'], ['approve'])
         needs = self.client_for('kemi').get('/api/v1/work?queue=needs_me&limit=50').json()
         self.assertIn(('pmo-weekly-report/v1', 'Awaiting PMO Lead review'),
@@ -169,7 +172,8 @@ class SeedPslDemoTests(TestCase):
         self.assertEqual(self.journey(KORA), history + [('Planning and delivery handoff', 'Needs attention'),
                                                         ('Costing and commercial submission', 'Waiting')])
         self.assertEqual(self.journey(DELTA), signed + [('Issue investigation and owner follow-up', 'Verified')])
-        self.assertEqual(self.journey(LAGOON), signed + [('Reviewed weekly client report', 'Waiting')])
+        self.assertEqual(self.journey(LAGOON), signed + [('Reviewed weekly client report', 'Waiting'),
+                         ('Escalation decisions and verified communication', 'Ready to continue')])
 
     def test_history_runs_through_the_bid_engagement_planning_and_costing_records(self):
         for title in (KORA, DELTA, LAGOON):
