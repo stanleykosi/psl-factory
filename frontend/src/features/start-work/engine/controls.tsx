@@ -110,14 +110,13 @@ export function RecordControl({ field, caseId, lineKey, parentId, value, onChang
         lineKey={lineKey}
         field={field.source?.kind === 'sources' ? field.source.field : undefined}
         label={label}
-        emptyText={field.empty}
         parentId={parentId}
         value={value ? { id: Number.parseInt(value.value, 10), label: value.label } : undefined}
         onChange={pick}
         onRevision={onRevision}
         disabled={disabled}
         error={error}
-        emptyText={NOTHING_TO_START_FROM}
+        emptyText={field.empty ?? NOTHING_TO_START_FROM}
       />
     </Field>
   );
