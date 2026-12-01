@@ -1,7 +1,7 @@
 'use client';
 
 // Helpers shared by the components in this folder; not exported from the library.
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type KeyboardEvent, type Ref, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type Ref, type RefObject } from 'react';
 
 import './components.css';
 
@@ -94,6 +94,62 @@ export function useModal(panel: RefObject<HTMLElement | null>, onClose: () => vo
   };
 }
 
+/** The longest an exit may hold a close (the exits in motion.css take 150–200ms). */
+const EXIT_LIMIT_MS = 400;
+
+/**
+ * Calls `done` once the exit motion (the psl-m-* keyframes in styles/motion.css) on `el` and inside it has finished; at
+ * once where nothing is moving (reduced motion turns exits into short fades; tests have no animations).
+ * Returns a cancel function.
+ */
+export function afterMotion(el: Element | null | undefined, done: () => void): () => void {
+  const moving =
+    el && typeof el.getAnimations === 'function'
+      ? el.getAnimations({ subtree: true }).filter((a) => String((a as CSSAnimation).animationName ?? '').startsWith('psl-m-'))
+      : [];
+  if (moving.length === 0) {
+    done();
+    return () => {};
+  }
+  let live = true;
+  const finish = () => {
+    if (!live) return;
+    live = false;
+    clearTimeout(timer);
+    done();
+  };
+  // A stalled animation clock (a tab that is not painting) never holds a close for long.
+  const timer = setTimeout(finish, EXIT_LIMIT_MS);
+  void Promise.allSettled(moving.map((a) => a.finished)).then(finish);
+  return () => {
+    live = false;
+    clearTimeout(timer);
+  };
+}
+
+/**
+ * A modal surface that leaves the way it came in: `requestClose` marks it closing (the Layer gets `is-closing`, which
+ * plays the exit in motion.css) and calls `onClose` when that has finished. Use it for the surface's own ways out
+ * (Esc, the close button, the scrim, a swipe); when the page closes it after an action, it goes at once.
+ */
+export function useClosing(panel: RefObject<HTMLElement | null>, onClose: () => void) {
+  const [closing, setClosing] = useState(false);
+  const close = useRef(onClose);
+  useIsoLayoutEffect(() => {
+    close.current = onClose;
+  });
+  useEffect(() => {
+    if (!closing) return undefined;
+    return afterMotion(panel.current?.parentElement, () => {
+      close.current();
+      // Still here when the page kept it open (it slides back in); gone otherwise.
+      setClosing(false);
+    });
+  }, [closing, panel]);
+  const requestClose = useCallback(() => setClosing(true), []);
+  return { closing, requestClose };
+}
+
 /** Calls `onOutside` on a pointer press outside every element in `refs` while `active`. */
 export function useOutsidePress(refs: RefObject<HTMLElement | null>[], active: boolean, onOutside: () => void) {
   const handler = useRef(onOutside);
@@ -173,7 +229,11 @@ export function useKeepInView(ref: RefObject<HTMLElement | null>, open: boolean)
       el.style.top = '';
       el.style.bottom = '';
       const b = clipBounds(el);
+      // Measured at its full size, not part-way through the grow-in (motion.css), which then plays on.
+      const growing = typeof el.getAnimations === 'function' ? el.getAnimations().filter((a) => a.playState === 'running') : [];
+      growing.forEach((a) => a.finish());
       const r = el.getBoundingClientRect();
+      growing.forEach((a) => a.play());
       let shift = 0;
       if (r.right > b.right - EDGE) shift = b.right - EDGE - r.right;
       if (r.left + shift < b.left + EDGE) shift = b.left + EDGE - r.left;

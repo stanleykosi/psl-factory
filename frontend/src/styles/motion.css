@@ -1,0 +1,78 @@
+/*
+  Motion pass (1 Dec 2026). The spec is design/concepts/motion-pass-prototype.html: motion only for what people see a
+  few times a day (drawers, sheets, dialogs, menus, tooltips, toasts, disclosures, an agent finishing a step, a new
+  assistant message) and press feedback on buttons. Things repeated all day stay still: tabs, segmented controls,
+  menu highlights, page changes, lists. Transform and opacity only. Enters ease out; exits are shorter.
+  Keyframes are named psl-m-*: the exit hook (afterMotion in components/internal.ts) waits only for these.
+  Under reduced motion nothing travels or scales: every enter and exit becomes a 150ms fade.
+*/
+:root {
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-press: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --t-press: 150ms;
+  --t-pop: 160ms;
+  --t-tip: 125ms;
+  --t-dialog: 200ms;
+  --t-drawer: 400ms;
+  --t-exit: 200ms;
+  --t-toast: 350ms;
+}
+
+@keyframes psl-m-fade-in { from { opacity: 0; } }
+@keyframes psl-m-fade-out { to { opacity: 0; } }
+@keyframes psl-m-drawer-in { from { transform: translateX(100%); } }
+@keyframes psl-m-drawer-out { to { transform: translateX(100%); } }
+@keyframes psl-m-sheet-in { from { transform: translateY(100%); } }
+@keyframes psl-m-sheet-out { to { transform: translateY(100%); } }
+@keyframes psl-m-pop-in { from { opacity: 0; transform: scale(0.96); } }
+@keyframes psl-m-pop-out { to { opacity: 0; transform: scale(0.98); } }
+@keyframes psl-m-tip-in { from { opacity: 0; transform: translateY(3px); } }
+@keyframes psl-m-rise-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes psl-m-toast-in { from { opacity: 0; transform: translateY(100%); } }
+@keyframes psl-m-toast-out { to { opacity: 0; transform: translateY(8px); } }
+@keyframes psl-m-reveal { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes psl-m-tick { 0% { opacity: 0; transform: scale(0.6); } 60% { opacity: 1; transform: scale(1.12); } 100% { transform: scale(1); } }
+
+/* Modal surfaces: the scrim fades, the drawer slides from the right, the sheet from the bottom, the dialog settles. */
+.cmp-layer > .psl-scrim { animation: psl-m-fade-in 300ms ease both; }
+.cmp-layer--drawer > .psl-drawer { animation: psl-m-drawer-in var(--t-drawer) var(--ease-drawer) both; }
+.cmp-layer--sheet > .psl-sheet { animation: psl-m-sheet-in var(--t-drawer) var(--ease-drawer) both; }
+.cmp-layer--center > .psl-dialog { animation: psl-m-pop-in var(--t-dialog) var(--ease-out-strong) both; }
+.cmp-layer.is-closing > .psl-scrim { animation: psl-m-fade-out var(--t-exit) ease both; }
+.cmp-layer.is-closing > .psl-drawer { animation: psl-m-drawer-out var(--t-exit) var(--ease-drawer) both; }
+.cmp-layer.is-closing > .psl-sheet { animation: psl-m-sheet-out var(--t-exit) var(--ease-drawer) both; }
+.cmp-layer.is-closing > .psl-dialog { animation: psl-m-pop-out 150ms ease both; }
+.cmp-layer.is-closing { pointer-events: none; }
+
+/* Menus and selects grow from their trigger; they close at once (they are used often). */
+.psl-pop.cmp-pop { transform-origin: top left; animation: psl-m-pop-in var(--t-pop) var(--ease-out-strong) both; }
+.psl-pop.cmp-pop--end { transform-origin: top right; }
+.psl-pop.cmp-pop--up { transform-origin: bottom left; }
+.psl-pop.cmp-pop--up.cmp-pop--end { transform-origin: bottom right; }
+
+.psl-tip.cmp-tip { animation: psl-m-tip-in var(--t-tip) ease-out both; }
+
+.cmp-toasts > .psl-toast { animation: psl-m-toast-in var(--t-toast) var(--ease-out-strong) both; }
+.cmp-toasts > .psl-toast.is-leaving { animation: psl-m-toast-out var(--t-exit) ease both; pointer-events: none; }
+
+.psl-disclosure[open] > div, .cmp-disclosure--link[open] > div { animation: psl-m-reveal var(--t-dialog) var(--ease-out-strong) both; }
+
+/* Only the step that just finished while the card was on screen; never the whole list on load. */
+.psl-step.is-justdone .cmp-steptick { animation: psl-m-tick 360ms var(--ease-out-strong) both; }
+
+.cmp-chat { animation: psl-m-rise-in 240ms var(--ease-out-strong) both; }
+
+/* Press feedback: felt more than seen. */
+.psl-btn, .psl-iconbtn { transition: background-color 120ms ease-out, box-shadow 120ms ease-out, transform var(--t-press) var(--ease-press); }
+.psl-btn:active:not(:disabled):not([aria-disabled="true"]), .psl-iconbtn:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(0.97); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cmp-layer--drawer > .psl-drawer, .cmp-layer--sheet > .psl-sheet, .cmp-layer--center > .psl-dialog,
+  .psl-pop.cmp-pop, .psl-tip.cmp-tip, .cmp-toasts > .psl-toast,
+  .psl-disclosure[open] > div, .cmp-disclosure--link[open] > div,
+  .psl-step.is-justdone .cmp-steptick, .cmp-chat { animation: psl-m-fade-in 150ms ease both; }
+  .cmp-layer.is-closing > .psl-drawer, .cmp-layer.is-closing > .psl-sheet, .cmp-layer.is-closing > .psl-dialog,
+  .cmp-toasts > .psl-toast.is-leaving { animation: psl-m-fade-out 150ms ease both; }
+  .psl-btn:active, .psl-iconbtn:active { transform: none !important; }
+}

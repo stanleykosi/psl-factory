@@ -9,7 +9,7 @@
 import { useId, useRef, type PointerEvent, type ReactNode, type RefObject } from 'react';
 
 import { IconButton } from './IconButton';
-import { cx, useModal } from './internal';
+import { cx, useClosing, useModal } from './internal';
 import { Layer } from './Overlay';
 
 // How far a swipe down must travel to dismiss.
@@ -31,18 +31,19 @@ export function BottomSheet({ title, onClose, footer, children, initialFocus, re
   const panel = useRef<HTMLDivElement>(null);
   const start = useRef<number | null>(null);
   const titleId = useId();
-  const onKeyDown = useModal(panel, onClose, initialFocus, returnFocus);
+  const { closing, requestClose } = useClosing(panel, onClose);
+  const onKeyDown = useModal(panel, requestClose, initialFocus, returnFocus);
   const swipe = {
     onPointerDown: (event: PointerEvent) => {
       start.current = event.clientY;
     },
     onPointerUp: (event: PointerEvent) => {
-      if (start.current !== null && event.clientY - start.current > SWIPE_PX) onClose();
+      if (start.current !== null && event.clientY - start.current > SWIPE_PX) requestClose();
       start.current = null;
     },
   };
   return (
-    <Layer kind="sheet" onScrim={onClose}>
+    <Layer kind="sheet" onScrim={requestClose} closing={closing}>
       {/* Esc and the Tab loop are handled for the whole surface. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={cx('psl-sheet cmp-panel', className)} onKeyDown={onKeyDown}>
@@ -54,7 +55,7 @@ export function BottomSheet({ title, onClose, footer, children, initialFocus, re
               {title}
             </strong>
             {headAction}
-            {closeButton && <IconButton bare icon="close" label="Close" onClick={onClose} />}
+            {closeButton && <IconButton bare icon="close" label="Close" onClick={requestClose} />}
           </div>
         </div>
         <div className="psl-sheet__body cmp-scroll">{children}</div>

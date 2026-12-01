@@ -10,6 +10,7 @@ import '@fontsource/ibm-plex-mono/500.css';
 import '@/styles/tokens.css';
 import '@/styles/psl-bundle.css';
 import '@/styles/shell.css';
+import '@/styles/motion.css';
 
 import { AppShell } from '@/shell/AppShell';
 import { DemoBar } from '@/shell/DemoBar';
