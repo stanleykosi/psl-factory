@@ -15,6 +15,8 @@ type Props = {
   /** The source field's name as the line names it (`field` in the request); omitted when the line has one source. */
   field?: string;
   label: string;
+  /** What the list says when it has no rows; the picker's own words when omitted. */
+  emptyText?: string;
   parentId?: number;
   value: { id: number; label: string } | undefined;
   onChange: (source: { id: number; label: string } | undefined) => void;
@@ -23,7 +25,7 @@ type Props = {
   error?: string;
 };
 
-export function SourcePicker({ caseId, lineKey, field, label, parentId, value, onChange, onRevision, disabled, error }: Props) {
+export function SourcePicker({ caseId, lineKey, field, label, emptyText, parentId, value, onChange, onRevision, disabled, error }: Props) {
   const labelId = `${useId()}-label`;
   const source = useCallback<OptionSource>(
     async (q, cursor) => {
@@ -55,6 +57,7 @@ export function SourcePicker({ caseId, lineKey, field, label, parentId, value, o
         describedBy={undefined}
         invalid={error !== undefined}
         source={source}
+        emptyText={emptyText}
       />
       {error && <span className="psl-error">{error}</span>}
     </div>

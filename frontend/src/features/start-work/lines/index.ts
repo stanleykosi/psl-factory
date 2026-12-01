@@ -6,6 +6,8 @@ import type { ComponentType } from 'react';
 import type { FieldValue, Values } from '../intake';
 import type { MinutesPrepared } from '../engine/minutes';
 import type { Line, Project, StartBody } from '../types';
+import { deliveryArchive } from './deliveryArchive';
+import { deliveryLines } from './deliveryLines';
 import { financePpe } from './financePpe';
 import { leadershipReport, type LeadershipPrepared } from './leadershipReport';
 import { pmoChange } from './pmoChange';
@@ -46,7 +48,7 @@ export type LineForm = {
   startLabel: string;
   drawerTitle: string;
   takesUpload?: boolean;
-  /** Values cleared when the project changes (uploads and source records belong to one case). */
+  /** Values cleared when the project changes (uploads and source records belong to one case). A name ending in '.' clears every value under that prefix. */
   projectBound?: string[];
   /** The line's controls below the project picker; the shell draws it and owns the start. */
   Form: ComponentType<LineFormProps>;
@@ -76,7 +78,10 @@ export type OwnLine = {
   Own: ComponentType<OwnLineProps>;
 };
 
-const FORMS: LineForm[] = [weeklyReport, pmoIssues, pmoEscalation, pmoMinutes, pmoEmergency, pmoChange, financePpe, pmoFinance, leadershipReport];
+const FORMS: LineForm[] = [
+  weeklyReport, pmoIssues, pmoEscalation, pmoMinutes, pmoEmergency, pmoChange, financePpe, pmoFinance, leadershipReport,
+  ...deliveryLines, deliveryArchive,
+];
 const OWN: OwnLine[] = [receivedBid];
 
 export function lineFormFor(key: string): LineForm | undefined {

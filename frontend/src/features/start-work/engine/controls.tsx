@@ -109,6 +109,7 @@ export function RecordControl({ field, caseId, lineKey, parentId, value, onChang
         lineKey={lineKey}
         field={field.source?.kind === 'sources' ? field.source.field : undefined}
         label={label}
+        emptyText={field.empty}
         parentId={parentId}
         value={value ? { id: Number.parseInt(value.value, 10), label: value.label } : undefined}
         onChange={pick}

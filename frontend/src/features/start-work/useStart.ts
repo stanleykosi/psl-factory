@@ -81,7 +81,7 @@ export function useStart(form: LineForm, onStarted: (workId: string) => void, on
     (next: Project | null) => {
       if (project?.case_id !== next?.case_id) {
         // What was added to the old case (source records, uploads) does not follow the person to another.
-        setValues((v) => Object.fromEntries(Object.entries(v).filter(([name]) => !form.projectBound?.includes(name))));
+        setValues((v) => Object.fromEntries(Object.entries(v).filter(([name]) => !form.projectBound?.some((bound) => name === bound || (bound.endsWith('.') && name.startsWith(bound))))));
       }
       setProject(next);
       setRevision(null);
