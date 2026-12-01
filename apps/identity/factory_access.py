@@ -22,12 +22,20 @@ LEAD_ACTIONS = {
         'rfp.intake',
         # Leads run their department: the line's own read action still has to be one of the department's reads.
         'factory.execute',
+        # 1 Dec 2026: the agent steps a PMO or delivery run requires of whoever runs it, from the run path of each line:
+        # issues and escalation (agent.issues), minutes (agent.meetings), delivery release (agent.delivery),
+        # engagement (agent.engagement). Decisions, approvals, publishing and sending stay with their own authority.
+        'agent.issues', 'agent.meetings', 'agent.delivery', 'agent.engagement',
     }),
     'finance-lead': frozenset({
         'case.read', 'factory.read', 'factory.start', 'agent.extract', 'evidence.add',
         'finance.read', 'finance.calculate', 'finance.import', 'finance.validate', 'finance.source',
         'schedules.read', 'ppe.read', 'costing.read', 'costing.source.read', 'costing.calculate', 'costing.bind',
         'factory.execute',
+        # 1 Dec 2026: ledger investigation (agent.ledger) and invoice preparation (finance.billing.prepare). BU totals and
+        # payroll agent steps stay closed, and so do the asset and schedule preparation actions, which their database
+        # guards still require as stored grants.
+        'agent.ledger', 'finance.billing.prepare',
     }),
     'hr': frozenset({'case.read', 'agent.extract', 'evidence.add', 'hrfinance.read'}),
 }

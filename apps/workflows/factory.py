@@ -5,7 +5,7 @@ from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction
 from django.db.models import Q,Max
 from django.utils import timezone
-from apps.core.models import Evidence
+from apps.core.models import Audit,Evidence
 from apps.core.evidence_access import public_evidence
 from apps.core.services import lock_case,event,bump
 from apps.identity.services import require,visible_cases
@@ -571,8 +571,44 @@ def record_failure(work_id,token,exc,planning_attempt_id=None):
             Attempt.objects.create(activity=original.activity,number=original.number,phase='failed',fence=token,observation=original.observation,result={'reason':str(exc)[:300]})
             Activity.objects.filter(pk=original.activity_id).update(status='failed')
     work.status='owner_needed' if 'owner_needed' in str(exc) else 'configuration_needed' if 'configuration_needed' in str(exc) else 'blocked';work.finding=str(exc)[:300]
+    missing=getattr(exc,'action',None) if work.status=='blocked' else None
+    if missing:work.finding=permission_finding(work,missing)
     if work.cancel_requested:work.status=cancellation_status(work)
     work.lease_until=None;work.revision+=1;work.save()
+    if missing and work.status=='blocked':record_permission_gap(work,missing)
+
+def permission_label(action):
+    from apps.identity.primary_roles import ACTION_LABELS
+    if action in ACTION_LABELS:return ACTION_LABELS[action]
+    area,_,rest=action.partition('.')
+    return f'agent work on {rest.replace("_"," ")}' if area=='agent' else f'{rest.replace("."," ").replace("_"," ")} ({area})'
+
+def permission_finding(work,action):
+    who=work.execution_actor.get_full_name() or work.execution_actor.username
+    return (f'Stopped: {who} does not hold the permission "{permission_label(action)}" on this project. '
+            f'Ask the project access managers or your lead to give it; the work continues the next time it runs after that.')[:300]
+
+def record_permission_gap(work,action):
+    Audit.objects.create(case=work.case,actor=work.execution_actor,action='factory.permission_missing',data={'work':work.pk,'permission':action,'revision':work.revision})
+
+def permission_gap(work):
+    """The permission a blocked run is waiting for, or None once anything else has changed the work."""
+    if work.status!='blocked':return None
+    row=Audit.objects.filter(case_id=work.case_id,action='factory.permission_missing',data__work=work.pk).order_by('-pk').first()
+    return row.data['permission'] if row and row.data.get('revision')==work.revision else None
+
+def resume_after_permission(current):
+    """Access is a precondition, not an effect: once the permission is held again the same work runs on, history kept."""
+    action=permission_gap(current)
+    if not action or current.cancel_requested or current.lease_until and current.lease_until>timezone.now():return False
+    try:require(current.execution_actor,current.case,action)
+    except PermissionDenied:return False
+    with transaction.atomic():
+        work=Work.objects.select_for_update().get(pk=current.pk)
+        if work.revision!=current.revision or work.status!='blocked':return False
+        work.status='ready';work.finding='';work.revision+=1;work.save()
+        Audit.objects.create(case=work.case,actor=work.execution_actor,action='factory.permission_restored',data={'work':work.pk,'permission':action})
+    return True
 
 def cancellation_status(work):
     from apps.agents.factory_coordinator import pending,has_receipt
@@ -601,6 +637,7 @@ def run_once(work_id,provider=None,adapter=None):
         raise PermissionDenied('Test provider injection cannot execute operational work')
     from apps.agents import factory_coordinator as coordinator
     current=Work.objects.select_related('case','actor').get(pk=work_id)
+    if resume_after_permission(current):current=Work.objects.select_related('case','actor').get(pk=work_id)
     original=coordinator.pending(current)
     if original and not coordinator.has_receipt(original):
         try:coordinator.reconcile(current.execution_actor,work_id,current.revision)
@@ -612,7 +649,11 @@ def run_once(work_id,provider=None,adapter=None):
             work=Work.objects.select_for_update().get(pk=work_id)
             if work.revision!=current.revision or work.fence!=current.fence or work.status in TERMINAL or work.cancel_requested or (work.lease_until and work.lease_until>timezone.now()):
                 return False
-            work.status='configuration_needed' if not work.policy_id else 'blocked';work.finding=str(exc)[:300];work.revision+=1;work.save()
+            work.status='configuration_needed' if not work.policy_id else 'blocked';work.finding=str(exc)[:300]
+            missing=getattr(exc,'action',None) if work.status=='blocked' else None
+            if missing:work.finding=permission_finding(work,missing)
+            work.revision+=1;work.save()
+            if missing:record_permission_gap(work,missing)
         return False
     if token is None:return False
     planning_attempt_id=None

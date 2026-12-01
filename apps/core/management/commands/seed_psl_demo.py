@@ -71,6 +71,8 @@ PM_ACTIONS = [
     'decision.record', 'commercial.response', 'finance.read', 'planning.read',
     'document.publish', 'meeting.participate', 'issue.manage', 'issue.own', 'issue.work', 'delivery.manage',
     'pmo.candidate',
+    # 1 Dec 2026: the agent steps a PM's own PMO and delivery lines run (minutes, delivery release, issues).
+    'agent.meetings', 'agent.delivery', 'agent.issues',
 ]
 LEAD_REVIEW_ACTIONS = ['case.read', 'decision.record', 'engagement.read', 'engagement.assign', 'milestone.complete',
                        'evidence.add']

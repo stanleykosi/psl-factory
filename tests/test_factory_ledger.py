@@ -262,6 +262,19 @@ class FactoryLedgerTests(TestCase):
         f=self.f;self.source=evidence(f,'ledger_source',dict(f['v']['source'],realm='unconfigured-realm',outcome='uncertain'));self.start();before=self.rows()
         assessment=flow.investigation(self.work,f['actor']);self.assertEqual(before,self.rows());self.assertIn({'field':'realm','matches_configured_scope':False},assessment['scope_checks']);self.assertIn('configured_scope',[x['code'] for x in assessment['findings']]);self.assertFalse(assessment['decision_assessment']['currently_approved']);self.assertEqual(assessment['observation_assessment']['state'],None);self.assertIn(self.source.pk,assessment['citations'])
         self.assertEqual(LedgerLineage.objects.count(),0);self.assertFalse(assessment['posting_performed']);self.assertFalse(assessment['cross_case_details_read'])
+    def test_a_missing_permission_is_named_and_the_work_continues_once_it_is_given(self):
+        from apps.core.models import Audit
+        self.start();f=self.f;grant=Grant.objects.filter(case=f['case'],user=f['actor'],action='agent.ledger')
+        grant.update(active=False)
+        self.assertFalse(factory.run_once(self.work.pk));self.work.refresh_from_db()
+        self.assertEqual(self.work.status,'blocked');self.assertIn('agent work on ledger',self.work.finding);self.assertIn('access managers',self.work.finding)
+        self.client.force_login(f['actor']);row=next(r for r in self.client.get('/api/v1/work?queue=exceptions').json()['items'] if r['id']==self.work.pk)
+        self.assertEqual(row['exception_code'],'permission_missing');self.assertIn('agent work on ledger',row['exception_next_step']);self.assertIn('access managers',row['exception_next_step'])
+        self.assertFalse(factory.run_once(self.work.pk));self.work.refresh_from_db();self.assertEqual(self.work.status,'blocked')
+        grant.update(active=True)
+        self.assertTrue(factory.run_once(self.work.pk));self.work.refresh_from_db()
+        self.assertEqual(self.work.status,'ready');self.assertTrue(self.work.activities.filter(kind='ACT04',status='succeeded').exists())
+        self.assertEqual(list(Audit.objects.filter(data__work=self.work.pk,action__startswith='factory.permission').order_by('pk').values_list('action',flat=True)),['factory.permission_missing','factory.permission_restored'])
     def test_investigation_changes_with_native_uncertainty_and_independent_review(self):
         self.start();self.advance();f=self.f;w=flow.lineage(self.work);x=verify(f,w,{'state':'unknown','incumbent_version':None})
         unknown=flow.investigation(self.work,f['actor']);self.assertEqual(unknown['observation_assessment']['state'],'unknown');self.assertFalse(unknown['observation_assessment']['current']);self.assertTrue(unknown['findings'])
