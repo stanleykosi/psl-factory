@@ -63,7 +63,7 @@ afterEach(() => {
 const Own = receivedBid.Own;
 const open = async () => {
   const view = render(<Own onBack={vi.fn()} onClose={vi.fn()} pathname="/my-work" />);
-  await screen.findByRole('combobox', { name: 'Client' }).catch(() => undefined);
+  await screen.findByRole('combobox', { name: 'Organisation' }).catch(() => undefined);
   return view;
 };
 async function choose(name: string, option: string) {
@@ -77,7 +77,7 @@ function pickNow(label: string) {
 const attach = (file: File) => fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [file] } });
 /** Everything the form needs, as a person fills it. */
 async function fill({ file = makeFile('rfp.pdf', 'application/pdf', 600), reference = 'RFP-2026-041', deadline = 'Unknown' } = {}) {
-  await choose('Client', 'Northwind Bank');
+  await choose('Organisation', 'Northwind Bank');
   fireEvent.change(screen.getByLabelText('RFP reference'), { target: { value: reference } });
   attach(file);
   pickNow('Received');
@@ -88,7 +88,7 @@ const press = (name = 'Log RFP') => fireEvent.click(screen.getByRole('button', {
 describe('the organisation picker (AC1, AC8)', () => {
   it('offers exactly the served organisations and calls neither /lines nor POST /work', async () => {
     await open();
-    fireEvent.click(screen.getByRole('combobox', { name: 'Client' }));
+    fireEvent.click(screen.getByRole('combobox', { name: 'Organisation' }));
     expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Northwind Bank', 'Harbour Insurance']);
     expect(hits(/^\/api\/v1\/received-bids\/organisations$/)).toHaveLength(1);
     expect(hits(/^\/api\/v1\/(lines|work)$/)).toHaveLength(0);
@@ -312,7 +312,7 @@ describe('refusals (AC5, AC8)', () => {
     await open();
     press();
     const summary = await screen.findByRole('alert');
-    for (const text of ['Client is required.', 'RFP reference is required.', 'RFP document is required.', 'Received is required.', 'Submission deadline is required.']) expect(within(summary).getByText(text)).toBeTruthy();
+    for (const text of ['Organisation is required.', 'RFP reference is required.', 'RFP document is required.', 'Received is required.', 'Submission deadline is required.']) expect(within(summary).getByText(text)).toBeTruthy();
     expect(writes()).toHaveLength(0);
   });
 });
@@ -357,7 +357,7 @@ describe('the registry and the chooser (AC17, AC20)', () => {
     fireEvent.click(await screen.findByRole('radio', { name: /Log a received RFP/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByRole('dialog', { name: 'Log a received RFP' })).toBeTruthy();
-    expect(await screen.findByRole('combobox', { name: 'Client' })).toBeTruthy();
+    expect(await screen.findByRole('combobox', { name: 'Organisation' })).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull();
     expect(screen.getByText(/Logging an RFP opens a new pre-engagement workspace/)).toBeTruthy();
     expect(screen.getByText('START WORK · PRE-SALE')).toBeTruthy();

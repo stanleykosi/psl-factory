@@ -25,10 +25,10 @@ for (const [label, viewport, phone] of [['desktop 1440', { width: 1440, height: 
       await dialog.getByRole('combobox', { name: 'Issue' }).click();
       await page.getByRole('option', { name: 'ISS- 12' }).click();
       await dialog.getByRole('button', { name: 'Start chase' }).click();
-      await expect(dialog.getByRole('alert')).toContainText('The received RFP has to be logged on this project first.');
+      await expect(dialog.getByRole('alert')).toContainText('This project has no received RFP logged yet. Log the received RFP first.');
       await expect(dialog.getByText('Log this case RFP intake first')).toHaveCount(0);
       expect(await noSideScroll(page)).toBe(true);
-      await dialog.getByRole('button', { name: 'Log the received RFP for Project 01' }).click();
+      await dialog.getByRole('button', { name: 'Log the received RFP' }).click();
       await expect(page.getByRole('dialog', { name: 'Log a received RFP' })).toBeVisible();
     });
 

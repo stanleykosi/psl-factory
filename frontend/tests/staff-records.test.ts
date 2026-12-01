@@ -14,7 +14,7 @@ describe('a refused start in our words, with its next step', () => {
   it('gives each code a sentence and keeps the server next step', () => {
     for (const code of Object.keys(REFUSAL_SENTENCES)) expect(refusalOf({ code, message: 'native sentence' })?.sentence).toBe(REFUSAL_SENTENCES[code]);
     const r = refusalOf({ code: 'rfp_intake_missing', message: 'Log this case RFP intake first', next: { action: 'start_line', line: 'received-bid', case_id: CASE } });
-    expect(r?.sentence).toBe('The received RFP has to be logged on this project first.');
+    expect(r?.sentence).toBe('This project has no received RFP logged yet. Log the received RFP first.');
     expect(r?.next).toEqual({ action: 'start_line', line: 'received-bid', case_id: CASE });
   });
   it('knows no sentence for an unlisted code, and drops a next step it cannot read', () => {
@@ -29,7 +29,7 @@ describe('a refused start in our words, with its next step', () => {
     expect(askPersonText({ action: 'ask_person', name: 'Tunde Bello', role: 'PM' })).toBe('Only Tunde Bello (PM) can start this.');
     expect(askPersonText({ action: 'ask_person', name: 'Tunde Bello', role: null })).toBe('Only Tunde Bello can start this.');
     expect(askPersonText({ action: 'ask_person', name: null, role: 'PM' })).toBe('Only the person who started it can continue it.');
-    expect(startLineLabel('received-bid', 'Yaba Learning')).toBe('Log the received RFP for Yaba Learning');
+    expect(startLineLabel('received-bid', 'Yaba Learning')).toBe('Log the received RFP');
     expect(startLineLabel('engagement/v1', null)).toBe('Capture the initial engagement');
   });
 });

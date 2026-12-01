@@ -160,7 +160,7 @@ def has_sources(definition, case):
             choices = source_choices(users.get(username=name + '@psl-demo.test'), case, definition, None)
         except (PermissionDenied, ValidationError):
             continue
-        if any(rows.exists() for rows, _ in choices.values()):
+        if any(rows.exists() for rows, *_ in choices.values()):
             return True
     return False
 

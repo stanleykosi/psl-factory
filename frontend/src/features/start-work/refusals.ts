@@ -6,7 +6,7 @@ import type { components } from '@/api/live-schema';
 export type RefusalNext = NonNullable<components['schemas']['Error']['next']>;
 
 export const REFUSAL_SENTENCES: Record<string, string> = {
-  rfp_intake_missing: 'The received RFP has to be logged on this project first.',
+  rfp_intake_missing: 'This project has no received RFP logged yet. Log the received RFP first.',
   engagement_missing: 'This project needs its initial engagement captured first.',
   existing_work: 'You already started this. Open it to carry on.',
   other_initiator: 'Someone else already started this.',
@@ -71,6 +71,8 @@ const EARLIER: Record<string, string> = {
 };
 
 export function startLineLabel(line: string, projectTitle: string | null): string {
+  // The received-bid form opens a new workspace; it cannot attach to this project, so the link never names it.
+  if (line === 'received-bid') return EARLIER[line];
   const words = EARLIER[line] ?? 'Start the earlier step';
   return projectTitle ? `${words} for ${projectTitle}` : words;
 }
