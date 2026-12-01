@@ -7,7 +7,7 @@
 import { useId, useRef, type ReactNode } from 'react';
 
 import { Button } from './Button';
-import { useModal } from './internal';
+import { useClosing, useModal } from './internal';
 import { Layer } from './Overlay';
 
 export function Dialog({ title, children, actionLabel, onAction, onCancel, destructive = false, busy = false, busyLabel, cancelLabel = 'Cancel' }: {
@@ -25,9 +25,10 @@ export function Dialog({ title, children, actionLabel, onAction, onCancel, destr
   const cancel = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const bodyId = useId();
-  const onKeyDown = useModal(panel, onCancel, cancel);
+  const { closing, requestClose } = useClosing(panel, onCancel);
+  const onKeyDown = useModal(panel, requestClose, cancel);
   return (
-    <Layer kind="center">
+    <Layer kind="center" closing={closing}>
       {/* Esc and the Tab loop are handled for the whole surface. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <div ref={panel} className="psl-dialog cmp-panel" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={bodyId} tabIndex={-1} onKeyDown={onKeyDown}>
@@ -38,7 +39,7 @@ export function Dialog({ title, children, actionLabel, onAction, onCancel, destr
           {children}
         </div>
         <div className="psl-dialog__foot">
-          <Button ref={cancel} kind="secondary" onClick={onCancel}>
+          <Button ref={cancel} kind="secondary" onClick={requestClose}>
             {cancelLabel}
           </Button>
           <Button kind={destructive ? 'reject' : 'primary'} busy={busy} busyLabel={busyLabel} onClick={onAction}>
