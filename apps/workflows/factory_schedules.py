@@ -14,6 +14,7 @@ from apps.documents.contracts import digest,validate
 from apps.finance import schedules as native,analysis
 from apps.finance.models import FinanceRun,ScheduleWork,ScheduleAdjustment
 from apps.pmo.services import subject
+from . import reference_rule
 from adapters.schedules import SuppliedScheduleAdapter
 from .models import FactoryWork as Work,FactoryActivity as Activity,FactoryAttempt as Attempt
 from .factory_delivery import investigation_key
@@ -64,7 +65,8 @@ def capture(actor,case,data,action):
 def start(actor,case_id,key,kind,parent_id,evidence_id,payload,reference,expected=None):
     from .factory import access
     c=lock_case(actor,case_id,'factory.start',expected);access(actor,c,'factory.start',DEFINITION);require(actor,c,'evidence.add')
-    if not isinstance(key,str) or not key.isascii() or not 1<=len(key)<=100 or not isinstance(reference,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}',reference):raise ValidationError('Bounded work key and stable schedule reference required')
+    if not isinstance(key,str) or not key.isascii() or not 1<=len(key)<=100:raise ValidationError('Bounded work identity required')
+    if not reference_rule.valid(reference):raise ValidationError(reference_rule.MESSAGE)
     data,_,_,_=inputs(actor,c,kind,parent_id,evidence_id,payload)
     request={'kind':kind,'reference':reference};sha=digest(request);business=digest([str(c.pk),DEFINITION,kind,reference])
     old=Work.objects.filter(case=c).filter(Q(key=key)|Q(definition=DEFINITION,business_key=business)).first()

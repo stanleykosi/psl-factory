@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.28.0",
+    "version": "1.29.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -10141,7 +10141,6 @@
                 "required": [
                   "case_revision",
                   "idempotency_key",
-                  "reference",
                   "template_id",
                   "audience",
                   "notes_file"
@@ -13206,11 +13205,8 @@
                             },
                             "required": [
                               "template_id",
-                              "content_id",
                               "kind",
-                              "audience",
-                              "selections",
-                              "scope"
+                              "audience"
                             ],
                             "additionalProperties": false
                           }
@@ -13616,8 +13612,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -13994,7 +13989,9 @@
                       "reference": {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 160
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$",
+                        "description": "Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters."
                       }
                     },
                     "required": [
@@ -14075,7 +14072,9 @@
                       "reference": {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 160
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$",
+                        "description": "Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters."
                       }
                     },
                     "required": [
@@ -14843,7 +14842,9 @@
                       "reference": {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 160
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$",
+                        "description": "Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters."
                       }
                     },
                     "required": [
@@ -26362,11 +26363,8 @@
                             },
                             "required": [
                               "template_id",
-                              "content_id",
                               "kind",
-                              "audience",
-                              "selections",
-                              "scope"
+                              "audience"
                             ],
                             "additionalProperties": false
                           }
@@ -123669,7 +123667,8 @@
         "properties": {
           "code": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Stable refusal code. Start work codes: existing_work, other_initiator, rfp_intake_missing, engagement_missing, planning_packet_stale, engagement_source_missing, meeting_exists, meeting_version_stale, meeting_reference_mismatch, meeting_version_unknown, commercial_intake_stale, commercial_intake_invalid, reference_invalid, bu_inputs_invalid, existing_work_changed, leadership_selection_not_allowed, schedule_evidence_invalid, storage_unavailable, stale_version."
           },
           "message": {
             "type": "string",
@@ -123695,6 +123694,104 @@
               ],
               "additionalProperties": false
             }
+          },
+          "next": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "start_line"
+                  },
+                  "line": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "case_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "action",
+                  "line",
+                  "case_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "open_work"
+                  },
+                  "work_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9223372036854775807
+                  }
+                },
+                "required": [
+                  "action",
+                  "work_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "ask_person"
+                  },
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "role": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "name",
+                  "role"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "open_project"
+                  },
+                  "case_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "action",
+                  "case_id"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "What the person can do about a refused request, when the next step is known."
           }
         },
         "required": [

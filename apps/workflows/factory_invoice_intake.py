@@ -53,8 +53,9 @@ def start(actor, case_id, key, preparation_id, reference, due_date, expected, in
     if not isinstance(key, str) or not 1 <= len(key) <= 100 or not key.isascii():
         raise ValidationError('Bounded work identity required')
     from adapters.billing_usage import KEY
+    from .reference_rule import MESSAGE
     if not isinstance(reference, str) or not KEY.fullmatch(reference):
-        raise ValidationError('Bounded invoice reference required')
+        raise ValidationError(MESSAGE)
     if due_date is not None and type(due_date) is not date:
         raise ValidationError('Explicit invoice due date required')
     prep = BillingPreparation.objects.filter(case=case, pk=preparation_id).select_related('coverage', 'usage', 'fixed_charge').first()

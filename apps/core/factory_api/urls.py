@@ -21,7 +21,8 @@ from . import (
     work_tracking, workspaces,
 )
 from . import staff_records
-from .http import ID, TEXT, UUID, array, error, missing, obj
+from .http import ID, TEXT, UUID, array, error, missing, nullable, obj
+from .refusal_codes import START_REFUSAL_CODES
 
 
 PREFIX = '/api/v1/'
@@ -319,8 +320,15 @@ ROUTES = (
 )
 PATH_PARAMETER = re.compile(r'<(int|uuid|slug|str):([a-z_]+)>')
 PARAMETER_TYPES = {'int': ID, 'uuid': UUID, 'slug': TEXT, 'str': TEXT}
-ERROR = obj({'code': TEXT, 'message': TEXT, 'fields': array(obj({'name': TEXT, 'message': TEXT}))},
-            optional=('fields',))
+NEXT_STEP = {'oneOf': [
+    obj({'action': {'const': 'start_line'}, 'line': TEXT, 'case_id': UUID}),
+    obj({'action': {'const': 'open_work'}, 'work_id': ID}),
+    obj({'action': {'const': 'ask_person'}, 'name': nullable(TEXT), 'role': nullable(TEXT)}),
+    obj({'action': {'const': 'open_project'}, 'case_id': UUID}),
+], 'description': 'What the person can do about a refused request, when the next step is known.'}
+ERROR = obj({'code': {**TEXT, 'description': 'Stable refusal code. Start work codes: ' + ', '.join(START_REFUSAL_CODES) + '.'},
+             'message': TEXT, 'fields': array(obj({'name': TEXT, 'message': TEXT})), 'next': NEXT_STEP},
+            optional=('fields', 'next'))
 ERROR_RESPONSES = {
     '400': 'The request could not be read.',
     '401': 'Sign in with a current Django session.',
@@ -402,7 +410,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.28.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.29.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

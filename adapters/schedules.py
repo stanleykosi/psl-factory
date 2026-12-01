@@ -14,7 +14,7 @@ class SuppliedScheduleAdapter:
     result[key]=value
    return result
   try:return json.loads(evidence.body,object_pairs_hook=pairs,parse_constant=lambda x:(_ for _ in ()).throw(ValueError()))
-  except (ValueError,TypeError,RecursionError):raise ValidationError('The supplied schedule evidence is not valid structured data.')
+  except (ValueError,TypeError,RecursionError):raise ValidationError('The supplied schedule evidence is not valid structured data. Send the schedule detail with the request, or choose evidence that holds it.')
 
 class LocalScheduleReportAdapter:
  @transaction.atomic

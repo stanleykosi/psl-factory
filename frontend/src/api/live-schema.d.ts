@@ -5023,12 +5023,35 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Error: {
+            /** @description Stable refusal code. Start work codes: existing_work, other_initiator, rfp_intake_missing, engagement_missing, planning_packet_stale, engagement_source_missing, meeting_exists, meeting_version_stale, meeting_reference_mismatch, meeting_version_unknown, commercial_intake_stale, commercial_intake_invalid, reference_invalid, bu_inputs_invalid, existing_work_changed, leadership_selection_not_allowed, schedule_evidence_invalid, storage_unavailable, stale_version. */
             code: string;
             message: string;
             fields?: {
                 name: string;
                 message: string;
             }[];
+            /** @description What the person can do about a refused request, when the next step is known. */
+            next?: {
+                /** @constant */
+                action: "start_line";
+                line: string;
+                /** Format: uuid */
+                case_id: string;
+            } | {
+                /** @constant */
+                action: "open_work";
+                work_id: number;
+            } | {
+                /** @constant */
+                action: "ask_person";
+                name: string | null;
+                role: string | null;
+            } | {
+                /** @constant */
+                action: "open_project";
+                /** Format: uuid */
+                case_id: string;
+            };
         };
     };
     responses: {
@@ -8246,7 +8269,7 @@ export interface operations {
                 "multipart/form-data": {
                     case_revision: number;
                     idempotency_key: string;
-                    reference: string;
+                    reference?: string;
                     template_id: number;
                     meeting_version_id?: number;
                     /** @enum {string} */
@@ -9104,14 +9127,14 @@ export interface operations {
                     intake: {
                         inputs: {
                             template_id: number | null;
-                            content_id: number | null;
+                            content_id?: number | null;
                             start_at?: string;
                             end_at?: string;
                             /** @enum {unknown} */
                             kind: "internal_tuesday" | "monthly_executive";
                             /** @enum {unknown} */
                             audience: "internal" | "management";
-                            selections: {
+                            selections?: {
                                 meetings: number[];
                                 actions: number[];
                                 milestones: number[];
@@ -9119,7 +9142,7 @@ export interface operations {
                                 changes: number[];
                                 escalations: number[];
                             };
-                            scope: {
+                            scope?: {
                                 /** @constant */
                                 mode: "all_authorised_projects";
                                 actor: number;
@@ -9209,7 +9232,7 @@ export interface operations {
                             publish: boolean;
                         };
                     };
-                    reference: string;
+                    reference?: string;
                 } | {
                     /** @constant */
                     line: "pmo-escalation/v1";
@@ -9278,6 +9301,7 @@ export interface operations {
                             }[];
                         } | null;
                     };
+                    /** @description Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters. */
                     reference: string;
                 } | {
                     /** @constant */
@@ -9292,6 +9316,7 @@ export interface operations {
                         prior_id: number | null;
                         ledger_id: number | null;
                     };
+                    /** @description Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters. */
                     reference: string;
                 } | {
                     /** @constant */
@@ -9427,6 +9452,7 @@ export interface operations {
                         due_date: string | null;
                         invoice_id: number | null;
                     };
+                    /** @description Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters. */
                     reference: string;
                 } | {
                     /** @constant */
@@ -12673,14 +12699,14 @@ export interface operations {
                     source: {
                         inputs: {
                             template_id: number | null;
-                            content_id: number | null;
+                            content_id?: number | null;
                             start_at?: string;
                             end_at?: string;
                             /** @enum {unknown} */
                             kind: "internal_tuesday" | "monthly_executive";
                             /** @enum {unknown} */
                             audience: "internal" | "management";
-                            selections: {
+                            selections?: {
                                 meetings: number[];
                                 actions: number[];
                                 milestones: number[];
@@ -12688,7 +12714,7 @@ export interface operations {
                                 changes: number[];
                                 escalations: number[];
                             };
-                            scope: {
+                            scope?: {
                                 /** @constant */
                                 mode: "all_authorised_projects";
                                 actor: number;
