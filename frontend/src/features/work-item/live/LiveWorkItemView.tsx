@@ -47,6 +47,7 @@ import { useLiveWorkItem } from './useLiveWorkItem';
 import '../work-item.css';
 
 const UNAVAILABLE = 'This record is unavailable.';
+const PANEL_NOT_YOURS = 'Some details on this work aren’t available to your role.';
 
 /** The page's error words (spec): 404 and 403 say one thing; a 403 that is a stale session token is not "no access". */
 function ErrorState({ error, pathname, onRetry, what }: { error: ApiError; pathname: string; onRetry: () => void; what: string }) {
@@ -151,6 +152,8 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost }: { panel: P
   const adapter = adapterFor(panel.key);
   const [ready, setReady] = useState<{ sections: Section[]; readback: unknown } | null>(null);
   const [failed, setFailed] = useState(false);
+  // 404 and 403 on a panel read are the backend's access answer for this reader ("missing or not yours"): not an error to retry
+  const [notYours, setNotYours] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const { workId, caseId, revision, caseRevision, state: itemState } = ctx;
   const commands = useMemo(() => (adapter && ready ? (adapter.commands?.(ready.readback, ctx) ?? []) : []), [adapter, ready, ctx]);
@@ -164,9 +167,13 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost }: { panel: P
         if (!active) return;
         setReady({ sections: adapter.sections(readback, { workId, caseId, revision, caseRevision, state: itemState }), readback });
         setFailed(false);
+        setNotYours(false);
       })
-      .catch(() => {
-        if (active) setFailed(true);
+      .catch((error: unknown) => {
+        if (!active) return;
+        const kind = (error as Partial<ApiError> | null)?.kind;
+        if (kind === 'not_found' || kind === 'forbidden') setNotYours(true);
+        else setFailed(true);
       });
     return () => {
       active = false;
@@ -176,6 +183,7 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost }: { panel: P
 
   if (!adapter) return null;
   const { Actions } = adapter;
+  if (notYours) return <p className="work-panel-hidden">{PANEL_NOT_YOURS}</p>;
   return (
     <>
       {failed && (
