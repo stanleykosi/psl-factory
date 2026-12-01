@@ -230,7 +230,9 @@ def listed_presentation(actor,work):
     if row is None:
         row=presentation(actor,work)
         cache.set(key,row,LIST_ROW_SECONDS)
-    return row
+    # The remembered row carries the work as it was first read; callers rely on their own instance (queue
+    # annotations such as assistant_agent, has_attempt and last_verification_at), so hand back this one.
+    return {**row,'work':work} if 'work' in row else row
 
 def _presentation(actor,work,*,focus=None,include_progress=False):
     if work.definition=='pmo-issues/v1':
