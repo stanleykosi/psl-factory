@@ -10,6 +10,8 @@ from jsonschema import Draft202012Validator, FormatChecker, validators
 
 from apps.core.read_budget import ReadLimit
 
+from .refusal_codes import classify
+
 
 MAX_JSON_BYTES = 256 * 1024
 FORMATS = FormatChecker()
@@ -48,14 +50,16 @@ def nullable(schema):
 
 
 class Problem(Exception):
-    def __init__(self, status, code, message, *, fields=None):
-        self.status, self.code, self.message, self.fields = status, code, message, fields
+    def __init__(self, status, code, message, *, fields=None, next=None):
+        self.status, self.code, self.message, self.fields, self.next = status, code, message, fields, next
 
 
-def error(status, code, message, *, fields=None):
+def error(status, code, message, *, fields=None, next=None):
     body = {'code': code, 'message': message}
     if fields:
         body['fields'] = fields
+    if next:
+        body['next'] = next
     return JsonResponse(body, status=status, headers={'Cache-Control': 'no-store'})
 
 
@@ -110,16 +114,24 @@ def multipart_body(request, schema):
         raise Problem(422, 'invalid_input', 'Check the multipart fields.', fields=fields)
 
 
-def validation_problem(exc):
+def validation_parts(exc):
+    """Return (status, code, sentence) for a native refusal."""
     message = exc.messages[0]
     prefix, _, reason = message.partition(':')
+    known = classify(message)
+    if known:
+        return known[0], known[1], reason.strip() if prefix in {'STALE_VERSION', 'STALE_EVIDENCE', 'CONFLICT'} and reason.strip() else message
     if prefix in {'STALE_VERSION', 'STALE_EVIDENCE', 'CONFLICT', 'IDEMPOTENCY_CONFLICT'}:
-        return error(409, prefix.lower(), reason.strip() or 'Reload and check the current record.')
+        return 409, prefix.lower(), reason.strip() or 'Reload and check the current record.'
     if message.startswith('Stale revision'):
-        return error(409, 'stale_version', 'Reload and check the current record.')
+        return 409, 'stale_version', 'Reload and check the current record.'
     if prefix in {'policy_unconfigured', 'policy_missing', 'owner_needed', 'configuration_needed'}:
-        return error(422, 'setup_required', reason.strip() or 'This action needs current setup.')
-    return error(422, 'action_unavailable', message)
+        return 422, 'setup_required', reason.strip() or 'This action needs current setup.'
+    return 422, 'action_unavailable', message
+
+
+def validation_problem(exc):
+    return error(*validation_parts(exc))
 
 
 def endpoint(*, method='GET', request=None, response=None, status=200, summary, query=None,
@@ -152,7 +164,7 @@ def endpoint(*, method='GET', request=None, response=None, status=200, summary, 
                     return result
                 return JsonResponse(result, status=status)
             except Problem as exc:
-                return error(exc.status, exc.code, exc.message, fields=exc.fields)
+                return error(exc.status, exc.code, exc.message, fields=exc.fields, next=exc.next)
             except (Http404, ObjectDoesNotExist):
                 return missing()
             except RequestDataTooBig:

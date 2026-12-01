@@ -20,12 +20,22 @@ from apps.workflows import (
     factory_ppe, factory_progress, factory_reporting, factory_rfp, factory_schedules, factory_views,
 )
 
+from apps.pmo.models import MeetingVersion
+from apps.workflows import reference_rule
+
+from . import start_refusals
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 from .work import PAGE, WORK_RESULT, page_number, result
 
 
 REF = {**TEXT, 'maxLength': 160}
 KEY = {**TEXT, 'maxLength': 100, 'pattern': '^[ -~]+$'}
+BOUNDED_REF = {**TEXT, 'maxLength': 100, 'pattern': f'^{reference_rule.PATTERN}$', 'description': reference_rule.MESSAGE}
+BOUNDED_REFERENCE_LINES = {'finance-schedules/v1', 'finance-ppe/v1', 'pmo-finance/v1'}
+MINUTES = 'pmo-minutes/v1'
+LEADERSHIP = 'pmo-leadership-report/v1'
+# A PMO Lead or Finance Lead report uses every PSL project automatically.
+LEAD_OWNED = ('scope', 'selections', 'content_id')
 NID = nullable(ID)
 IDS = {**array(ID, limit=100), 'uniqueItems': True}
 
@@ -59,8 +69,8 @@ def engagement_start(actor, *, case_id, key, reference, expected, **source):
 
 STARTS = {
     'pmo-issues/v1': (factory_issues.start, obj({'issue_id': ID})),
-    'pmo-leadership-report/v1': (factory_leadership.start, obj({'inputs': obj(
-        factory_leadership.INPUT['properties'], optional=('start_at', 'end_at'))})),
+    LEADERSHIP: (factory_leadership.start, obj({'inputs': obj(
+        factory_leadership.INPUT['properties'], optional=('start_at', 'end_at', *LEAD_OWNED))})),
     'finance-ledger/v1': (factory_ledger.start, obj({'evidence_id': ID, 'predecessor_id': NID})),
     'finance-bu/v1': (factory_bu.start, obj({'inputs': factory_bu.INPUT})),
     'engagement/v1': (engagement_start, {'oneOf': [obj({'capture_id': ID}),
@@ -99,11 +109,17 @@ STARTS = {
 INTAKE_GRANTS = {key: grants for key, _, _, grants in factory_views.INTAKES}
 DERIVED_REFERENCES = {'pmo-issues/v1', 'finance-ledger/v1'}
 
+
+
+def reference_field(line):
+    return BOUNDED_REF if line in BOUNDED_REFERENCE_LINES else REF
+
+
 START_INPUT = {'oneOf': [
     obj({'line': {'type': 'string', 'const': line}, 'case_id': UUID, 'case_revision': REVISION,
          'idempotency_key': KEY, 'background': BOOLEAN, 'intake': schema,
-         **({} if line in DERIVED_REFERENCES else {'reference': REF})},
-        optional=('background',)) for line, (_, schema) in STARTS.items()
+         **({} if line in DERIVED_REFERENCES else {'reference': reference_field(line)})},
+        optional=('background', *(('reference',) if line == MINUTES else ()))) for line, (_, schema) in STARTS.items()
 ]}
 INPUTS_BY_LINE = {schema['properties']['line']['const']: schema for schema in START_INPUT['oneOf']}
 LINE = obj({'key': choice(*STARTS, factory_views.rfp_fresh_intake.LINE), 'title': TEXT, 'description': TEXT,
@@ -130,6 +146,24 @@ def start_projects(actor, line):
     return projects
 
 
+def is_report_lead(actor):
+    from apps.identity.factory_access import department_cases
+
+    return any(department_cases(actor, role, heads_only=True).exists() for role in ('pmo-lead', 'finance-lead'))
+
+
+def served_schema(line, lead, record):
+    if line != LEADERSHIP or not lead:
+        return INPUTS_BY_LINE.get(line) or record.operation['request']
+    schema = INPUTS_BY_LINE[line]
+    # For a lead the start takes no scope, no selections and no content record.
+    intake = schema['properties']['intake']
+    inputs = intake['properties']['inputs']
+    inputs = {**inputs, 'properties': {key: value for key, value in inputs['properties'].items() if key not in LEAD_OWNED},
+              'required': [key for key in inputs['required'] if key not in LEAD_OWNED]}
+    return {**schema, 'properties': {**schema['properties'], 'intake': {**intake, 'properties': {'inputs': inputs}}}}
+
+
 @endpoint(response=obj({'items': array(obj({'process': TEXT, 'title': TEXT, 'department': choice('PMO', 'Finance'),
     'line': nullable(TEXT), 'project_handoff': BOOLEAN, 'intake_available': BOOLEAN, 'intake_url': nullable(TEXT),
     'guide': nullable(TRIGGER_GUIDE)}))}),
@@ -143,13 +177,15 @@ def processes(request):
 def lines(request):
     from .received_bids import record
 
+    lead = is_report_lead(request.user)
+
     return {'items': [
         {'key': item['definition'], 'title': item['title'], 'description': item['description'],
          'can_submit_via_api': item['definition'] in STARTS or item['definition'] == factory_views.rfp_fresh_intake.LINE,
          'django_url': reverse('factory_create') + '?definition=' + item['definition'],
          'project_options_url': '/api/v1/lines/projects?line=' + item['definition'] if item['definition'] in STARTS else None,
          'submit_url': '/api/v1/work' if item['definition'] in STARTS else '/api/v1/received-bids',
-         'request_schema': INPUTS_BY_LINE.get(item['definition'], record.operation['request']),
+         'request_schema': served_schema(item['definition'], lead, record),
          'content_type': 'application/json' if item['definition'] in STARTS else 'multipart/form-data'}
         for item in factory_views.intake_options(request.user)
     ], 'as_of': timezone.now()}
@@ -195,24 +231,45 @@ def start(request, *, body):
     case = get_object_or_404(start_projects(request.user, body['line']), pk=body['case_id'])
     starter, _ = STARTS[body['line']]
     inputs = dict(body['intake'])
+    if body['line'] == LEADERSHIP:
+        inputs['inputs'] = lead_inputs(inputs['inputs'])
     if body['line'] not in DERIVED_REFERENCES:
-        inputs['reference'] = body['reference']
-    with transaction.atomic():
-        work = starter(request.user, case_id=case.pk, key=body['idempotency_key'], expected=body['case_revision'], **inputs)
-        return progress_result(request.user, work, body.get('background', True))
+        inputs['reference'] = body.get('reference') or minutes_reference(case, inputs['data'])
+
+    def run():
+        with transaction.atomic():
+            work = starter(request.user, case_id=case.pk, key=body['idempotency_key'], expected=body['case_revision'], **inputs)
+            return progress_result(request.user, work, body.get('background', True))
+
+    return start_refusals.run(request.user, body['line'], case.pk, body['idempotency_key'], run)
+
+
+def lead_inputs(inputs):
+    # The native report path reads these keys, so a start without them gets the empty values.
+    empty = {domain: [] for domain in factory_leadership.DOMAINS}
+    return {'content_id': None, 'selections': empty, **inputs}
+
+
+def minutes_reference(case, data):
+    """The work reference of a minutes start is the chosen meeting's own reference."""
+    version = MeetingVersion.objects.filter(pk=data.get('meeting_version_id'), meeting__case=case).select_related('meeting').first()
+    if version is None:
+        message = 'Choose the meeting these minutes belong to, or enter a reference for a new meeting.'
+        raise Problem(422, 'reference_invalid', message, fields=[{'name': 'reference', 'message': message}])
+    return version.meeting.reference
 
 
 MINUTES_UPLOAD_FIELDS = obj({
     'case_revision': REVISION, 'idempotency_key': KEY, 'reference': REF, 'template_id': ID, 'meeting_version_id': ID,
     'audience': choice('internal', 'client'), 'background': choice('true', 'false'),
     'notes_file': {'type': 'string', 'format': 'binary'},
-}, optional=('meeting_version_id', 'background'))
+}, optional=('meeting_version_id', 'background', 'reference'))
 
 
 class MinutesUploadForm(forms.Form):
     case_revision = forms.IntegerField(min_value=1, max_value=REVISION['maximum'])
     idempotency_key = forms.RegexField(r'\A[A-Za-z0-9_.:-]{1,100}\Z', strip=False)
-    reference = forms.CharField(max_length=160)
+    reference = forms.CharField(max_length=160, required=False)
     template_id = forms.IntegerField(min_value=1, max_value=ID['maximum'])
     meeting_version_id = forms.IntegerField(min_value=1, max_value=ID['maximum'], required=False)
     audience = forms.ChoiceField(choices=(('internal', 'Internal'), ('client', 'Client')))
@@ -233,6 +290,8 @@ def upload_minutes(request, case_id):
     values = form.cleaned_data
     data = {'protocol': factory_minutes.PROTOCOL, 'evidence_id': None, 'meeting_version_id': values['meeting_version_id'],
             'template_id': values['template_id'], 'audience': values['audience'], 'publish': values['audience'] == 'client'}
-    work = factory_minutes.start_uploaded(actor, case.pk, values['idempotency_key'], values['reference'], data,
-                                          values['case_revision'], values['notes_file'])
+    reference = values['reference'] or minutes_reference(case, data)
+    work = start_refusals.run(actor, factory_minutes.DEFINITION, case.pk, values['idempotency_key'], lambda: (
+        factory_minutes.start_uploaded(actor, case.pk, values['idempotency_key'], reference, data,
+                                       values['case_revision'], values['notes_file'])))
     return progress_result(actor, work, values['background'] != 'false')
