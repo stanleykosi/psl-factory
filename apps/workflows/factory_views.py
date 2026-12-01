@@ -138,7 +138,11 @@ def work_grant_scope(actor, *, include_native=False):
         scope |= Q(definition__in=work_definitions(persona), case_id__in=department_cases(actor, role).values('pk'))
     scope |= Q(definition='pmo-leadership-report/v1', actor=actor,
                case_id__in=department_cases(actor, 'finance-lead', heads_only=True).values('pk'))
-    from apps.identity.factory_access import PAYROLL_READ, payroll_reader_cases
+    from apps.identity.factory_access import PAYROLL_READ, ceo_cases, payroll_reader_cases
+
+    # The CEO finds the work they started themselves; BU totals and payroll are never theirs to start.
+    scope |= Q(actor=actor, case_id__in=ceo_cases(actor).values('pk')) & ~Q(
+        definition__in=['finance-bu/v1', 'finance-payroll/v1'])
 
     scope |= Q(definition='finance-payroll/v1', case_id__in=payroll_reader_cases(actor, PAYROLL_READ).values('pk'))
     explicit = visible_cases(actor)

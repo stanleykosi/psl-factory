@@ -23,6 +23,9 @@ TERMINAL={'verified','cancelled','blocked','owner_needed','configuration_needed'
 
 def access(actor,case,action='factory.read',envelope='pmo-finance/v1'):
     if not get_user_model().objects.filter(pk=actor.pk,is_active=True).exists():raise PermissionDenied('Current active actor required')
+    if action=='factory.execute' and envelope in ('finance-bu/v1','finance-payroll/v1'):
+        # A department lead's execute action never opens these two: their private reads stay with the named readers.
+        require(actor,case,'bu.private.read' if envelope=='finance-bu/v1' else 'payroll.private.read')
     for key in ['case.read',definition(envelope)['read'],action]:
         if envelope == 'pmo-leadership-report/v1' and key == 'report.read':
             from apps.pmo.leadership_project_scope import require_report
