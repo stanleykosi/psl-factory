@@ -33,9 +33,11 @@ LEAD_ACTIONS = {
         'schedules.read', 'ppe.read', 'costing.read', 'costing.source.read', 'costing.calculate', 'costing.bind',
         'factory.execute',
         # 1 Dec 2026: ledger investigation (agent.ledger) and invoice preparation (finance.billing.prepare). BU totals and
-        # payroll agent steps stay closed, and so do the asset and schedule preparation actions, which their database
-        # guards still require as stored grants.
+        # payroll agent steps stay closed.
         'agent.ledger', 'finance.billing.prepare',
+        # 1 Dec 2026: the asset (PPE) and schedule lines' agent and preparation steps, which the database guards accept
+        # through the role (migration 0105). Reviews, policy, publishing and approvals stay with their own authority.
+        'agent.ppe', 'agent.schedules', 'ppe.prepare', 'ppe.capture', 'ppe.report', 'schedules.prepare', 'schedules.report',
     }),
     'hr': frozenset({'case.read', 'agent.extract', 'evidence.add', 'hrfinance.read'}),
 }
