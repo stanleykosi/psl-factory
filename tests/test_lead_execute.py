@@ -37,6 +37,7 @@ class LeadExecuteTests(TestCase):
                                  (cls.ceo, 'ceo', None)):
             team = teams.create_team(admin, cls.case.pk, role, name) if name else None
             cls.case.refresh_from_db()
+            Grant.objects.create(case=cls.case, user=user, action='case.read')
             mode, team_id = ('lead', team.pk) if team else ('standalone', None)
             preview = scope_moves.prepare(admin, cls.case, user.pk, role, mode, team_id)
             scope_moves.apply(admin, cls.case.pk, user.pk, role, mode, team_id, preview['fingerprint'],
