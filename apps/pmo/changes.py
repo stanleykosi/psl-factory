@@ -99,6 +99,11 @@ def require_current_decision_authority(case, decision):
     from apps.identity.services import require
 
     require(decision.actor, case, 'change.decide')
+    from . import staff_records
+    if staff_records.facts(decision) is not None:
+        # Recorded on a no-login role's behalf: checks the recorder's own PM authority, never the role's.
+        staff_records.require_current(case, decision)
+        return
     if decision_authority(decision.actor, case, decision.role, decision.verdict) != decision.authority:
         raise ValidationError('Change decision authority changed')
 

@@ -2156,3 +2156,5 @@ Independent current work: payroll699111-test actual0066 composition running; sep
 
 
 9 November 2026: prepared reviewed development handoff from public4c3691c to main at user request. No application code or inert snapshots changed. Current boundaries, static review, absent native/CI proof and local continuation are recorded at the top of HANDOFF.md and BUILD-STATE.md. This is not product completion or deployment.
+
+1 December 2026: staff-recorded decisions for no-login roles (API 1.28.0). New `GET/POST /api/v1/work/{id}/staff-records` and optional `staff_records` on `GET /api/v1/work/{id}` for the change, go-live and handover lines. Change decisions for Client, Engineering Lead and Security Manager are recorded by the assigned PM with reporter, time, channel and proof; go-live client sign-off and Support receipt point at their existing PM/configured-recorder routes. No migration: the record is pinned in the decision's authority with its own audit event. Tests: tests.test_staff_records.
