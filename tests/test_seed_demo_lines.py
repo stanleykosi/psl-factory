@@ -128,6 +128,90 @@ class SeedDemoLinesTests(TestCase):
             if user.username.split('@')[0] not in SIGN_IN.values():
                 self.assertFalse(user.has_usable_password(), user.username)
 
+    def lines_of(self, key):
+        body = self.client_for(key).get('/api/v1/lines').json()
+        return {item['key'] for item in body['items']}
+
+    def test_the_ceo_may_start_every_line_except_bu_totals_and_payroll(self):
+        from apps.core.factory_api.intake import STARTS
+        self.assertEqual(self.lines_of('folake'), set(STARTS) - set(RESTRICTED))
+
+    def test_ngozi_and_amaka_start_payroll_on_the_hr_project_and_nothing_else(self):
+        for person in ('ngozi', 'amaka'):
+            self.assertEqual(self.lines_of(person), {'finance-payroll/v1'}, person)
+            projects = self.client_for(person).get('/api/v1/lines/projects', {'line': 'finance-payroll/v1'}).json()
+            self.assertEqual([item['title'] for item in projects['items']], ['PSL HR \u00b7 payroll run, November'])
+        self.assertNotIn('finance-payroll/v1', self.lines_of('kemi') | self.lines_of('ada') | self.lines_of('folake'))
+        self.assertFalse(self.lines_of('ada') & {'finance-bu/v1', 'finance-payroll/v1'})
+
+    def test_kemi_alone_may_log_a_received_bid(self):
+        for person in SIGN_IN:
+            body = self.client_for(person).get('/api/v1/received-bids/organisations').json()
+            self.assertEqual([item['organisation'] for item in body['items']],
+                             ['psl-demo'] if person == 'kemi' else [], person)
+
+    def test_each_line_project_holds_the_execution_rules_a_person_needs(self):
+        from apps.policy.services import active_component
+        for title, component in (('Lekki Retail \u00b7 loyalty app', 'OPS.factory_delivery_execution'),
+                                 ('Yaba Learning \u00b7 classroom app', 'OPS.factory_archive_execution'),
+                                 ('Yaba Learning \u00b7 classroom app', 'OPS.factory_hypercare_execution'),
+                                 ('Sabi Market \u00b7 web store', 'OPS.factory_rfp_execution'),
+                                 ('Kora Logistics \u00b7 fleet tracker', 'OPS.factory_reporting_execution'),
+                                 ('Delta Foods \u00b7 ordering app', 'OPS.factory_reporting_execution'),
+                                 ('Ajah Water \u00b7 metering app', 'OPS.factory_engagement_execution')):
+            case = Case.objects.get(tenant='psl-demo', title=title)
+            self.assertEqual(active_component(component, case).component, component, (title, component))
+
+    def start(self, person, line, title, build, reference='CHECK-1'):
+        client = self.client_for(person)
+        case = Case.objects.get(tenant='psl-demo', title=title)
+        source = f'/api/v1/projects/{case.pk}/intake-sources'
+        fields = {}
+        for field in client.get(source, {'line': line}).json()['fields']:
+            fields[field] = client.get(source, {'line': line, 'field': field}).json()['items']
+        body = {'line': line, 'case_id': str(case.pk), 'case_revision': case.revision, 'idempotency_key': 'seed-' + line.split('/')[0],
+                'intake': build(case, {key: rows[0]['id'] for key, rows in fields.items() if rows}), 'background': False}
+        if line != 'finance-ledger/v1':
+            body['reference'] = reference
+        return client.post('/api/v1/work', body, content_type='application/json')
+
+    def test_a_demo_person_can_start_each_second_source(self):
+        from apps.core.models import Evidence
+        titles = {'ledger': 'PSL Finance \u00b7 ledger source check, November', 'ppe': 'PSL Finance \u00b7 fixed asset schedule, November',
+                  'forecast': 'PSL Finance \u00b7 cash forecast, November', 'accounts': 'PSL Finance \u00b7 management accounts, November'}
+        runs = [
+            ('ada', 'finance-ledger/v1', titles['ledger'], lambda c, f: {'evidence_id': f['evidence_id'], 'predecessor_id': None}),
+            ('ada', 'finance-ppe/v1', titles['ppe'], lambda c, f: {'register_id': f['register_id'], 'prior_id': None, 'ledger_id': f['ledger_id']}),
+            ('ada', 'finance-accounts/v1', titles['accounts'], lambda c, f: {'source_id': f['source_id'], 'adjustment_ids': []}),
+            ('tunde', 'engagement/v1', 'Ajah Water \u00b7 metering app', lambda c, f: {
+                'route': 'C', 'evidence_id': Evidence.objects.get(case=c, kind='product_input').pk, 'rfp_disposition': None}),
+            ('tunde', 'pmo-emergency/v1', 'Ikorodu Gas \u00b7 meter app', lambda c, f: {
+                'profile_id': f['profile_id'], 'inputs': {'template_id': f['inputs.template_id'], 'authorization_id': None,
+                                                         'outcome_id': None, 'audience': 'client'}}),
+            ('tunde', 'delivery-closure/v1', 'Mushin Bank \u00b7 mobile app', lambda c, f: {
+                'dossier_id': f['dossier_id'], 'inputs': {'report_evidence_id': f['inputs.report_evidence_id'],
+                    'retrospective_id': f['inputs.retrospective_id'], 'template_id': f['inputs.template_id']}}),
+        ]
+        for person, line, title, build in runs:
+            response = self.start(person, line, title, build, reference='CHECK-' + line.split('/')[0].upper())
+            self.assertEqual(response.status_code, 200, (line, response.content))
+            self.assertEqual(FactoryWork.objects.get(pk=response.json()['work_id']).actor.username.split('@')[0],
+                             SIGN_IN[person], line)
+
+    def test_the_pmo_lead_records_the_client_escalation_decision_on_lagoon(self):
+        from apps.identity.team_models import StaffAssignment
+        work = FactoryWork.objects.get(definition='pmo-escalation/v1', case__title='Lagoon Health \u00b7 patient app')
+        assignment = StaffAssignment.objects.get(work=work, factory_kind='escalation')
+        client = self.client_for('kemi')
+        detail = client.get(f'/api/v1/role-work/{assignment.pk}').json()
+        self.assertEqual(detail['review']['role'], 'PMO Lead')
+        self.assertEqual(detail['review']['verdicts'], ['approve'])
+        result = client.post(f'/api/v1/role-work/{assignment.pk}/decision', {
+            'expected': detail['revision'], 'case_expected': detail['case_revision'], 'verdict': 'approve',
+            'note': 'The PMO Lead approves this client escalation.', 'token': detail['review']['token']},
+            content_type='application/json')
+        self.assertEqual(result.status_code, 200, result.content)
+
     def test_a_second_run_adds_nothing(self):
         before = (Case.objects.count(), FactoryWork.objects.count(), get_user_model().objects.count())
         call_command('seed_demo_lines', stdout=StringIO())

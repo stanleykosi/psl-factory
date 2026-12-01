@@ -26,7 +26,7 @@ from apps.finance import billing
 from apps.identity import intake, role_factory_decisions, scope_moves, teams
 from apps.identity.actions import ACTIONS
 from apps.identity.team_models import StaffMembership
-from apps.pmo import rfp
+from apps.pmo import rfp, rfp_fresh_intake
 from apps.pmo.delivery import open_dossier
 from apps.pmo.gates import register_candidate
 from apps.pmo.issues import log_issue
@@ -154,12 +154,12 @@ class Command(JourneyMixin, BaseCommand):
             'staff_lifecycle': {'invite_minutes': 60, 'allow_invite': True, 'allow_deactivation': True,
                                 'allow_profile_edit': True, 'allow_roster': True},
         }, timezone.now() + timedelta(days=180), True, 'Synthetic PSL demo set-up; not operational access.')
-        root.is_active = False
-        root.save()
         self.users = {}
         for key, (first, last, _) in PEOPLE.items():
             self.users[key] = user_model.objects.create_user(
                 username(key), email=username(key), password=self.passwords[key], first_name=first, last_name=last)
+        root.is_active = False
+        root.save()
         for key, project in PROJECTS.items():
             case = intake.create_case(self.admin, TENANT, 'PSL-DEMO-' + key.upper(), project['title'], 'project')
             self.cases[key] = case
@@ -196,6 +196,7 @@ class Command(JourneyMixin, BaseCommand):
     @transaction.atomic
     def place_people(self):
         self.staff_roles()
+        self.received_bid_authority()
         self.assign_report_review()
 
     def grant(self, case, key, actions):
@@ -408,6 +409,21 @@ class Command(JourneyMixin, BaseCommand):
             preview = scope_moves.prepare(self.admin, case, self.users[key].pk, role, mode, team_id)
             scope_moves.apply(self.admin, case.pk, self.users[key].pk, role, mode, team_id, preview['fingerprint'],
                               str(uuid4()), f'{person_name(key)} joins as {role} ({mode}) in the PSL demo')
+
+    def received_bid_authority(self):
+        """The PMO Lead logs a received bid, so she holds the same create-cases authority as the set-up account, narrowed
+        to the bid line's own grants (no access management). It comes after her staff role: an account that already holds
+        technical authority cannot be moved into one."""
+        root = get_user_model().objects.get(username=ROOT)
+        root.is_active = True
+        root.save()
+        intake.provision(root, self.users['kemi'], TENANT, {
+            'format': 'psl.tenant-access/v3', 'create_cases': True, 'manage_access': False, 'kinds': ['project'],
+            'allowed_actions': sorted(rfp_fresh_intake.GRANTS), 'initial_actions': sorted(rfp_fresh_intake.GRANTS),
+            'classification': 'synthetic',
+        }, timezone.now() + timedelta(days=180), True, 'Synthetic PSL demo: the PMO Lead logs received bids.')
+        root.is_active = False
+        root.save()
 
     def assign_report_review(self):
         """The set-up administrator hands the report review to the PMO Lead, who is its PMO Lead principal."""

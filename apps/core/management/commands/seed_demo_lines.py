@@ -4,6 +4,7 @@ Run after `seed_psl_demo`; `seed_psl_demo` calls it. Repeatable: a line whose pr
 """
 from django.core.management.base import BaseCommand, CommandError
 
+from ._psl_demo_complete import complete
 from ._psl_demo_lines import LINES, TENANT, seed_lines
 from apps.core.models import Case
 
@@ -21,3 +22,5 @@ class Command(BaseCommand):
         self.stdout.write(f'{len(built)} line projects built, {len(kept)} already there, {len(failed)} failed')
         if failed:
             raise CommandError('These lines could not be seeded: ' + ', '.join(failed))
+        if not options['only']:
+            complete(lambda text: self.stdout.write(text))
