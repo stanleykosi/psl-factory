@@ -163,6 +163,7 @@ def work_grant_scope(actor, *, include_native=False):
     from apps.agents.department_context import work_definitions
     from apps.identity.factory_access import department_cases
     from apps.identity.models import Grant
+    from apps.identity.pm_projects import managed_cases, within
     from apps.identity.services import visible_cases
 
     active(actor)
@@ -190,11 +191,15 @@ def work_grant_scope(actor, *, include_native=False):
         actions=[spec['read'],'factory.read']+(['finance.read','ledger.private.read'] if name=='finance-ledger/v1' else [])+(['finance.read'] if name in ['finance-schedules/v1','finance-ppe/v1'] else [])
         by_actions.setdefault(frozenset(actions) - {'case.read', 'factory.read'}, []).append(name)
     grants = Grant.objects.filter(user=actor, active=True)
+    managed = managed_cases(actor)
     legacy = Q(pk__in=[])
     for actions, names in by_actions.items():
         eligible = Q(definition__in=names)
         for action in sorted(actions):
             eligible &= Q(case_id__in=grants.filter(action=action).values('case_id'))
+        if managed and not within(actions):
+            # A project a PMO member manages counts only for lines read through PMO actions (pm_projects).
+            eligible &= ~Q(case_id__in=managed)
         legacy |= eligible
     return works.filter(scope | (legacy & Q(case__in=explicit,
         case_id__in=grants.filter(action='factory.read').values('case_id'))))

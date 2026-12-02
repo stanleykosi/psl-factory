@@ -12,7 +12,6 @@ from apps.core.models import Evidence
 from apps.core.project_journey import WORK_STATUS, engagement_facts
 from apps.core.read_budget import ReadLimit, limit_queries
 from apps.core.read_observation import observation_scope
-from apps.identity.services import active_case_grants
 from apps.pmo.models import DeliveryRecord, Milestone
 
 
@@ -133,12 +132,10 @@ def _inspect(fn, args, query_limit):
 def summaries(actor, cases):
     if not cases:
         return []
-    from apps.identity.services import legacy_projects
-    from apps.core.models import Case
+    from apps.identity.services import counted_grants
     from apps.identity.factory_access import DEPARTMENT_READS, department_cases
     case_ids = [case.pk for case in cases]
-    old_scope = legacy_projects(actor, Case.objects.filter(pk__in=case_ids))
-    grants = active_case_grants(actor, list(old_scope.values_list('pk', flat=True)), actions=READ_ACTIONS)
+    grants = counted_grants(actor, case_ids, actions=READ_ACTIONS)
     for role, allowed in DEPARTMENT_READS.items():
         projects = department_cases(actor, role).filter(pk__in=case_ids)
         grants.update((pk, action) for pk in projects.values_list('pk', flat=True) for action in allowed & set(READ_ACTIONS))
