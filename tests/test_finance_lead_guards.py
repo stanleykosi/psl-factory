@@ -20,13 +20,14 @@ from . import ppe_helpers, schedule_helpers
 from .helpers import admit_department, rev
 
 MIGRATION = import_module('apps.workflows.migrations.0105_finance_lead_role_guards')
-LATEST = import_module('apps.workflows.migrations.0106_finance_lead_ledger_capture')
+LATEST = import_module('apps.workflows.migrations.0107_finance_lead_invoice_draft')
 APPS = Path(__file__).resolve().parent.parent / 'apps'
 CALL = re.compile(r'psl_(?:ppe|schedules)_grants\([^;]*?ARRAY\[([^\]]*)\]')
 PREPARATION = ['case.read', 'finance.read', 'ppe.read', 'ppe.capture', 'ppe.prepare', 'ppe.report', 'evidence.add',
                'factory.start', 'factory.execute', 'finance.calculate', 'schedules.read', 'schedules.prepare']
 REFUSED = ['ppe.review', 'schedules.review', 'finance.review', 'policy.configure', 'policy.activate', 'document.publish',
-           'document.review_controlled', 'meeting.record', 'validation.accept', 'bu.publish', 'factory.manage']
+           'document.review_controlled', 'meeting.record', 'validation.accept', 'bu.publish', 'factory.manage',
+           'finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver', 'finance.publish']
 
 
 def called_actions():
@@ -73,6 +74,24 @@ class FinanceLeadGuardTests(TestCase):
         for action in ('ledger.verify', 'ledger.review', 'ledger.resolve_review'):
             self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.lead, capture + [action]), action)
 
+    def test_the_lead_drafts_an_invoice_but_does_not_review_issue_or_deliver_it(self):
+        draft = ['case.read', 'finance.read', 'finance.invoice.draft']
+        self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, draft))
+        self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.member, draft))
+        for action in ('finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver'):
+            self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.lead, draft + [action]), action)
+
+    def test_the_lead_holds_the_accounts_agent_step_and_invoice_draft_but_no_review(self):
+        from apps.identity.services import require
+        case = self.f['case']
+        for action in ('agent.finance', 'finance.invoice.draft'):
+            require(self.lead, case, action)
+            with self.assertRaises(PermissionDenied):
+                require(self.member, case, action)
+        for action in ('finance.review', 'finance.publish', 'finance.invoice.review', 'finance.invoice.issue'):
+            with self.assertRaises(PermissionDenied):
+                require(self.lead, case, action)
+
     def test_the_lead_is_refused_review_decision_policy_and_publishing_actions(self):
         for name in ('psl_ppe_grants', 'psl_schedules_grants'):
             for action in REFUSED:
@@ -111,6 +130,13 @@ class FinanceLeadGuardTests(TestCase):
     def test_stored_grants_still_pass_and_the_old_functions_refuse_the_lead(self):
         actor = self.f['actor']
         self.assertTrue(guard('psl_ppe_grants', self.f['case'], actor, ['ppe.review', 'ppe.prepare']))
+        with connection.schema_editor(atomic=False) as editor:
+            LATEST.backwards(None, editor)
+        self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.lead, ['finance.invoice.draft']))
+        self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, ['ledger.capture']))
+        with connection.schema_editor(atomic=False) as editor:
+            LATEST.forwards(None, editor)
+        self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, ['finance.invoice.draft']))
         with connection.schema_editor(atomic=False) as editor:
             MIGRATION.backwards(None, editor)
         self.assertFalse(guard('psl_ppe_grants', self.f['case'], self.lead, ['ppe.prepare']))
@@ -182,3 +208,64 @@ class FinanceLeadRunTests(TestCase):
         work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
         self.assertTrue(FactoryWork.objects.filter(pk=work.pk, actor=lead).exists())
+
+    def test_a_finance_lead_with_no_grants_drafts_the_completion_invoice_and_cannot_review_it(self):
+        from unittest.mock import patch
+        from apps.workflows import factory as invoice_line
+        from tests import factory_helpers
+        started = {}
+        real_start = invoice_line.start
+
+        def start_as_lead(actor, case_id, *args):
+            from apps.core.models import Case
+            case = Case.objects.get(pk=case_id)
+            started['lead'] = lead = self.lead_of({'actor': actor, 'case': case})
+            return real_start(lead, case_id, *args[:-1], rev(case))
+
+        with patch.object(factory_helpers.factory, 'start', side_effect=start_as_lead):
+            f = factory_helpers.fixture(username='lead-invoice-maker')
+        lead, work = started['lead'], f['work']
+        self.assertEqual(work.actor_id, lead.pk)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertIsNotNone(work.invoice_id, work.finding)
+        self.assertEqual(work.invoice.actor_id, lead.pk)
+        self.assertNotIn('invoice draft', work.finding or '')
+        self.assertNotEqual(work.status, 'verified')
+        # The drafter is never the reviewer: the Finance Lead holds no invoice review, issue or delivery.
+        from apps.workflows.models import HumanTask
+        from apps.workflows.factory_routing import evaluate
+        task = HumanTask.objects.filter(case=f['case'], kind='factory_review', status='open').first()
+        self.assertIsNotNone(task, work.finding)
+        self.assertNotIn(lead.pk, evaluate(work)['eligible_principals'])
+        with self.assertRaises((PermissionDenied, Exception)):
+            factory.claim_task(lead, task.pk, task.revision)
+
+    def test_a_finance_lead_with_no_grants_runs_the_management_accounts_agent_step(self):
+        from unittest.mock import patch
+        from apps.workflows import factory_accounting
+        from apps.workflows.models import HumanTask
+        from tests import factory_accounting_helpers
+        from tests.finance_analysis_helpers import fixture, METRICS
+        started = {}
+        real_start = factory_accounting.start
+
+        def start_as_lead(actor, case_id, *args):
+            from apps.core.models import Case
+            case = Case.objects.get(pk=case_id)
+            started['lead'] = lead = self.lead_of({'actor': actor, 'case': case})
+            return real_start(lead, case_id, *args[:-1], rev(case))
+
+        a, case, proof, _, _, source, template, _ = fixture(username='lead-accounts-maker',
+                                                            recipient_username='lead-accounts-recipient')
+        with patch.object(factory_accounting, 'start', side_effect=start_as_lead):
+            work = factory_accounting_helpers.configured(a, case, proof, source, template, METRICS)['work']
+        lead = started['lead']
+        self.assertEqual(work.actor_id, lead.pk)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertNotIn('agent work on finance', work.finding or '')
+        self.assertNotIn('agent.finance', work.finding or '')
+        self.assertNotEqual(work.status, 'verified')
+        self.assertTrue(HumanTask.objects.filter(case=case, kind='factory_accounting_review', status='open',
+                                                 context__work=work.pk).exists(), (work.status, work.finding))

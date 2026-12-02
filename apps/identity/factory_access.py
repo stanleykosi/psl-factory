@@ -41,6 +41,10 @@ LEAD_ACTIONS = {
         # 1 Dec 2026: the asset (PPE) and schedule lines' agent and preparation steps, which the database guards accept
         # through the role (migration 0105). Reviews, policy, publishing and approvals stay with their own authority.
         'agent.ppe', 'agent.schedules', 'ppe.prepare', 'ppe.capture', 'ppe.report', 'schedules.prepare', 'schedules.report',
+        # 2 Dec 2026: the management-accounts agent step (agent.finance) and drafting a milestone invoice
+        # (finance.invoice.draft; migration 0107 lets the database guard accept the role for it). Invoice review, issue
+        # and delivery, Finance review and publishing stay with their own authority.
+        'agent.finance', 'finance.invoice.draft',
     }),
     'hr': frozenset({'case.read', 'agent.extract', 'evidence.add', 'hrfinance.read'}),
 }
