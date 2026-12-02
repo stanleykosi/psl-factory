@@ -109,8 +109,10 @@ def lagoon_completion(log, setup):
                              'Go-live confirmed with the client (synthetic demo record, no real communication).',
                              'synthetic:psl-demo')
         complete_milestone(kemi, case.pk, GO_LIVE, proof.pk, rev(case))
-        while services.run_once(case_id=case.pk):
-            pass
+        # Delivering the milestone to Finance is a bounded handful of jobs, never an open-ended wait.
+        for _ in range(10):
+            if not services.run_once(case_id=case.pk):
+                break
     coverage_proof = add_evidence(setup, case.pk, 'billing_coverage',
                                   'Lagoon Health patient app contract coverage in gross Naira (synthetic demo record).',
                                   'synthetic:psl-demo')
