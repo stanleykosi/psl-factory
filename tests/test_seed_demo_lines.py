@@ -307,6 +307,94 @@ class SeedDemoLinesTests(TestCase):
         self.assertEqual(lines[-1], 'finance values: 0 income schedule details (synthetic demo data)')
         self.assertFalse(BillingCoverage.objects.filter(case=outside).exists())
 
+    def run_line(self, person, line, title, build, reference):
+        from apps.workflows import factory
+        response = self.start(person, line, title, build, reference=reference)
+        self.assertEqual(response.status_code, 200, (line, response.content))
+        work = FactoryWork.objects.get(pk=response.json()['work_id'])
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        return work
+
+    def test_lekki_hypercare_reaches_a_verified_stability_assessment(self):
+        work = self.run_line('tunde', 'delivery-hypercare/v1', 'Lekki Retail \u00b7 loyalty app',
+                             lambda c, f: {'dossier_id': f['dossier_id']}, 'CHECK-HYPERCARE')
+        self.assertEqual(work.status, 'verified', work.finding)
+
+    def test_lekki_go_live_waits_for_the_document_review_and_names_its_project_manager(self):
+        work = self.run_line('tunde', 'delivery-go-live/v1', 'Lekki Retail \u00b7 loyalty app', lambda c, f: {
+            'dossier_id': f['dossier_id'], 'inputs': {key: f['inputs.' + key] for key in (
+                'template_id', 'checklist', 'incident_reporting', 'rollback')}}, 'CHECK-GOLIVE')
+        self.assertEqual(work.status, 'waiting', work.finding)
+        self.assertIn('document review', work.finding)
+        step = self.client_for('tunde').get(f'/api/v1/work/{work.pk}/staff-records').json()['steps'][0]
+        self.assertIsNone(step['held_reason'])
+        self.assertEqual(step['recorders'], ['Tunde Bello'])
+
+    def test_lagoon_change_waits_for_the_assessments(self):
+        work = self.run_line('tunde', 'pmo-change/v1', 'Lagoon Health \u00b7 patient app', lambda c, f: {
+            'version_id': f['version_id'], 'inputs': {'template_id': f['inputs.template_id'], 'authorization_id': None}},
+            'CHECK-CHANGE')
+        self.assertEqual(work.status, 'waiting', work.finding)
+        self.assertIn('assessments required', work.finding)
+
+    def test_kora_commercial_no_longer_stops_on_stale_requirements(self):
+        from apps.workflows import factory
+        work = FactoryWork.objects.get(definition='commercial/v1', case__title='Kora Logistics \u00b7 fleet tracker')
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertNotIn('stale', work.finding)
+        self.assertNotIn('missing', work.finding)
+
+    def test_the_weekly_report_for_last_week_drafts_and_waits_for_the_pmo_lead(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        client = self.client_for('tunde')
+        kora = Case.objects.get(title='Kora Logistics \u00b7 fleet tracker')
+        options = client.get(f'/api/v1/projects/{kora.pk}/weekly-report-intake').json()
+        start = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        start -= timedelta(days=start.weekday() + 7)
+        window = {'start_at': start.isoformat(), 'end_at': (start + timedelta(days=7, seconds=-1)).isoformat()}
+        work = self.run_line('tunde', 'pmo-weekly-report/v1', kora.title, lambda c, f: {'inputs': {
+            'template_id': options['templates'][0]['id'], 'content_id': options['narratives'][0]['id'], **window}},
+            'CHECK-WEEKLY')
+        self.assertEqual(work.status, 'waiting', work.finding)
+        self.assertIn('PMO Lead review', work.finding)
+
+    def test_emergency_rules_are_in_place_and_the_incident_lead_decision_is_open_to_the_pm(self):
+        from apps.core.management.commands._psl_demo_complete import active_value
+        for title in ('Apapa Freight \u00b7 customs portal', 'Delta Foods \u00b7 ordering app', 'Kora Logistics \u00b7 fleet tracker',
+                      'Lagoon Health \u00b7 patient app', 'Sabi Market \u00b7 web store'):
+            case = Case.objects.get(tenant='psl-demo', title=title)
+            self.assertIsNotNone(active_value('OPS.factory_emergency_execution', case), title)
+        work = self.run_line('tunde', 'pmo-emergency/v1', 'Ikorodu Gas \u00b7 meter app', lambda c, f: {
+            'profile_id': f['profile_id'], 'inputs': {'template_id': f['inputs.template_id'], 'authorization_id': None,
+                                                     'outcome_id': None, 'audience': 'internal'}}, 'CHECK-EMERGENCY')
+        self.assertEqual(work.status, 'waiting', work.finding)
+        panel = self.client_for('tunde').get(f'/api/v1/work/{work.pk}/emergency').json()
+        self.assertIn('Incident Lead', panel['finding'])
+        self.assertIn({'role': 'Incident Lead', 'authority_role': 'Engineering Lead', 'verdicts': ['approve']},
+                      panel['options'])
+
+    def test_support_reply_recorders_and_evidence_age_are_set_on_the_delivery_projects(self):
+        from apps.core.management.commands._psl_demo_complete import active_value
+        from apps.policy.handover_reply_validators import COMPONENT
+        for title in ('Yaba Learning \u00b7 classroom app', 'Mushin Bank \u00b7 mobile app', 'Lekki Retail \u00b7 loyalty app'):
+            case = Case.objects.get(tenant='psl-demo', title=title)
+            rule = active_value(COMPONENT, case)
+            self.assertEqual(rule['recorder_roles'], ['PM'], title)
+            self.assertIn('whatsapp', rule['channels'], title)
+        lekki = Case.objects.get(title='Lekki Retail \u00b7 loyalty app')
+        self.assertGreaterEqual(active_value('OPS.factory_hypercare_execution', lekki)['max_age_seconds'], 30 * 24 * 3600)
+
+    def test_a_second_run_of_the_pmo_values_adds_nothing(self):
+        from apps.core.management.commands._psl_demo_pmo_values import pmo_values
+        lines = []
+        pmo_values(lines.append)
+        self.assertTrue(lines)
+        for line in lines:
+            self.assertRegex(line, r'^PMO demo values: (0 |.* set on 0 )', line)
+
     def test_a_second_run_adds_nothing(self):
         before = (Case.objects.count(), FactoryWork.objects.count(), get_user_model().objects.count())
         call_command('seed_demo_lines', stdout=StringIO())
