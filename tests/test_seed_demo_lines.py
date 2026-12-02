@@ -200,6 +200,7 @@ class SeedDemoLinesTests(TestCase):
         self.assertEqual(assignment.membership.user.username, 'kemi.adebayo@psl-demo.test')
 
     def test_a_demo_person_can_start_each_second_source(self):
+        # Mushin's closure is the exception: the seed starts it as the project's helper (see the Mushin test below).
         from apps.core.models import Evidence
         titles = {'ledger': 'PSL Finance \u00b7 ledger source check, November', 'ppe': 'PSL Finance \u00b7 fixed asset schedule, November',
                   'forecast': 'PSL Finance \u00b7 cash forecast, November', 'accounts': 'PSL Finance \u00b7 management accounts, November'}
@@ -218,9 +219,6 @@ class SeedDemoLinesTests(TestCase):
             ('tunde', 'pmo-emergency/v1', 'Ikorodu Gas \u00b7 meter app', lambda c, f: {
                 'profile_id': f['profile_id'], 'inputs': {'template_id': f['inputs.template_id'], 'authorization_id': None,
                                                          'outcome_id': None, 'audience': 'client'}}),
-            ('tunde', 'delivery-closure/v1', 'Mushin Bank \u00b7 mobile app', lambda c, f: {
-                'dossier_id': f['dossier_id'], 'inputs': {'report_evidence_id': f['inputs.report_evidence_id'],
-                    'retrospective_id': f['inputs.retrospective_id'], 'template_id': f['inputs.template_id']}}),
         ]
         for person, line, title, build in runs:
             response = self.start(person, line, title, build, reference='CHECK-' + line.split('/')[0].upper())
@@ -399,3 +397,26 @@ class SeedDemoLinesTests(TestCase):
         before = (Case.objects.count(), FactoryWork.objects.count(), get_user_model().objects.count())
         call_command('seed_demo_lines', stdout=StringIO())
         self.assertEqual((Case.objects.count(), FactoryWork.objects.count(), get_user_model().objects.count()), before)
+
+    def test_mushin_handover_and_closure_wait_on_a_person_instead_of_a_missing_role(self):
+        """Synthetic demo data (D-216): the helper account that holds Mushin's PM role starts both lines."""
+        from apps.core.factory_api.work import observed_work, state
+        case = Case.objects.get(tenant='psl-demo', title='Mushin Bank · mobile app')
+        works = {work.definition: work for work in FactoryWork.objects.filter(case=case)}
+        for line, person in (('delivery-handover/v1', 'tunde'), ('delivery-closure/v1', 'kemi')):
+            work = works[line]
+            self.assertTrue(work.actor.username.startswith('closure-report-builder-'), line)
+            self.assertEqual(work.status, 'waiting', line)
+            _, row, _ = observed_work(get_user_model().objects.get(username=SIGN_IN[person] + '@psl-demo.test'),
+                                      work.pk)
+            self.assertEqual(state(work, row), 'waiting', line)
+            self.assertNotIn('Human role is not assigned', row.get('blocker') or '', line)
+            self.assertTrue(row.get('next_action'), line)
+
+    def test_a_second_mushin_top_up_starts_nothing(self):
+        from apps.core.management.commands._psl_demo_mushin import mushin_lines
+        before = FactoryWork.objects.count()
+        lines = []
+        mushin_lines(lines.append)
+        self.assertEqual(lines, ['mushin lines: started nothing'])
+        self.assertEqual(FactoryWork.objects.count(), before)
