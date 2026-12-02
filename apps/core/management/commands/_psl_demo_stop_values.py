@@ -241,9 +241,10 @@ def planning_observations(log):
     from apps.pmo.models import ApprovalRequest
     renewed = aged = 0
     for case in demo_projects():
-        if not FactoryWork.objects.filter(case=case, definition='planning/v1').exclude(status__in=FINISHED).exists():
+        work = FactoryWork.objects.filter(case=case, definition='planning/v1').exclude(status__in=FINISHED).first()
+        if work is None:
             continue
-        aged += planning_alignment_age(case, log)
+        aged += planning_alignment(case, work, log)
         for request in ApprovalRequest.objects.filter(case=case).order_by('pk'):
             receipt = request.source_receipts.order_by('-pk').first()
             seen = receipt.observations.order_by('-pk').first() if receipt else None
@@ -259,29 +260,37 @@ def planning_observations(log):
                 continue
             renewed += 1
     log(f'stop values: {renewed} planning department decisions observed again by their placeholder owners, {aged} planning '
-        f'alignment rules accept meetings up to a month old ({LABEL})')
+        f'alignments held again by the project manager ({LABEL})')
 
 
-def planning_alignment_age(case, log):
-    """The planning alignment rule accepts an alignment meeting held up to a month ago (the demo's were held at seeding)."""
-    from apps.policy.operator_drafts import draft_operator_policy
-    from apps.policy.planning_validators import COMPONENT
-    from apps.policy.services import transition
-    value = active_value(COMPONENT, case)
-    if value is None or value['alignment_max_age_seconds'] >= DEMO_MAX_AGE:
+def planning_alignment(case, work, log):
+    """The planning alignment meetings count for a day; the project manager holds each alignment again, as a demo record."""
+    from apps.pmo import planning
+    from apps.pmo.meetings import record_meeting
+    from apps.pmo.models import MeetingVersion
+    from tests.helpers import rev
+    packet = planning.latest(case, 'packet')
+    requirements = case.evidence.filter(kind='requirements').order_by('-pk').first()
+    if packet is None or requirements is None:
         return 0
-    owner = Evidence.objects.filter(case=case, kind='policy_decision').order_by('pk').first()
-    try:
-        with transaction.atomic():
-            configurable(case)
-            config = draft_operator_policy(admin(), case.pk, COMPONENT, {**value, 'alignment_max_age_seconds': DEMO_MAX_AGE},
-                                           owner.pk, timezone.now() - timedelta(minutes=1))
-            transition(admin(), config.pk, 'validated')
-            transition(admin(), config.pk, 'active')
-    except (PermissionDenied, ValidationError) as exc:
-        log(f'stop values: planning alignment rule on {case.title} kept: {type(exc).__name__}: {str(exc)[:120]}')
-        return 0
-    return 1
+    renewed, now = 0, timezone.now()
+    for offset, purpose in enumerate(planning.PURPOSES):
+        link = planning.latest(case, purpose)
+        held = MeetingVersion.objects.filter(pk=json.loads(link.body).get('meeting_version_id')).first() if link else None
+        if held is None or now - held.occurred_at < RENEW_AFTER:
+            continue
+        try:
+            with transaction.atomic():
+                meeting = record_meeting(work.actor, case.pk, f'PSL-DEMO-ALIGN-{now:%Y%m%d%H%M}-{offset}', 'alignment',
+                                         now - timedelta(minutes=5), purpose,
+                                         f'Planning alignment held again with the team. {LABEL}, not a real meeting.',
+                                         [work.actor.pk], [], requirements.pk, rev(case))
+                planning.align(work.actor, case.pk, packet.pk, purpose, meeting.pk)
+        except (PermissionDenied, ValidationError) as exc:
+            log(f'stop values: planning alignment on {case.title} kept: {type(exc).__name__}: {str(exc)[:120]}')
+            continue
+        renewed += 1
+    return renewed
 
 
 # -- December payroll inputs ----------------------------------------------------------------------------------------------
