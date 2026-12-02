@@ -89,16 +89,26 @@ def document_target(work, target):
 @transaction.atomic
 def assign(actor, case_id, member_id, work_id, kind, target, evidence_id, expected):
     from apps.workflows.factory_views import visible
+    from . import finance_review_assignment as finance_team
     from .role_work import FACTORY_LINKS, member_for
 
     case = Case.objects.select_for_update().get(pk=case_id)
-    member = member_for(case,member_id)
-    intake.lock_users([actor.pk,member.user_id])
-    work = get_object_or_404(visible(actor,work_id=work_id,case_id=case_id))
-    if kind not in ACTIONS or work.definition not in FACTORY_LINKS[member.role] or (
-            kind != 'document' and work.definition != LINES.get(kind)):
+    if kind not in ACTIONS:
         raise ValidationError('Choose a decision from this person’s current department and workspace.')
-    teams.manageable(actor,case,permissions(work,kind))
+    work = get_object_or_404(visible(actor,work_id=work_id,case_id=case_id))
+    lead = None
+    try:
+        teams.manageable(actor,case,permissions(work,kind))
+    except PermissionDenied:
+        # 2 Dec 2026: the Finance Lead assigns a Finance invoice or accounting review to a member of her own team.
+        if kind not in finance_team.FACTORY_KINDS:
+            raise
+        lead, member = finance_team.team_member(actor,case,member_id)
+    else:
+        member = member_for(case,member_id)
+    intake.lock_users([actor.pk,member.user_id])
+    if work.definition not in FACTORY_LINKS[member.role] or (kind != 'document' and work.definition != LINES.get(kind)):
+        raise ValidationError('Choose a decision from this person’s current department and workspace.')
     if case.revision!=expected or work.cancel_requested or work.status in ('verified','cancelled','followup_needed'):
         raise ValidationError('STALE_VERSION: Review the active work and current decision.')
     task = evidence = None
@@ -110,14 +120,13 @@ def assign(actor, case_id, member_id, work_id, kind, target, evidence_id, expect
         from apps.finance import invoices
 
         invoices.current(work.invoice)
+        if lead is not None:
+            finance_team.refuse_preparer(member,[work.invoice.actor_id,work.actor_id,work.execution_actor_id])
     elif kind == 'accounting':
-        if target is None:
-            waiting = list(HumanTask.objects.filter(case=case,kind='factory_accounting_review',status='open',
-                                                   context__work=work.pk).values_list('pk',flat=True)[:2])
-            if len(waiting)==1:
-                target = waiting[0]
-        task = get_object_or_404(HumanTask,case=case,pk=target,kind='factory_accounting_review',status='open',context__work=work.pk)
+        task = exact_accounting_task(case,work,target)
         accounting = task.context['packet']
+        if lead is not None:
+            finance_team.refuse_preparer(member,[work.actor_id,work.execution_actor_id,accounting_preparer(actor,work,task)])
         target = accounting['target']
         task = None
     elif kind in ('document','closure'):
@@ -161,13 +170,74 @@ def assign(actor, case_id, member_id, work_id, kind, target, evidence_id, expect
             from apps.workflows.factory_progress import wake_waiting
 
             wake_waiting(work.pk)
+        if kind == 'invoice' and lead is not None:
+            reviewer_assigned(actor,work,row)
     return row
+
+
+def exact_accounting_task(case, work, target):
+    """The exact open accounting review on this work: its task number, or its review target when only one task has it."""
+    waiting = list(HumanTask.objects.filter(case=case,kind='factory_accounting_review',status='open',context__work=work.pk)
+                   .order_by('pk')[:30])
+    exact = [task for task in waiting if task.pk == target]
+    if not exact:
+        exact = [task for task in waiting if target is None or (task.context.get('packet') or {}).get('target') == target]
+    if len(exact) != 1:
+        raise ValidationError('Choose the exact open accounting review on this work.')
+    return exact[0]
+
+
+def accounting_preparer(actor, work, task):
+    """Who prepared the reviewed accounting subject, read through the native packet check as the assigning lead."""
+    from apps.workflows import factory, factory_accounting
+
+    _, value = factory.profile(work,recovery=True)
+    row, _ = factory_accounting.matching_review_task(work,task,value,reader=actor)
+    return row['preparer']
+
+
+def reviewer_assigned(actor, work, row):
+    """After the Finance Lead names a reviewer, let a reviewer-only hold run the native routing step again.
+
+    Only an invoice that stopped because no current Finance reviewer was eligible is resumed. The routing step then
+    evaluates every responsibility and eligibility rule afresh: it closes the responsibility request only when the routing
+    now passes, and otherwise raises it again. No governance decision is recorded here.
+    """
+    from apps.workflows import factory
+    from apps.workflows.models import FactoryWork
+
+    current = FactoryWork.objects.select_for_update().get(pk=work.pk)
+    if current.status != 'owner_needed' or current.cancel_requested or (
+            current.lease_until and current.lease_until > timezone.now()):
+        return
+    holds = HumanTask.objects.filter(case=current.case,kind='factory_governance',status='open',
+                                     factory_key__startswith=f'factory:{current.pk}:')
+    if not holds.exists() or any((task.context.get('routing') or {}).get('missing') != ['eligible_finance_reviewer']
+                                 for task in holds):
+        return
+    try:
+        factory.profile(current)
+    except (PermissionDenied,ValidationError):
+        return
+    current.status, current.finding = 'ready', ''
+    current.revision += 1
+    current.save(update_fields=['status','finding','revision','updated_at'])
+    event(actor,current.case,'factory.reviewer_assigned',work=current.pk,assignment=row.pk,approval_granted=False)
+    from apps.workflows.factory_progress import set_progress, wake_waiting
+
+    wake_waiting(current.pk)
+    try:
+        set_progress(actor,current.pk,current.revision,True)
+    except (PermissionDenied,ValidationError):
+        pass
 
 
 def assigned_reviewers(work, kind, target, accounting=None):
     pinned = StaffAssignment.objects.filter(case=work.case,work=work,factory_kind=kind,factory_subject=target,
         factory_pin=subject_pin(work,kind,target,accounting=accounting),membership__active=True,membership__user__is_active=True)
-    return set(pinned.values_list('membership__user_id',flat=True))
+    from .finance_review_assignment import scope_q
+
+    return set(pinned.filter(scope_q()).values_list('membership__user_id',flat=True))
 
 
 def review_candidates(work, kind, target, accounting=None):
@@ -196,6 +266,9 @@ def recorded_access(case, actor, kind, native_id, action, *, accounting=None):
             assignment__case=case,assignment__factory_kind=kind,native_id=native_id,
             assignment__membership__user=actor,assignment__membership__active=True,assignment__membership__user__is_active=True,
             assignment__work__cancel_requested=False).exclude(assignment__work__status='cancelled')
+        from .finance_review_assignment import scope_q
+
+        receipts = receipts.filter(scope_q('assignment__'))
         if not any(receipt.assignment.factory_pin==subject_pin(receipt.assignment.work,kind,
                    receipt.assignment.factory_subject,accounting=accounting) for receipt in receipts):
             raise

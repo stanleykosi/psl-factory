@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404
 from apps.core.models import Case
 from apps.core.services import add_evidence, bump, event
 from apps.documents.contracts import digest
-from apps.finance import hrfinance, schedules
+from apps.finance import hrfinance, ppe, schedules
 from apps.finance.hrfinance_models import HRHandoffRecord, HRReadSnapshot
 from apps.finance.schedule_models import ScheduleWork
 
@@ -19,11 +19,18 @@ from .team_models import StaffAssignment, StaffScheduleReviewUse
 
 
 SCHEDULE_ACTIONS = frozenset({'case.read', 'finance.read', 'schedules.read', 'schedules.review', 'evidence.add'})
+# 2 Dec 2026: the fixed asset (PPE) schedule review, on the same native ScheduleWork/ScheduleReview records.
+PPE_ACTIONS = frozenset({'case.read', 'finance.read', 'ppe.read', 'ppe.review', 'evidence.add'})
+PPE_PURPOSE = 'schedule'
 HR_ACTIONS = frozenset({'case.read', 'hrfinance.read', 'hrfinance.respond', 'evidence.add'})
 
 
 def schedule_records(case):
     return ScheduleWork.objects.filter(case=case, kind__in=['income','inventory'])
+
+
+def ppe_records(case):
+    return ScheduleWork.objects.filter(case=case, kind='ppe_schedule')
 
 
 def correction_records(case):
@@ -37,22 +44,39 @@ def exact_successor(request, successor_id):
 
 @transaction.atomic
 def assign(actor, case_id, member_id, kind, target_id, expected, successor_id=None):
+    from . import finance_review_assignment as finance_team
     from .role_work import member_for
 
     case = Case.objects.select_for_update().get(pk=case_id)
-    member = member_for(case, member_id)
+    actions = {'schedule': SCHEDULE_ACTIONS, 'ppe': PPE_ACTIONS, 'hr': HR_ACTIONS}.get(kind)
+    if actions is None:
+        raise ValidationError('Choose an assignee and a native decision from the same department.')
+    lead = None
+    try:
+        teams.manageable(actor, case, actions)
+    except PermissionDenied:
+        # 2 Dec 2026: the Finance Lead assigns Finance reviews to a member of her own team. Nothing else changes.
+        if kind not in ('schedule', 'ppe'):
+            raise
+        lead, member = finance_team.team_member(actor, case, member_id)
+    else:
+        member = member_for(case, member_id)
     intake.lock_users([actor.pk,member.user_id])
     if case.revision != expected:
         raise ValidationError('STALE_VERSION: Review the current decision assignment.')
     if kind == 'schedule' and member.role == 'finance-lead' and successor_id is None:
-        teams.manageable(actor, case, SCHEDULE_ACTIONS)
         schedules.readable(actor, case)
         target = get_object_or_404(schedule_records(case).defer('payload','snapshot','result'), pk=target_id)
         if target.reviews.exists():
             raise ValidationError('Choose a Finance schedule version without a recorded decision.')
         record, defaults = {'schedule': target}, {}
+    elif kind == 'ppe' and member.role == 'finance-lead' and successor_id is None:
+        ppe.readable(actor, case)
+        target = get_object_or_404(ppe_records(case).defer('payload','snapshot','result'), pk=target_id)
+        if target.reviews.filter(authority__purpose=PPE_PURPOSE).exists():
+            raise ValidationError('Choose a fixed asset schedule version without a recorded decision.')
+        record, defaults = {'schedule': target}, {}
     elif kind == 'hr' and member.role == 'hr':
-        teams.manageable(actor, case, HR_ACTIONS)
         require(actor, case, 'hrfinance.read')
         target = get_object_or_404(correction_records(case), pk=target_id)
         if hrfinance.correction_disposition(target).exists():
@@ -63,10 +87,13 @@ def assign(actor, case_id, member_id, kind, target_id, expected, successor_id=No
         record, defaults = {'hr_request': target}, {'hr_successor': successor}
     else:
         raise ValidationError('Choose an assignee and a native decision from the same department.')
+    if lead is not None:
+        finance_team.refuse_preparer(member, [target.actor_id])
     row, created = StaffAssignment.objects.get_or_create(case=case, membership=member, **record,
                                                           defaults={'actor':actor, **defaults})
     if created:
-        event(actor, case, 'staff.native_decision_assigned', assignment=row.pk, member=member.pk, kind=kind)
+        event(actor, case, 'staff.native_decision_assigned', assignment=row.pk, member=member.pk, kind=kind,
+              by='finance_lead' if lead is not None else 'admin')
         bump(case)
     elif kind == 'hr' and row.hr_successor_id != successor_id:
         raise ValidationError('Review the original correction assignment before changing its export.')
@@ -93,6 +120,20 @@ def schedule_options(actor, row):
             'native_pin':{'id':work.pk,'sha256':work.sha256,'authority':authority}}
 
 
+def ppe_options(actor, row):
+    work = row.schedule
+    if work.actor_id == actor.pk or ppe.latest(work, PPE_PURPOSE):
+        return None
+    ppe.current(work)
+    with subject_actions(actor, row.case, PPE_ACTIONS):
+        authority = ppe.authority(actor, work, PPE_PURPOSE)
+    ready = work.result.get('status') == 'ready'
+    sections = [{'heading':'Prepared result','text':'Ready for review' if ready else 'Held for follow-up'}]
+    return {'title':f'Fixed asset schedule · {work.reference}', 'version':work.version, 'role':'Finance', 'sections':sections,
+            'verdicts':['approve','return','reject'] if ready else ['return','reject'],
+            'native_pin':{'id':work.pk,'sha256':work.sha256,'authority':authority}}
+
+
 def hr_options(actor, row):
     request = row.hr_request
     if request.actor_id == actor.pk or hrfinance.correction_disposition(request).exists():
@@ -115,7 +156,10 @@ def hr_options(actor, row):
 
 def options(actor, row):
     try:
-        packet = schedule_options(actor,row) if row.schedule_id else hr_options(actor,row)
+        if row.schedule_id:
+            packet = ppe_options(actor,row) if row.schedule.kind == 'ppe_schedule' else schedule_options(actor,row)
+        else:
+            packet = hr_options(actor,row)
     except (Http404, PermissionDenied, ValidationError):
         return None
     if packet:
@@ -125,11 +169,15 @@ def options(actor, row):
 
 
 def perform(actor, row, verdict, note, case_expected):
-    active_actions = SCHEDULE_ACTIONS if row.schedule_id else HR_ACTIONS
+    fixed_assets = bool(row.schedule_id) and row.schedule.kind == 'ppe_schedule'
+    active_actions = (PPE_ACTIONS if fixed_assets else SCHEDULE_ACTIONS) if row.schedule_id else HR_ACTIONS
     kind = 'finance_review' if row.schedule_id else 'hr_correction_response'
     with subject_actions(actor,row.case,active_actions):
         proof = add_evidence(actor,row.case_id,kind,note,f'role-work:{row.pk}',expected=case_expected)
-        if row.schedule_id:
+        if fixed_assets:
+            review = ppe.review(actor,row.case_id,row.schedule_id,PPE_PURPOSE,verdict,proof.pk,note,case_expected+1)
+            StaffScheduleReviewUse.objects.create(assignment=row,review=review)
+        elif row.schedule_id:
             review = schedules.review(actor,row.case_id,row.schedule_id,verdict,proof.pk,note,case_expected+1)
             StaffScheduleReviewUse.objects.create(assignment=row,review=review)
         else:
@@ -139,6 +187,8 @@ def perform(actor, row, verdict, note, case_expected):
 
 
 def schedule_review_access(work, review):
+    from .finance_review_assignment import scope_q
+
     return StaffScheduleReviewUse.objects.filter(review=review,assignment__schedule=work,assignment__case=work.case,
         assignment__membership__user_id=review.actor_id,assignment__membership__active=True,
-        assignment__membership__user__is_active=True).exists()
+        assignment__membership__user__is_active=True).filter(scope_q('assignment__')).exists()

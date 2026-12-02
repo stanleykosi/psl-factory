@@ -20,7 +20,7 @@ from . import (
     validation_intake, visibility_settings, weekly_reports, work, work_access, work_information, work_proofs,
     work_tracking, workspaces,
 )
-from . import staff_records
+from . import finance_reviews, staff_records
 from .http import ID, TEXT, UUID, array, error, missing, nullable, obj
 from .refusal_codes import START_REFUSAL_CODES
 
@@ -296,6 +296,7 @@ ROUTES = (
     ('setup/<uuid:case_id>/people/<int:person_id>/primary-role', roles.review, roles.apply),
     ('setup/<uuid:case_id>/people/<int:person_id>/team-scope', roles.preview_scope, roles.apply_scope),
     ('setup/<uuid:case_id>/team-decisions', role_work.assign_factory_review),
+    ('setup/<uuid:case_id>/finance-reviews', finance_reviews.options, finance_reviews.assign),
     ('me/workspaces/<uuid:case_id>/primary-role', roles.own),
     ('role-dashboard', role_work.dashboard),
     ('role-work/<int:assignment_id>', role_work.detail),
@@ -410,7 +411,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.29.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.30.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,
