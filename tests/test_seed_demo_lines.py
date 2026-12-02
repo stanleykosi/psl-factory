@@ -450,7 +450,8 @@ class SeedDemoLinesTests(TestCase):
         from apps.core.factory_api.work import observed_work, state
         case = Case.objects.get(tenant='psl-demo', title='Mushin Bank · mobile app')
         works = {work.definition: work for work in FactoryWork.objects.filter(case=case)}
-        for line, person in (('delivery-handover/v1', 'tunde'), ('delivery-closure/v1', 'kemi')):
+        # 2 Dec 2026: Tunde is a PMO member and Mushin does not name him PM, so the PMO Lead opens both.
+        for line, person in (('delivery-handover/v1', 'kemi'), ('delivery-closure/v1', 'kemi')):
             work = works[line]
             self.assertTrue(work.actor.username.startswith('closure-report-builder-'), line)
             self.assertEqual(work.status, 'waiting', line)
@@ -459,6 +460,7 @@ class SeedDemoLinesTests(TestCase):
             self.assertEqual(state(work, row), 'waiting', line)
             self.assertNotIn('Human role is not assigned', row.get('blocker') or '', line)
             self.assertTrue(row.get('next_action'), line)
+            self.assertEqual(self.client_for('tunde').get(f'/api/v1/work/{work.pk}').status_code, 404, line)
 
     def test_a_second_mushin_top_up_starts_nothing(self):
         from apps.core.management.commands._psl_demo_mushin import mushin_lines
