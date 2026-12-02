@@ -275,6 +275,15 @@ class SeedDemoLinesTests(TestCase):
         work.refresh_from_db()
         return work
 
+    def test_ada_runs_the_management_accounts_to_the_finance_review(self):
+        from apps.workflows.models import HumanTask
+        work = self.run_line('ada', 'finance-accounts/v1', 'PSL Finance \u00b7 management accounts, November',
+                             lambda c, f: {'source_id': f['source_id'], 'adjustment_ids': []}, 'CHECK-ACCOUNTS-LEAD')
+        self.assertNotIn('agent work on finance', work.finding or '')
+        self.assertEqual(work.status, 'waiting', work.finding)
+        self.assertTrue(HumanTask.objects.filter(case=work.case, kind='factory_accounting_review', status='open',
+                                                 context__work=work.pk).exists())
+
     def test_lekki_hypercare_reaches_a_verified_stability_assessment(self):
         work = self.run_line('tunde', 'delivery-hypercare/v1', 'Lekki Retail \u00b7 loyalty app',
                              lambda c, f: {'dossier_id': f['dossier_id']}, 'CHECK-HYPERCARE')
