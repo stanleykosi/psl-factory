@@ -31,6 +31,13 @@ class FactoryWork(models.Model):
     source_head=models.ForeignKey('core.Evidence',null=True,on_delete=models.PROTECT)
     created_at=models.DateTimeField(auto_now_add=True)
     updated_at=models.DateTimeField(auto_now=True)
+    def save(self,*args,**kwargs):
+        if self._state.adding:
+            # D-217: every start path (API, Django, Assistant drafts, change intake) records its work here, so the
+            # person's base roles are checked once for all of them. Accounts with no staff role keep grant-only rules.
+            from apps.identity.factory_access import require_line
+            require_line(self.actor,self.definition)
+        super().save(*args,**kwargs)
     @property
     def execution_actor(self):
         from .factory_execution import execution_actor

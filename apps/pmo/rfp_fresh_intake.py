@@ -31,7 +31,10 @@ RECEIPT_NOTE = 'The received bid was recorded with its original private document
 
 def available(actor):
     """Find current eligible organizations in one query for the Start work menu."""
-    if not actor.is_authenticated or not actor.is_active:
+    from apps.identity.factory_access import may_start
+
+    if not actor.is_authenticated or not actor.is_active or not may_start(actor, LINE):
+        # D-217: logging a received bid is a pre-sale line; a base role without it is not offered one.
         return TenantAuthority.objects.none()
     latest = TenantAuthority.objects.filter(user=actor, tenant=OuterRef('tenant')).order_by('-version').values('pk')[:1]
     return TenantAuthority.objects.filter(user=actor, user__is_active=True, pk=Subquery(latest),
@@ -68,6 +71,9 @@ def current_authority(actor, authority_id):
 
 def record(actor, authority_id, start_key, reference, received_at, deadline_status, deadline_at, file,
            *, source_context=None, context_attested=False, note=''):
+    from apps.identity.factory_access import require_line
+
+    require_line(actor, LINE)
     if type(authority_id) is not int or not isinstance(start_key, UUID) or not isinstance(reference, str):
         raise ValidationError('Choose the organization and enter a bid reference.')
     reference = reference.strip()

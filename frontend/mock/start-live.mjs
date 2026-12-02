@@ -2,7 +2,7 @@
 // and the weekly branch of POST /work. The v7 start (start-work.mjs) keeps answering its own tests;
 // server.mjs hands these routes here when it runs with `liveStart` (the mock run from the command line). Sample data; no business rules.
 // Cookie scenarios (psl_mock_scenario or X-Mock-Scenario) for POST /work: start_stale (409 once, the project's revision moves
-// on), start_uncertain (503 on the first send of a key, 200 on the same key), start_denied (403), csrf_failed (403 with
+// on), start_uncertain (503 on the first send of a key, 200 on the same key), start_denied (403), line_not_in_role (403, D-217), csrf_failed (403 with
 // code csrf_failed), start_missing (404). A status number answers every route here with that status.
 // F-92: the five PMO lines the form engine builds read their `request_schema` from GET /lines, source rows from intake-sources
 // (parent_id and before), the escalation register, and minutes starts as multipart to POST /projects/{case_id}/minutes/intake.
@@ -24,6 +24,8 @@ const ajv = addFormats(new Ajv({ allErrors: true, strict: false }));
 
 const WEEKLY = 'pmo-weekly-report/v1';
 const NOW = '2026-11-23T09:00:00Z';
+// D-217: a line outside the person's base roles, as the live API answers it.
+const LINE_NOT_IN_ROLE = { code: 'line_not_in_role', message: 'Your role doesn’t let you start this line. Ask your Lead if you need it.' };
 const BODIES = {
   400: { code: 'bad_request', message: 'We could not read that request.' },
   401: { code: 'not_signed_in', message: 'Sign in to continue.' },
@@ -290,6 +292,7 @@ function start({ raw, scenario, csrfOk }) {
   };
   if (scenario === 'csrf_failed' || !csrfOk) return reply(403, CSRF_FAILED);
   if (scenario === 'start_denied') return reply(403, BODIES[403]);
+  if (scenario === 'line_not_in_role') return reply(403, LINE_NOT_IN_ROLE);
   if (scenario === 'start_missing') return reply(404, BODIES[404]);
   if (refusal(scenario, body.case_id)) return reply(...refusal(scenario, body.case_id));
   if (!VALIDATORS[body.line] || body.line === 'pmo-minutes/v1' || body.line === 'pmo-leadership-report/v1') {

@@ -197,7 +197,8 @@ class RoleScopedWorkTests(TestCase):
             (self.admitted('finance-lead', 'lead', finance_team), ['chidi'], 'finance-accounts/v1'),
             (self.admitted('hr', 'lead', hr_team), ['zainab'], None),
             (self.admitted('cto', 'standalone'), [], None),
-            (self.admitted('ceo', 'standalone'), [], None),
+            # The CEO's role starts every line (CEO_ACTIONS, D-217).
+            (self.admitted('ceo', 'standalone'), [], 'engagement/v1'),
             (self.admitted(), ['tola'], None),
         ]
         for position, agents, starter in positions:
@@ -223,8 +224,11 @@ class RoleScopedWorkTests(TestCase):
                 for route in ('workspace_overview', 'design_overview', 'design_agents', 'factory_intake', 'design_setup'):
                     self.assertEqual(self.client.get(reverse(route)).status_code, 200)
                 chooser = self.client.get(reverse('factory_intake'))
-                self.assertContains(chooser, 'Log an engagement and connect planning')
-                self.assertContains(chooser, 'Prepare management accounts')
+                # D-217: the chooser shows the lines of the person's base role only.
+                pmo = position.role in ('pmo-lead', 'ceo')
+                finance = position.role in ('finance-lead', 'ceo')
+                (self.assertContains if pmo else self.assertNotContains)(chooser, 'Engagement identity and planning handoff')
+                (self.assertContains if finance else self.assertNotContains)(chooser, 'Accounting preparation and reviewed reports')
                 projects = self.checked(self.api('/projects'), '/projects')['items']
                 management = position.mode == 'standalone' or (
                     position.mode == 'lead' and position.role in ('pmo-lead', 'finance-lead'))

@@ -5023,7 +5023,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Error: {
-            /** @description Stable refusal code. Start work codes: existing_work, other_initiator, rfp_intake_missing, engagement_missing, planning_packet_stale, engagement_source_missing, meeting_exists, meeting_version_stale, meeting_reference_mismatch, meeting_version_unknown, commercial_intake_stale, commercial_intake_invalid, reference_invalid, bu_inputs_invalid, existing_work_changed, leadership_selection_not_allowed, schedule_evidence_invalid, storage_unavailable, stale_version. */
+            /** @description Stable refusal code. Start work codes: existing_work, other_initiator, rfp_intake_missing, engagement_missing, planning_packet_stale, engagement_source_missing, meeting_exists, meeting_version_stale, meeting_reference_mismatch, meeting_version_unknown, commercial_intake_stale, commercial_intake_invalid, reference_invalid, bu_inputs_invalid, existing_work_changed, leadership_selection_not_allowed, schedule_evidence_invalid, storage_unavailable, stale_version, line_not_in_role. */
             code: string;
             message: string;
             fields?: {

@@ -388,3 +388,6 @@ def complete(log, only=None):
     received_bid_authority(log)
     from ._psl_demo_mushin import mushin_lines
     mushin_lines(log)
+    # D-217: the CEO logs received bids; Ada and Folake are named BU readers on a December BU project (lazy import).
+    from ._psl_demo_role_lines import role_lines
+    role_lines(log)

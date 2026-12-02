@@ -1573,3 +1573,25 @@ A reviewer can resolve differences between completed readings. A held, uncertain
 The design engineer decided on 1 December ("Staff record for them"; with the 13 November decision of no login for the Engineering Lead or Support) that the Project Manager records the decisions and receipts of roles without a login, as with client responses. A change's Client, Engineering Lead and Security Manager decisions are recorded on `POST /api/v1/work/{id}/staff-records`. The client go-live sign-off keeps `go-live-signoff` and the Support/Operations receipt keeps `support-replies`. Each record keeps the reporting person (text), time, channel, required proof and the recorder, and reads "Recorded by <staff> for <role>".
 
 Who may record is the configured authority of the staff-recorded client response: the project's assigned PM (D05 role assignment) holding `change.decide`. Without one the step is held with a plain reason. The recorder may not be assigned to the role, may not name themselves, and one named person cannot hold two roles on the same change, mirroring dual-role eligibility. Return and reject still need the role's configured decision matrix. Recording pins only the recorder's own PM authority; it never lets them decide as the role. Engineering proposal, not source-backed: the fixed list of no-login change roles. Listed for a later security review.
+
+## 2 December 2026 · D-217 Start work offers lines by role
+
+The design engineer decided on 2 December that Start work offers lines by base role, as the SCR-04 design says ("You only see lines your roles let you start. Ask your Lead if one is missing."). This overrides the sentence in guide/11-FULL-PRODUCT.md that all staff use the same Start work catalogue. One shared map (`ROLE_LINES` in `apps/identity/factory_access.py`) drives the Start work list (`/api/v1/lines`, `/api/v1/me`, the Django chooser) and every start: the API and Django entry points refuse first, and `FactoryWork.save` refuses any new work outside the person's roles, so Assistant drafts, change intake and later paths share the rule. A received bid checks the same map in `rfp_fresh_intake`.
+
+| Base role | Lines |
+| --- | --- |
+| PMO member | Received bid, RFP response, engagement, costing (commercial), planning; issues, minutes, escalation, weekly client report, change, emergency; delivery release, hypercare, go-live, handover, archive, closure; invoice from a completed milestone (pmo-finance, Finance still prepares and decides) |
+| PMO Lead | The PMO member's lines and the leadership report |
+| Finance Lead and Finance member | Ledger, schedules, assets, cash forecast, management accounts, invoice (pmo-finance), BU totals |
+| HR | Payroll |
+| CTO | Change, emergency, release, hypercare, go-live |
+| CEO | All 26 |
+| Admin | None |
+
+The map only narrows. Each line still needs its own actions on the chosen project, so the project picker is unchanged. Payroll and BU totals stay with the people their project's reader rule names: the CEO (payroll, BU) and a Finance Lead or member (BU) gain the private reads only on a project whose payroll access rule (F16) or BU event-source rule (F44) lists them, as HR already did for payroll. Individual pay stays private under the existing rules; reviews, approvals, release, publishing and payments stay closed. The PMO Lead's role gains `commercial.prepare` so she can start costing. The Finance Lead loses the leadership report, which the decision does not list for her.
+
+Engineering decision (conservative rule for accounts with no staff role): a superuser, or an account that never held a staff membership (the set-up account, synthetic helper preparers, people admitted on project grants before staff roles), keeps grant-only rules: it sees and starts only what its explicit per-project grants allow, as before. The rule never widens access. A person who held a staff membership and holds none now gets no lines. A refused start reads "Your role doesn't let you start this line. Ask your Lead if you need it." (API: 403 `line_not_in_role`).
+
+Open consequence: the demo's project managers Tunde and Chinedu have no staff membership (they work on project grants), so the role filter does not reach them and they still see every line their grants allow. Moving them into PMO member roles is a separate decision: a reviewed scope move revokes the project grants their current demo journeys rely on.
+
+Demo data (Synthetic demo data, D-216, psl-demo tenant only, `_psl_demo_role_lines.py`): Folake holds the received-bid authority Kemi holds; a December BU project names Ada and Folake as event-source readers, with the existing synthetic `bu-reviewer` as the independent reviewer.

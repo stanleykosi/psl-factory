@@ -22,6 +22,8 @@ export const REFRESH_SESSION = 'Refresh your session and try again.';
 export const NOT_CONFIRMED = 'Not confirmed. Check before trying again.';
 export const RATE_LIMITED = 'Try again shortly.';
 export const ROLE_REFUSED = 'Your role doesn’t let you start this line.';
+/** D-217: the server's `line_not_in_role` (a line outside the person's base roles), in our words. */
+export const LINE_NOT_IN_ROLE = `${ROLE_REFUSED} Ask your Lead if you need it.`;
 
 export type Notice =
   /** `unmatched`: 422 problems naming no control, drawn as their own boxes; `general`: messages with no control. */
@@ -168,6 +170,7 @@ export function useStart(form: LineForm, onStarted: (workId: string) => void, on
           await refreshSession().catch(() => undefined);
           return setNotice({ kind: 'problem', message: REFRESH_SESSION });
         case 'forbidden':
+          if (apiError.code === 'line_not_in_role') return setNotice({ kind: 'problem', message: LINE_NOT_IN_ROLE });
           return setNotice({ kind: 'problem', message: `${ROLE_REFUSED}${apiError.code === 'unexpected_response' ? '' : ` ${said}`}` });
         case 'not_found':
           return setNotice({ kind: 'problem', message: RECORD_UNAVAILABLE });
