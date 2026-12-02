@@ -50,15 +50,20 @@ def _require(actor, case, action):
         raise PermissionDenied('This record/action has no active grant')
     cases_with_grant = Case.objects.filter(pk=case.pk, grant__user=actor, grant__action=action,
                                          grant__user__is_active=True, grant__active=True)
-    if legacy_projects(actor, cases_with_grant, [action]).exists():
+    if legacy_projects(actor, cases_with_grant, None).exists():
         return
     from .factory_access import role_cases
 
     if not role_cases(actor, [action]).filter(pk=case.pk).exists():
-        # Last, and only for payroll reads: an HR staff member the project's payroll access rule names as a reader.
+        # Then, only for payroll reads: an HR staff member the project's payroll access rule names as a reader.
         from .factory_access import PAYROLL_READ, payroll_reader_cases
 
         if action in PAYROLL_READ and payroll_reader_cases(actor, [action]).filter(pk=case.pk).exists():
+            return
+        from .pm_projects import managed_cases, within
+
+        # And a project a PMO member manages (pm_projects), for PMO work, with the grant stored.
+        if within([action]) and case.pk in managed_cases(actor) and cases_with_grant.exists():
             return
         raise MissingGrant(action)
 
@@ -97,6 +102,8 @@ def counted_grants(actor, case_ids, *, actions=None):
         return pairs
     full = set(legacy_projects(actor, Case.objects.filter(pk__in={pk for pk, _ in pairs}), None)
                .values_list('pk', flat=True))
+    if all(pk in full for pk, _ in pairs):
+        return pairs
     managed = set(managed_cases(actor))
     return {(pk, action) for pk, action in pairs
             if pk in full or pk in managed and within([action])}

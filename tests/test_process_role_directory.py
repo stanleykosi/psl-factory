@@ -52,7 +52,8 @@ class ProcessRoleDirectoryTests(TestCase):
                 self.assertSetEqual(set(flags), expected)
                 self.assertEqual(html.rows, flags)
                 self.assertEqual(sum(item['project_handoff'] for item in items), 63)
-                available = {line+'/v1' for line in {'pmo_head': pmo, 'finance_head': finance}.get(role, set())}
+                # 2 Dec 2026: the PMO Lead also starts the invoice from a completed milestone (pmo-finance).
+                available = {line+'/v1' for line in {'pmo_head': pmo | {'pmo-finance'}, 'finance_head': finance}.get(role, set())}
                 if role == 'ceo':
                     # The CEO's role offers every line (D-217); BU totals and payroll need a reader rule naming her.
                     available = {line+'/v1' for line in pmo | finance}

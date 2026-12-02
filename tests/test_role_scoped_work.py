@@ -107,8 +107,9 @@ class RoleScopedWorkTests(TestCase):
         self.assertContains(self.client.get(turn.sources[0]['url']), 'North handover')
         self.client.force_login(member.user)
         self.assertEqual(self.client.get(turn.sources[0]['url']).status_code, 404)
+        # 2 Dec 2026: the PMO Lead reads Finance (the invoice line's source); Finance preparation stays closed.
         with self.assertRaises(PermissionDenied):
-            require(lead.user, self.other, 'finance.read')
+            require(lead.user, self.other, 'finance.billing.prepare')
         finance_chat = open_conversation(finance.user, 'chidi', self.case, uuid4(), 'department')
         self.assertNotIn('North handover', str(assistant.tool_context(finance_chat)))
         hr_chat = open_conversation(hr.user, 'zainab', self.case, uuid4())
@@ -268,7 +269,7 @@ class RoleScopedWorkTests(TestCase):
             self.client.force_login(position.user)
             self.assertEqual(self.api(f'/work/{work.pk}').status_code, 200 if available else 404)
         require(preparer.user, self.case, 'delivery.planning_decide')
-        for action in ('factory.execute', 'finance.read', 'document.review'):
+        for action in ('factory.execute', 'finance.billing.prepare', 'document.review'):
             with self.assertRaises(PermissionDenied):
                 require(preparer.user, self.case, action)
         teams.revoke(self.admin, self.case.pk, teammate.pk, 'Synthetic membership ended')
@@ -829,7 +830,7 @@ class RoleScopedWorkTests(TestCase):
         self.assertEqual(self.api(f'/work/{work.pk}').status_code,200)
         require(member.user,f.case,'meeting.read')
         with self.assertRaises(PermissionDenied):
-            require(member.user,f.case,'finance.read')
+            require(member.user,f.case,'finance.billing.prepare')
         result = self.decide(row,'approve')
         f.advance()
         receipt = PublicationReceipt.objects.get(publication__version=version)
