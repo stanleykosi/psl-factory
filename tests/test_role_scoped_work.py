@@ -197,7 +197,8 @@ class RoleScopedWorkTests(TestCase):
             (self.admitted('finance-lead', 'lead', finance_team), ['chidi'], 'finance-accounts/v1'),
             (self.admitted('hr', 'lead', hr_team), ['zainab'], None),
             (self.admitted('cto', 'standalone'), [], None),
-            (self.admitted('ceo', 'standalone'), [], None),
+            # The CEO's role starts every line (CEO_ACTIONS, D-217).
+            (self.admitted('ceo', 'standalone'), [], 'engagement/v1'),
             (self.admitted(), ['tola'], None),
         ]
         for position, agents, starter in positions:

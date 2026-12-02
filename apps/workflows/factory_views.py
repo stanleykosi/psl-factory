@@ -962,8 +962,8 @@ def start_invoice(actor, values):
 @login_required
 def create(request):
     envelope=request.POST.get('definition',request.GET.get('definition','pmo-finance/v1'))
-    from apps.identity.factory_access import LINE_REFUSAL, may_start
-    if not may_start(request.user, envelope):
+    from apps.identity.factory_access import ALL_LINES, LINE_REFUSAL, may_start
+    if envelope in ALL_LINES and not may_start(request.user, envelope):
         # D-217: the same base-role rule as the Start work list and the API, before any project or source is read.
         return render(request,'factory/line_refused.html',{'message':LINE_REFUSAL},status=403)
     if envelope == rfp_fresh_intake.LINE:

@@ -63,8 +63,9 @@ CEO_ACTIONS = frozenset({
     'engagement.read', 'engagement.capture', 'finance.read', 'finance.calculate', 'issue.read', 'ledger.read',
     'ledger.private.read', 'meeting.read', 'planning.read', 'ppe.read', 'report.read', 'rfp.read', 'schedules.read',
     # D-217: the CEO logs received bids. As for the PMO Lead, a bid opens a new workspace whose grants a staff member
-    # does not hold through grants alone; recording still needs the organisation's create-cases authority.
-    'rfp.intake',
+    # does not hold through grants alone; recording still needs the organisation's create-cases authority. Recording
+    # and reading back the bid's original document needs `document.read` (as the PMO Lead holds it).
+    'rfp.intake', 'document.read',
 })
 
 # D-217 (2 Dec 2026): Start work offers lines by base role. One map, used by the Start work list, the API and Django
