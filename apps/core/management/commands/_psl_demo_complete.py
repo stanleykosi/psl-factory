@@ -394,3 +394,6 @@ def complete(log, only=None):
     # D-216 / 2 Dec 2026: the Finance Lead's own team members as demo Finance reviewers (none until someone joins the team).
     from ._psl_demo_finance_reviewer import finance_reviewer
     finance_reviewer(log)
+    # D-216 / 2 Dec 2026: evidence age, leadership rules and December payroll inputs, so the lines get past their stops.
+    from ._psl_demo_stop_values import stop_values
+    stop_values(log)
