@@ -378,6 +378,8 @@ def pm_agent_steps(log):
 def complete(log, only=None):
     weekly_sources(log)
     sabi_bid_setup(log)
+    from ._psl_demo_finance_values import finance_values
+    finance_values(log)
     from ._psl_demo_pmo_values import pmo_values
     pmo_values(log)
     execution_rules(log, only)
