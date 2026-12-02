@@ -132,11 +132,13 @@ class SeedDemoLinesTests(TestCase):
         body = self.client_for(key).get('/api/v1/lines').json()
         return {item['key'] for item in body['items']}
 
-    def test_the_ceo_may_start_every_line_but_payroll_where_no_rule_names_her(self):
+    def test_the_ceo_may_start_every_line(self):
         # D-217: the CEO's role offers all 26 lines. BU totals opens where a BU source rule names her (the December BU
-        # project); no payroll rule in the demo names her, so payroll stays closed to her.
+        # project) and payroll where a payroll access rule names her (the January payroll project, demo values).
         from apps.core.factory_api.intake import STARTS
-        self.assertEqual(self.lines_of('folake'), set(STARTS) - {'finance-payroll/v1'} | {'received-bid'})
+        self.assertEqual(self.lines_of('folake'), set(STARTS) | {'received-bid'})
+        projects = self.client_for('folake').get('/api/v1/lines/projects', {'line': 'finance-payroll/v1'}).json()
+        self.assertEqual([item['title'] for item in projects['items']], ['PSL HR \u00b7 payroll run, January'])
 
     def test_lines_follow_each_demo_persons_role(self):
         from apps.identity.factory_access import ROLE_LINES
@@ -144,15 +146,17 @@ class SeedDemoLinesTests(TestCase):
         self.assertLessEqual(kemi, ROLE_LINES[('pmo-lead', 'lead')])
         self.assertTrue({'commercial/v1', 'pmo-leadership-report/v1', 'received-bid'} <= kemi, kemi)
         self.assertEqual(ada, ROLE_LINES[('finance-lead', 'lead')])
-        # Tunde and Chinedu hold no staff role in the demo: their project grants alone decide, as before D-217.
-        self.assertIn('finance-ledger/v1', self.lines_of('tunde'))
+        self.assertIn('pmo-finance/v1', kemi)
+        # 2 Dec 2026: Tunde and Chinedu are PMO members; their own projects offer every member line but the received bid.
+        for person in ('tunde', 'chinedu'):
+            self.assertEqual(self.lines_of(person), ROLE_LINES[('pmo-lead', 'member')] - {'received-bid'}, person)
 
     def test_ngozi_and_amaka_start_payroll_on_the_hr_project_and_nothing_else(self):
         for person in ('ngozi', 'amaka'):
             self.assertEqual(self.lines_of(person), {'finance-payroll/v1'}, person)
             projects = self.client_for(person).get('/api/v1/lines/projects', {'line': 'finance-payroll/v1'}).json()
-            self.assertEqual([item['title'] for item in projects['items']], ['PSL HR \u00b7 payroll run, December', 'PSL HR \u00b7 payroll run, November'])
-        self.assertNotIn('finance-payroll/v1', self.lines_of('kemi') | self.lines_of('ada') | self.lines_of('folake'))
+            self.assertEqual([item['title'] for item in projects['items']], ['PSL HR \u00b7 payroll run, December', 'PSL HR \u00b7 payroll run, January', 'PSL HR \u00b7 payroll run, November'])
+        self.assertNotIn('finance-payroll/v1', self.lines_of('kemi') | self.lines_of('ada'))
         # D-217: Ada starts BU totals only on the project whose source rule names her.
         projects = self.client_for('ada').get('/api/v1/lines/projects', {'line': 'finance-bu/v1'}).json()
         self.assertEqual([item['title'] for item in projects['items']], ['PSL Finance \u00b7 business unit totals, December'])

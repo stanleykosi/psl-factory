@@ -316,8 +316,8 @@ def bu_totals(case, who):
     return 'finance-bu/v1'
 
 
-def payroll(case, who, start=True):
-    """A payroll run whose access rule (F16) names Ngozi and Amaka as its restricted readers.
+def payroll(case, who, start=True, readers=('ngozi', 'amaka')):
+    """A payroll run whose access rule (F16) names Ngozi and Amaka (or the `readers` given) as its restricted readers.
 
     They are HR staff, so the nomination is the only thing that opens this project's payroll to them: the same policy
     path the rest of the demo uses (access rule, HR disclosure and authority, role assignment), then the HR receipt each
@@ -334,7 +334,7 @@ def payroll(case, who, start=True):
     operator, users = maker(case, 'Payroll preparer (automated)'), get_user_model().objects
     # Fresh objects: a person's payroll-reader answer is kept on the object, and a project made earlier in this run
     # (the second payroll project) must not be answered from that.
-    readers = [get_user_model().objects.get(pk=who[key].pk) for key in ('ngozi', 'amaka')]
+    readers = [get_user_model().objects.get(pk=who[key].pk) for key in readers]
     ids = [reader.pk for reader in readers]
 
     def principal(role):
