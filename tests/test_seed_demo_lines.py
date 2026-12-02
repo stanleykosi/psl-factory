@@ -200,6 +200,7 @@ class SeedDemoLinesTests(TestCase):
         self.assertEqual(assignment.membership.user.username, 'kemi.adebayo@psl-demo.test')
 
     def test_a_demo_person_can_start_each_second_source(self):
+        # Mushin's closure is the exception: the seed starts it as the project's helper (see the Mushin test below).
         from apps.core.models import Evidence
         titles = {'ledger': 'PSL Finance \u00b7 ledger source check, November', 'ppe': 'PSL Finance \u00b7 fixed asset schedule, November',
                   'forecast': 'PSL Finance \u00b7 cash forecast, November', 'accounts': 'PSL Finance \u00b7 management accounts, November'}
@@ -207,6 +208,10 @@ class SeedDemoLinesTests(TestCase):
             ('ada', 'finance-ledger/v1', titles['ledger'], lambda c, f: {'evidence_id': f['evidence_id'], 'predecessor_id': None}),
             ('ada', 'finance-ppe/v1', titles['ppe'], lambda c, f: {'register_id': f['register_id'], 'prior_id': None, 'ledger_id': f['ledger_id']}),
             ('ada', 'finance-accounts/v1', titles['accounts'], lambda c, f: {'source_id': f['source_id'], 'adjustment_ids': []}),
+            ('ada', 'finance-schedules/v1', titles['ppe'], lambda c, f: {
+                'kind': 'income', 'parent_id': f['parent_id'], 'evidence_id': f['evidence_id'], 'payload': None}),
+            ('ada', 'pmo-finance/v1', 'Lagoon Health \u00b7 patient app', lambda c, f: {
+                'mode': 'completion', 'coverage_id': f['coverage_id'], 'handoff_id': f['handoff_id']}),
             ('tunde', 'planning/v1', 'Agege Bank \u00b7 loyalty app', lambda c, f: {'packet_id': f['packet_id']}),
             ('ngozi', 'finance-payroll/v1', 'PSL HR \u00b7 payroll run, December', self.second_payroll),
             ('tunde', 'engagement/v1', 'Ajah Water \u00b7 metering app', lambda c, f: {
@@ -214,9 +219,6 @@ class SeedDemoLinesTests(TestCase):
             ('tunde', 'pmo-emergency/v1', 'Ikorodu Gas \u00b7 meter app', lambda c, f: {
                 'profile_id': f['profile_id'], 'inputs': {'template_id': f['inputs.template_id'], 'authorization_id': None,
                                                          'outcome_id': None, 'audience': 'client'}}),
-            ('tunde', 'delivery-closure/v1', 'Mushin Bank \u00b7 mobile app', lambda c, f: {
-                'dossier_id': f['dossier_id'], 'inputs': {'report_evidence_id': f['inputs.report_evidence_id'],
-                    'retrospective_id': f['inputs.retrospective_id'], 'template_id': f['inputs.template_id']}}),
         ]
         for person, line, title, build in runs:
             response = self.start(person, line, title, build, reference='CHECK-' + line.split('/')[0].upper())
@@ -265,6 +267,43 @@ class SeedDemoLinesTests(TestCase):
         self.assertTrue(Grant.objects.filter(case=kora, user=tunde, action='agent.meetings', active=True).exists())
         pm_agent_steps(lines.append)
         self.assertEqual(lines[-1], 'PM agent steps: 0 grants added')
+
+    def test_the_finance_lines_hold_demo_values_and_a_second_run_adds_nothing(self):
+        import json
+        from apps.core.management.commands import _psl_demo_finance_values as values
+        from apps.core.management.commands._psl_demo_complete import active_value, admin
+        from apps.core.models import Evidence
+        from apps.finance import billing
+        from apps.finance.models import BillingCoverage, Handoff
+        from apps.identity.models import Grant
+        from apps.workflows.factory_definitions import DEFINITIONS
+        lagoon = Case.objects.get(tenant='psl-demo', title=values.LAGOON)
+        cover = BillingCoverage.objects.filter(case=lagoon).order_by('-version').first()
+        go_live = Handoff.objects.get(case=lagoon, milestone__name='Go-live')
+        # The completion invoice is prepared from the Go-live handoff: a known gross amount, no unknown, no held rule.
+        prepared = billing.prepare(admin(), lagoon.pk, cover.pk, 'completion', None, go_live.pk, lagoon.revision)
+        self.assertEqual((prepared.result['status'], prepared.result['total'], prepared.result['findings']),
+                         ('prepared', '2750000.00', []), prepared.result)
+        self.assertEqual(prepared.result['amount_basis'], 'gross_including_tax')
+        # The accounting and forecast rules are active where the lines are offered (the rules' nominees hold their grants).
+        for title in ('PSL Finance \u00b7 fixed asset schedule, November', 'PSL Finance \u00b7 income schedule'):
+            case = Case.objects.get(tenant='psl-demo', title=title)
+            self.assertIsNotNone(active_value(DEFINITIONS['finance-accounts/v1']['component'], case), title)
+        for title in ('Lagoon Health \u00b7 patient app', 'PSL Finance \u00b7 management accounts, November'):
+            case = Case.objects.get(tenant='psl-demo', title=title)
+            self.assertIsNotNone(active_value(DEFINITIONS['finance-forecast/v1']['component'], case), title)
+        # The income-schedule detail is structured data the line reads as it is, marked as demo data.
+        case = Case.objects.get(tenant='psl-demo', title='PSL Finance \u00b7 fixed asset schedule, November')
+        detail = Evidence.objects.get(case=case, source=values.SCHEDULE_SOURCE)
+        self.assertEqual(sorted(row['key'] for row in json.loads(detail.body)['rows']), ['consulting-income', 'support-income'])
+        # A second run adds nothing, and a workspace outside the demo is never touched.
+        outside = Case.objects.create(tenant='other-company', title=values.LAGOON, kind='project')
+        counts = lambda: (Evidence.objects.count(), Grant.objects.count(), BillingCoverage.objects.count())
+        before, lines = counts(), []
+        values.finance_values(lines.append)
+        self.assertEqual(counts(), before)
+        self.assertEqual(lines[-1], 'finance values: 0 income schedule details (synthetic demo data)')
+        self.assertFalse(BillingCoverage.objects.filter(case=outside).exists())
 
     def run_line(self, person, line, title, build, reference):
         from apps.workflows import factory
@@ -367,3 +406,26 @@ class SeedDemoLinesTests(TestCase):
         before = (Case.objects.count(), FactoryWork.objects.count(), get_user_model().objects.count())
         call_command('seed_demo_lines', stdout=StringIO())
         self.assertEqual((Case.objects.count(), FactoryWork.objects.count(), get_user_model().objects.count()), before)
+
+    def test_mushin_handover_and_closure_wait_on_a_person_instead_of_a_missing_role(self):
+        """Synthetic demo data (D-216): the helper account that holds Mushin's PM role starts both lines."""
+        from apps.core.factory_api.work import observed_work, state
+        case = Case.objects.get(tenant='psl-demo', title='Mushin Bank · mobile app')
+        works = {work.definition: work for work in FactoryWork.objects.filter(case=case)}
+        for line, person in (('delivery-handover/v1', 'tunde'), ('delivery-closure/v1', 'kemi')):
+            work = works[line]
+            self.assertTrue(work.actor.username.startswith('closure-report-builder-'), line)
+            self.assertEqual(work.status, 'waiting', line)
+            _, row, _ = observed_work(get_user_model().objects.get(username=SIGN_IN[person] + '@psl-demo.test'),
+                                      work.pk)
+            self.assertEqual(state(work, row), 'waiting', line)
+            self.assertNotIn('Human role is not assigned', row.get('blocker') or '', line)
+            self.assertTrue(row.get('next_action'), line)
+
+    def test_a_second_mushin_top_up_starts_nothing(self):
+        from apps.core.management.commands._psl_demo_mushin import mushin_lines
+        before = FactoryWork.objects.count()
+        lines = []
+        mushin_lines(lines.append)
+        self.assertEqual(lines, ['mushin lines: started nothing'])
+        self.assertEqual(FactoryWork.objects.count(), before)
