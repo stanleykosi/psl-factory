@@ -200,6 +200,7 @@ class SeedDemoLinesTests(TestCase):
         self.assertEqual(assignment.membership.user.username, 'kemi.adebayo@psl-demo.test')
 
     def test_a_demo_person_can_start_each_second_source(self):
+        # Mushin's closure is the exception: the seed starts it as the project's helper (see the Mushin test below).
         from apps.core.models import Evidence
         titles = {'ledger': 'PSL Finance \u00b7 ledger source check, November', 'ppe': 'PSL Finance \u00b7 fixed asset schedule, November',
                   'forecast': 'PSL Finance \u00b7 cash forecast, November', 'accounts': 'PSL Finance \u00b7 management accounts, November'}
@@ -214,9 +215,6 @@ class SeedDemoLinesTests(TestCase):
             ('tunde', 'pmo-emergency/v1', 'Ikorodu Gas \u00b7 meter app', lambda c, f: {
                 'profile_id': f['profile_id'], 'inputs': {'template_id': f['inputs.template_id'], 'authorization_id': None,
                                                          'outcome_id': None, 'audience': 'client'}}),
-            ('tunde', 'delivery-closure/v1', 'Mushin Bank \u00b7 mobile app', lambda c, f: {
-                'dossier_id': f['dossier_id'], 'inputs': {'report_evidence_id': f['inputs.report_evidence_id'],
-                    'retrospective_id': f['inputs.retrospective_id'], 'template_id': f['inputs.template_id']}}),
         ]
         for person, line, title, build in runs:
             response = self.start(person, line, title, build, reference='CHECK-' + line.split('/')[0].upper())
