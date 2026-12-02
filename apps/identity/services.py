@@ -50,30 +50,63 @@ def _require(actor, case, action):
         raise PermissionDenied('This record/action has no active grant')
     cases_with_grant = Case.objects.filter(pk=case.pk, grant__user=actor, grant__action=action,
                                          grant__user__is_active=True, grant__active=True)
-    if legacy_projects(actor, cases_with_grant).exists():
+    if legacy_projects(actor, cases_with_grant, None).exists():
         return
     from .factory_access import role_cases
 
     if not role_cases(actor, [action]).filter(pk=case.pk).exists():
-        # Last, and only for payroll reads: an HR staff member the project's payroll access rule names as a reader.
+        # Then, only for payroll reads: an HR staff member the project's payroll access rule names as a reader.
         from .factory_access import PAYROLL_READ, payroll_reader_cases
 
         if action in PAYROLL_READ and payroll_reader_cases(actor, [action]).filter(pk=case.pk).exists():
             return
+        from .pm_projects import managed_cases, within
+
+        # And a project a PMO member manages (pm_projects), for PMO work, with the grant stored.
+        if within([action]) and case.pk in managed_cases(actor) and cases_with_grant.exists():
+            return
         raise MissingGrant(action)
 
 
-def visible_cases(actor):
+def visible_cases(actor, actions=()):
     return legacy_projects(actor, Case.objects.filter(grant__user=actor, grant__user__is_active=True,
-                           grant__active=True, grant__action='case.read')).distinct()
+                           grant__active=True, grant__action='case.read'), actions).distinct()
 
 
-def legacy_projects(actor, cases):
+def legacy_projects(actor, cases, actions=()):
+    """The cases where the person's stored grants count.
+
+    A project's grants stop counting once the person holds a staff membership, except under a standalone or admin
+    role, and except on a project a PMO member manages when every action is one of the PMO's (`pm_projects`).
+    `actions=None` leaves out the managed projects; the caller then limits their actions itself.
+    """
+    from .pm_projects import managed_cases, within
     from .team_models import StaffMembership
 
     history = StaffMembership.objects.filter(user=actor)
-    return cases.filter(~Q(kind='project') | ~Q(Exists(history)) |
-                        Q(pk__in=history.filter(active=True, role__in=['admin', 'cto', 'ceo']).values('case_id')))
+    scope = (~Q(kind='project') | ~Q(Exists(history)) |
+             Q(pk__in=history.filter(active=True, role__in=['admin', 'cto', 'ceo']).values('case_id')))
+    if actions is not None and within(actions):
+        managed = managed_cases(actor)
+        if managed:
+            scope |= Q(pk__in=managed)
+    return cases.filter(scope)
+
+
+def counted_grants(actor, case_ids, *, actions=None):
+    """Current (case, action) pairs that still count (`legacy_projects`), managed projects for PMO actions only."""
+    from .pm_projects import managed_cases, within
+
+    pairs = active_case_grants(actor, case_ids, actions=actions)
+    if not pairs:
+        return pairs
+    full = set(legacy_projects(actor, Case.objects.filter(pk__in={pk for pk, _ in pairs}), None)
+               .values_list('pk', flat=True))
+    if all(pk in full for pk, _ in pairs):
+        return pairs
+    managed = set(managed_cases(actor))
+    return {(pk, action) for pk, action in pairs
+            if pk in full or pk in managed and within([action])}
 
 
 def active_case_grants(actor, case_ids, *, actions=None):

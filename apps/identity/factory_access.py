@@ -31,6 +31,9 @@ LEAD_ACTIONS = {
         # issues and escalation (agent.issues), minutes (agent.meetings), delivery release (agent.delivery),
         # engagement (agent.engagement). Decisions, approvals, publishing and sending stay with their own authority.
         'agent.issues', 'agent.meetings', 'agent.delivery', 'agent.engagement',
+        # 2 Dec 2026: the PMO Lead starts the invoice from a completed milestone (pmo-finance/v1), whose intake reads its
+        # Finance source. Read only: Finance still prepares, reviews, issues and decides.
+        'finance.read',
     }),
     'finance-lead': frozenset({
         'case.read', 'factory.read', 'factory.start', 'agent.extract', 'evidence.add',
@@ -295,11 +298,9 @@ def project_cases(actor):
 
 
 def project_actions(actor, case):
-    from .services import active_case_grants, legacy_projects
+    from .services import counted_grants
 
-    actions = {action for _, action in active_case_grants(actor, [case.pk])}
-    if actions and not legacy_projects(actor, Case.objects.filter(pk=case.pk)).exists():
-        actions.clear()
+    actions = {action for _, action in counted_grants(actor, [case.pk])}
     for role, allowed in DEPARTMENT_READS.items():
         if department_cases(actor, role).filter(pk=case.pk).exists():
             actions.update(allowed)

@@ -1596,6 +1596,18 @@ Open consequence: the demo's project managers Tunde and Chinedu have no staff me
 
 Demo data (Synthetic demo data, D-216, psl-demo tenant only, `_psl_demo_role_lines.py`): Folake holds the received-bid authority Kemi holds; a December BU project names Ada and Folake as event-source readers, with the existing synthetic `bu-reviewer` as the independent reviewer.
 
+## 2 December 2026 · D-217 follow-up: project managers as PMO members
+
+The design engineer decided on 2 December that the demo's project managers, Tunde and Chinedu, hold PMO member roles (pmo-lead, member), that the PMO Lead is offered the invoice from a completed milestone, and that the CEO is named as a reader on a demo payroll rule.
+
+Engineering decision (the projects a PM manages, `apps/identity/pm_projects.py`): a staff membership switches off a person's stored project grants. For a PMO member, the grants on a project whose current role assignment (D05) names them PM keep counting, for the PMO and delivery actions listed in `PM_PROJECT_ACTIONS` only (pre-sale, planning, issues, minutes, escalation, weekly report, change, emergency, release, hypercare, go-live, handover, archive and closure work, their agent steps and `finance.read` for the invoice line). Finance, HR, payroll, BU, policy and access actions stay closed on those projects even where a grant is stored; projects that do not name them PM stay closed. The role assignment never grants an action by itself: the stored grant is still needed, as the database guards already require. Decisions keep their own role-assignment and independence checks. A PMO Lead (lead mode) keeps the lead rules; this applies to members only. The planning exit decision (`delivery.planning_decide`) is in the list because earlier planning approvals on the demo's line projects are re-checked against their recorder; it still needs the PMO Lead role assignment.
+
+The PMO Lead's role gains `finance.read` so Start work offers her pmo-finance/v1. It is a read: Finance still prepares, reviews, issues and decides. She now also sees the Money and Month-end tabs on the organisation's projects.
+
+Not changed: members are not offered the received bid. Logging one needs authority to open a new workspace, and a member's grants on the workspace they open would not count (a member has no organisation scope). Opening it to members needs a separate rule.
+
+Demo data (Synthetic demo data, D-216, `_psl_demo_role_lines.py`): Tunde and Chinedu are placed as PMO members in a new, otherwise empty workspace, "PSL PMO · project managers" (placing a role revokes the grants in that workspace, and each has open work on their own projects). "PSL HR · payroll run, January" names Ngozi, Amaka and Folake as payroll readers, with its request and inputs ready and no work started. The November and December runs are unchanged: their captured inputs are pinned to the rule they were read under, so a new rule version would make them stale.
+
 ## 2 December 2026 · The Finance Lead assigns Finance reviews to her own team
 
 Design engineer decisions of 2 December 2026:

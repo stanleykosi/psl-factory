@@ -22,7 +22,7 @@ def _active(actor):
     if not actor.is_authenticated or not get_user_model().objects.filter(pk=actor.pk,is_active=True).exists():raise PermissionDenied('Current authenticated principal required')
 
 def granted(actor,actions,*,include_roles=True):
-    query=visible_cases(actor)
+    query=visible_cases(actor,actions)
     for action in actions:query=query.filter(pk__in=Grant.objects.filter(user=actor,active=True,action=action).values('case_id'))
     if include_roles:
         from apps.identity.factory_access import role_cases

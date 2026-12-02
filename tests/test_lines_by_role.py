@@ -156,7 +156,8 @@ class LinesByRoleTests(TestCase):
         # What is listed is the role's lines that the person can use on some project. Members, HR and Admin hold no
         # starting action through their role; payroll and BU need the person named as a reader; bids need authority.
         self.assertEqual(self.lines('member'), set())
-        self.assertEqual(self.lines('kemi'), LEAD - {BID, 'pmo-finance/v1'})
+        # 2 Dec 2026: the PMO Lead's role reads the invoice line's Finance source, so she is offered it too.
+        self.assertEqual(self.lines('kemi'), LEAD - {BID})
         self.assertIn('commercial/v1', self.lines('kemi'))
         self.assertEqual(self.lines('ada'), FINANCE - {'finance-bu/v1'})
         self.assertEqual(self.lines('finance'), set())
@@ -168,7 +169,7 @@ class LinesByRoleTests(TestCase):
         self.assertEqual(self.lines('lapsed'), set())
         self.assertEqual(self.lines('plain'), EVERY - {BID})
         self.client.force_login(self.people['kemi'])
-        self.assertEqual(set(self.client.get('/api/v1/me').json()['startable_lines']), LEAD - {BID, 'pmo-finance/v1'})
+        self.assertEqual(set(self.client.get('/api/v1/me').json()['startable_lines']), LEAD - {BID})
 
     def test_the_django_chooser_shows_only_the_role_lines(self):
         self.client.force_login(self.people['cto'])
