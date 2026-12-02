@@ -4,6 +4,10 @@ Start work offers lines by base role (BUILD-DECISIONS D-217 and its follow-up). 
 
 # PSL Operations Factory handoff
 
+## The Finance Lead assigns Finance reviews · 2 December 2026
+
+Ada (Finance Lead) invites a Finance team member through the team invitation and assigns them the four Finance reviews (income/inventory schedule, fixed asset schedule, milestone invoice, accounting) on any project of her organisation. Only a current member of her own team, never herself or the preparer; the decision stays under each review's own policy and independence checks. API 1.30.0 `GET/POST /api/v1/setup/{case_id}/finance-reviews`; migration workflows 0108. Demo: run `demo_finance_reviewer` after the member accepts and before starting the lines. No app screen yet for assigning or for the reviewer's decision (API and `role-dashboard` only). Decision record: BUILD-DECISIONS.md, 2 December 2026. [How-to for the design engineer](delivery/connect/finance-reviewer-howto.md)
+
 ## Frontend connection questions · 23 November 2026
 
 Use GitHub `main` and the API 1.26.0 contract for the Next.js connection. The 1.24.0 Railway release established the API-only setup in production and design acceptance. See the separate record of the 13 priority questions and five follow-up decisions. [Consolidated backend answers](delivery/connect/backend-answers-2026-11-23.md) · [Production contract](https://psl-web-production.up.railway.app/api/v1/openapi.json)

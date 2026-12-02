@@ -147,6 +147,11 @@ def review_options(actor, row):
     """Resolve the native decision and disclose only its exact audience projection."""
     if row.membership.user_id != actor.pk:
         return None
+    from .finance_review_assignment import scope_current
+
+    # A Finance-team review assigned across projects lapses when its assigning lead is no longer the team's lead.
+    if not scope_current(row):
+        return None
     if row.factory_kind:
         from .role_factory_decisions import options
 
@@ -216,7 +221,8 @@ def card(row, actor):
 
         title, state = LABELS[row.factory_kind], 'open'
     elif row.schedule_id:
-        title, state = 'Finance schedule review', 'open'
+        title = 'Fixed asset schedule review' if row.schedule.kind == 'ppe_schedule' else 'Finance schedule review'
+        state = 'open'
     elif row.hr_request_id:
         title, state = 'Staff matching correction', 'open'
     else:

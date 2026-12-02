@@ -1607,3 +1607,25 @@ The PMO Lead's role gains `finance.read` so Start work offers her pmo-finance/v1
 Not changed: members are not offered the received bid. Logging one needs authority to open a new workspace, and a member's grants on the workspace they open would not count (a member has no organisation scope). Opening it to members needs a separate rule.
 
 Demo data (Synthetic demo data, D-216, `_psl_demo_role_lines.py`): Tunde and Chinedu are placed as PMO members in a new, otherwise empty workspace, "PSL PMO · project managers" (placing a role revokes the grants in that workspace, and each has open work on their own projects). "PSL HR · payroll run, January" names Ngozi, Amaka and Folake as payroll readers, with its request and inputs ready and no work started. The November and December runs are unchanged: their captured inputs are pinned to the rule they were read under, so a new rule version would make them stale.
+
+## 2 December 2026 · The Finance Lead assigns Finance reviews to her own team
+
+Design engineer decisions of 2 December 2026:
+
+1. The demo gets a second Finance person through the product's own team invitation. Ada (Finance Lead) invites a Finance team member (guide: "A current PMO, Finance or HR team lead invites members of their own team"); the person accepts and sets their own password. The seed never creates that person, a password or a credentials file.
+2. Ada assigns Finance reviews (design fixture W-1520: "This costing needs a Finance reviewer and none is assigned. The Finance Lead assigns one").
+
+Implemented, narrowly:
+
+- Who may assign. Besides a delegated Admin (unchanged, same-project member only), the current Finance team lead of the project's organisation may assign four Finance reviews: an income or inventory schedule, a fixed asset (PPE) schedule, a milestone invoice and an accounting review. Nothing else about who can assign changes; a PMO Lead, an HR lead or a member cannot assign Finance reviews.
+- To whom. Only a current, active member of the lead's own Finance team (any project of the same organisation), never the lead herself and never the person who prepared the item (schedule preparer; invoice drafter, work starter or runner; accounting subject preparer, work starter or runner).
+- What it gives. Access to that one decision on the staff desk (My work). The decision stays with the reviewer under the review's own policy: the configured role assignment and review authority, the decision matrix and the independence checks (schedules/PPE `independent_reviewer`, invoice drafter rule, accounting routing) still apply and still refuse the preparer.
+- Lapse. A cross-project assignment counts only while the assigning lead still leads the member's team and the member is still in it (Python and database).
+- Database (workflows 0108). The assignment guard accepts the cross-project Finance-team case and fixed asset schedules; the scoped factory decision checks accept it for invoice and accounting reviews; a schedule or fixed asset approval recorded by the exact current assignee satisfies the lines' verified-output checks as stored grants do.
+- Fixed asset schedule review is a new assignable kind (`ppe`, purpose `schedule`); `ppe.approved` has the same staff-assignment fallback as schedules.
+- Invoice reviewer hold. When a milestone invoice stopped only because no current Finance reviewer was eligible, the lead's assignment lets the line run its routing step again. That step re-evaluates every responsibility and eligibility rule and closes the responsibility request only if the routing now passes; otherwise it raises it again. No governance decision is recorded for anyone, and holds for missing responsibility configuration still need the configured governance resolver.
+- API 1.30.0: `GET/POST /api/v1/setup/{case_id}/finance-reviews` (the lead's assignable reviews and team; assign one).
+
+Engineering proposals, not source-backed: the four review kinds; extending the lead's assignment across projects of the organisation through her team; resuming a reviewer-only invoice hold on assignment. Listed for a later security review.
+
+Demo (synthetic, D-216): `demo_finance_reviewer` (also run by `seed_demo_lines`) names the Finance Lead's current team members as demo Finance reviewers on Lagoon and the "PSL Finance ·" projects, and lets the four review lines accept demo evidence up to a month old. A role assignment change makes earlier decisions pinned to the old assignment out of date by design, so on a project it changes the step records the same synthetic approvals again and prepares the affected mappings again. Run it after the member accepts and before starting the lines.

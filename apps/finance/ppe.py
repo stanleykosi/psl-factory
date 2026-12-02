@@ -76,7 +76,14 @@ def authority(actor,w,purpose):
 def approved(w,purpose):
  r=latest(w,purpose)
  if not r or r.verdict!='approve':raise ValidationError('Current exact '+purpose+' human review required')
- if authority(r.actor,w,purpose)!=r.authority or r.snapshot!=w.snapshot:raise ValidationError('PPE human authority/context changed')
+ try:current_authority=authority(r.actor,w,purpose)
+ except PermissionDenied:
+  # A reviewer assigned this exact review on the staff desk holds no stored grants; re-enter the same checks through it.
+  from apps.identity.role_native_decisions import PPE_ACTIONS,schedule_review_access
+  from apps.identity.services import subject_actions
+  if not schedule_review_access(w,r):raise
+  with subject_actions(r.actor,w.case,PPE_ACTIONS):current_authority=authority(r.actor,w,purpose)
+ if current_authority!=r.authority or r.snapshot!=w.snapshot:raise ValidationError('PPE human authority/context changed')
  return r
 def current(w,depth=0):
  if depth>36:raise ValidationError('Prior-schedule chain budget exceeded')
