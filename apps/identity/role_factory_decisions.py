@@ -206,8 +206,9 @@ def reviewer_assigned(actor, work, row):
     from apps.workflows import factory
     from apps.workflows.models import FactoryWork
 
-    current = FactoryWork.objects.select_for_update().get(pk=work.pk)
-    if current.status != 'owner_needed' or current.cancel_requested or (
+    # The case is already locked here; a busy work item is left as it is rather than waited on.
+    current = FactoryWork.objects.select_for_update(skip_locked=True).filter(pk=work.pk).first()
+    if current is None or current.status != 'owner_needed' or current.cancel_requested or (
             current.lease_until and current.lease_until > timezone.now()):
         return
     holds = HumanTask.objects.filter(case=current.case,kind='factory_governance',status='open',
