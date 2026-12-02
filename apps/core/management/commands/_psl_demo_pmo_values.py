@@ -1,7 +1,7 @@
 """Demo values that let the PMO and delivery lines reach a clear stop (psl-demo tenant only).
 
-PSL has not supplied some business values and people (stability criteria, who records Support replies, the project roles
-the closure needs, the weekly report period). Each is a made-up DEMO value, marked as synthetic demo data (D-216), set
+PSL has not supplied some business values and people (stability observations, who records Support replies, the
+reporting period of a weekly report). Each is a made-up DEMO value, marked as synthetic demo data (D-216), set
 through the same services the rest of the seed uses. Nothing here is PSL policy and nothing changes for a real workspace.
 Repeatable: a value that is already current is left alone, so a second run adds nothing.
 """
@@ -29,25 +29,14 @@ def project(prefix):
     return Case.objects.filter(tenant=TENANT, synthetic=True, kind='project', title__startswith=prefix).first()
 
 
-def accept_older_evidence(log):
-    """Re-issue each line's demo execution rules with the longer evidence age, on the projects that hold them."""
-    from apps.policy.operator_drafts import draft_operator_policy
-    from apps.policy.services import transition
-    from apps.workflows.factory_definitions import DEFINITIONS
-    setup, changed = admin(), 0
-    for definition in AGED_LINES:
-        for case in demo_projects():
-            value = active_value(DEFINITIONS[definition]['component'], case)
-            if value is None or value.get('max_age_seconds', DEMO_MAX_AGE) >= DEMO_MAX_AGE:
-                continue
-            owner = Evidence.objects.filter(case=case, kind='policy_decision').order_by('pk').first()
-            config = draft_operator_policy(setup, case.pk, DEFINITIONS[definition]['component'],
-                                           {**value, 'max_age_seconds': DEMO_MAX_AGE}, owner.pk,
-                                           timezone.now() - timedelta(minutes=1))
-            transition(setup, config.pk, 'validated')
-            transition(setup, config.pk, 'active')
-            changed += 1
-    log(f'PMO demo values: {changed} execution rules now accept evidence up to a month old')
+def configurable(case):
+    """The set-up account may change this project's policy: on a project it has not configured before it is given the
+    project's actions, as the rules step of the seed does."""
+    from apps.identity.models import Grant
+    from ._psl_demo_lines import operate
+    if not Grant.objects.filter(case=case, user=admin(), action='policy.configure', active=True).exists():
+        operate(case, admin())
+    return case
 
 
 def reissue(case, definition, **changes):
@@ -57,6 +46,7 @@ def reissue(case, definition, **changes):
     from apps.workflows.factory_definitions import DEFINITIONS
     component = DEFINITIONS[definition]['component']
     owner = Evidence.objects.filter(case=case, kind='policy_decision').order_by('pk').first()
+    configurable(case)
     config = draft_operator_policy(admin(), case.pk, component, {**active_value(component, case), **changes}, owner.pk,
                                    timezone.now() - timedelta(minutes=1))
     transition(admin(), config.pk, 'validated')
@@ -89,6 +79,7 @@ def support_reply_recorders(log):
         if not DeliveryDossier.objects.filter(case=case).exists() or active_value(COMPONENT, case) is not None:
             continue
         owner = Evidence.objects.filter(case=case, kind='policy_decision').order_by('pk').first()
+        configurable(case)
         config = draft_operator_policy(admin(), case.pk, COMPONENT,
                                        {'recorder_roles': ['PM'], 'channels': ['email', 'whatsapp', 'meeting']},
                                        owner.pk, timezone.now() - timedelta(minutes=1))
@@ -105,7 +96,7 @@ def allow(case, user, action, log):
     if Grant.objects.filter(case=case, user=user, action=action, active=True).exists():
         return False
     try:
-        intake.change_access(admin(), case.pk, user.pk, action, True, 'Synthetic PSL demo access')
+        intake.change_access(admin(), configurable(case).pk, user.pk, action, True, 'Synthetic PSL demo access')
     except (PermissionDenied, ValidationError) as exc:
         log(f'PMO demo values: {user.username} {action} on {case.title}: {type(exc).__name__}: {str(exc)[:100]}')
         return False
@@ -117,19 +108,25 @@ RULE_ACTIONS = {'pmo-emergency/v1': ('emergency.read', 'emergency.manage')}
 
 
 def rule_principals(log):
-    """Minutes and Emergency rules were held back for want of these actions; the worker gets them so the rules can go in."""
+    """Put in the rules the seed would otherwise hold back or create with a day's evidence age.
+
+    Emergency rules were held back for want of the actions above, so the worker gets them first. Each line's rules are
+    then activated here, from the same values the seed copies but with the longer evidence age, on every project that
+    holds the line's sources; the seed's own rules step finds them in place."""
     from apps.workflows.factory_definitions import DEFINITIONS
-    from ._psl_demo_complete import PRINCIPAL_ACTIONS, has_sources, template_value, worker_for
-    added = 0
-    for definition, actions in RULE_ACTIONS.items():
-        if template_value(definition) is None:
+    from ._psl_demo_complete import activate_rules, has_sources, template_value, worker_for
+    added = made = 0
+    for definition in (*AGED_LINES, *RULE_ACTIONS):
+        template = template_value(definition)
+        if template is None:
             continue
+        template = {**template, 'max_age_seconds': max(template['max_age_seconds'], DEMO_MAX_AGE)}
         for case in demo_projects():
             if active_value(DEFINITIONS[definition]['component'], case) is None and has_sources(definition, case):
-                worker = worker_for(case)
-                for action in (*PRINCIPAL_ACTIONS, *actions):
-                    added += allow(case, worker, action, log)
-    log(f'PMO demo values: {added} worker permissions added for Minutes and Emergency rules')
+                for action in RULE_ACTIONS.get(definition, ()):
+                    added += allow(case, worker_for(case), action, log)
+                made += activate_rules(admin(), case, definition, template, log) is True
+    log(f'PMO demo values: {made} execution rules put in place ({added} worker permissions added)')
 
 
 def weekly_last_week(log):
@@ -187,7 +184,7 @@ def hypercare_observations(log):
     if dossier is None:
         return
     owner = case.evidence.filter(kind='policy_decision').order_by('pk').first()
-    copy_hypercare_criteria(admin(), case, owner)
+    copy_hypercare_criteria(admin(), configurable(case), owner)
     added = 0
     for kind, metrics in (('hypercare_engineering', {'errors': {'value': 0, 'unit': 'count'}}),
                           ('hypercare_infrastructure', {'availability': {'value': 100, 'unit': 'percent'}})):
@@ -218,7 +215,7 @@ def go_live_reaffirmation(log):
         pass
     seed = Command()
     seed.admin = admin()
-    seed.artifact(case, case.evidence.filter(kind='policy_decision').order_by('pk').first(), 'D05.decision_action_matrix',
+    seed.artifact(configurable(case), case.evidence.filter(kind='policy_decision').order_by('pk').first(), 'D05.decision_action_matrix',
                   'schema:psl/decision-actions/v8', {'rules': [{'role': 'PM', 'actions': ['reaffirm_go_live']}]})
     log('PMO demo values: Lekki Retail project manager may re-attest the go-live sign-off')
 
@@ -250,9 +247,9 @@ def commercial_requirements(log):
 
 
 def pmo_values(log):
+    rule_principals(log)
     accept_older_evidence(log)
     support_reply_recorders(log)
-    rule_principals(log)
     weekly_last_week(log)
     hypercare_observations(log)
     go_live_reaffirmation(log)

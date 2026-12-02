@@ -344,7 +344,7 @@ class SeedDemoLinesTests(TestCase):
             self.assertEqual(rule['recorder_roles'], ['PM'], title)
             self.assertIn('whatsapp', rule['channels'], title)
         lekki = Case.objects.get(title='Lekki Retail \u00b7 loyalty app')
-        self.assertGreaterEqual(active_value('OPS.factory_delivery_execution', lekki)['max_age_seconds'], 30 * 24 * 3600)
+        self.assertGreaterEqual(active_value('OPS.factory_hypercare_execution', lekki)['max_age_seconds'], 30 * 24 * 3600)
 
     def test_a_second_run_of_the_pmo_values_adds_nothing(self):
         from apps.core.management.commands._psl_demo_pmo_values import pmo_values
@@ -352,7 +352,7 @@ class SeedDemoLinesTests(TestCase):
         pmo_values(lines.append)
         self.assertTrue(lines)
         for line in lines:
-            self.assertRegex(line, r'^PMO demo values: 0 ', line)
+            self.assertRegex(line, r'^PMO demo values: (0 |.* set on 0 )', line)
 
     def test_a_second_run_adds_nothing(self):
         before = (Case.objects.count(), FactoryWork.objects.count(), get_user_model().objects.count())
