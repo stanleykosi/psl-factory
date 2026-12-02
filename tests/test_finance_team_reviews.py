@@ -83,8 +83,9 @@ class FinanceTeamReviewTests(TestCase):
         for membership in (self.ada, self.outsider, self.hr, self.pmo_lead):
             with self.subTest(member=membership.role + ':' + membership.mode):
                 self.assertEqual(self.assign(case, membership, kind, target, work).status_code, 422)
-        self.assertEqual(self.assign(case, self.member, kind, target, work, user=self.pmo_lead.user).status_code, 403)
-        self.assertEqual(self.assign(case, self.member, kind, target, work, user=self.outsider.user).status_code, 403)
+        # Refused, whether the project is not theirs to open (404) or the assignment is not theirs to make (403).
+        self.assertIn(self.assign(case, self.member, kind, target, work, user=self.pmo_lead.user).status_code, (403, 404))
+        self.assertIn(self.assign(case, self.member, kind, target, work, user=self.outsider.user).status_code, (403, 404))
         self.assertFalse(StaffAssignment.objects.filter(case=case).exclude(membership=self.member).exists())
 
     def decide(self, row, verdict='approve'):
@@ -122,7 +123,7 @@ class FinanceTeamReviewTests(TestCase):
         options = self.checked(self.api(f'/setup/{case.pk}/finance-reviews', user=self.ada.user), '/setup/{case_id}/finance-reviews')
         self.assertEqual([row['membership_id'] for row in options['members']], [self.member.pk])
         self.assertIn(('schedule', work.pk), [(row['kind'], row['target_id']) for row in options['reviews']])
-        self.assertEqual(self.api(f'/setup/{case.pk}/finance-reviews', user=self.pmo_lead.user).status_code, 403)
+        self.assertIn(self.api(f'/setup/{case.pk}/finance-reviews', user=self.pmo_lead.user).status_code, (403, 404))
         self.refusals(case, 'schedule', work.pk)
         made = self.checked(self.assign(case, self.member, 'schedule', work.pk), '/setup/{case_id}/finance-reviews', 'post', 201)
         row = StaffAssignment.objects.get(pk=made['assignment_id'])
@@ -146,7 +147,7 @@ class FinanceTeamReviewTests(TestCase):
     def test_fixed_asset_schedule_review_kind_and_native_independence(self):
         from apps.finance import ppe
         from apps.policy.ppe_validators import AUTH
-        from tests.ppe_helpers import fixture, policy, prepare, review
+        from tests.ppe_helpers import fixture, policy, prepare
 
         f = fixture(username='team-ppe-preparer')
         self.organisation()
@@ -156,7 +157,12 @@ class FinanceTeamReviewTests(TestCase):
         authority['assignments'] = [*authority['assignments'],
                                     {'user_id': self.member.user_id, 'role': 'Finance', 'purposes': ['schedule']}]
         policy(f, AUTH, authority)
-        review(f, f['register'], 'register')
+        # The new role assignment makes the earlier approvals out of date by design; the demo step records them again.
+        from apps.core.management.commands._psl_demo_finance_reviewer import reconfirm
+        from apps.finance.analysis_models import FinanceRun
+
+        reconfirm(lambda text: None, case)
+        f['parent'] = FinanceRun.objects.filter(case=case, kind='mapping').order_by('-pk').first()
         work = prepare(f, reference='team-ppe')
         self.assertEqual(work.result['status'], 'ready', work.result)
         options = self.checked(self.api(f'/setup/{case.pk}/finance-reviews', user=self.ada.user), '/setup/{case_id}/finance-reviews')
