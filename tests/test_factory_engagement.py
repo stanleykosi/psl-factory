@@ -339,7 +339,7 @@ class FactoryEngagementTests(TestCase):
         self.assertEqual(response.status_code,302);self.assertEqual(engagement.latest(f['c'],'registration').actor_id,f['a'].pk)
         self.assertEqual(engagement.Identifier.objects.count(),1)
         with self.assertRaises(ValidationError):d.human(f['a'],f['w'].pk,f['w'].revision,rev(f['c']),'register',{})
-        self.assertContains(self.client.get(reverse('factory_intake')),'Log an engagement and connect planning')
+        self.assertContains(self.client.get(reverse('factory_intake')),'Engagement identity and planning handoff')
         self.assertContains(self.client.get(reverse('factory_create')+'?definition=engagement/v1&case='+str(f['c'].pk)),'Engagement source document')
 
     def test_unauthorised_reader_and_native_decision_grants_are_not_inferred(self):

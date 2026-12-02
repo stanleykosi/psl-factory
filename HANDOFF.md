@@ -1,3 +1,7 @@
+## 2 December 2026 · D-217 lines by role (next steps)
+
+Start work offers lines by base role (BUILD-DECISIONS D-217). Open: Tunde and Chinedu have no staff membership in the demo, so they still see every line their grants allow; the CEO is not named on any demo payroll rule, so payroll stays closed to her in the demo; a role-based Finance Lead's BU calculation and verification after the review are not yet exercised; the BU database guards call psl_schedules_grants with bu.read and bu.private.read, which its Finance Lead list does not hold, so a follow-up guard migration (after 0107) is likely needed.
+
 # PSL Operations Factory handoff
 
 ## The Finance Lead assigns Finance reviews · 2 December 2026

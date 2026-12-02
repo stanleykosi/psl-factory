@@ -66,6 +66,9 @@ def organisations(request):
 }, optional=('deadline_at', 'prospect_name', 'submission_method', 'submission_target', 'context_attested', 'definition', 'note')),
     response=obj({'receipt_id': ID, 'case_id': UUID, 'django_url': TEXT}), summary='Record the bid with its original private file')
 def record(request):
+    from apps.identity.factory_access import require_line
+
+    require_line(request.user, rfp_fresh_intake.LINE)
     scopes = list(rfp_fresh_intake.available(request.user).only('pk','tenant'))
     if not scopes:
         raise PermissionDenied

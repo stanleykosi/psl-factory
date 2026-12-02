@@ -131,6 +131,11 @@ class LeadershipProjectScopeTests(TestCase):
             self.client.force_login(actor)
             for kind in kinds:
                 options = self.client.get(intake, {'kind': kind})
+                if actor == finance:
+                    # D-217: the leadership report is a PMO Lead and CEO line; the Finance Lead is refused before any
+                    # project is read.
+                    self.assertEqual((options.status_code, options.json()['code']), (403, 'line_not_in_role'))
+                    continue
                 self.assertEqual(options.status_code, 200, options.content)
                 self.assertTrue(options.json()['automatic_project_scope'])
                 template = self.template.pk if kind == 'monthly_executive' else tuesday.pk

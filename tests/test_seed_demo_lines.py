@@ -132,9 +132,20 @@ class SeedDemoLinesTests(TestCase):
         body = self.client_for(key).get('/api/v1/lines').json()
         return {item['key'] for item in body['items']}
 
-    def test_the_ceo_may_start_every_line_except_bu_totals_and_payroll(self):
+    def test_the_ceo_may_start_every_line_but_payroll_where_no_rule_names_her(self):
+        # D-217: the CEO's role offers all 26 lines. BU totals opens where a BU source rule names her (the December BU
+        # project); no payroll rule in the demo names her, so payroll stays closed to her.
         from apps.core.factory_api.intake import STARTS
-        self.assertEqual(self.lines_of('folake'), set(STARTS) - set(RESTRICTED))
+        self.assertEqual(self.lines_of('folake'), set(STARTS) - {'finance-payroll/v1'} | {'received-bid'})
+
+    def test_lines_follow_each_demo_persons_role(self):
+        from apps.identity.factory_access import ROLE_LINES
+        kemi, ada = self.lines_of('kemi'), self.lines_of('ada')
+        self.assertLessEqual(kemi, ROLE_LINES[('pmo-lead', 'lead')])
+        self.assertTrue({'commercial/v1', 'pmo-leadership-report/v1', 'received-bid'} <= kemi, kemi)
+        self.assertEqual(ada, ROLE_LINES[('finance-lead', 'lead')])
+        # Tunde and Chinedu hold no staff role in the demo: their project grants alone decide, as before D-217.
+        self.assertIn('finance-ledger/v1', self.lines_of('tunde'))
 
     def test_ngozi_and_amaka_start_payroll_on_the_hr_project_and_nothing_else(self):
         for person in ('ngozi', 'amaka'):
@@ -142,13 +153,36 @@ class SeedDemoLinesTests(TestCase):
             projects = self.client_for(person).get('/api/v1/lines/projects', {'line': 'finance-payroll/v1'}).json()
             self.assertEqual([item['title'] for item in projects['items']], ['PSL HR \u00b7 payroll run, December', 'PSL HR \u00b7 payroll run, November'])
         self.assertNotIn('finance-payroll/v1', self.lines_of('kemi') | self.lines_of('ada') | self.lines_of('folake'))
-        self.assertFalse(self.lines_of('ada') & {'finance-bu/v1', 'finance-payroll/v1'})
+        # D-217: Ada starts BU totals only on the project whose source rule names her.
+        projects = self.client_for('ada').get('/api/v1/lines/projects', {'line': 'finance-bu/v1'}).json()
+        self.assertEqual([item['title'] for item in projects['items']], ['PSL Finance \u00b7 business unit totals, December'])
 
-    def test_kemi_alone_may_log_a_received_bid(self):
+    def test_kemi_and_folake_alone_may_log_a_received_bid(self):
         for person in SIGN_IN:
             body = self.client_for(person).get('/api/v1/received-bids/organisations').json()
             self.assertEqual([item['organisation'] for item in body['items']],
-                             ['psl-demo'] if person == 'kemi' else [], person)
+                             ['psl-demo'] if person in ('kemi', 'folake') else [], person)
+
+    def test_ada_starts_bu_totals_and_it_waits_on_the_synthetic_reviewer(self):
+        from apps.finance.bu_models import BUWork
+        from apps.workflows import factory
+        case = Case.objects.get(tenant='psl-demo', title='PSL Finance \u00b7 business unit totals, December')
+        ada = get_user_model().objects.get(username='ada.okafor@psl-demo.test')
+        source = BUWork.objects.get(case=case, kind='source', reference=f'december-events-{ada.pk}')
+        response = self.start('ada', 'finance-bu/v1', case.title, lambda c, f: {'inputs': {
+            'mode': 'event', 'payroll_id': None, 'source_id': source.pk, 'rule_ids': [], 'comparison': None}})
+        self.assertEqual(response.status_code, 200, response.content)
+        work = FactoryWork.objects.get(pk=response.json()['work_id'])
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'waiting', work.finding)
+        # The work waits on the source review; neither Ada nor Folake is the reviewer the rule names.
+        from apps.policy.bu_validators import AUTH
+        from apps.policy.services import active_component, reference_values
+        assignments = reference_values(active_component(AUTH, case))[0]['assignments']
+        reviewer = get_user_model().objects.get(pk=assignments[0]['user_id'])
+        self.assertEqual(reviewer.username, 'bu-reviewer-bu-totals@psl-demo.test')
+        self.assertNotIn(ada.pk, {row['user_id'] for row in assignments})
 
     def test_each_line_project_holds_the_execution_rules_a_person_needs(self):
         from apps.policy.services import active_component

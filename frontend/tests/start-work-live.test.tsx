@@ -443,6 +443,13 @@ describe('the start', () => {
     expect(result.current.notice).toEqual({ kind: 'problem', message: 'Your role doesn’t let you start this line. Your role does not allow this.' });
   });
 
+  it('a 403 line_not_in_role says the role does not let them start it and to ask their Lead (D-217)', async () => {
+    scenario = 'line_not_in_role';
+    const { result } = await ready();
+    await act(() => result.current.submit());
+    expect(result.current.notice).toEqual({ kind: 'problem', message: 'Your role doesn’t let you start this line. Ask your Lead if you need it.' });
+  });
+
   it('a 404 says exactly "This record is unavailable." and gives no hint a hand-edited case exists (AC9, AC10)', async () => {
     scenario = 'start_missing';
     const { result } = await ready();

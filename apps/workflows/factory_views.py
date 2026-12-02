@@ -44,45 +44,83 @@ def work_queue_params(values, *, work=None):
     return params
 
 # Discovery only: native forms and services still validate the exact project/action.
+# D-217 (2 Dec 2026): each line shows its design name (the definition's title) and a short "when you use it" hint, in
+# department order: Pre-sale, PMO, Delivery, Finance, HR. Received bids (Pre-sale) come first, from intake_catalogue.
 INTAKES=(
-    ('pmo-issues/v1','Investigate an issue and follow up','Check permitted references and connect useful findings to the accountable issue owner.',('factory.start','issue.read','evidence.add')),
-    ('finance-ledger/v1','Review an incumbent transaction reference','Connect exact supplied evidence, private investigation and independent Finance review. No posting.',('factory.start','ledger.read','ledger.private.read','finance.read','evidence.add')),
-    ('engagement/v1','Log an engagement and connect planning','Investigate route evidence, record native PM assignment and register the project during Planning.',('factory.start','engagement.read','engagement.capture')),
-    ('pmo-minutes/v1','Record formal meeting minutes','Connect authorized notes, cited suggestions, human commitments and current native minutes.',('factory.start','meeting.read','evidence.add')),
-    ('pmo-escalation/v1','Coordinate an escalation communication','Connect a source-bound issue request, human client decision and exact recipient receipts.',('factory.start','issue.read','evidence.add')),
-    ('pmo-weekly-report/v1','Prepare a weekly client report','Connect selected period, cited client narrative, exact PMO Lead review and recipient receipts.',('factory.start','report.read','evidence.add')),
-    ('pmo-leadership-report/v1','Prepare an internal leadership report','Choose a period and project records, then prepare a report for the intended reviewers and recipients.',('factory.start','report.read','evidence.add')),
-    ('finance-schedules/v1','Prepare an income detail or schedule inventory','Connect exact supplied income detail or selected inventory, native checks and human review.',('factory.start','schedules.read','finance.read','evidence.add')),
-    ('finance-ppe/v1','Prepare an asset schedule','Connect exact asset register reviews, configured calculation and a reviewed read-only accounting note.',('factory.start','ppe.read','finance.read','evidence.add')),
-    ('finance-forecast/v1','Prepare a reviewed cash forecast','Connect exact scenario sources, native human decisions and aggregate delivery.',('factory.start','finance.read','evidence.add')),
-    ('finance-bu/v1','Coordinate BU aggregate','Reuse exact payroll exceptions or supplied events through human review and aggregate-only recipient receipt.',('factory.start','bu.read','bu.private.read','evidence.add')),
-    ('finance-payroll/v1','Coordinate restricted payroll','Carry exact native payroll inputs through HR matching, human review and aggregate recipient receipt.',('factory.start','payroll.read','payroll.private.read','evidence.add')),
-    ('pmo-emergency/v1','Coordinate Emergency evidence','Track native preauthorization, actual implementation and reviewed retrospective report receipts.',('factory.start','emergency.read','evidence.add')),
-    ('pmo-change/v1','Coordinate a controlled change','Carry exact native change evidence through human decisions, controlled delivery and signed closure.',('factory.start','change.read','evidence.add')),
-    ('rfp-response/v1','Prepare an RFP response','Investigate received requirements, prepare the response and track reviewed submission through the actual customer outcome.',('factory.start','rfp.read','evidence.add')),
-    ('finance-accounts/v1','Prepare management accounts','Carry a controlled trial balance through Finance review and an aggregate report.',('factory.start','finance.read','finance.calculate','evidence.add')),
-    ('planning/v1','Plan a project','Collect the inputs and prepare the department handoff.',('planning.read','factory.start')),
-    ('commercial/v1','Prepare a commercial submission','Carry declared costing through the required reviews and submission.',('factory.start','commercial.prepare','costing.read','costing.source.read')),
-    ('delivery-release/v1','Prepare for release','Check current delivery evidence and the required decisions.',('factory.start','delivery.read','evidence.add')),
-    ('delivery-hypercare/v1','Follow up a release','Record actual release events and assess the configured stability criteria.',('factory.start','delivery.read','evidence.add')),
-    ('delivery-go-live/v1','Obtain go-live acceptance','Prepare the client report and record actual PM and Client sign-off.',('factory.start','delivery.read','evidence.add')),
-    ('delivery-archive/v1','Archive project records','Check the declared inventory and record the controlled archive index.',('factory.start','delivery.read','evidence.add')),
-    ('delivery-handover/v1','Hand over to Support','Prepare the operating instructions and track recipient receipt or gaps.',('factory.start','delivery.read','evidence.add')),
-    ('delivery-closure/v1','Close a project','Prepare the PM report, obtain the prescribed decision and verify recorded closure.',('factory.start','delivery.read','evidence.add')),
-    ('pmo-finance/v1','Prepare an invoice','Continue an exact Finance preparation or PMO completion through review, issuance and delivery.',('finance.read','factory.start')),
+    ('rfp-response/v1',DEFINITIONS['rfp-response/v1']['title'],'Answer a logged bid',('factory.start','rfp.read','evidence.add')),
+    ('engagement/v1',DEFINITIONS['engagement/v1']['title'],'Log a new client engagement',('factory.start','engagement.read','engagement.capture')),
+    ('commercial/v1',DEFINITIONS['commercial/v1']['title'],'Cost and price the work',('factory.start','commercial.prepare','costing.read','costing.source.read')),
+    ('planning/v1',DEFINITIONS['planning/v1']['title'],'After an engagement is logged',('planning.read','factory.start')),
+    ('pmo-issues/v1',DEFINITIONS['pmo-issues/v1']['title'],'Log and chase an issue',('factory.start','issue.read','evidence.add')),
+    ('pmo-minutes/v1',DEFINITIONS['pmo-minutes/v1']['title'],'After a meeting',('factory.start','meeting.read','evidence.add')),
+    ('pmo-escalation/v1',DEFINITIONS['pmo-escalation/v1']['title'],'When an issue needs escalating',('factory.start','issue.read','evidence.add')),
+    ('pmo-weekly-report/v1',DEFINITIONS['pmo-weekly-report/v1']['title'],'Friday report for a client',('factory.start','report.read','evidence.add')),
+    ('pmo-leadership-report/v1',DEFINITIONS['pmo-leadership-report/v1']['title'],'Tuesday or monthly leadership update',('factory.start','report.read','evidence.add')),
+    ('pmo-change/v1',DEFINITIONS['pmo-change/v1']['title'],'Scope or timeline change',('factory.start','change.read','evidence.add')),
+    ('pmo-emergency/v1',DEFINITIONS['pmo-emergency/v1']['title'],'Urgent fix in production',('factory.start','emergency.read','evidence.add')),
+    ('delivery-release/v1',DEFINITIONS['delivery-release/v1']['title'],'Before a release goes out',('factory.start','delivery.read','evidence.add')),
+    ('delivery-hypercare/v1',DEFINITIONS['delivery-hypercare/v1']['title'],'Watch a release after launch',('factory.start','delivery.read','evidence.add')),
+    ('delivery-go-live/v1',DEFINITIONS['delivery-go-live/v1']['title'],'Client signs off go-live',('factory.start','delivery.read','evidence.add')),
+    ('delivery-handover/v1',DEFINITIONS['delivery-handover/v1']['title'],'Hand the product to Support',('factory.start','delivery.read','evidence.add')),
+    ('delivery-archive/v1',DEFINITIONS['delivery-archive/v1']['title'],'File the project records',('factory.start','delivery.read','evidence.add')),
+    ('delivery-closure/v1',DEFINITIONS['delivery-closure/v1']['title'],'Close a finished project',('factory.start','delivery.read','evidence.add')),
+    ('pmo-finance/v1',DEFINITIONS['pmo-finance/v1']['title'],'From a completed milestone',('finance.read','factory.start')),
+    ('finance-ledger/v1',DEFINITIONS['finance-ledger/v1']['title'],'Check a ledger transaction',('factory.start','ledger.read','ledger.private.read','finance.read','evidence.add')),
+    ('finance-schedules/v1',DEFINITIONS['finance-schedules/v1']['title'],'Month-end income schedules',('factory.start','schedules.read','finance.read','evidence.add')),
+    ('finance-ppe/v1',DEFINITIONS['finance-ppe/v1']['title'],'Month-end fixed assets',('factory.start','ppe.read','finance.read','evidence.add')),
+    ('finance-forecast/v1',DEFINITIONS['finance-forecast/v1']['title'],'Forecast cash for coming months',('factory.start','finance.read','evidence.add')),
+    ('finance-accounts/v1',DEFINITIONS['finance-accounts/v1']['title'],'Month-end management accounts',('factory.start','finance.read','finance.calculate','evidence.add')),
+    ('finance-bu/v1',DEFINITIONS['finance-bu/v1']['title'],'Totals by business unit',('factory.start','bu.read','bu.private.read','evidence.add')),
+    ('finance-payroll/v1',DEFINITIONS['finance-payroll/v1']['title'],'Monthly payroll run',('factory.start','payroll.read','payroll.private.read','evidence.add')),
 )
+DEPARTMENTS=('Pre-sale','PMO','Delivery','Finance','HR')
+LINE_DEPARTMENT={
+    rfp_fresh_intake.LINE:'Pre-sale',
+    'rfp-response/v1':'Pre-sale',
+    'engagement/v1':'Pre-sale',
+    'commercial/v1':'Pre-sale',
+    'planning/v1':'Pre-sale',
+    'pmo-issues/v1':'PMO',
+    'pmo-minutes/v1':'PMO',
+    'pmo-escalation/v1':'PMO',
+    'pmo-weekly-report/v1':'PMO',
+    'pmo-leadership-report/v1':'PMO',
+    'pmo-change/v1':'PMO',
+    'pmo-emergency/v1':'PMO',
+    'delivery-release/v1':'Delivery',
+    'delivery-hypercare/v1':'Delivery',
+    'delivery-go-live/v1':'Delivery',
+    'delivery-handover/v1':'Delivery',
+    'delivery-archive/v1':'Delivery',
+    'delivery-closure/v1':'Delivery',
+    'pmo-finance/v1':'Finance',
+    'finance-ledger/v1':'Finance',
+    'finance-schedules/v1':'Finance',
+    'finance-ppe/v1':'Finance',
+    'finance-forecast/v1':'Finance',
+    'finance-accounts/v1':'Finance',
+    'finance-bu/v1':'Finance',
+    'finance-payroll/v1':'HR',
+}
 
 def intake_catalogue():
     bid = {'definition': rfp_fresh_intake.LINE, 'title': 'Log a received bid',
-           'description': 'Start a workspace and keep the original document.'}
-    return [bid, *({'definition': name, 'title': title, 'description': description}
+           'description': 'When a bid document arrives', 'department': 'Pre-sale'}
+    return [bid, *({'definition': name, 'title': title, 'description': description,
+                    'department': LINE_DEPARTMENT[name]}
                    for name, title, description, _ in INTAKES)]
 
 
 def intake_options(actor):
+    from apps.identity.factory_access import startable_lines
+
+    # D-217: only lines the person's base roles let them start; each still needs its actions on a project.
+    lines = startable_lines(actor)
     available={}
     allowed = set()
     for name, _, _, actions in INTAKES:
+        if lines is not None and name not in lines:
+            continue
         if actions not in available:
             available[actions] = granted(actor, actions).filter(kind='project').exists()
         if available[actions]:
@@ -106,16 +144,14 @@ def intake(request):
         response = redirect(reverse('factory_create') + '?' + urlencode({'definition': options[0]['definition'], 'queue': queue, 'q': q}))
         response['Cache-Control'] = 'no-store'
         return response
-    groups = {'Project work': [], 'Finance': [], 'Delivery and closure': []}
+    from apps.identity.factory_access import startable_lines
+    groups = {department: [] for department in DEPARTMENTS}
     available = {option['definition'] for option in options}
+    # D-217: only the lines the person's base roles let them start are shown at all.
+    lines = startable_lines(request.user)
     for option in intake_catalogue():
-        key = option['definition']
-        title = 'Project work'
-        if key.startswith(('finance-', 'pmo-finance/')):
-            title = 'Finance'
-        elif key.startswith('delivery-'):
-            title = 'Delivery and closure'
-        groups[title].append({**option, 'available': key in available})
+        if lines is None or option['definition'] in lines:
+            groups[option['department']].append({**option, 'available': option['definition'] in available})
     from .process_directory import entries
     from apps.identity.factory_access import project_cases
     response=render(request,'factory/intake.html',{'options':options,'has_projects':project_cases(request.user).exists(),'groups':groups,'processes':entries(available),'change_intakes':pending_intakes(request.user),'queue':queue,'q':q,
@@ -926,6 +962,10 @@ def start_invoice(actor, values):
 @login_required
 def create(request):
     envelope=request.POST.get('definition',request.GET.get('definition','pmo-finance/v1'))
+    from apps.identity.factory_access import ALL_LINES, LINE_REFUSAL, may_start
+    if envelope in ALL_LINES and not may_start(request.user, envelope):
+        # D-217: the same base-role rule as the Start work list and the API, before any project or source is read.
+        return render(request,'factory/line_refused.html',{'message':LINE_REFUSAL},status=403)
     if envelope == rfp_fresh_intake.LINE:
         from .factory_fresh_bid_views import create as log_bid
         return log_bid(request)

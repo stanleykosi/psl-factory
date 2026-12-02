@@ -31,7 +31,7 @@ class ProcessRoleDirectoryTests(TestCase):
         cls.actors = role_accounts(cls.case)
 
     def test_six_roles_see_the_complete_catalogue_and_only_their_available_intakes(self):
-        pmo = {'pmo-issues', 'engagement', 'pmo-minutes', 'pmo-escalation', 'pmo-weekly-report',
+        pmo = {'pmo-issues', 'engagement', 'commercial', 'pmo-minutes', 'pmo-escalation', 'pmo-weekly-report',
                'pmo-leadership-report', 'pmo-emergency', 'pmo-change', 'rfp-response', 'planning',
                'delivery-release', 'delivery-hypercare', 'delivery-go-live', 'delivery-archive',
                'delivery-handover', 'delivery-closure'}
@@ -53,6 +53,9 @@ class ProcessRoleDirectoryTests(TestCase):
                 self.assertEqual(html.rows, flags)
                 self.assertEqual(sum(item['project_handoff'] for item in items), 63)
                 available = {line+'/v1' for line in {'pmo_head': pmo, 'finance_head': finance}.get(role, set())}
+                if role == 'ceo':
+                    # The CEO's role offers every line (D-217); BU totals and payroll need a reader rule naming her.
+                    available = {line+'/v1' for line in pmo | finance}
                 for item in items:
                     self.assertEqual(item['intake_available'], item['line'] in available, item['process'])
                 self.assertEqual({r['key'] for r in self.client.get('/api/v1/lines').json()['items']}, available)
@@ -67,7 +70,8 @@ class ProcessRoleDirectoryTests(TestCase):
                 'idempotency_key':'role-source-intake', 'reference':'TEST-ENGAGEMENT-ROLE',
                 'intake': {'route':'B','evidence_id':evidence.pk}}
         self.client.force_login(self.actors['finance_head'])
-        self.assertEqual(self.client.post('/api/v1/work',data,content_type='application/json').status_code, 404)
+        # D-217: engagement is not a Finance line, so the Finance Lead is refused before any project is read.
+        self.assertEqual(self.client.post('/api/v1/work',data,content_type='application/json').status_code, 403)
         self.client.force_login(actor)
         foreign = Case.objects.create(tenant='separate-role-catalogue',title='Different organisation',kind='project',synthetic=True)
         self.assertEqual(self.client.post('/api/v1/work',{**data,'case_id':str(foreign.pk)},content_type='application/json').status_code,404)
