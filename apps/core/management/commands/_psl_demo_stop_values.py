@@ -9,7 +9,11 @@ is left alone, so a second run adds nothing. `_psl_demo_complete.complete` calls
   was stopped by stale evidence adopts the new rules through the audited profile adoption; work waiting on anything
   else keeps the rules it started on, and its project's rules are then left alone.
 * Leadership report. A project holding the leadership theme templates gets the leadership line's execution rules,
-  with a no-sign-in preparer (automated) of its own, the way the PSL leadership projects run.
+  a no-sign-in preparer and inbox (automated) of its own, who receives the Tuesday and monthly reports, and the PMO Lead
+  as monthly reviewer, the way the PSL leadership projects run. A report from current information covers every demo
+  project, so the automated preparers and inboxes read each one.
+* Planning. A department decision's observation and the planning alignment meetings count for a day: the placeholder
+  owner observes the same decision again and the project manager holds the alignment again (demo records).
 * December payroll. The supplied payroll exports go stale after a day; the source owner supplies the same export again
   (a new version, same rows) so the December run can start. November and January are not touched.
 """
@@ -61,7 +65,8 @@ def evidence_age(log):
             continue
         for case in demo_projects():
             value = active_value(meta['component'], case)
-            if value is None or value.get('definition') != definition or value.get('max_age_seconds', DEMO_MAX_AGE) >= DEMO_MAX_AGE:
+            if (value is None or value.get('definition') != definition
+                    or value.get('max_age_seconds', DEMO_MAX_AGE) >= DEMO_MAX_AGE):
                 continue
             running = list(FactoryWork.objects.filter(case=case, definition=definition).exclude(status__in=FINISHED)
                            .order_by('pk'))
