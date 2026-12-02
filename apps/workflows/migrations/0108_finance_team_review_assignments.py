@@ -79,9 +79,6 @@ DROP FUNCTION psl_staff_finance_team_scope(uuid,bigint,bigint,boolean);
 
 
 class Migration(migrations.Migration):
-    dependencies = [
-        ('identity', '0021_current_pmo_direct_planning'),
-        ('workflows', '0107_finance_lead_invoice_draft'),
-    ]
+    dependencies = [('workflows', '0107_finance_lead_invoice_draft'), ('identity', '0021_current_pmo_direct_planning')]
 
     operations = [migrations.RunSQL(FORWARD, REVERSE)]

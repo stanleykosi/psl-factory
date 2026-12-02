@@ -282,7 +282,7 @@ class FinanceTeamGuardDriftTests(TestCase):
     def test_live_guards_match_the_migration(self):
         from importlib import import_module
 
-        migration = import_module('apps.identity.migrations.0022_finance_team_review_assignments')
+        migration = import_module('apps.workflows.migrations.0108_finance_team_review_assignments')
         for signature, before, after in migration.CHECKS:
             with self.subTest(signature=signature):
                 text = self.definition(signature)
