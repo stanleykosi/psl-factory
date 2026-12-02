@@ -358,3 +358,26 @@ class SeedDemoLinesTests(TestCase):
         before = (Case.objects.count(), FactoryWork.objects.count(), get_user_model().objects.count())
         call_command('seed_demo_lines', stdout=StringIO())
         self.assertEqual((Case.objects.count(), FactoryWork.objects.count(), get_user_model().objects.count()), before)
+
+    def test_mushin_handover_and_closure_wait_on_a_person_instead_of_a_missing_role(self):
+        """Synthetic demo data (D-216): the helper account that holds Mushin's PM role starts both lines."""
+        from apps.core.factory_api.work import observed_work, state
+        case = Case.objects.get(tenant='psl-demo', title='Mushin Bank · mobile app')
+        works = {work.definition: work for work in FactoryWork.objects.filter(case=case)}
+        for line, person in (('delivery-handover/v1', 'tunde'), ('delivery-closure/v1', 'kemi')):
+            work = works[line]
+            self.assertTrue(work.actor.username.startswith('closure-report-builder-'), line)
+            self.assertEqual(work.status, 'waiting', line)
+            _, row, _ = observed_work(get_user_model().objects.get(username=SIGN_IN[person] + '@psl-demo.test'),
+                                      work.pk)
+            self.assertEqual(state(work, row), 'waiting', line)
+            self.assertNotIn('Human role is not assigned', row.get('blocker') or '', line)
+            self.assertTrue(row.get('next_action'), line)
+
+    def test_a_second_mushin_top_up_starts_nothing(self):
+        from apps.core.management.commands._psl_demo_mushin import mushin_lines
+        before = FactoryWork.objects.count()
+        lines = []
+        mushin_lines(lines.append)
+        self.assertEqual(lines, ['mushin lines: started nothing'])
+        self.assertEqual(FactoryWork.objects.count(), before)

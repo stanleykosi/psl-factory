@@ -384,3 +384,5 @@ def complete(log, only=None):
     pm_agent_steps(log)
     escalation_decision(log)
     received_bid_authority(log)
+    from ._psl_demo_mushin import mushin_lines
+    mushin_lines(log)
