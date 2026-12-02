@@ -55,7 +55,7 @@ class FactoryIntakeTests(TestCase):
         self.assertEqual(intake_options(actor),[])
         page=self.client.get(reverse('factory_intake'));self.assertContains(page,'You have no projects available to start work in yet.')
         self.assertContains(page,'data-start-work="default"')
-        self.assertContains(page,'Prepare an invoice')
+        self.assertContains(page,'Invoice preparation and delivery')
         self.assertNotContains(page,'Private other project');self.assertEqual(page['Cache-Control'],'no-store')
         Grant.objects.update_or_create(user=actor,case=case,action='finance.read',defaults={'active':True})
         self.assertEqual([o['definition'] for o in intake_options(actor)],['pmo-finance/v1'])

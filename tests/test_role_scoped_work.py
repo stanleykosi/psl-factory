@@ -223,8 +223,11 @@ class RoleScopedWorkTests(TestCase):
                 for route in ('workspace_overview', 'design_overview', 'design_agents', 'factory_intake', 'design_setup'):
                     self.assertEqual(self.client.get(reverse(route)).status_code, 200)
                 chooser = self.client.get(reverse('factory_intake'))
-                self.assertContains(chooser, 'Log an engagement and connect planning')
-                self.assertContains(chooser, 'Prepare management accounts')
+                # D-217: the chooser shows the lines of the person's base role only.
+                pmo = position.role in ('pmo-lead', 'ceo')
+                finance = position.role in ('finance-lead', 'ceo')
+                (self.assertContains if pmo else self.assertNotContains)(chooser, 'Engagement identity and planning handoff')
+                (self.assertContains if finance else self.assertNotContains)(chooser, 'Accounting preparation and reviewed reports')
                 projects = self.checked(self.api('/projects'), '/projects')['items']
                 management = position.mode == 'standalone' or (
                     position.mode == 'lead' and position.role in ('pmo-lead', 'finance-lead'))

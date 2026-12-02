@@ -32,7 +32,9 @@ RULES = (
 
 # Codes the start wrapper adds once it can see the existing work.
 WORK_CODES = ('existing_work', 'other_initiator')
-START_REFUSAL_CODES = tuple(dict.fromkeys([*WORK_CODES, *(code for _, _, code in RULES), 'stale_version']))
+# D-217: a line outside the person's base roles (403, before any project or source is read).
+LINE_CODES = ('line_not_in_role',)
+START_REFUSAL_CODES = tuple(dict.fromkeys([*WORK_CODES, *(code for _, _, code in RULES), 'stale_version', *LINE_CODES]))
 
 
 def classify(message):

@@ -1,4 +1,5 @@
 """Workspace navigation and operational access derived from current staff roles."""
+from django.core.exceptions import PermissionDenied
 from django.db.models import Exists, OuterRef, Q
 
 from apps.core.models import Case
@@ -22,6 +23,10 @@ LEAD_ACTIONS = {
         'rfp.intake',
         # Leads run their department: the line's own read action still has to be one of the department's reads.
         'factory.execute',
+        # D-217 (2 Dec 2026): the PMO Lead starts costing (commercial/v1). Its intake read (`costing.read`,
+        # `costing.source.read`) is already one of the department's reads; the commercial intake action is added here.
+        # Commercial decisions, submission and publishing stay with their own authority.
+        'commercial.prepare',
         # 1 Dec 2026: the agent steps a PMO or delivery run requires of whoever runs it, from the run path of each line:
         # issues and escalation (agent.issues), minutes (agent.meetings), delivery release (agent.delivery),
         # engagement (agent.engagement). Decisions, approvals, publishing and sending stay with their own authority.
@@ -50,13 +55,81 @@ LEAD_ACTIONS = {
 }
 
 # The CEO's standalone role may start and run every line on every project in the organisation. It carries the lines' intake
-# grants and their read actions, and not the BU totals, payroll or HR actions, nor any decision or publishing authority.
+# grants and their read actions, and not the BU totals, payroll or HR actions (D-217: those open only where the project's
+# reader rule names her), nor any decision or publishing authority.
 CEO_ACTIONS = frozenset({
     'case.read', 'factory.read', 'factory.start', 'factory.execute', 'evidence.add', 'agent.extract',
     'change.read', 'commercial.prepare', 'costing.read', 'costing.source.read', 'delivery.read', 'emergency.read',
     'engagement.read', 'engagement.capture', 'finance.read', 'finance.calculate', 'issue.read', 'ledger.read',
     'ledger.private.read', 'meeting.read', 'planning.read', 'ppe.read', 'report.read', 'rfp.read', 'schedules.read',
+    # D-217: the CEO logs received bids. As for the PMO Lead, a bid opens a new workspace whose grants a staff member
+    # does not hold through grants alone; recording still needs the organisation's create-cases authority.
+    'rfp.intake',
 })
+
+# D-217 (2 Dec 2026): Start work offers lines by base role. One map, used by the Start work list, the API and Django
+# start paths and the work record itself (FactoryWork.save). It only narrows: each line still needs its own actions on the
+# chosen project, and BU totals and payroll still need the person named in the project's reader rule.
+RECEIVED_BID = 'received-bid'
+PRE_SALE_LINES = (RECEIVED_BID, 'rfp-response/v1', 'engagement/v1', 'commercial/v1', 'planning/v1')
+PMO_LINES = ('pmo-issues/v1', 'pmo-minutes/v1', 'pmo-escalation/v1', 'pmo-weekly-report/v1', 'pmo-change/v1',
+             'pmo-emergency/v1')
+DELIVERY_LINES = ('delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1', 'delivery-archive/v1',
+                  'delivery-handover/v1', 'delivery-closure/v1')
+# pmo-finance/v1 is the invoice from a completed milestone: PMO starts it, Finance still prepares and decides.
+FINANCE_LINES = ('finance-ledger/v1', 'finance-schedules/v1', 'finance-ppe/v1', 'finance-forecast/v1',
+                 'finance-accounts/v1', 'pmo-finance/v1', 'finance-bu/v1')
+LEADERSHIP_LINE = 'pmo-leadership-report/v1'
+PAYROLL_LINE = 'finance-payroll/v1'
+PMO_MEMBER_LINES = frozenset(PRE_SALE_LINES + PMO_LINES + DELIVERY_LINES + ('pmo-finance/v1',))
+CTO_LINES = frozenset({'pmo-change/v1', 'pmo-emergency/v1', 'delivery-release/v1', 'delivery-hypercare/v1',
+                       'delivery-go-live/v1'})
+ALL_LINES = PMO_MEMBER_LINES | frozenset(FINANCE_LINES) | {LEADERSHIP_LINE, PAYROLL_LINE}
+ROLE_LINES = {
+    ('pmo-lead', 'member'): PMO_MEMBER_LINES,
+    ('pmo-lead', 'lead'): PMO_MEMBER_LINES | {LEADERSHIP_LINE},
+    ('finance-lead', 'member'): frozenset(FINANCE_LINES),
+    ('finance-lead', 'lead'): frozenset(FINANCE_LINES),
+    ('hr', 'member'): frozenset({PAYROLL_LINE}),
+    ('hr', 'lead'): frozenset({PAYROLL_LINE}),
+    ('admin', 'member'): frozenset(),
+    ('admin', 'lead'): frozenset(),
+    ('cto', 'standalone'): CTO_LINES,
+    ('ceo', 'standalone'): ALL_LINES,
+}
+LINE_REFUSAL = 'Your role doesn’t let you start this line. Ask your Lead if you need it.'
+
+
+class LineNotInRole(PermissionDenied):
+    """Starting a line outside the person's current base roles (D-217)."""
+
+
+def startable_lines(actor):
+    """The lines the person's current base roles let them start, or None when no staff role applies.
+
+    None means grants alone decide, as before D-217: a superuser, or an account that never held a staff membership (the
+    set-up account, synthetic helper preparers, accounts admitted on project grants before staff roles). Such accounts
+    still need every action of the line on the project. A person who held a staff membership and holds none now gets
+    no lines, as their old grants no longer count either (`role_managed`).
+    """
+    if not getattr(actor, 'is_authenticated', False) or not actor.is_active:
+        return frozenset()
+    if actor.is_superuser or not role_managed(actor):
+        return None
+    positions = (StaffMembership.objects.filter(user=actor, active=True, case__kind='project')
+                 .values_list('role', 'mode').distinct())
+    return frozenset().union(*(ROLE_LINES.get(position, frozenset()) for position in positions))
+
+
+def may_start(actor, line):
+    lines = startable_lines(actor)
+    return lines is None or line in lines
+
+
+def require_line(actor, line):
+    if line in ALL_LINES and not may_start(actor, line):
+        raise LineNotInRole(LINE_REFUSAL)
+
 
 PERSONA_ROLES = {'tola': 'pmo-lead', 'chidi': 'finance-lead', 'zainab': 'hr'}
 DEPARTMENT_READS = {
@@ -138,25 +211,55 @@ def payroll_reader_cases(actor, actions):
 
 
 def _named_payroll_cases(actor):
-    memberships = department_memberships(actor, 'hr')
+    from apps.policy.payroll_validators import ACCESS
+
+    # D-217: the CEO starts payroll like HR, only where the payroll access rule names her as a reader.
+    return _named_reader_cases(actor, ('hr', 'ceo'), ACCESS)
+
+
+def _named_reader_cases(actor, roles, component):
+    """Projects in the person's organisation whose current `component` rule lists them in `reader_ids`."""
+    memberships = StaffMembership.objects.filter(user=actor, user__is_active=True, active=True, role__in=roles,
+                                                 case__kind='project')
     if not memberships.exists():
         return []
-    from django.core.exceptions import PermissionDenied, ValidationError
+    from django.core.exceptions import ValidationError
 
-    from apps.policy.payroll_validators import ACCESS
     from apps.policy.services import PolicyHold, active_component, reference_values
 
     named = []
-    # Only projects that hold a payroll access rule at all are looked at, so this stays a handful of reads.
-    candidates = Case.objects.filter(organisation_scope(memberships), kind='project', configuration__component=ACCESS)
+    # Only projects that hold the rule at all are looked at, so this stays a handful of reads.
+    candidates = Case.objects.filter(organisation_scope(memberships), kind='project', configuration__component=component)
     for case in candidates.distinct():
         try:
-            rules = reference_values(active_component(ACCESS, case))[0]
+            rules = reference_values(active_component(component, case))[0]
         except (PolicyHold, PermissionDenied, ValidationError, IndexError):
             continue
         if actor.pk in rules.get('reader_ids', []):
             named.append(case.pk)
     return named
+
+
+# D-217: what a BU event-source rule (F44) gives a Finance Lead, a Finance member or the CEO it names as a reader, on that
+# project only: the reads, starting the BU totals line and its preparation steps (investigation and the calculation run).
+# Reviews, publication and recipient receipts keep their own authority; the independent reviewer is still required.
+BU_READ = frozenset({'case.read', 'factory.read', 'bu.read', 'bu.private.read', 'factory.start', 'factory.execute',
+                     'evidence.add', 'agent.bu'})
+
+
+def bu_reader_cases(actor, actions):
+    """Projects whose current BU event-source rule names this Finance or CEO staff member in `reader_ids`.
+
+    Policy-driven only, as for payroll: a role carries no private BU source access of its own.
+    """
+    if not actions or not set(actions) <= BU_READ:
+        return Case.objects.none()
+    named = getattr(actor, '_bu_reader_cases', None)
+    if named is None:
+        from apps.policy.bu_validators import SOURCE
+
+        named = actor._bu_reader_cases = _named_reader_cases(actor, ('finance-lead', 'ceo'), SOURCE)
+    return Case.objects.filter(pk__in=named)
 
 
 def ceo_memberships(actor):
@@ -176,6 +279,8 @@ def role_cases(actor, actions):
         query |= Q(pk__in=ceo_cases(actor).values('pk'))
     if actions and set(actions) <= PAYROLL_READ:
         query |= Q(pk__in=payroll_reader_cases(actor, actions).values('pk'))
+    if actions and set(actions) <= BU_READ:
+        query |= Q(pk__in=bu_reader_cases(actor, actions).values('pk'))
     for role, allowed in DEPARTMENT_READS.items():
         if actions and set(actions) <= allowed:
             query |= Q(pk__in=department_cases(actor, role).values('pk'))

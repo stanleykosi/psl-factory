@@ -9,6 +9,7 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 from jsonschema import Draft202012Validator, FormatChecker, validators
 
 from apps.core.read_budget import ReadLimit
+from apps.identity.factory_access import LineNotInRole
 
 from .refusal_codes import classify
 
@@ -169,6 +170,8 @@ def endpoint(*, method='GET', request=None, response=None, status=200, summary, 
                 return missing()
             except RequestDataTooBig:
                 return error(413, 'request_too_large', 'The request exceeds the application size limit.')
+            except LineNotInRole as exc:
+                return error(403, 'line_not_in_role', str(exc))
             except PermissionDenied:
                 return error(403, 'forbidden', 'You do not have permission for this action.')
             except ReadLimit:

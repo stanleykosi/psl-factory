@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block title %}Start work · PSL Factory{% endblock %}
+{% block content %}
+<div class="intake-chooser">
+  <a class="back-link" href="{% url 'factory_intake' %}">← Choose another line</a>
+  <h1>You can’t start this line</h1>
+  <p role="alert">{{ message }}</p>
+</div>
+{% endblock %}
