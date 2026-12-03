@@ -3,7 +3,10 @@ from decimal import Decimal
 from django.test import TestCase
 
 from apps.core.models import ClientBillingIdentityRevision
+from apps.policy.services import active_component, transition
 from tests import settlement_helpers as finance
+from tests.billing_helpers import policy, stage_policy
+from tests.helpers import signed
 
 
 class InvoiceDocumentReadTests(TestCase):
@@ -27,6 +30,13 @@ class InvoiceDocumentReadTests(TestCase):
         self.assertIsNone(document['contract_total'])
         ClientBillingIdentityRevision.objects.create(
             case=self.case, coverage=self.coverage, customer_ref=self.coverage.customer, number=1, legal_name='Lagoon Health Ltd',
-            billing_address='1 Marina Road, Lagos', evidence=self.evidence, actor=self.actor)
+            billing_address='1 Marina Road, Lagos', evidence=self.coverage.evidence, actor=self.actor)
         after = self.client.get(api).json()['document']
         self.assertEqual((after['customer_legal_name'], after['customer_address']), ('Lagoon Health Ltd', '1 Marina Road, Lagos'))
+        stage_policy(self.actor, self.case, self.coverage, signed(self.actor, self.case)['signature'])
+        self.assertIsNone(self.client.get(api).json()['document']['contract_total'])
+        transition(self.actor, active_component('D12.currency_amount_basis', self.case).pk, 'revoked')
+        policy(self.actor, self.case, 'D12.currency_amount_basis', {
+            'coverage_id': self.coverage.pk, 'currency': self.coverage.currency, 'amount_basis': self.coverage.amount_basis,
+            'contract_value': '100.00', 'decimal_places': 2})
+        self.assertEqual(self.client.get(api).json()['document']['contract_total'], '100.00')
