@@ -4,6 +4,7 @@ from django.urls import reverse
 from apps.identity import primary_roles as domain
 from apps.identity import scope_moves, teams
 from apps.identity.services import visible_cases
+from apps.identity.team_models import TEAM_ROLES, StaffMembership, StaffTeam
 
 from .http import BOOLEAN, ID, TEXT, UUID, array, choice, endpoint, nullable, obj
 
@@ -129,3 +130,42 @@ def apply_scope(request, case_id, person_id, *, body):
     case = workspace(request.user,case_id)
     row = scope_moves.apply(request.user,case.pk,person_id,**{key:value for key,value in body.items() if key!='confirmed'})
     return {'move_id':row.pk,'membership_id':row.staffmembership.pk}
+
+
+TEAM_ROLE = choice(*TEAM_ROLES)
+TEAM_MEMBER = obj({'membership_id': ID, 'person_id': ID, 'name': TEXT, 'mode': choice('member', 'lead'),
+                   'primary_role': nullable(TEXT)})
+TEAM = obj({'id': ID, 'role': TEAM_ROLE, 'department': TEXT, 'name': TEXT, 'members': array(TEAM_MEMBER, limit=500)})
+
+
+def primary_role_name(case, person):
+    head = domain.role_head(case, person)
+    return (head.role_name or None) if head else None
+
+
+def team_payload(row, members=()):
+    return {'id': row.pk, 'role': row.role, 'department': teams.FOCUS[row.role][0], 'name': row.name,
+            'members': [{'membership_id': m.pk, 'person_id': m.user_id, 'name': m.user.get_full_name() or m.user.get_username(),
+                         'mode': m.mode, 'primary_role': primary_role_name(m.team.case, m.user)} for m in members]}
+
+
+@endpoint(response=obj({'case_id': UUID, 'teams': array(TEAM, limit=200), 'departments': array(obj({'role': TEAM_ROLE, 'name': TEXT}))}),
+          summary='Read the workspace teams, their leads and members, for a current administrator')
+def team_list(request, case_id):
+    case = workspace(request.user, case_id)
+    teams.manageable(request.user, case)
+    rows = list(StaffTeam.objects.filter(case=case).order_by('role', 'name', 'pk')[:200])
+    members = {}
+    for m in (StaffMembership.objects.filter(case=case, active=True, user__is_active=True, team__in=rows)
+              .select_related('user', 'team', 'team__case').order_by('mode', 'user__first_name', 'user__username')[:2000]):
+        members.setdefault(m.team_id, []).append(m)
+    return {'case_id': case.pk, 'teams': [team_payload(row, members.get(row.pk, [])) for row in rows],
+            'departments': [{'role': role, 'name': teams.FOCUS[role][0]} for role in TEAM_ROLES]}
+
+
+@endpoint(method='POST', request=obj({'role': TEAM_ROLE, 'name': {**TEXT, 'maxLength': 80}}), response=TEAM, status=201,
+          summary='Create a team in a department under current Admin delegation')
+def team_create(request, case_id, *, body):
+    case = workspace(request.user, case_id)
+    row = teams.create_team(request.user, case.pk, body['role'], body['name'].strip())
+    return team_payload(row)

@@ -6,7 +6,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db.models import Exists, OuterRef
 from django.shortcuts import get_object_or_404
-from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
@@ -142,7 +141,7 @@ def invite(request, case_id, *, body):
         expected_authority=body['authority_id'], expected_membership=body['membership_id'])
     case.refresh_from_db(fields=['revision'])
     return {'invitation': invitation_payload(row), 'revision': case.revision,
-            'join_url': request.build_absolute_uri(reverse('staff_accept_invite')) + '#' + token}
+            'join_url': '/staff/join#' + token}
 
 
 @endpoint(response=obj({'person': PERSON, 'fingerprint': PIN, 'profile': TEXT, 'profiles': array(PROFILE, limit=30),

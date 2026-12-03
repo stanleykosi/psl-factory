@@ -6,7 +6,7 @@
 .staff__person { display: flex; flex-direction: column; gap: var(--space-3px, 2px); }
 .staff__name { font-weight: 700; }
 .staff__head { display: flex; flex-wrap: wrap; gap: var(--space-10px); align-items: center; }
-.staff__head .staff__title { flex: 1 0 100%; }
+.staff__head { justify-content: space-between; }
 .staff__invited { display: flex; flex-direction: column; gap: var(--space-3); }
 .staff__more { display: flex; flex-direction: column; gap: var(--space-6px); align-items: flex-start; }
 .staff .setup-cards { min-width: 0; }

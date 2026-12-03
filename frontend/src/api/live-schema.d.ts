@@ -4640,6 +4640,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/{case_id}/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the workspace teams, their leads and members, for a current administrator */
+        get: operations["roles_team_list"];
+        put?: never;
+        /** Create a team in a department under current Admin delegation */
+        post: operations["roles_team_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup/{case_id}/people/{person_id}/primary-role": {
         parameters: {
             query?: never;
@@ -34774,6 +34792,136 @@ export interface operations {
                         description: string;
                         functions: ("workspace" | "planning" | "delivery" | "changes" | "reporting" | "meetings" | "finance" | "finance_schedules" | "hr_handoff" | "executive")[];
                         definition_id: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    roles_team_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        case_id: string;
+                        teams: {
+                            id: number;
+                            /** @enum {string} */
+                            role: "pmo-lead" | "finance-lead" | "hr" | "admin";
+                            department: string;
+                            name: string;
+                            members: {
+                                membership_id: number;
+                                person_id: number;
+                                name: string;
+                                /** @enum {string} */
+                                mode: "member" | "lead";
+                                primary_role: string | null;
+                            }[];
+                        }[];
+                        departments: {
+                            /** @enum {string} */
+                            role: "pmo-lead" | "finance-lead" | "hr" | "admin";
+                            name: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    roles_team_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    role: "pmo-lead" | "finance-lead" | "hr" | "admin";
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @enum {string} */
+                        role: "pmo-lead" | "finance-lead" | "hr" | "admin";
+                        department: string;
+                        name: string;
+                        members: {
+                            membership_id: number;
+                            person_id: number;
+                            name: string;
+                            /** @enum {string} */
+                            mode: "member" | "lead";
+                            primary_role: string | null;
+                        }[];
                     };
                 };
             };

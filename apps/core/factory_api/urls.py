@@ -295,6 +295,7 @@ ROUTES = (
     ('setup/scopes', setup.scope_options),
     ('setup/primary-roles', roles.built_ins),
     ('setup/<uuid:case_id>/primary-roles', roles.catalogue, roles.create),
+    ('setup/<uuid:case_id>/teams', roles.team_list, roles.team_create),
     ('setup/<uuid:case_id>/people/<int:person_id>/primary-role', roles.review, roles.apply),
     ('setup/<uuid:case_id>/people/<int:person_id>/team-scope', roles.preview_scope, roles.apply_scope),
     ('setup/<uuid:case_id>/team-decisions', role_work.assign_factory_review),
@@ -413,7 +414,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.34.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.35.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

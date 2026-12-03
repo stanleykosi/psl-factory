@@ -1,0 +1,14 @@
+/* Invite drawer and Roles screen: composed from the Setup page, panel and table classes; only the layout of the pieces is added. */
+.people-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.people-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.people-head { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; }
+.people-title { margin: 0; font: inherit; font-size: var(--text-title-size, 22px); font-weight: 700; }
+.people-dept { display: flex; flex-direction: column; gap: var(--space-3); }
+.people-dept__title { margin: 0; font: inherit; font-weight: 700; }
+.people-team { display: flex; flex-direction: column; gap: var(--space-3); }
+.people-team__name { margin: 0; font: inherit; font-weight: 700; }
+.people-members { list-style: none; margin: 0; padding: 0; }
+.people-members li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-10px); min-height: var(--control-sm); border-top: var(--rule-thin) solid var(--rule-soft); }
+.people-person { display: flex; flex-direction: column; gap: var(--space-1); }
+.people-create { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; }
+.people-changes { margin: 0; padding-left: var(--space-5); }
