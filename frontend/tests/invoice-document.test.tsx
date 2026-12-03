@@ -64,6 +64,11 @@ describe('invoice document model', () => {
     }
   });
 
+  it('reads the eight-place amount the server stores', () => {
+    const m = documentModel(lagoon({}, { amount: '2750000.00000000' }));
+    expect([m.balanceDue, m.subtotal, m.vat, m.tranche]).toEqual(['₦2,750,000.00', '₦2,558,139.53', '₦191,860.47', '27.5%']);
+  });
+
   it('reads — for everything the record does not hold, never 0', () => {
     const m = documentModel(lagoon({ customer_legal_name: null, customer_address: null, contract_total: null, milestone: null, period_from: '', period_to: '' }, { issued_at: null }));
     expect(m.dateIssued).toBe('—');
@@ -82,6 +87,9 @@ describe('invoice document model', () => {
     expect(tranche(null, 100n)).toBe('—');
     expect(toMinor('1e3')).toBeNull();
     expect(toMinor('12.345')).toBeNull();
+    expect(toMinor('12.30000001')).toBeNull();
+    expect(toMinor('2750000.00000000')).toBe(275000000n);
+    expect(toMinor('32.25000000')).toBe(3225n);
     expect(toMinor('-5')).toBeNull();
     const m = documentModel(lagoon({}, { amount: 'abc' }));
     expect([m.subtotal, m.vat, m.balanceDue, m.tranche]).toEqual(['—', '—', '—', '—']);

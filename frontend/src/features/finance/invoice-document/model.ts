@@ -9,9 +9,10 @@ export const DASH = '—';
 const SYMBOLS: Record<string, string> = { NGN: '₦' };
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
-/** "2750000.00" -> 275000000n; null for anything that is not a plain non-negative decimal of at most two places. */
+/** "2750000.00" -> 275000000n. The server stores amounts to eight places ("2750000.00000000"): zeros past the kobo are fine; any other
+ *  fraction, or anything that is not a plain non-negative decimal, is unknown (null). */
 export function toMinor(value: string | null | undefined): bigint | null {
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value ?? '');
+  const match = /^(\d+)(?:\.(\d{1,2})(0{0,6}))?$/.exec(value ?? '');
   return match ? BigInt(match[1]) * 100n + BigInt((match[2] ?? '').padEnd(2, '0') || '0') : null;
 }
 

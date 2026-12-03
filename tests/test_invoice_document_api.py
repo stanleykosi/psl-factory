@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.test import TestCase
 
 from apps.core.models import ClientBillingIdentityRevision
@@ -14,7 +16,7 @@ class InvoiceDocumentReadTests(TestCase):
         invoice = finance.draft(self.actor, self.case, self.preparation)
         api = f'/api/v1/projects/{self.case.pk}/billing-invoices/{invoice.pk}'
         before = self.client.get(api).json()
-        self.assertEqual(before['amount'], str(invoice.amount))
+        self.assertEqual(Decimal(before['amount']), invoice.amount)
         document = before['document']
         self.assertEqual(document['customer'], self.coverage.customer)
         self.assertEqual(document['service'], self.coverage.service)
