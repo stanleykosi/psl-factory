@@ -19,7 +19,8 @@ from apps.agents.factory_catalogue import SyntheticFactoryCoordinator
 from .models import FactoryWork as Work,FactoryActivity as Activity,FactoryAttempt as Attempt,HumanTask,TaskEvent
 from .factory_definitions import definition
 
-TERMINAL={'verified','cancelled','blocked','owner_needed','configuration_needed','followup_needed'}
+# preparer_needed: the work waits for its department to name who prepares it (factory_preparers); nothing runs as the starter.
+TERMINAL={'verified','cancelled','blocked','owner_needed','configuration_needed','followup_needed','preparer_needed'}
 
 def access(actor,case,action='factory.read',envelope='pmo-finance/v1'):
     if not get_user_model().objects.filter(pk=actor.pk,is_active=True).exists():raise PermissionDenied('Current active actor required')
@@ -77,6 +78,8 @@ def start(actor,case_id,key,coverage_id,handoff_id,reference,expected):
         return old
     work=Work.objects.create(case=case,actor=actor,key=key,business_key=business_key,request=payload,request_hash=sha)
     event(actor,case,'factory.started',work=work.pk,definition=work.definition)
+    from .factory_preparers import hand_over
+    hand_over(work)
     return work
 
 def sources(work):

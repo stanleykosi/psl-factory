@@ -214,6 +214,25 @@ def payroll_reader_cases(actor, actions):
     return Case.objects.filter(pk__in=named)
 
 
+# 3 Dec 2026: an HR staff member the payroll access rule names also prepares the run there (the run step, its agent step,
+# combine, match and aggregate) and may review it. The CEO keeps the reads and the start only. Publication stays with the
+# configured publisher; every review keeps the configured review authority and refuses the preparer.
+PAYROLL_HR = PAYROLL_READ | frozenset({'factory.execute', 'agent.payroll', 'payroll.combine', 'payroll.match',
+                                       'payroll.aggregate', 'payroll.review'})
+
+
+def payroll_preparer_cases(actor, actions):
+    """Projects whose current payroll access rule names this HR staff member (not the CEO) in `reader_ids`."""
+    if not actions or not set(actions) <= PAYROLL_HR:
+        return Case.objects.none()
+    named = getattr(actor, '_payroll_hr_cases', None)
+    if named is None:
+        from apps.policy.payroll_validators import ACCESS
+
+        named = actor._payroll_hr_cases = _named_reader_cases(actor, ('hr',), ACCESS)
+    return Case.objects.filter(pk__in=named)
+
+
 def _named_payroll_cases(actor):
     from apps.policy.payroll_validators import ACCESS
 
@@ -283,6 +302,8 @@ def role_cases(actor, actions):
         query |= Q(pk__in=ceo_cases(actor).values('pk'))
     if actions and set(actions) <= PAYROLL_READ:
         query |= Q(pk__in=payroll_reader_cases(actor, actions).values('pk'))
+    elif actions and set(actions) <= PAYROLL_HR:
+        query |= Q(pk__in=payroll_preparer_cases(actor, actions).values('pk'))
     if actions and set(actions) <= BU_READ:
         query |= Q(pk__in=bu_reader_cases(actor, actions).values('pk'))
     for role, allowed in DEPARTMENT_READS.items():

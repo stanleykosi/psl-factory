@@ -36,9 +36,9 @@ RESTRICTED_LINES = {'finance-payroll/v1': 'payroll', 'finance-bu/v1': 'bu'}
 STATES = {
     'ready': 'ready', 'waiting': 'waiting', 'blocked': 'action_needed', 'owner_needed': 'owner_needed',
     'configuration_needed': 'setup_needed', 'verified': 'verified', 'cancelled': 'cancelled',
-    'waiting_effect': 'awaiting_reconciliation', 'followup_needed': 'followup_needed',
+    'waiting_effect': 'awaiting_reconciliation', 'followup_needed': 'followup_needed', 'preparer_needed': 'waiting',
 }
-STATE = choice(*STATES.values(), 'processing', 'effect_uncertain')
+STATE = choice(*dict.fromkeys([*STATES.values(), 'processing', 'effect_uncertain']))
 STATION_NAMES = {'intake': 'Intake', 'execution': 'Agent and team work', 'decision': 'Human decision',
                  'delivery': 'Delivery and receipt', 'verified': 'Verified result'}
 QUEUE_STATION = obj({'key': choice(*STATION_NAMES), 'index': ID, 'count': ID, 'name': TEXT})
@@ -74,6 +74,10 @@ DETAIL = obj({
 STAFF_RECORD_STEPS = array(obj({'key': TEXT, 'for_role': TEXT, 'label': TEXT, 'can_record': BOOLEAN,
     'recorders': array(TEXT, limit=20), 'held_reason': nullable(TEXT), 'url': TEXT}), limit=10)
 DETAIL['properties']['staff_records'] = STAFF_RECORD_STEPS
+# Optional: who prepares an invoice a PMO person started, or a payroll run the CEO started (3 Dec 2026, preparers.py).
+PREPARATION = obj({'team': TEXT, 'waiting': BOOLEAN, 'preparer': nullable(TEXT), 'can_take': BOOLEAN,
+                   'can_assign': BOOLEAN, 'url': TEXT})
+DETAIL['properties']['preparation'] = PREPARATION
 COUNT = {'type': 'integer', 'minimum': 0}
 PAGE_SIZE = {'type': 'integer', 'enum': [8, 10, 15, 20, 50]}
 QUEUE = obj({
@@ -275,7 +279,7 @@ def counts(request):
         memberships = {
             'needs_me': item.status != 'cancelled' and (item.status != 'verified' or item.definition != FINANCE_INVOICE)
                         and row['needs_me'],
-            'waiting': item.status in ('waiting', 'waiting_effect') and not row['needs_me'],
+            'waiting': item.status in ('waiting', 'waiting_effect', 'preparer_needed') and not row['needs_me'],
             'mine': item.actor_id == actor.pk, 'active': active,
             'decisions': active and factory_views.decision_inbox_row(row),
             'exceptions': factory_views.exception_inbox_row(row, item.status),
@@ -542,7 +546,14 @@ def detail(request, work_id):
         'progress': {'status': progress.status, 'updated_at': progress.updated_at} if progress else None,
         **({'current_activity': activity} if activity else {}),
         **staff_record_steps(request.user, work),
+        **preparation(request.user, work),
     }
+
+
+def preparation(actor, work):
+    from apps.workflows.factory_preparers import summary as handoff
+    current = handoff(actor, work)
+    return {'preparation': current} if current is not None else {}
 
 
 def staff_record_steps(actor, work):
