@@ -89,3 +89,4 @@ Each feature below was built, passed the GitHub Actions checks (lint, typecheck,
 | #218 | d17ba9da | Invoice document in PSL's layout (frontend print view + read-only `document` on billing-invoices API). VAT 7.5% and bank details are labelled demo settings. |
 | #219 | 8e7461ea | Commercial PM→PMO Lead→CEO (3 approvals), PMO Lead commercial.decide + costing.rule.review, Finance Lead costing.oracle.review, CEO commercial.decide; staff-recorded planning owner decisions and leadership monthly review (0112); leadership excludes payroll/BU (0111). SECURITY: SoD scoping for staff-role accounts only. |
 | #221 | fe7c445d | demo_new_bid: Ikoyi Logistics bid set up for live demo (D-216). |
+| #222 | 7dc33330 | Demo billing identity for Lagoon (D-216) so the invoice document names the client. |
