@@ -296,6 +296,11 @@ def validate_review(case,version):
         raise ValidationError('A PMO Lead approval of this exact outward projection is required')
     from apps.pmo.rfp_submission_pack import require_independent_review
     require_independent_review(review.actor, version, verdict=review.verdict)
+    from apps.pmo import staff_records
+    if staff_records.review_facts(review):
+        # 3 Dec 2026: the PMO Lead recorded the review a reviewer with no sign-in reported.
+        staff_records.require_current_review(case,version,review,role,pins)
+        return review
     try:
         require(review.actor,case,'document.review_controlled')
     except PermissionDenied:

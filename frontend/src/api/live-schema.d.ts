@@ -1606,6 +1606,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/commercial-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the commercial approvals (PM, then PMO Lead, then CEO), who gave each and what the reader may decide */
+        get: operations["commercial_decisions_detail"];
+        put?: never;
+        /** Record your commercial approval in its turn, or the PMO Lead review of the exact SOW */
+        post: operations["commercial_decisions_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/preparer": {
         parameters: {
             query?: never;
@@ -14885,7 +14903,7 @@ export interface operations {
                         expected_revision: number;
                         case_revision: number;
                         /** @enum {string} */
-                        line: "change" | "go_live" | "handover";
+                        line: "change" | "go_live" | "handover" | "planning" | "leadership";
                         steps: {
                             key: string;
                             for_role: string;
@@ -14898,6 +14916,7 @@ export interface operations {
                             action: string | null;
                             verdicts: ("approve" | "return" | "reject")[];
                             channels: string[];
+                            subject_id: number | null;
                         }[];
                         records: {
                             id: number;
@@ -14911,6 +14930,11 @@ export interface operations {
                             /** Format: date-time */
                             recorded_at: string;
                             label: string;
+                        }[];
+                        proofs: {
+                            id: number;
+                            version: number;
+                            kind: string;
                         }[];
                     };
                 };
@@ -14964,6 +14988,166 @@ export interface operations {
                     /** @enum {string} */
                     received_via: "email" | "meeting" | "phone" | "document";
                     evidence_id: number;
+                    note: string;
+                } | {
+                    /** @constant */
+                    action: "record_department_decision";
+                    expected_revision: number;
+                    case_revision: number;
+                    request_id: number;
+                    /** @enum {string} */
+                    verdict: "approve" | "reject";
+                    reported_by: string;
+                    /** Format: date-time */
+                    reported_at: string;
+                    /** @enum {string} */
+                    received_via: "email" | "meeting" | "phone" | "document";
+                    evidence_id: number;
+                    note: string;
+                } | {
+                    /** @constant */
+                    action: "record_leadership_review";
+                    expected_revision: number;
+                    case_revision: number;
+                    version_id: number;
+                    /** @enum {string} */
+                    verdict: "approve" | "return" | "reject";
+                    reported_by: string;
+                    /** Format: date-time */
+                    reported_at: string;
+                    /** @enum {string} */
+                    received_via: "email" | "meeting" | "phone" | "document";
+                    evidence_id: number;
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                        record_id: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    commercial_decisions_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        expected_revision: number;
+                        case_revision: number;
+                        proposal_number: number | null;
+                        approvals: {
+                            /** @enum {string} */
+                            role: "PM" | "PMO Lead" | "CEO";
+                            /** @enum {string} */
+                            status: "approved" | "waiting" | "not_yet" | "closed";
+                            by: string | null;
+                            at: string | null;
+                            can_decide: boolean;
+                        }[];
+                        verdicts: ("approve" | "return" | "reject" | "withdraw")[];
+                        document_version_id: number | null;
+                        can_review_document: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    commercial_decisions_decide: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    action: "decide";
+                    expected_revision: number;
+                    case_revision: number;
+                    /** @enum {string} */
+                    role: "PM" | "PMO Lead" | "CEO";
+                    /** @enum {string} */
+                    verdict: "approve" | "return" | "reject" | "withdraw";
+                    note: string;
+                } | {
+                    /** @constant */
+                    action: "review_document";
+                    expected_revision: number;
+                    case_revision: number;
+                    version_id: number;
+                    /** @enum {string} */
+                    verdict: "approve" | "return" | "reject";
                     note: string;
                 };
             };

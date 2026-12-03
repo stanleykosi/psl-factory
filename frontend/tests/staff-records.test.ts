@@ -6,7 +6,8 @@ import { missingOf, jsonBody } from '@/features/start-work/engine/body';
 import { planOf } from '@/features/start-work/engine/plan';
 import { meetingReference } from '@/features/start-work/engine/engine';
 import { pmoMinutes } from '@/features/start-work/lines/pmoMinutes';
-import { EMPTY_DRAFT, recordCommand, recordedLine, recordHeld, recordInputs, whoMayRecord, type StaffRecords, type StaffStep } from '@/features/staff-records/staffRecords';
+import { EMPTY_DRAFT, recordCommand, recordedLine, recordHeld, recordInputs, stepCommandId, stepCommands, whoMayRecord, type StaffRecords, type StaffStep } from '@/features/staff-records/staffRecords';
+import { approvalLine, decisionCommands, decisionSections, myTurn, noteHeld, type Decisions } from '@/features/costing/commercialDecisions';
 
 const CASE = '00000000-0000-4000-8000-000000000001';
 
@@ -83,7 +84,7 @@ describe('minutes: reference is optional and a meeting fills it in', () => {
 
 const step = (patch: Partial<StaffStep> = {}): StaffStep => ({
   key: 'change:Engineering Lead', for_role: 'Engineering Lead', label: 'Engineering Lead decision', status: 'Waiting', can_record: true, recorders: ['Amara Eze'], held_reason: null,
-  url: '/api/v1/work/14201/staff-records', action: 'record_change_decision', verdicts: ['approve', 'return'], channels: ['email', 'meeting'], ...patch,
+  url: '/api/v1/work/14201/staff-records', action: 'record_change_decision', verdicts: ['approve', 'return'], channels: ['email', 'meeting'], subject_id: null, ...patch,
 });
 const FULL = { ...EMPTY_DRAFT, verdict: 'approve' as const, reportedBy: ' Kemi   Adeyemi ', reportedAt: '2026-12-01T09:30', channel: 'email', proof: '7901', note: ' Approved by email. ' };
 const NOW = new Date('2026-12-01T12:00:00Z');
@@ -110,7 +111,7 @@ describe('recording a decision for a role with no login', () => {
     expect(whoMayRecord(step())).toBeNull();
   });
   it('builds the body from the step and the draft, with the tokens and version from the reads', () => {
-    const staff: StaffRecords = { expected_revision: 6, case_revision: 41, line: 'change', steps: [step()], records: [] };
+    const staff: StaffRecords = { expected_revision: 6, case_revision: 41, line: 'change', steps: [step()], records: [], proofs: [] };
     const command = recordCommand(14201, staff, 41)!;
     const body = command.body(recordInputs(step(), FULL));
     expect(body).toEqual({
@@ -127,5 +128,57 @@ describe('recording a decision for a role with no login', () => {
     expect(recordedLine(record)).toBe('Recorded by Tunde for Engineering Lead · 1 Dec, by email');
     expect(recordedLine({ ...record, reported_at: null, received_via: null })).toBe('Recorded by Tunde for Engineering Lead · 1 Dec');
     expect(recordedLine({ ...record, reported_at: null, recorded_at: 'nonsense', received_via: null })).toBe('Recorded by Tunde for Engineering Lead');
+  });
+});
+
+describe('3 Dec 2026: steps recorded through their own subject (planning department owners, the monthly review)', () => {
+  const department = step({ key: 'planning:7', for_role: 'Product Owner', label: 'Product Owner decision', action: 'record_department_decision', verdicts: ['approve', 'reject'], subject_id: 7 });
+  const review = step({ key: 'leadership:22', for_role: 'PMO Lead', label: 'Monthly report review', action: 'record_leadership_review', verdicts: ['approve', 'return', 'reject'], subject_id: 22 });
+  const staff: StaffRecords = { expected_revision: 5, case_revision: 30, line: 'planning', steps: [department, review], records: [], proofs: [{ id: 648, version: 1, kind: 'client_feedback' }] };
+  it('sends the subject from the step and no role: the role is the subject`s own', () => {
+    const [first, second] = stepCommands(43, staff);
+    expect(first.id).toBe(stepCommandId(department));
+    expect(first.body(recordInputs(department, FULL))).toEqual({
+      verdict: 'approve', reported_by: 'Kemi Adeyemi', reported_at: new Date('2026-12-01T09:30').toISOString(), received_via: 'email', evidence_id: 7901, note: 'Approved by email.',
+      action: 'record_department_decision', expected_revision: 5, case_revision: 30, request_id: 7,
+    });
+    expect(second.body(recordInputs(review, FULL))).toMatchObject({ action: 'record_leadership_review', version_id: 22 });
+    expect('role' in second.body(recordInputs(review, FULL))).toBe(false);
+  });
+  it('describes nothing for a change step (its subject comes from the change read) or no read', () => {
+    expect(stepCommands(43, { ...staff, steps: [step()] })).toEqual([]);
+    expect(stepCommands(43, null)).toEqual([]);
+    expect(stepCommands(43, { ...staff, steps: [{ ...department, subject_id: null }] })[0].disabledReason).toBeTruthy();
+  });
+});
+
+describe('3 Dec 2026: commercial approvals, PM then PMO Lead then CEO', () => {
+  const read = (patch: Partial<Decisions> = {}): Decisions => ({
+    expected_revision: 8, case_revision: 121, proposal_number: 3, verdicts: ['approve', 'return', 'reject'], document_version_id: null, can_review_document: false,
+    approvals: [
+      { role: 'PM', status: 'approved', by: 'Tunde Bello', at: '2026-12-03T09:00:00Z', can_decide: false },
+      { role: 'PMO Lead', status: 'waiting', by: null, at: null, can_decide: true },
+      { role: 'CEO', status: 'not_yet', by: null, at: null, can_decide: false },
+    ],
+    ...patch,
+  });
+  it('says who approved, whose turn it is and what comes after', () => {
+    const d = read();
+    expect(approvalLine(d.approvals[0], d.approvals)).toMatch(/^Approved by Tunde Bello/);
+    expect(approvalLine(d.approvals[1], d.approvals)).toBe('Waiting for your approval');
+    expect(approvalLine(d.approvals[2], d.approvals)).toBe('After the PMO Lead');
+    expect(decisionSections(d)[0].title).toBe('Commercial approvals · proposal 3');
+    expect(decisionSections(read({ approvals: [] }))[0].items[0].text).toBe('No proposal is ready for approval yet.');
+  });
+  it('offers only the approval the read says is the reader`s, with its role fixed', () => {
+    const [decide] = decisionCommands(read(), { workId: 4 });
+    expect(myTurn(read())?.role).toBe('PMO Lead');
+    expect(decide.body({ verdict: 'approve', note: 'ok' })).toEqual({ verdict: 'approve', note: 'ok', role: 'PMO Lead', action: 'decide', expected_revision: 8, case_revision: 121 });
+    const none = read({ approvals: read().approvals.map((row) => ({ ...row, can_decide: false })) });
+    expect(decisionCommands(none, { workId: 4 })).toEqual([]);
+    const sow = decisionCommands(read({ approvals: none.approvals, can_review_document: true, document_version_id: 20 }), { workId: 4 });
+    expect(sow[0].body({ verdict: 'approve', note: 'ok' })).toMatchObject({ action: 'review_document', version_id: 20 });
+    expect(noteHeld(' ')).toBe('Write a note first.');
+    expect(noteHeld('fine')).toBeNull();
   });
 });

@@ -172,14 +172,15 @@ class Command(JourneyMixin, BaseCommand):
         for key in PROJECTS:
             self.start_project(key)
         # Each project's history runs the real journey; Kora stops at its costing approval, Delta and Lagoon are signed.
-        for key, approvals in (('kora', ['PM']), ('delta', ['PM', 'Head of PMO', 'CEO', 'PMO Lead']),
-                               ('lagoon', ['PM', 'Head of PMO', 'CEO', 'PMO Lead'])):
+        # 3 Dec 2026: the commercial approvals are PM, then PMO Lead, then CEO.
+        for key, approvals in (('kora', ['PM']), ('delta', ['PM', 'PMO Lead', 'CEO']),
+                               ('lagoon', ['PM', 'PMO Lead', 'CEO'])):
             self.documents_setup(key)
             self.rfp_history(key)
             self.engagement_history(key)
-            self.planning_history(key, handoff=len(approvals) < 4)
+            self.planning_history(key, handoff=len(approvals) < 3)
             work, revision = self.costing_history(key, approvals)
-            if len(approvals) == 4:
+            if len(approvals) == 3:
                 self.sign_sow(key, revision)
                 self.planning_handoff(key)
         self.rfp_received('sabi')

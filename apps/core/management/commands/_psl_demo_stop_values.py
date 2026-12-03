@@ -258,11 +258,17 @@ def planning_observations(log):
     from apps.pmo import approvals
     from apps.pmo.models import ApprovalRequest
     renewed = aged = 0
+    from apps.pmo import planning
     for case in demo_projects():
         work = FactoryWork.objects.filter(case=case, definition='planning/v1').exclude(status__in=FINISHED).first()
+        packet = planning.latest(case, 'packet')
+        # 3 Dec 2026: a project whose planning has not started yet (Agege) also keeps current alignments, so the PM who
+        # starts it in the demo is not stopped on them; its packet's recorder holds them.
+        if work is None and (packet is None or FactoryWork.objects.filter(case=case, definition='planning/v1').exists()):
+            continue
+        aged += planning_alignment(case, work.actor if work else packet.created_by, log)
         if work is None:
             continue
-        aged += planning_alignment(case, work, log)
         for request in ApprovalRequest.objects.filter(case=case).order_by('pk'):
             receipt = request.source_receipts.order_by('-pk').first()
             seen = receipt.observations.order_by('-pk').first() if receipt else None
@@ -281,7 +287,7 @@ def planning_observations(log):
         f'alignments held again by the project manager ({LABEL})')
 
 
-def planning_alignment(case, work, log):
+def planning_alignment(case, actor, log):
     """The planning alignment meetings count for a day; the project manager holds each alignment again, as a demo record."""
     from apps.pmo import planning
     from apps.pmo.meetings import record_meeting
@@ -299,11 +305,11 @@ def planning_alignment(case, work, log):
             continue
         try:
             with transaction.atomic():
-                meeting = record_meeting(work.actor, case.pk, f'PSL-DEMO-ALIGN-{now:%Y%m%d%H%M}-{offset}', 'alignment',
+                meeting = record_meeting(actor, case.pk, f'PSL-DEMO-ALIGN-{now:%Y%m%d%H%M}-{offset}', 'alignment',
                                          now - timedelta(minutes=5), purpose,
                                          f'Planning alignment held again with the team. {LABEL}, not a real meeting.',
-                                         [work.actor.pk], [], requirements.pk, rev(case))
-                planning.align(work.actor, case.pk, packet.pk, purpose, meeting.pk)
+                                         [actor.pk], [], requirements.pk, rev(case))
+                planning.align(actor, case.pk, packet.pk, purpose, meeting.pk)
         except (PermissionDenied, ValidationError) as exc:
             log(f'stop values: planning alignment on {case.title} kept: {type(exc).__name__}: {str(exc)[:120]}')
             continue

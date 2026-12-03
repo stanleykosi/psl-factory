@@ -1,4 +1,5 @@
-// F-142: steps staff record for people with no login (the client, the Engineering Lead, the Security Manager, Support). Turns
+// F-142: steps staff record for people with no login (the client, the Engineering Lead, the Security Manager, Support; from
+// 3 Dec 2026 also the planning department owners, recorded by the PM, and the leadership monthly review, by the PMO Lead). Turns
 // GET /work/{id}/staff-records into what the work pages draw: who may record each step, why a step is held, the history
 // ("Recorded by Tunde for Engineering Lead · 1 Dec, by email") and, for a change decision, the form's checks and body.
 // Presentation only: who may record comes from each step's `can_record`, `recorders` and `held_reason`; nothing here decides it.
@@ -89,9 +90,10 @@ export function recordHeld(step: StaffStep, d: Draft, proofs: readonly number[],
   return null;
 }
 
-/** The body beyond the tokens, `action` and `change_version_id` (the command fixes those). Call only when `recordHeld` is null. */
+/** The body beyond the tokens, `action` and the subject (the command fixes those). Call only when `recordHeld` is null. Only a
+ *  change decision names its role: a department decision and a monthly review take theirs from the subject. */
 export const recordInputs = (step: StaffStep, d: Draft): Record<string, unknown> => ({
-  role: step.for_role,
+  ...(step.action === 'record_change_decision' ? { role: step.for_role } : {}),
   verdict: d.verdict,
   reported_by: d.reportedBy.trim().replace(/\s+/g, ' '),
   reported_at: isoOf(d.reportedAt),
@@ -101,6 +103,33 @@ export const recordInputs = (step: StaffStep, d: Draft): Record<string, unknown>
 });
 
 export const RECORD_ID = 'change.record_decision';
+
+/** The subject field each recording action fixes from its step (`subject_id`); the change decision's comes from the change read. */
+const SUBJECT_FIELD: Record<string, string> = { record_department_decision: 'request_id', record_leadership_review: 'version_id' };
+
+/** The command id for a step recorded through its own subject (planning department decisions, the monthly review). */
+export const stepCommandId = (step: StaffStep) => `staff.record:${step.key}`;
+
+/** One write per step whose subject comes with the step: a planning department decision or the leadership monthly review. */
+export function stepCommands(workId: number, staff: StaffRecords | null | undefined): CommandDescriptor[] {
+  if (!staff) return [];
+  return staff.steps.flatMap((step) => {
+    const field = step.action ? SUBJECT_FIELD[step.action] : undefined;
+    if (!step.action || !field) return [];
+    return [
+      makeCommand({
+        id: stepCommandId(step),
+        label: 'Record decision',
+        url: step.url || `/api/v1/work/${workId}/staff-records`,
+        action: step.action,
+        tokens: { expected_revision: staff.expected_revision, case_revision: staff.case_revision },
+        fixed: { [field]: step.subject_id },
+        successStatuses: [201],
+        ...(step.subject_id === null ? { disabledReason: TEXT.noToken } : {}),
+      }),
+    ];
+  });
+}
 
 /** The change decision write, from the read's tokens: the route and action are the step's own. A null revision is unknown: disabled. */
 export function recordCommand(workId: number, staff: StaffRecords | null | undefined, changeVersionId: number | null): CommandDescriptor | null {

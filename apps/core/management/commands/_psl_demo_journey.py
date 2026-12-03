@@ -246,11 +246,11 @@ class JourneyMixin:
         self.run(work)
         revision = factory_commercial.proposal(work)
         assert revision is not None, work.finding
-        who = {'PM': pm, 'Head of PMO': self.users['kemi'], 'CEO': self.users['folake'], 'PMO Lead': self.users['kemi']}
+        who = {'PM': pm, 'CEO': self.users['folake'], 'PMO Lead': self.users['kemi']}
         for role in approvals:
             commercial.decide_proposal(who[role], case.pk, revision.pk, role, 'approve',
                                        f'{role} reviewed the exact costing on the {TEMPLATE_RULE}', self.rev(case))
-        if len(approvals) < 4:
+        if len(approvals) < len(commercial.ROLES):
             return self.run(work), revision
         self.run(work)
         version = factory_commercial.document(work)

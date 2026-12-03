@@ -11,11 +11,13 @@ import { Button, Callout, TextArea, TextField } from '@/components';
 import { WORK_COMMAND_TEXT, useWorkCommand } from '@/features/workspace/useWorkCommand';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 
-import { correctionSections, correctionSelection, draftSections, IDS, NOTE_LIMIT, REASON_LIMIT, SECTION_LIMIT, sectionName, TEXT, VERDICTS, type Report, type Verdict } from './model';
+import { StaffRecordsSteps } from '@/features/staff-records/StaffRecordsSteps';
+
+import { correctionSections, correctionSelection, draftSections, IDS, NOTE_LIMIT, REASON_LIMIT, SECTION_LIMIT, sectionName, TEXT, VERDICTS, type LeadershipReadback, type Verdict } from './model';
 
 const cited = (n: number) => `${n} ${n === 1 ? 'record' : 'records'} cited`;
 
-export function LeadershipActions({ readback: report, ctx, commands, reload, onAccessLost }: LineActionsProps<Report>) {
+export function LeadershipActions({ readback: report, ctx, commands, reload, onAccessLost }: LineActionsProps<LeadershipReadback>) {
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -130,6 +132,7 @@ export function LeadershipActions({ readback: report, ctx, commands, reload, onA
           <span role="alert">{words.text}</span>
         </Callout>
       )}
+      <StaffRecordsSteps staff={report.staff} commands={commands} send={send} />
     </div>
   );
 }

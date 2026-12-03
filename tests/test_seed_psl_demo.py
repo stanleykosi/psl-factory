@@ -207,11 +207,13 @@ class SeedPslDemoTests(TestCase):
     def test_kora_costing_waits_for_its_approvals_after_the_pm(self):
         work = FactoryWork.objects.get(case=self.case(KORA), definition='commercial/v1')
         self.assertEqual(work.status, 'waiting')
-        self.assertIn('commercial costing and document-quality decisions', work.finding)
+        self.assertIn('PM, then PMO Lead, then CEO', work.finding)
         decisions = CommercialDecision.objects.filter(revision__dossier__case=self.case(KORA),
                                                       revision__previous__isnull=False)
         self.assertEqual([(item.role, item.verdict) for item in decisions], [('PM', 'approve')])
-        # CEO and PMO staff scopes carry no commercial.decide mapping, so neither queue holds this approval yet.
+        # 3 Dec 2026: the PMO Lead approves next, as her role; the CEO approves last, so her queue does not hold it yet.
+        kemi = self.client_for('kemi').get('/api/v1/work?queue=needs_me&limit=50').json()['items']
+        self.assertIn(work.pk, [row['id'] for row in kemi if row['line'] == 'commercial/v1'])
         needs = self.client_for('folake').get('/api/v1/work?queue=needs_me&limit=50').json()['items']
         self.assertEqual([row for row in needs if row['line'] in ('commercial/v1', 'pmo-weekly-report/v1')], [])
 

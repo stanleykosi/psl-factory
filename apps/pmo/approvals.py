@@ -66,7 +66,11 @@ def create_request(a,case_id,reference,candidate_id,kind,build_ref,release_ref,e
  event(a,c,'approval.request',request=r.pk,version=r.version,approval_granted=False);bump(c);return r
 @transaction.atomic
 def capture(a,case_id,request_id,evidence_id,expected=None):
- c=locked(a,case_id,'approval.capture',expected);r=exact(c,request_id);e=subject(c,evidence_id);v=SuppliedApprovalReadAdapter().read(e,SOURCE,'approval_source')
+ c=locked(a,case_id,'approval.capture',expected);return receive(a,c,exact(c,request_id),subject(c,evidence_id))
+
+def receive(a,c,r,e):
+ """The source receipt itself; the caller holds the case lock and its own authority (capture, or a staff record)."""
+ v=SuppliedApprovalReadAdapter().read(e,SOURCE,'approval_source')
  if v['request_id']!=r.pk or v['kind']!=r.kind or v['subject']!=r.subject:raise ValidationError('Exact request/candidate/requirements/build/release correlation required')
  if timestamp(v['decided_at'])>timezone.now():raise ValidationError('Actual source decision time cannot be future-dated')
  key=digest({'tenant':c.tenant,**{k:v[k] for k in ['system','external_ref','source_version']}})
@@ -103,10 +107,17 @@ def observe(a,case_id,receipt_id,evidence_id,expected=None):
  event(a,c,'approval.source_observed',observation=o.pk,receipt=s.pk,status=status,native_verified=False,approval_granted=False);bump(c);return o
 
 def current_observation(o):
- s=o.receipt;r=s.request;readable(o.actor,r.case);require(o.actor,r.case,'approval.verify');pins,route,contract=context(s)
+ from . import staff_records
+ s=o.receipt;r=s.request;readable(o.actor,r.case);recorded=staff_records.observation_facts(o)
+ if not recorded:require(o.actor,r.case,'approval.verify')
+ pins,route,contract=context(s)
  if r.source_receipts.order_by('-pk').first().pk!=s.pk or s.observations.order_by('-pk').first().pk!=o.pk:raise ValidationError('Source receipt or observation was superseded')
  if o.status!='referenced':raise ValidationError('Source verification unavailable or conflicting; original receipt retained')
- auth=owner_authority(o.actor,r.case,route,'approval.verify');require(o.actor,r.case,'approval.source.read:'+route['system']);pins['source_authority']=auth
+ if recorded:
+  # 3 Dec 2026: the PM recorded the decision a department owner with no sign-in reported; their own PM authority is pinned.
+  staff_records.require_current_department(o,route,recorded);pins['source_authority']={'staff_record':recorded}
+ else:
+  auth=owner_authority(o.actor,r.case,route,'approval.verify');require(o.actor,r.case,'approval.source.read:'+route['system']);pins['source_authority']=auth
  if pins!=o.snapshot:raise ValidationError('Owner/contract/source authority changed; current re-observation required')
  age=(timezone.now()-timestamp(o.payload['observed_at'])).total_seconds()
  if not 0<=age<=contract['max_age_seconds']:raise ValidationError('Source observation expired; no checkbox fallback')

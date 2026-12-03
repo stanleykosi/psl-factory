@@ -371,6 +371,16 @@ def review(actor,work_id,expected,case_expected,version_id,verdict,note):
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.lease_until and w.lease_until>timezone.now() or v.pk!=version_id:raise ValidationError('STALE_VERSION: select exact current leadership report')
     return review_version(actor,w.case_id,version_id,verdict,note,case_expected)
 
+@transaction.atomic
+def record_review(actor,work_id,expected,case_expected,version_id,values):
+    """3 Dec 2026: the PMO Lead records the monthly review a reviewer with no sign-in reported (staff_records)."""
+    from .factory import access
+    from apps.pmo import staff_records
+    w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
+    access(actor,w.case,'factory.read',DEFINITION);_,v,_=bound_document(w,actor)
+    if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.lease_until and w.lease_until>timezone.now() or v.pk!=version_id:raise ValidationError('STALE_VERSION: select exact current leadership report')
+    return staff_records.record_leadership_review(actor,w.case_id,version_id,expected=case_expected,**values)
+
 def reconcile(actor,work_id,expected,adapter=None):
     from .factory import access,cancellation_status
     from apps.documents.delivery import run_publication_once

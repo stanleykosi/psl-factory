@@ -88,7 +88,7 @@ class PlanningDepartmentInputTests(TestCase):
         self.assertEqual(context['review_id'], result.pk)
         content = json.loads(result.body)
         self.assertEqual(content['commercial']['run'], run.pk)
-        self.assertEqual(len(content['commercial']['approvals']), 4)
+        self.assertEqual(len(content['commercial']['approvals']), 3)
 
     def test_received_facts_survive_missing_policy_unknowns_and_cannot_disable_collection(self):
         f = enhanced(False)
