@@ -1,5 +1,6 @@
 """Steps staff record on behalf of roles with no login: change decisions, the client go-live
-sign-off and the Support/Operations handover receipt (design engineer decision, 1 Dec 2026).
+sign-off and the Support/Operations handover receipt (design engineer decision, 1 Dec 2026), the
+planning department owners' source decisions and the leadership monthly review (3 Dec 2026).
 
 Each step names who may record it under the configured rule, or why it is held. The change
 decisions are recorded here; the go-live sign-off and Support receipt keep their existing routes.
@@ -10,25 +11,28 @@ from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence
 from apps.pmo import changes, handover_replies, staff_records as domain
-from apps.workflows import factory_change, factory_go_live, factory_handover
+from apps.workflows import factory_change, factory_go_live, factory_handover, factory_leadership, factory_planning
 from apps.workflows.factory_progress import wake_waiting
 
 from .commands import require_line
-from .delivery import NOTE, RESPONSE, recorded
+from .delivery import NOTE, PROOF, RESPONSE, proof_rows, recorded
 from .http import BOOLEAN, DATETIME, ID, TEXT, array, choice, endpoint, nullable, obj
 from .reviews import VERSIONS
 from .work import STAFF_RECORD_STEPS, bound_work
 
 
 LINES = {factory_change.DEFINITION: 'change', factory_go_live.DEFINITION: 'go_live',
-         factory_handover.DEFINITION: 'handover'}
+         factory_handover.DEFINITION: 'handover', factory_planning.DEFINITION: 'planning',
+         factory_leadership.DEFINITION: 'leadership'}
+# Planning source decisions are recorded as accepted or rejected; the step offers them as approve and reject.
+PLANNING_VERDICTS = {'approve': 'accepted', 'reject': 'rejected'}
 RECORD = obj({'id': ID, 'for_role': TEXT, 'outcome': TEXT, 'reported_by': nullable(TEXT),
               'reported_at': nullable(DATETIME), 'received_via': nullable(TEXT), 'evidence_id': nullable(ID),
               'recorded_by': TEXT, 'recorded_at': DATETIME, 'label': TEXT})
 STEP = obj({'key': TEXT, 'for_role': TEXT, 'label': TEXT, 'status': TEXT, 'can_record': BOOLEAN,
             'recorders': array(TEXT, limit=20), 'held_reason': nullable(TEXT), 'url': TEXT,
             'action': nullable(TEXT), 'verdicts': array(choice('approve', 'return', 'reject')),
-            'channels': array(TEXT)})
+            'channels': array(TEXT), 'subject_id': nullable(ID)})
 # The compact form served on the work item read so the frontend can draw "Record their decision".
 SUMMARY = STAFF_RECORD_STEPS
 
@@ -64,7 +68,7 @@ def change_steps(actor, work):
                       'can_record': allowed and not mine, 'recorders': names(people), 'held_reason': held or None,
                       'url': f'/api/v1/work/{work.pk}/staff-records', 'action': 'record_change_decision',
                       'verdicts': domain.verdicts(work.case, role) if not held else [],
-                      'channels': list(domain.CHANNELS)})
+                      'channels': list(domain.CHANNELS), 'subject_id': None})
     return steps, domain.change_records(version)
 
 
@@ -83,7 +87,8 @@ def go_live_steps(actor, work):
     step = {'key': 'go_live:Client', 'for_role': 'Client', 'label': 'Client sign-off', 'status': status,
             'can_record': bool(owners) and delivered and open_work(work) and actor.pk in {user.pk for user in owners},
             'recorders': names(owners), 'held_reason': held or None,
-            'url': f'/api/v1/work/{work.pk}/go-live-signoff', 'action': None, 'verdicts': [], 'channels': []}
+            'url': f'/api/v1/work/{work.pk}/go-live-signoff', 'action': None, 'verdicts': [], 'channels': [],
+            'subject_id': None}
     records = []
     attestation = previous.data.get('attestation') if previous else None
     if isinstance(attestation, dict):
@@ -136,7 +141,7 @@ def handover_steps(actor, work):
             'status': status, 'can_record': bool(people) and bool(receipts) and open_work(work)
             and actor.pk in {user.pk for user in people}, 'recorders': names(people), 'held_reason': held or None,
             'url': f'/api/v1/work/{work.pk}/support-replies', 'action': None, 'verdicts': [],
-            'channels': list(value['channels']) if value else []}
+            'channels': list(value['channels']) if value else [], 'subject_id': None}
     records = []
     for item in receipts:
         ack = item['ack']
@@ -152,7 +157,96 @@ def handover_steps(actor, work):
     return [step], records
 
 
-STEPS = {'change': change_steps, 'go_live': go_live_steps, 'handover': handover_steps}
+def planning_steps(actor, work):
+    """One step per department request of the current packet: the PM records the owner's reported decision."""
+    from apps.pmo import approvals
+    from apps.pmo.models import ApprovalRequest
+
+    case = work.case
+    requests = list(ApprovalRequest.objects.filter(case=case, pk__in=factory_planning.department_requests(work))
+                    .order_by('pk'))
+    values = domain.assignments(case)
+    pms = [] if values is None else list(get_user_model().objects.filter(
+        pk__in={row['user_id'] for row in values if row['role'] == domain.RECORDER_ROLE}, is_active=True).order_by('pk'))
+    steps = []
+    for request in requests:
+        try:
+            _, _, route, _, _ = approvals.rules(case, request.kind)
+        except (PermissionDenied, ValidationError):
+            continue
+        people = []
+        for user in pms:
+            try:
+                domain.department_recorder(user, case, route)
+            except (PermissionDenied, ValidationError):
+                continue
+            people.append(user)
+        role = route['owner_role']
+        held = (domain.UNCONFIGURED if values is None else domain.SIGNS_IN.format(role=role)
+                if domain.signs_in([route['owner_id']]) else '' if people else
+                'No Project Manager with planning access is assigned to this project, so no one may record this '
+                'decision yet. Ask the process owner to assign one.')
+        receipt = request.source_receipts.order_by('-pk').first()
+        seen = receipt.observations.order_by('-pk').first() if receipt else None
+        try:
+            current = bool(seen) and approvals.current_observation(seen) is not None
+        except (PermissionDenied, ValidationError):
+            current = False
+        status = f'Recorded: {receipt.payload["decision"]}' if current else 'Waiting'
+        steps.append({'key': f'planning:{request.pk}', 'for_role': role, 'label': f'{role} decision', 'status': status,
+                      'can_record': not held and open_work(work) and actor.pk in {user.pk for user in people}
+                      and not domain.assigned_to(values, actor, role),
+                      'recorders': names(people), 'held_reason': held or None,
+                      'url': f'/api/v1/work/{work.pk}/staff-records', 'action': 'record_department_decision',
+                      'verdicts': [] if held else list(PLANNING_VERDICTS), 'channels': list(domain.CHANNELS),
+                      'subject_id': request.pk})
+    return steps, domain.department_records(case, requests)
+
+
+def leadership_steps(actor, work):
+    """The monthly report's review, when its configured reviewer cannot sign in: the PMO Lead records it."""
+    from apps.pmo.leadership_reporting import review_context
+    from apps.workflows.models import HumanTask
+
+    if work.request.get('kind') != 'monthly_executive':
+        return [], []
+    version = factory_leadership.document(work)
+    if version is None:
+        return [], []
+    case = work.case
+    try:
+        role, _ = review_context(version)
+    except (PermissionDenied, ValidationError):
+        return [], []
+    values = domain.assignments(case) or []
+    holders = [row['user_id'] for row in values if row['role'] == role]
+    if not holders or domain.signs_in(holders):
+        return [], domain.leadership_records(case, version)
+    leads = get_user_model().objects.filter(
+        staffmembership__active=True, staffmembership__mode='lead', staffmembership__role='pmo-lead',
+        staffmembership__case__tenant=case.tenant, staffmembership__case__synthetic=case.synthetic,
+        is_active=True).distinct().order_by('pk')
+    people = []
+    for user in leads:
+        try:
+            domain.leadership_recorder(user, case)
+        except (PermissionDenied, ValidationError):
+            continue
+        people.append(user)
+    task = HumanTask.objects.filter(case=case, version=version).order_by('-pk').first()
+    status = 'Waiting' if task and task.status == 'open' else 'Recorded' if task else 'Review not yet requested'
+    held = '' if people else 'No current PMO Lead may record this review yet.'
+    step = {'key': f'leadership:{version.pk}', 'for_role': role, 'label': 'Monthly report review', 'status': status,
+            'can_record': bool(task and task.status == 'open') and open_work(work) and not held
+            and actor.pk in {user.pk for user in people} and not domain.assigned_to(values, actor, role),
+            'recorders': names(people), 'held_reason': held or None, 'url': f'/api/v1/work/{work.pk}/staff-records',
+            'action': 'record_leadership_review', 'verdicts': [] if held else list(domain.REVIEW_VERDICTS),
+            'channels': list(domain.CHANNELS), 'subject_id': version.pk}
+    return [step], domain.leadership_records(case, version)
+
+
+STEPS = {'change': change_steps, 'go_live': go_live_steps, 'handover': handover_steps, 'planning': planning_steps,
+         'leadership': leadership_steps}
 
 
 def steps_for(actor, work):
@@ -171,8 +265,12 @@ def summary(actor, work):
     return [{key: step[key] for key in keys} for step in steps]
 
 
+# What a record can cite as proof: the project's own readable records, not the source receipts a record itself creates.
+NOT_PROOF = ('approval_source', 'approval_observation')
+
+
 @endpoint(response=obj({**VERSIONS, 'line': choice(*LINES.values()), 'steps': array(STEP, limit=10),
-                        'records': array(RECORD, limit=120)}),
+                        'records': array(RECORD, limit=120), 'proofs': array(PROOF, limit=50)}),
           summary='Read the steps staff record for roles with no login, who may record them and why any is held')
 def detail(request, work_id):
     actor = request.user
@@ -180,19 +278,42 @@ def detail(request, work_id):
     if work.definition not in LINES:
         raise ValidationError('This work has no steps recorded on someone else’s behalf.')
     steps, records = steps_for(actor, work)
+    proofs = public_evidence(work.case.evidence.exclude(kind__in=NOT_PROOF)).only('id', 'kind', 'version')
     return {'expected_revision': work.revision, 'case_revision': work.case.revision,
-            'line': LINES[work.definition], 'steps': steps, 'records': records}
+            'line': LINES[work.definition], 'steps': steps, 'records': records,
+            'proofs': proof_rows(proofs.order_by('-pk')[:50]) if any(step['can_record'] for step in steps) else []}
 
 
-@endpoint(method='POST', request=obj({
-    'action': {'const': 'record_change_decision'}, **VERSIONS, 'change_version_id': ID,
-    'role': choice(*domain.CHANGE_ROLES), 'verdict': choice('approve', 'return', 'reject'),
-    'reported_by': {**TEXT, 'maxLength': 160}, 'reported_at': DATETIME,
-    'received_via': choice(*domain.CHANNELS), 'evidence_id': ID, 'note': NOTE,
-}), response=RESPONSE, status=201,
+REPORTED = {'reported_by': {**TEXT, 'maxLength': 160}, 'reported_at': DATETIME,
+            'received_via': choice(*domain.CHANNELS), 'evidence_id': ID, 'note': NOTE}
+REPORTED_FIELDS = ('reported_by', 'reported_at', 'received_via', 'evidence_id', 'note')
+
+
+@endpoint(method='POST', request={'oneOf': [
+    obj({'action': {'const': 'record_change_decision'}, **VERSIONS, 'change_version_id': ID,
+         'role': choice(*domain.CHANGE_ROLES), 'verdict': choice('approve', 'return', 'reject'), **REPORTED}),
+    obj({'action': {'const': 'record_department_decision'}, **VERSIONS, 'request_id': ID,
+         'verdict': choice(*PLANNING_VERDICTS), **REPORTED}),
+    obj({'action': {'const': 'record_leadership_review'}, **VERSIONS, 'version_id': ID,
+         'verdict': choice(*domain.REVIEW_VERDICTS), **REPORTED}),
+]}, response=RESPONSE, status=201,
     summary='Record the decision a no-login role reported to you, with its proof; it reads "Recorded by you for the role"')
 def record(request, work_id, *, body):
     actor = request.user
+    if body['action'] == 'record_department_decision':
+        work = require_line(actor, work_id, factory_planning.DEFINITION)
+        values = {key: body[key] for key in REPORTED_FIELDS}
+        row = factory_planning.record_department(actor, work.pk, body['expected_revision'], body['case_revision'],
+                                                 body['request_id'], dict(values, verdict=PLANNING_VERDICTS[body['verdict']]))
+        wake_waiting(work.pk)
+        return recorded(work, row)
+    if body['action'] == 'record_leadership_review':
+        work = require_line(actor, work_id, factory_leadership.DEFINITION)
+        values = {key: body[key] for key in REPORTED_FIELDS}
+        row = factory_leadership.record_review(actor, work.pk, body['expected_revision'], body['case_revision'],
+                                               body['version_id'], dict(values, verdict=body['verdict']))
+        wake_waiting(work.pk)
+        return recorded(work, row)
     work = require_line(actor, work_id, factory_change.DEFINITION)
     selected, _ = factory_change.source(work, actor)
     if selected.pk != body['change_version_id']:

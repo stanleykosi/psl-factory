@@ -310,6 +310,28 @@ def observe_department(actor,work_id,expected,request_id,receipt_id,evidence_id)
     event(actor,work.case,'factory.owner_observed',work=work.pk,observation=result.pk,approval_granted=False)
     return result
 
+@transaction.atomic
+def record_department(actor,work_id,expected,case_expected,request_id,values):
+    """3 Dec 2026: the PM records a department owner's source decision the owner, who cannot sign in, reported."""
+    from . import factory
+    from apps.pmo import staff_records
+    work=Work.objects.select_for_update().select_related('case').get(pk=work_id,definition=DEFINITION)
+    factory.access(actor,work.case,'factory.read',DEFINITION)
+    if work.revision!=expected or work.cancel_requested or work.status in ['verified','cancelled','followup_needed']:raise ValidationError('STALE_VERSION: refresh the exact planning work')
+    if request_id not in department_requests(work):raise ValidationError('Choose a current department request of this planning work')
+    result=staff_records.record_department_decision(actor,work.case_id,request_id,expected=case_expected,**values)
+    if work.status=='waiting':work.status='ready';work.finding=''
+    work.revision+=1;work.save()
+    event(actor,work.case,'factory.owner_observed',work=work.pk,observation=result.pk,approval_granted=False)
+    return result
+
+def department_requests(work):
+    """The department requests this planning work opened for its current packet (request ids by subject)."""
+    try:packet,_=planning.packet(work.case,work.source_head_id)
+    except (ValidationError,PermissionDenied):return {}
+    marker=Audit.objects.filter(case=work.case,action='planning.requests_opened',data__packet_id=packet.pk).order_by('-pk').first()
+    return {pk:name for name,pk in marker.data['requests'].items()} if marker else {}
+
 def attempt_projection(attempt):
     """Readable work history without indirect department-source disclosure."""
     if attempt.phase=='failed':return {'status':'held','next_action':'Review current planning sources and authority'}
