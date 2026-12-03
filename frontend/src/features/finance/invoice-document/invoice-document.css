@@ -1,0 +1,60 @@
+/* The printed invoice (PSL sample layout, project tranche version). A4 page; print shows this page alone. Plain black on white. */
+
+.invdoc-wrap { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; align-items: flex-start; }
+.invdoc-toolbar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.invdoc-hint { font-size: var(--text-hint-size); color: var(--ink-muted); }
+
+.invdoc {
+  box-sizing: border-box; width: 210mm; max-width: 100%; min-height: 297mm; padding: 16mm 14mm 14mm; background: #fff; color: #000;
+  border: 1px solid var(--ink-muted); display: flex; flex-direction: column;
+  font-family: Inter, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 10pt; line-height: 1.5;
+}
+.invdoc p { margin: 0; }
+.invdoc__logo { width: 38mm; height: auto; align-self: flex-start; }
+.invdoc__title { margin: 12mm 0 14mm; text-align: center; font-size: 26pt; font-weight: 500; letter-spacing: 0.01em; line-height: 1.1; font-family: inherit; }
+.invdoc__head { display: flex; justify-content: space-between; gap: 10mm; margin-bottom: 14mm; }
+.invdoc__head > div { min-width: 0; }
+.invdoc__head > div:last-child { width: 46%; }
+.invdoc__ref { font-weight: 600; font-size: 10.5pt; margin-bottom: 4mm !important; }
+.invdoc__meta { display: grid; grid-template-columns: max-content 1fr; gap: 2mm 6mm; margin: 0; }
+.invdoc__meta dt { font-size: 8pt; font-weight: 500; color: #555; text-transform: uppercase; }
+.invdoc__meta dd { margin: 0; }
+.invdoc__label { font-size: 8.5pt; font-weight: 500; color: #555; margin-bottom: 2mm !important; }
+.invdoc__customer { font-weight: 600; font-size: 10.5pt; }
+.invdoc__address { overflow-wrap: anywhere; }
+
+.invdoc__table { width: 100%; border-collapse: collapse; font-size: 8.5pt; table-layout: fixed; }
+.invdoc__table th { background: #0a0a0f; color: #fff; text-align: left; font-weight: 600; padding: 3mm 2.5mm; font-size: 8pt; }
+.invdoc__table td { border: 1px solid #b9b9c6; padding: 3.5mm 2.5mm; vertical-align: top; overflow-wrap: anywhere; }
+.invdoc__table th:nth-child(1), .invdoc__table td:nth-child(1) { width: 11mm; text-align: center; }
+.invdoc__table th:nth-child(3) { width: 24mm; }
+.invdoc__table th:nth-child(4) { width: 32mm; }
+.invdoc__table th:nth-child(5) { width: 20mm; }
+.invdoc__table th:nth-child(6) { width: 32mm; }
+.invdoc__r { text-align: right; }
+.invdoc__c { text-align: center; }
+
+.invdoc__totals { align-self: flex-end; width: 82mm; margin-top: 8mm; font-size: 8.5pt; }
+.invdoc__totals > div { display: flex; justify-content: space-between; padding: 1.5mm 2mm; font-weight: 500; border-bottom: 1px solid #b9b9c6; }
+.invdoc__totals > .invdoc__due { margin-top: 1mm; border: 1.5px solid #000; padding: 2mm; font-size: 11pt; font-weight: 500; }
+
+.invdoc__foot { margin-top: auto; padding-top: 40mm; display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; font-size: 8pt; line-height: 1.9; }
+.invdoc__strong { font-weight: 600; font-size: 8.5pt; }
+.invdoc__version { grid-column: 1 / -1; margin-top: 6mm !important; font-size: 6.5pt; line-height: 1.3; color: #777; }
+
+@media (max-width: 719.98px) {
+  .invdoc { padding: 8mm 6mm; min-height: 0; font-size: 9pt; }
+  .invdoc__head { flex-direction: column; }
+  .invdoc__head > div:last-child { width: auto; }
+  .invdoc__table { display: block; overflow-x: auto; }
+  .invdoc__foot { grid-template-columns: 1fr; padding-top: 12mm; }
+}
+
+@page { size: A4; margin: 0; }
+@media print {
+  /* Everything but the invoice goes (app chrome, the toolbar), whatever the shell renders around it. */
+  body * { visibility: hidden !important; }
+  .invdoc, .invdoc * { visibility: visible !important; }
+  html, body { background: #fff !important; margin: 0 !important; }
+  .invdoc { position: absolute; left: 0; top: 0; width: 210mm; height: 297mm; min-height: 0; border: 0; overflow: hidden; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

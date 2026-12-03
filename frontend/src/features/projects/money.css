@@ -65,3 +65,4 @@
 .money__fig, .money__amountlink, .money__amount { white-space: nowrap; }
 /* F-71: one line per invoice in the invoice and paid cells */
 .money__block { display: block; }
+.money__doc { display: block; font-size: var(--text-hint-size); }

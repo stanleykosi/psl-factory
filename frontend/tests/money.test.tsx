@@ -147,11 +147,11 @@ describe('rows from the live money read (P-0101, as SCR-12 draws it)', () => {
     ]);
     expect(within(panel()).getByRole('table', { name: 'Billing by contract stage' })).toBeTruthy();
     expect(cells()).toEqual([
-      ['1 · Kick-off', 'NGN 3,000,000.00', 'INV-0398 · DeliveredINV-0399 · Issued', 'Paid NGN 2,000,000.00 · Owed NGN 500,000.00Paid NGN 250,000.00 · Owed NGN 250,000.00'],
-      ['2 · UAT sign-off', 'NGN 4,250,000.00', 'INV-0412 · Delivered', 'Paid Unknown · Owed Unknown'],
-      ['3 · Go-live', 'UnknownThe reviewed stage terms do not state an amount.', 'INV-0419 · Awaiting Finance decision', 'Paid Unknown · Owed Unknown'],
+      ['1 · Kick-off', 'NGN 3,000,000.00', 'INV-0398 · DeliveredView invoice INV-0398INV-0399 · IssuedView invoice INV-0399', 'Paid NGN 2,000,000.00 · Owed NGN 500,000.00Paid NGN 250,000.00 · Owed NGN 250,000.00'],
+      ['2 · UAT sign-off', 'NGN 4,250,000.00', 'INV-0412 · DeliveredView invoice INV-0412', 'Paid Unknown · Owed Unknown'],
+      ['3 · Go-live', 'UnknownThe reviewed stage terms do not state an amount.', 'INV-0419 · Awaiting Finance decisionView invoice INV-0419', 'Paid Unknown · Owed Unknown'],
       ['Hypercare', 'NGN 500,000.00', '—No invoice', '—No payment'],
-      ['INV-0420 outside any stage', 'USD 1,000.00', 'INV-0420 · Draft', 'Paid Unknown · Owed USD 1,000.00'],
+      ['INV-0420 outside any stage', 'USD 1,000.00', 'INV-0420 · DraftView invoice INV-0420', 'Paid Unknown · Owed USD 1,000.00'],
     ]);
     expect(panel().querySelector('.money__asof')!.textContent).toBe('As of 12 Nov 16:40');
     expect(screen.getByText('Each figure shows where it comes from when a source is recorded. Unknown amounts are shown as Unknown, never as 0.')).toBeTruthy();
@@ -168,7 +168,7 @@ describe('rows from the live money read (P-0101, as SCR-12 draws it)', () => {
   it('finance_lead and pm see the same rows; the page hides the retired Finance link', async () => {
     await open();
     const lead = cells();
-    expect(panel().querySelector('a[href*="finance"]')).toBeNull();
+    expect(panel().querySelector('a[href*="finance"]:not(.money__doc)')).toBeNull();
     document.body.innerHTML = '';
     persona = 'pm';
     calls = [];
@@ -206,7 +206,7 @@ describe('Unknown is not zero', () => {
     await open();
     expect(cell(1, 3).querySelectorAll('.psl-unknown')).toHaveLength(2);
     expect(cell(4, 3).querySelectorAll('.psl-unknown')).toHaveLength(1);
-    expect(cell(1, 2).textContent).toBe('INV-0412 · Delivered');
+    expect(cell(1, 2).querySelector('.money__block')!.textContent).toBe('INV-0412 · Delivered');
     expect(text()).not.toMatch(/part[ -]paid|not paid|fully paid|\bpaid in full|unpaid|settled/i);
   });
 
@@ -256,8 +256,15 @@ describe('drill-down (?figure=<key>)', () => {
     await open();
     expect(within(aside()).getByText('Choose an amount to see where it comes from.')).toBeTruthy();
     expect(paths()).toEqual(['/api/v1/projects/P-0101', MONEY]);
-    const links = [...panel().querySelectorAll('tbody a')].map((a) => a.getAttribute('href'));
+    const links = [...panel().querySelectorAll('tbody a:not(.money__doc)')].map((a) => a.getAttribute('href'));
     expect(links).toEqual(['/projects/P-0101/money?figure=kickoff', '/projects/P-0101/money?figure=uat', '/projects/P-0101/money?figure=hypercare', '/projects/P-0101/money?figure=invoice-420']);
+  });
+
+  it('each invoice links to its printable document from its own read url', async () => {
+    await open();
+    const docs = [...panel().querySelectorAll('tbody a.money__doc')].map((a) => [a.textContent, a.getAttribute('href')]);
+    expect(docs.length).toBeGreaterThan(0);
+    for (const [label, href] of docs) expect([label, href]).toEqual([expect.stringMatching(/^View invoice INV-\d+$/), expect.stringMatching(/^\/finance\/invoices\/00000000-0000-4000-8000-000000000101\/\d+$/)]);
   });
 
   it('?figure=kickoff reads that key once and lists its sources in order, the reference after the label, no links', async () => {
