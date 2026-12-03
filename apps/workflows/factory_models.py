@@ -29,6 +29,8 @@ class FactoryWork(models.Model):
     preparation=models.ForeignKey('finance.BillingPreparation',null=True,on_delete=models.PROTECT)
     invoice=models.ForeignKey('finance.Invoice',null=True,on_delete=models.PROTECT)
     source_head=models.ForeignKey('core.Evidence',null=True,on_delete=models.PROTECT)
+    # 3 Dec 2026: the department person who prepares work its starter may not prepare (factory_preparers).
+    preparer=models.ForeignKey(settings.AUTH_USER_MODEL,null=True,on_delete=models.PROTECT,related_name='+')
     created_at=models.DateTimeField(auto_now_add=True)
     updated_at=models.DateTimeField(auto_now=True)
     def save(self,*args,**kwargs):

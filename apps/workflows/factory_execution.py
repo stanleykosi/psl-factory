@@ -46,7 +46,8 @@ def execution_actor(work):
                 from .factory import profile
                 _, settings = profile(work)
                 return principal(work, settings, 'preparer_id')
-        return work.actor
+        # A department preparation handoff (factory_preparers): the named Finance or HR person runs the work.
+        return work.preparer if work.preparer_id else work.actor
     config,rule,principal,_=qualified_rule(work)
     bound=work.execution_binding
     if bound.work_id!=work.pk or bound.configuration_id!=config.pk or bound.rule!=rule or bound.principal_id!=principal.pk:
