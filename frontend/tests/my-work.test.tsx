@@ -485,6 +485,17 @@ describe('Unassigned (F-88)', () => {
     await until(() => expect(bidCalls.some((u) => /\/assignment$/.test(u.pathname))).toBe(true));
   });
 
+  it('Close leaves the address without the bid, so the drawer does not open again', async () => {
+    await open('?queue=unassigned');
+    await until(() => expect(screen.getAllByRole('link', { name: 'Assign PM' }).length).toBeGreaterThan(0));
+    const href = screen.getAllByRole('link', { name: 'Assign PM' })[0].getAttribute('href')!;
+    act(() => nav.set(new URL(href, 'http://localhost').search));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getAllByRole('button', { name: 'Close' })[0]);
+    await until(() => expect(window.location.search).toBe('?queue=unassigned'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('a person without the role gets the plain closed state with a way back', async () => {
     persona = 'pm';
     await open('?queue=unassigned');

@@ -149,8 +149,9 @@ export function MyWork() {
     return data.total_coverage === 'complete' && data.total !== null ? { count: data.total } : undefined;
   }, []);
   const removeFilter = (filters: Filters) => navigate(filters);
-  // F-88: closing the assign drawer keeps the list's own view; the list reads itself again after a write
-  const closeAssign = () => router.replace(`/my-work${viewSearch(viewRef.current)}`, { scroll: false });
+  // F-88: closing the assign drawer keeps the list's own view and drops the drawer's bid from the address, so the
+  // page does not open it again; the list reads itself again after a write
+  const closeAssign = () => router.replace(`/my-work${viewSearch({ ...viewRef.current, assign: undefined })}`, { scroll: false });
 
   if (list.status === 'error' && !unassigned && list.error.kind === 'unauthenticated') return <SignedOutState pathname="/my-work" />;
   if (countsState.status === 'error' && countsState.error.kind === 'unauthenticated') return <SignedOutState pathname="/my-work" />;
