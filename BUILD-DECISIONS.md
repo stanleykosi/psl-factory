@@ -1629,3 +1629,26 @@ Implemented, narrowly:
 Engineering proposals, not source-backed: the four review kinds; extending the lead's assignment across projects of the organisation through her team; resuming a reviewer-only invoice hold on assignment. Listed for a later security review.
 
 Demo (synthetic, D-216): `demo_finance_reviewer` (also run by `seed_demo_lines`) names the Finance Lead's current team members as demo Finance reviewers on Lagoon and the "PSL Finance ·" projects, and lets the four review lines accept demo evidence up to a month old. A role assignment change makes earlier decisions pinned to the old assignment out of date by design, so on a project it changes the step records the same synthetic approvals again and prepares the affected mappings again. Run it after the member accepts and before starting the lines.
+
+## 3 December 2026 · Finance prepares PMO-started invoices; HR prepares payroll
+
+Design engineer decisions of 3 December 2026:
+
+1. Invoice from a completed milestone (pmo-finance/v1). A PM on their project or the PMO Lead starts it from the completed milestone; the invoice preparation then goes to Finance's queue. The Finance Lead prepares it or assigns it to a member of her Finance team; the existing Finance review and issue follow. PMO never gets invoice authority (`finance.billing.prepare`, `finance.invoice.draft`). An invoice the Finance Lead starts herself runs as before.
+2. Payroll (finance-payroll/v1). HR members prepare the payroll run where the project's payroll access rule (F16) names them; a different HR person or the HR Lead reviews it, never the preparer. The CEO may read and start but not prepare or approve: when she starts, the preparation goes to HR.
+
+Implemented (`apps/workflows/factory_preparers.py`, migration workflows 0110, API 1.31.0):
+
+- Handoff. When the person starting either line does not hold its preparation actions on the project (invoice: `finance.billing.prepare` and `finance.invoice.draft`; payroll: `payroll.combine`, `payroll.match` and `payroll.aggregate`), the new work waits as `preparer_needed` with an open `factory_preparation` task for Finance or HR. Nothing runs as the starter: the worker treats the state as stopped. Only the milestone (completion) start hands over; a start from an existing Finance preparation is unchanged.
+- Who prepares. A person who holds the preparation actions and is not the starter takes it (the Finance Lead; an HR person the payroll access rule names), or the department's team lead assigns it to a current member of their own team (HR: only a member the rule names). The work then runs as that preparer (`FactoryWork.preparer`, used by `execution_actor`); the background request moves to the preparer. The starter keeps reading progress (state "With Finance to prepare" / "With HR to prepare", then the preparer as owner) but cannot run it.
+- A Finance team member the Finance Lead assigns holds the invoice preparation actions and reads (`INVOICE_PREPARATION`) on that project while they stay in a Finance team of the organisation, and sees the work they prepare. The schedules database guard accepts the same for the four actions the invoice preparation and draft triggers check.
+- HR. An HR staff member (role `hr`) named in the project's payroll access rule gains, on that project only, the run step (`factory.execute`), the payroll agent step, combine, match and aggregate, and `payroll.review` (`PAYROLL_HR` in `factory_access.py`). Every review still needs the configured payroll review authority (F18) and its `independent_reviewer` rule, which refuses the preparer. Publishing stays with the configured publisher. The CEO keeps the reads and the start only.
+- Discovery. Payroll work now appears on My work for the people the payroll access rule names (it was only reachable by link). A PMO starter sees their own invoice work on the projects they run.
+- Database (workflows 0110): `FactoryWork.preparer`, named once while the work waits and never the starter (trigger); the `factory_preparation` task kind; the assigned-member branch of `psl_schedules_grants`.
+- API 1.31.0: `GET/POST /api/v1/work/{work_id}/preparer` (who prepares: take it, or assign it to a team member); optional `preparation` on `GET /api/v1/work/{work_id}`.
+
+Engineering proposals, not source-backed, listed for a later security review: the handoff trigger (the starter lacks the preparation actions); the assigned Finance member's project-wide invoice preparation actions while in Finance; `payroll.review` for named HR staff through the access rule.
+
+Demo (synthetic, D-216, `_psl_demo_preparers.py`, last step of `complete()`): on the "PSL HR ·" payroll projects with no payroll work running, the named HR staff are added to the payroll review authority for input, combine, match and aggregate reviews, and the payroll execution rules accept evidence up to a month old.
+
+Not built: an app screen for taking or assigning the preparation (the API and the work list carry it); no board shows it yet.

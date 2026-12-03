@@ -65,6 +65,11 @@ def _require(actor, case, action):
         # And a project a PMO member manages (pm_projects), for PMO work, with the grant stored.
         if within([action]) and case.pk in managed_cases(actor) and cases_with_grant.exists():
             return
+        from apps.workflows.factory_preparers import assigned
+
+        # And an invoice the Finance Lead assigned this Finance team member to prepare (3 Dec 2026).
+        if assigned(actor, case, action):
+            return
         raise MissingGrant(action)
 
 
