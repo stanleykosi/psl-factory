@@ -132,6 +132,9 @@ export function afterMotion(el: Element | null | undefined, done: () => void): (
  * plays the exit in motion.css) and calls `onClose` when that has finished. Use it for the surface's own ways out
  * (Esc, the close button, the scrim, a swipe); when the page closes it after an action, it goes at once.
  */
+/** How long a closed surface stays hidden while the page catches up before it counts as kept open. */
+const KEEP_OPEN_MS = 1500;
+
 export function useClosing(panel: RefObject<HTMLElement | null>, onClose: () => void) {
   const [closing, setClosing] = useState(false);
   const close = useRef(onClose);
@@ -140,11 +143,17 @@ export function useClosing(panel: RefObject<HTMLElement | null>, onClose: () => 
   });
   useEffect(() => {
     if (!closing) return undefined;
-    return afterMotion(panel.current?.parentElement, () => {
+    let kept: ReturnType<typeof setTimeout> | undefined;
+    const cancel = afterMotion(panel.current?.parentElement, () => {
       close.current();
-      // Still here when the page kept it open (it slides back in); gone otherwise.
-      setClosing(false);
+      // Many pages close it a moment later (after the address updates), so it stays hidden meanwhile; only a page
+      // that really kept it open sees it slide back in, after KEEP_OPEN_MS.
+      kept = setTimeout(() => setClosing(false), KEEP_OPEN_MS);
     });
+    return () => {
+      cancel();
+      if (kept) clearTimeout(kept);
+    };
   }, [closing, panel]);
   const requestClose = useCallback(() => setClosing(true), []);
   return { closing, requestClose };
