@@ -326,8 +326,8 @@ class Command(BaseCommand):
             # The PMO Lead's role does not yet hold `planning.compare`: no comparison reviewer is named, so planning
             # stops at the signed-SOW comparison instead of naming someone who cannot record it.
             self.activate(case, draft_operator_policy, CRITERIA, examples['criteria'], owner)
-            reviewer = ('planning held: the PMO Lead cannot yet compare the plan with the signed SOW (planning.compare), '
-                        'so no comparison reviewer is named')
+            reviewer = ('no comparison reviewer is named, as the PMO Lead cannot yet compare the plan with the signed SOW '
+                        '(planning.compare)')
         owners = {'scope': seed.users['placeholder_po'], 'estimates': seed.users['placeholder_eng']}
         for person in owners.values():
             self.grant(case, person, ['case.read', 'approval.read', 'approval.contract', 'approval.verify',
