@@ -30651,6 +30651,10 @@ export interface operations {
                                 version: number;
                                 kind: string;
                             }[];
+                            verdicts?: ("approve" | "return")[];
+                        } | null;
+                        review?: {
+                            version_id: number;
                         } | null;
                     };
                 };

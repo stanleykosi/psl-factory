@@ -9,14 +9,15 @@ from apps.core.models import Evidence
 from apps.core.read_budget import limit_queries
 from apps.core.read_observation import read_observation
 from apps.core.services import add_evidence, lock_case
-from apps.identity.services import require, visible_cases
+from apps.identity.factory_access import readable_cases
+from apps.identity.services import require
 from apps.finance import payments_overview
 from apps.finance.fixed_charge import case_access
 from apps.pmo import delivery, delivery_closure
 from apps.pmo.models import DeliveryDossier, MeetingVersion
 from apps.workflows import factory, factory_closure
 from apps.workflows.factory_progress import wake_waiting
-from apps.workflows.models import FactoryWork
+from apps.workflows.models import FactoryWork, HumanTask
 
 from .commands import require_line
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, array, choice, endpoint, nullable, obj
@@ -45,11 +46,42 @@ def closure_decision(actor, case, dossier, recorded):
     work = FactoryWork.objects.filter(case=case, definition=factory_closure.DEFINITION, request__dossier=dossier.pk
                                       ).exclude(status='cancelled').order_by('-pk').first()
     version = factory_closure.document(work) if work else None
-    return {'version_id': version.pk, 'proofs': proof_rows(case)} if version else None
+    if version is None:
+        return None
+    # 3 Dec 2026: the decisions this person may make here, as the project's Head of PMO (D05). The panel draws Close and
+    # Return from these; someone the project does not name gets no decision.
+    from apps.policy.services import decision_authority
+
+    verdicts = []
+    for verdict in ('approve', 'return'):
+        try:
+            decision_authority(actor, case, 'Head of PMO', verdict)
+        except (PermissionDenied, ValidationError):
+            continue
+        verdicts.append(verdict)
+    if not verdicts:
+        return None
+    return {'version_id': version.pk, 'proofs': proof_rows(case), 'verdicts': verdicts}
+
+
+def closure_review(actor, case, dossier, recorded):
+    """The closure report waiting for this person's controlled-document review; null otherwise."""
+    if recorded is not None:
+        return None
+    try:
+        require(actor, case, 'document.review_controlled')
+    except PermissionDenied:
+        return None
+    work = FactoryWork.objects.filter(case=case, definition=factory_closure.DEFINITION, request__dossier=dossier.pk
+                                      ).exclude(status='cancelled').order_by('-pk').first()
+    version = factory_closure.document(work) if work else None
+    if version is None or not HumanTask.objects.filter(version=version, status='open').exists():
+        return None
+    return {'version_id': version.pk}
 
 
 def finance_scope(actor, case_id, dossier_id):
-    case = get_object_or_404(visible_cases(actor), pk=case_id, kind='project')
+    case = get_object_or_404(readable_cases(actor), pk=case_id, kind='project')
     require(actor, case, 'delivery.finance_confirm')
     return case, get_object_or_404(DeliveryDossier.objects.filter(case=case), pk=dossier_id)
 
@@ -96,13 +128,15 @@ def finance_confirmation(request, case_id, dossier_id, *, body):
     'debt': nullable(obj({'items': array(obj({'reference': TEXT, 'currency': TEXT, 'basis': TEXT,
         'owed': nullable(TEXT), 'api_url': TEXT}), limit=25), 'limited': BOOLEAN, 'as_of': {'type': 'string', 'format': 'date'}})),
     'retrospective_url': nullable(TEXT),
-    'decision': nullable(obj({'version_id': ID, 'proofs': array(PROOF, limit=50)})),
-}, optional=('decision',)), query={'retrospective_id': ID, 'report_evidence_id': ID},
+    'decision': nullable(obj({'version_id': ID, 'proofs': array(PROOF, limit=50),
+                              'verdicts': array(choice('approve', 'return'), limit=2)}, optional=('verdicts',))),
+    'review': nullable(obj({'version_id': ID})),
+}, optional=('decision', 'review')), query={'retrospective_id': ID, 'report_evidence_id': ID},
           summary='Read exact closure evidence and independent prerequisite holds before preparing closure')
 @read_observation
 def checklist(request, case_id, dossier_id):
     actor = request.user
-    case = get_object_or_404(visible_cases(actor), pk=case_id, kind='project')
+    case = get_object_or_404(readable_cases(actor), pk=case_id, kind='project')
     require(actor, case, 'delivery.read')
     get_object_or_404(DeliveryDossier.objects.filter(case=case).only('pk'), pk=dossier_id)
     with limit_queries(1000):
@@ -149,6 +183,7 @@ def checklist(request, case_id, dossier_id):
     return {'revision': case.revision, 'as_of': checked['as_of'], 'ready_to_prepare': checked['ready_to_prepare'],
         'recorded_closure_id': checked['recorded_closure_id'], 'retrospective_url': retrospective_url, 'debt': debt,
         'decision': closure_decision(actor, case, dossier, checked['recorded_closure_id']),
+        'review': closure_review(actor, case, dossier, checked['recorded_closure_id']),
         'checks': [{**row, 'finding': row.get('finding') or None} for row in checked['checks']]}
 
 

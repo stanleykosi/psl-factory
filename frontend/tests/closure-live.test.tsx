@@ -81,7 +81,7 @@ const choose = (label: string | RegExp, option: RegExp) => {
   fireEvent.click(screen.getByRole('combobox', { name: label }));
   fireEvent.click(screen.getByRole('option', { name: option }));
 };
-const DECIDE_NOTE = /^Note \(needed to return\)/;
+const DECIDE_NOTE = /^Note \(needed to close or return\)/;
 const FINANCE_NOTE = 'Note';
 const pick = () => choose('Proof to cite', /closure report · version 1/);
 const quiet = () => new Promise((r) => setTimeout(r, 30));
@@ -108,6 +108,20 @@ describe('reading', () => {
     expect(screen.getAllByText('Closure · Ready to prepare').length).toBeGreaterThan(0);
     expect(fetchStub.mock.calls.some(([r]) => /finance-confirmation$/.test(new URL(r.url).pathname))).toBe(false);
   });
+  it('a report waiting for this person\'s review links to it; without that, no link', async () => {
+    closureAdapter.read = async (ref, ctx) => {
+      const rb = await realRead(ref, ctx);
+      return { ...rb, checklist: { ...rb.checklist, review: { version_id: 15 } } };
+    };
+    await open(6203);
+    const link = screen.getByRole('link', { name: 'Review the closure report' });
+    expect(link.getAttribute('href')).toMatch(/^\/projects\/[0-9a-f-]{36}\/documents\/15$/);
+    cleanup();
+    closureAdapter.read = realRead;
+    await open(6203);
+    expect(screen.queryByRole('link', { name: 'Review the closure report' })).toBeNull();
+  });
+
   it('6203 (awaiting): says the Head of PMO decides, draws no decision control, and gives the finding as the reason nothing can be confirmed', async () => {
     await open(6203);
     expect(screen.getAllByText('Closure · Awaiting Head of PMO').length).toBeGreaterThan(0);
@@ -189,6 +203,9 @@ describe('close or return', () => {
     expect(button('Close the project').disabled).toBe(true);
     expect(screen.getAllByText('Choose a proof.').length).toBeGreaterThan(0);
     pick();
+    expect(button('Close the project').disabled).toBe(true);
+    expect(screen.getAllByText('Add a note to close the project.').length).toBeGreaterThan(0);
+    type(DECIDE_NOTE, 'Closing.');
     expect(button('Close the project').disabled).toBe(false);
   });
   it('a checklist that serves no decision keeps Close and Return held with their reason', async () => {
@@ -197,15 +214,17 @@ describe('close or return', () => {
     expect(button('Close the project').disabled).toBe(true);
     expect(screen.getAllByText('The closure report isn’t ready to decide yet').length).toBeGreaterThan(0);
   });
-  it('Close sends one request with the exact body and no claim, and "Closed" comes from the re-read', async () => {
+  it('Close needs a note, then sends one request with the exact body and no claim, and "Closed" comes from the re-read', async () => {
     await open(6204);
     pick();
-    expect(button('Close the project').disabled).toBe(false);
+    expect(button('Close the project').disabled).toBe(true);
     expect(button('Return with a note').disabled).toBe(true);
     expect(screen.getAllByText('Add a note to return the closure.').length).toBeGreaterThan(0);
+    type(DECIDE_NOTE, 'Closing.');
+    expect(button('Close the project').disabled).toBe(false);
     fireEvent.click(button('Close the project'));
     await screen.findAllByText(/^Closed 26 Nov 2026$/);
-    expect(await sent()).toEqual([{ path: '/api/v1/work/6204/reviews', body: { kind: 'closure', expected_revision: 8, case_revision: 41, version_id: 9601, evidence_id: 9602, verdict: 'approve', note: '' } }]);
+    expect(await sent()).toEqual([{ path: '/api/v1/work/6204/reviews', body: { kind: 'closure', expected_revision: 8, case_revision: 41, version_id: 9601, evidence_id: 9602, verdict: 'approve', note: 'Closing.' } }]);
     expect(fetchStub.mock.calls.some(([r]) => /\/tasks\//.test(new URL(r.url).pathname))).toBe(false);
     expect(screen.queryByRole('button', { name: /Close the project|Return with a note/ })).toBeNull();
   });
@@ -223,6 +242,7 @@ describe('close or return', () => {
     gate = new Promise((resolve) => (release = resolve));
     await open(6204);
     pick();
+    type(DECIDE_NOTE, 'Closing.');
     const b = button('Close the project');
     fireEvent.click(b);
     fireEvent.click(b);
@@ -260,6 +280,7 @@ describe('close or return', () => {
   it('403 csrf refreshes the session once and says to press again; no second write happens by itself', async () => {
     await open(6204);
     pick();
+    type(DECIDE_NOTE, 'Closing.');
     scenario = 'w403csrf';
     fireEvent.click(button('Close the project'));
     await screen.findByText('Press the button again.');
@@ -270,6 +291,7 @@ describe('close or return', () => {
   it('403 says "You can’t decide this closure." and never the server\'s reason', async () => {
     await open(6204);
     pick();
+    type(DECIDE_NOTE, 'Closing.');
     scenario = 'w403';
     fireEvent.click(button('Close the project'));
     await screen.findByText('You can’t decide this closure.');
@@ -295,6 +317,7 @@ describe('close or return', () => {
   it('a lost answer says so, locks both buttons and never sends again on its own', async () => {
     await open(6204);
     pick();
+    type(DECIDE_NOTE, 'Closing.');
     scenario = 'wdrop0';
     fireEvent.click(button('Close the project'));
     await screen.findByText('We couldn’t confirm that this happened. Check the page before trying again.');
@@ -307,6 +330,7 @@ describe('close or return', () => {
   it('a lost answer for a write that did run is told from the re-read, not from the press', async () => {
     await open(6204);
     pick();
+    type(DECIDE_NOTE, 'Closing.');
     scenario = 'wdrop';
     fireEvent.click(button('Close the project'));
     await screen.findAllByText(/^Closed 26 Nov 2026$/);

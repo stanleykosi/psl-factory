@@ -26,7 +26,7 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
   const replace = commands.find((c) => c.id === IDS.replace);
   const finance = commands.find((c) => c.id === IDS.finance);
   const proofs = readback.decision?.proofs ?? [];
-  const offered = decisionTask(readback.work)?.verdicts ?? [];
+  const offered = decisionTask(readback.work, readback.decision)?.verdicts ?? [];
   const notice = send.notice?.kind === 'error' ? closureNotice(send.notice, lastId) : null;
   const changed = notice?.text === TEXT.stale;
   const retro = readback.checklist.checks.find((c) => c.key === 'retrospective');
@@ -53,6 +53,11 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
           <Link href={`/projects/${readback.caseId}/retrospective?dossier=${readback.dossierId}`}>Write the retrospective</Link>
         </p>
       )}
+      {readback.checklist.review && (
+        <p className="wr-line">
+          <Link href={`/projects/${readback.caseId}/documents/${readback.checklist.review.version_id}`}>Review the closure report</Link>
+        </p>
+      )}
       {decide && (
         <section className="wr-block" aria-label="Close or return">
           <h3 className="wr-head">Close or return</h3>
@@ -62,7 +67,7 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
           ) : (
             <Select label="Proof to cite" placeholder="Choose a proof record" options={proofs.map((p) => ({ value: String(p.id), label: proofLabel(p) }))} value={proof} onChange={setProof} />
           )}
-          <TextArea label={offered.includes('return') ? 'Note (needed to return)' : 'Note'} limit={NOTE_LIMIT} value={note} onChange={(ev) => setNote(ev.target.value)} />
+          <TextArea label="Note (needed to close or return)" limit={NOTE_LIMIT} value={note} onChange={(ev) => setNote(ev.target.value)} />
           <div className="wr-buttons">
             {offered.includes('approve') && <Press send={send} command={decide} label="Close the project" held={decideHeld('approve', note, proof, proofs)} onPress={() => void verdict('approve')} />}
             {offered.includes('return') && <Press send={send} command={decide} label="Return with a note" kind="secondary" held={decideHeld('return', note, proof, proofs)} onPress={() => void verdict('return')} />}

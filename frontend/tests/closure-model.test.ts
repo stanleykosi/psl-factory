@@ -172,11 +172,20 @@ describe('the descriptors', () => {
     rb.work!.tasks[0].verdicts = ['reject'];
     expect(decisionTask(rb.work)).toBeNull();
   });
-  it('the return needs a note; the approval does not; nothing is trimmed in what is sent', () => {
+  it('with no task, the checklist\'s served verdicts (the Head of PMO) draw the decision; none served, none drawn', () => {
+    const rb = fixture(6204);
+    rb.work!.tasks = [];
+    expect(decisionTask(rb.work, null)).toBeNull();
+    expect(decisionTask(rb.work, { version_id: 15, proofs: [], verdicts: ['approve', 'return'] })).toEqual({ task: null, verdicts: ['approve', 'return'] });
+    expect(decisionTask(rb.work, { version_id: 15, proofs: [], verdicts: [] })).toBeNull();
+    expect(closureCommands({ ...rb, decision: { version_id: 15, proofs: [], verdicts: ['approve'] } }, ctx).some((x) => x.id === IDS.decide)).toBe(true);
+  });
+  it('both close and return need a note (the server requires a rationale); nothing is trimmed in what is sent', () => {
     const { proofs } = ids;
     expect(decideHeld('return', '  ', '9602', proofs)).toMatch(/note/);
     expect(decideHeld('return', 'x', '9602', proofs)).toBeNull();
-    expect(decideHeld('approve', '', '9602', proofs)).toBeNull();
+    expect(decideHeld('approve', '', '9602', proofs)).toBe('Add a note to close the project.');
+    expect(decideHeld('approve', 'x', '9602', proofs)).toBeNull();
     expect(decideHeld('return', 'x'.repeat(4001), '9602', proofs)).toMatch(/4000/);
     expect(decideHeld('approve', '', undefined, proofs)).toBe('Choose a proof.');
     expect(decideHeld('approve', '', '1', proofs)).toBe('Choose a proof.');

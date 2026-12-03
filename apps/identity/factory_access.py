@@ -21,6 +21,9 @@ LEAD_ACTIONS = {
         # 1 Dec 2026: the PMO Lead logs received bids. A bid opens a new workspace whose grants a staff member does not
         # hold through grants alone, so the lead holds the intake action through the role.
         'rfp.intake',
+        # 3 Dec 2026: the PMO Lead is PSL's Head of PMO and decides project closure on the report the PMO reviewed. A
+        # project still names its Head of PMO in its role assignments (D05) before anyone can decide.
+        'delivery.closure_decide',
         # Leads run their department: the line's own read action still has to be one of the department's reads.
         'factory.execute',
         # D-217 (2 Dec 2026): the PMO Lead starts costing (commercial/v1). Its intake read (`costing.read`,
@@ -79,6 +82,8 @@ CEO_ACTIONS = frozenset({
     # 3 Dec 2026: the CEO gives the last commercial approval (PM, then PMO Lead, then CEO), still only as the project's
     # assigned CEO (D05) and never on a proposal she prepared.
     'commercial.read', 'commercial.decide',
+    # 3 Dec 2026: the CEO decides closure where a project names her Head of PMO (D05), as on the older demo projects.
+    'delivery.closure_decide',
 })
 
 # D-217 (2 Dec 2026): Start work offers lines by base role. One map, used by the Start work list, the API and Django
@@ -337,6 +342,14 @@ def project_cases(actor):
     from .services import visible_cases
 
     return (visible_cases(actor) | role_cases(actor, ['case.read']) | management_cases(actor)).filter(kind='project')
+
+
+def readable_cases(actor):
+    """The cases a screen may look a record up in: stored grants that still count, and the projects a staff role opens
+    (`project_cases`). Each read and action still checks its own authority (`require`)."""
+    from .services import visible_cases
+
+    return visible_cases(actor) | project_cases(actor)
 
 
 def project_actions(actor, case):

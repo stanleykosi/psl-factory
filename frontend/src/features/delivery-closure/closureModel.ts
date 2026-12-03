@@ -23,7 +23,8 @@ export type WorkPart = { revision: number | null; case_revision: number | null; 
 /** What a closure decision needs, from the checklist's `decision` (API 1.27; null unless this person may decide, absent on an older
  *  server): the closure document version and the proofs the person may cite. The proof is chosen by the person, never preselected. */
 export type Proof = { id: number; version: number; kind: string };
-export type DecisionIds = { version_id: number; proofs: Proof[] };
+/** `verdicts` (API 1.33): the decisions the checklist says this person may make as the project's Head of PMO. */
+export type DecisionIds = { version_id: number; proofs: Proof[]; verdicts?: ('approve' | 'return')[] };
 export type Readback = {
   caseId: string;
   dossierId: number;
@@ -114,9 +115,13 @@ function checkItem(check: Check): Item {
 export type ClosureState = 'closed' | 'returned' | 'decision' | 'awaiting' | 'ready' | 'blocked';
 
 /** The task this person may decide, or null. Which verdicts are offered is the task's own list; `reject` is not drawn. */
-export function decisionTask(work: WorkPart | null): { task: Task; verdicts: ('approve' | 'return')[] } | null {
+export function decisionTask(work: WorkPart | null, decision?: DecisionIds | null): { task: Task | null; verdicts: ('approve' | 'return')[] } | null {
   const task = work?.tasks.find((t) => t.can_decide && t.verdicts.some((v) => v === 'approve' || v === 'return'));
-  return task ? { task, verdicts: (['approve', 'return'] as const).filter((v) => task.verdicts.includes(v)) } : null;
+  if (task) return { task, verdicts: (['approve', 'return'] as const).filter((v) => task.verdicts.includes(v)) };
+  // The live server names the closure decision on the checklist (its `verdicts`), not as a task.
+  const served = decision?.verdicts ?? [];
+  const verdicts = (['approve', 'return'] as const).filter((v) => served.includes(v));
+  return verdicts.length > 0 ? { task: null, verdicts } : null;
 }
 
 /** The newest decision row (by time, then entry), or null. */
@@ -131,7 +136,7 @@ export function stateOf(rb: Readback): ClosureState {
   const latest = latestDecision(rb.history);
   const state = rb.work?.state;
   if (latest?.status === 'return' && (state === 'action_needed' || state === 'ready')) return 'returned';
-  if (decisionTask(rb.work)) return 'decision';
+  if (decisionTask(rb.work, rb.decision)) return 'decision';
   if (rb.work && rb.work.tasks.length > 0) return 'awaiting';
   return rb.checklist.ready_to_prepare ? 'ready' : 'blocked';
 }
@@ -242,7 +247,7 @@ export const previousReport = (checklist: Checklist): number | null => {
 export type DecideForm = { note: string };
 /** Why a verdict may not be pressed yet, or null. The note is sent as typed; a return needs one. */
 export const decideHeld = (verdict: 'approve' | 'return', note: string, proof?: string, proofs: Proof[] = []): string | null =>
-  proof === undefined || !proofs.some((p) => String(p.id) === proof) ? (proofs.length === 0 ? TEXT.noDecisionProof : 'Choose a proof.') : verdict === 'return' && note.trim() === '' ? 'Add a note to return the closure.' : note.length > NOTE_LIMIT ? `Keep the note to ${NOTE_LIMIT} characters.` : null;
+  proof === undefined || !proofs.some((p) => String(p.id) === proof) ? (proofs.length === 0 ? TEXT.noDecisionProof : 'Choose a proof.') : note.trim() === '' ? (verdict === 'return' ? 'Add a note to return the closure.' : 'Add a note to close the project.') : note.length > NOTE_LIMIT ? `Keep the note to ${NOTE_LIMIT} characters.` : null;
 
 export type ReplaceForm = { report: string; source: string; reason: string };
 export const emptyReplace = (): ReplaceForm => ({ report: '', source: '', reason: '' });
@@ -283,7 +288,7 @@ export function closureCommands(rb: Readback, ctx: Pick<LineContext, 'workId' | 
   const tokens = { expected_revision: w?.revision ?? null, case_revision: w?.case_revision ?? null };
   const noToken = w?.revision == null || w?.case_revision == null || ctx.revision === null ? { disabledReason: TEXT.noToken } : {};
   const out: CommandDescriptor[] = [];
-  if (decisionTask(w) && rb.checklist.recorded_closure_id === null) {
+  if (decisionTask(w, rb.decision) && rb.checklist.recorded_closure_id === null) {
     const hold = rb.decision === null ? { disabledReason: TEXT.noDecision } : {};
     out.push(makeCommand({ id: IDS.decide, label: 'Close or return', url: `${route}/reviews`, tokens, action: null, fixed: { kind: 'closure', ...(rb.decision ? { version_id: rb.decision.version_id } : {}) }, successStatuses: [200], ...hold, ...noToken }));
   }

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.32.0",
+    "version": "1.33.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -92753,11 +92753,43 @@
                                 "additionalProperties": false
                               },
                               "maxItems": 50
+                            },
+                            "verdicts": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "approve",
+                                  "return"
+                                ]
+                              },
+                              "maxItems": 2
                             }
                           },
                           "required": [
                             "version_id",
                             "proofs"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "review": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "version_id": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            }
+                          },
+                          "required": [
+                            "version_id"
                           ],
                           "additionalProperties": false
                         },
