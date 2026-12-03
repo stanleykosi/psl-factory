@@ -1,6 +1,6 @@
 from django import forms
 from apps.core.models import Evidence
-from .commercial import SOURCE_KINDS, ROLES
+from .commercial import SOURCE_KINDS, ROLES, RFP_ROLES
 
 
 class ProposalForm(forms.Form):
@@ -15,7 +15,7 @@ class ProposalForm(forms.Form):
 
 
 class CommercialDecisionForm(forms.Form):
-    role=forms.ChoiceField(choices=[(v,v) for v in ROLES])
+    role=forms.ChoiceField(choices=[(v,v) for v in dict.fromkeys(ROLES+RFP_ROLES)])
     verdict=forms.ChoiceField(choices=[(v,v.title()) for v in ['approve','return','reject','withdraw']])
     note=forms.CharField(max_length=4000,widget=forms.Textarea(attrs={'rows':2}))
     delegated=forms.BooleanField(required=False,label='Use configured delegated authority')

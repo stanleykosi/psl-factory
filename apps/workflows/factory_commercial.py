@@ -113,7 +113,7 @@ def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     commercial.current_revision(work.case,revision.pk)
     if commercial.terminal(revision):return [],'Commercial proposal was returned, rejected or withdrawn; record revised intake sources'
     try:commercial.valid_approvals(revision)
-    except (ValidationError,PermissionDenied):return [],'Waiting for current commercial costing and document-quality decisions'
+    except (ValidationError,PermissionDenied):return [],'Waiting for the commercial approvals: PM, then PMO Lead, then CEO'
     if data['template_id'] is None:return [],'Select a controlled SOW template before preparing the client version'
     version=document(work)
     if not version:return ['ACT09'],'Prepare the exact controlled client SOW and its native review task'
@@ -253,9 +253,10 @@ def projection(actor,work):
             for role in commercial.ROLES:
                 try:
                     decision_authority(actor,work.case,role)
-                    if role!='PMO Lead':commercial.valid_approvals(revision,commercial.ROLES[:commercial.ROLES.index(role)])
+                    commercial.valid_approvals(revision,commercial.ROLES[:commercial.ROLES.index(role)])
                     old=decisions.get(role)
                     if old and old.verdict=='approve':commercial.check_decision(old);continue
+                    commercial.independence(actor,revision,role)
                     if not commercial.terminal(revision):result['decision_roles'].append(role)
                 except (ValidationError,PermissionDenied):continue
         except (ValidationError,PermissionDenied):pass

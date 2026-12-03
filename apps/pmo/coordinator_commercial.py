@@ -45,7 +45,7 @@ def current_submission(binding):
     revision = binding.revision
     check_submission_revision(revision)
     return (binding.version.document.current_id == binding.version_id and
-            not commercial.terminal(revision) and binding.decision_ids == commercial.valid_approvals(revision))
+            not commercial.terminal(revision) and binding.decision_ids == commercial.bound_approvals(binding))
 
 
 def commercial_packet(revision, actor):

@@ -34,6 +34,10 @@ LEAD_ACTIONS = {
         # 2 Dec 2026: the PMO Lead starts the invoice from a completed milestone (pmo-finance/v1), whose intake reads its
         # Finance source. Read only: Finance still prepares, reviews, issues and decides.
         'finance.read',
+        # 3 Dec 2026: the PMO Lead approves commercial proposals (PM, then PMO Lead, then CEO) and confirms the costing
+        # rule, as her role. Each still needs her D05 role assignment on the project, the rule's named owner and the
+        # independence checks; she never approves her own preparation.
+        'commercial.decide', 'costing.rule.review',
     }),
     'finance-lead': frozenset({
         'case.read', 'factory.read', 'factory.start', 'agent.extract', 'evidence.add',
@@ -53,6 +57,9 @@ LEAD_ACTIONS = {
         # (finance.invoice.draft; migration 0107 lets the database guard accept the role for it). Invoice review, issue
         # and delivery, Finance review and publishing stay with their own authority.
         'agent.finance', 'finance.invoice.draft',
+        # 3 Dec 2026: the Finance Lead confirms the costing price check (oracle) as her role, still only as the rule's
+        # named oracle owner and independent of its preparer and owner.
+        'costing.oracle.review',
     }),
     'hr': frozenset({'case.read', 'agent.extract', 'evidence.add', 'hrfinance.read'}),
 }
@@ -69,6 +76,9 @@ CEO_ACTIONS = frozenset({
     # does not hold through grants alone; recording still needs the organisation's create-cases authority. Recording
     # and reading back the bid's original document needs `document.read` (as the PMO Lead holds it).
     'rfp.intake', 'document.read',
+    # 3 Dec 2026: the CEO gives the last commercial approval (PM, then PMO Lead, then CEO), still only as the project's
+    # assigned CEO (D05) and never on a proposal she prepared.
+    'commercial.read', 'commercial.decide',
 })
 
 # D-217 (2 Dec 2026): Start work offers lines by base role. One map, used by the Start work list, the API and Django

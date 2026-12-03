@@ -13,7 +13,15 @@ from .models import (Baseline, CommercialCase, CommercialRevision, CommercialDec
 from .services import subject
 
 SOURCE_KINDS = ['requirements', 'engineering_estimate', 'security_estimate', 'plan', 'costing', 'sow']
-ROLES = ['PM', 'Head of PMO', 'CEO', 'PMO Lead']
+# 3 Dec 2026 (design engineer, PSL's confirmed order): the project commercial decision is three approvals, PM, then PMO
+# Lead, then CEO last. Head of PMO and PMO Lead are one role (13 Nov), so the earlier fourth approval is gone.
+ROLES = ['PM', 'PMO Lead', 'CEO']
+# A bid's costing chain keeps its own three roles: the PMO Lead reviews the bid itself, and the database guard of the
+# bid line (workflows 0062/0079) pins these names.
+RFP_ROLES = ['PM', 'Head of PMO', 'CEO']
+# Separation of duties: the approvals after the PM's need someone who neither prepared the proposal or its costing nor
+# already approved it in another role.
+INDEPENDENT_ROLES = ('PMO Lead', 'CEO')
 
 
 def note_required(note):
@@ -54,6 +62,38 @@ def check_decision(decision):
 
 def valid_approvals(revision, roles=ROLES, *, check_authority=True):
     return _valid_approvals(revision.dossier, revision.pk, roles, check_authority=check_authority)
+
+
+def bound_approvals(binding):
+    """The approvals a drafted statement recorded, checked again; None when they no longer cover the current chain.
+
+    A statement drafted under the earlier four-approval chain keeps its recorded roles, each still current.
+    """
+    roles = dict(CommercialDecision.objects.filter(pk__in=binding.decision_ids, revision_id=binding.revision_id)
+                 .values_list('pk', 'role'))
+    recorded = [roles.get(pk) for pk in binding.decision_ids]
+    if None in recorded or not set(ROLES) <= set(recorded):
+        return None
+    return valid_approvals(binding.revision, recorded)
+
+
+def independence(actor, revision, role):
+    """No one approves their own preparation, and one person holds one approval of the chain.
+
+    Applies to staff (anyone who holds or held a staff role), whose commercial authority now comes through their role.
+    Accounts that never held a staff role keep the owner-configured D05 dual-role eligibility as their control.
+    """
+    from apps.identity.factory_access import role_managed
+    if role not in INDEPENDENT_ROLES or not role_managed(actor):
+        return
+    from .models import CostingBinding
+    prepared = {revision.actor_id, *CostingBinding.objects.filter(costing_id=revision.sources['costing'])
+                .values_list('run__actor_id', flat=True)}
+    if actor.pk in prepared:
+        raise PermissionDenied(f'You prepared this proposal or its costing, so the {role} approval needs someone else.')
+    for other, decision in latest_decisions(revision).items():
+        if other != role and decision.verdict == 'approve' and decision.actor_id == actor.pk:
+            raise PermissionDenied(f'You already approved this proposal as {other}. Each approval needs its own person.')
 
 
 @observed_fact
@@ -120,7 +160,7 @@ def propose(actor, case_id, sources, context_id, reason, expected, reuse=False, 
         allowed = rules['unchanged_subject_reuse_roles']
         unchanged = source_ids['costing'] == previous.sources['costing'] and source_ids['plan'] == previous.sources['plan']
         for role, decision in latest_decisions(previous).items():
-            same_subject = source_ids['sow'] == previous.sources['sow'] if role == 'PMO Lead' else unchanged
+            same_subject = unchanged
             if role in allowed and same_subject and decision.verdict == 'approve' and not terminal(previous):
                 check_decision(decision)
                 authority = dict(decision.authority, **{config.component: config.pk})
@@ -143,12 +183,13 @@ def decide_proposal(actor, case_id, revision_id, role, verdict, note, expected, 
     workspace=RFPCase.objects.filter(case=case).first()
     if workspace and not rfp and not RFPDisposition.objects.filter(rfp=workspace,kind='route_a').exists():
         raise ValidationError('Prepare a bound RFP response before commercial decisions')
+    roles = RFP_ROLES if rfp else ROLES
     if rfp:
         from .rfp import reviewed
         reviewed(rfp)
         if role=='PMO Lead':raise ValidationError('Use the separate RFP response and outward quality reviews')
     note_required(note)
-    if role not in ROLES or verdict not in ['approve', 'return', 'reject', 'withdraw']:
+    if role not in roles or verdict not in ['approve', 'return', 'reject', 'withdraw']:
         raise ValidationError('Unsupported commercial role or action')
     if terminal(revision) or BaselineAdoption.objects.filter(revision=revision).exists():
         raise ValidationError('A closed proposal requires a new revision')
@@ -156,9 +197,8 @@ def decide_proposal(actor, case_id, revision_id, role, verdict, note, expected, 
         raise ValidationError('Withdrawal is a configured PM action')
     authority = decision_authority(actor, case, role, verdict, delegated)
     if verdict == 'approve':
-        # Document quality review is separate; only the costing chain has this order.
-        if role != 'PMO Lead':
-            valid_approvals(revision, ROLES[:ROLES.index(role)])
+        independence(actor, revision, role)
+        valid_approvals(revision, roles[:roles.index(role)])
         last = latest_decisions(revision).get(role)
         if last and last.verdict == verdict and last.authority == authority:
             raise ValidationError('This exact approval is already current')
@@ -231,7 +271,7 @@ def draft_submission(actor, case_id, revision_id, template_id, expected, *, temp
 def binding_findings(binding):
     try:
         revision = current_revision(binding.revision.dossier.case, binding.revision_id)
-        if terminal(revision) or binding.decision_ids != valid_approvals(revision):
+        if terminal(revision) or binding.decision_ids != bound_approvals(binding):
             return ['Commercial proposal decisions changed; draft and review a new outward version']
     except (ValidationError, PermissionDenied) as exc:
         return ['Commercial proposal is no longer publishable: '+str(exc)]
