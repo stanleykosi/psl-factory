@@ -121,6 +121,9 @@ def create_case(actor,tenant,reference,title,kind):
         Grant.objects.create(case=c,user=actor,action=action)
         AccessChange.objects.create(case=c,subject=actor,action=action,enabled=True,authority=cfg,actor=actor,reason='Explicit initial actions from technical tenant authority')
     event(actor,c,'intake.created',reference=reference,authority=cfg.pk,formal_project_id=None,business_owner_assigned=False)
+    # 3 Dec 2026: a new project starts with the organisation's active rules (apps/policy/organisation_rules.py).
+    from apps.policy.organisation_rules import apply_to_new_project
+    apply_to_new_project(c,cfg)
     return c
 
 @transaction.atomic
