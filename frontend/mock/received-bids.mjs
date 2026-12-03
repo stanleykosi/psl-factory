@@ -91,7 +91,7 @@ export function parseMultipart(rawBytes, contentType) {
   return out;
 }
 
-const FIELD_KEYS = ['authority', 'start_key', 'reference', 'note', 'received_at', 'deadline_status', 'deadline_at', 'prospect_name', 'submission_method', 'submission_target', 'context_attested'];
+const FIELD_KEYS = ['authority', 'start_key', 'project_name', 'reference', 'note', 'received_at', 'deadline_status', 'deadline_at', 'prospect_name', 'submission_method', 'submission_target', 'context_attested'];
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
 const WORD_OR_PDF = /\.(pdf|doc|docx)$/i;
 

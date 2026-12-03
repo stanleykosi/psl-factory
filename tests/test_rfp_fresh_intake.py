@@ -11,7 +11,7 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import close_old_connections, connection
 from django.test import TestCase, TransactionTestCase
@@ -193,6 +193,19 @@ class FreshBidIntakeTests(TestCase):
         self.assertEqual(Audit.objects.filter(action=rfp_fresh_intake.ACTION).count(), 1)
         for model in (RFPAssignment, RFPSubmission, Publication, AgentRun):
             self.assertFalse(model.objects.exists(), model.__name__)
+
+    def test_the_project_is_called_what_the_pmo_names_it(self):
+        # 3 Dec 2026: with a project name the new workspace carries it; without one it stays "Bid <reference>".
+        with patch('adapters.case_uploads.put'):
+            named = rfp_fresh_intake.record(self.recorder, self.authority.pk, uuid4(), 'RFP-NAMED',
+                self.received, 'unknown', None, pdf_file(), project_name='  Ibadan Dairies · ordering app ')
+            plain = rfp_fresh_intake.record(self.recorder, self.authority.pk, uuid4(), 'RFP-PLAIN',
+                self.received, 'unknown', None, pdf_file())
+        self.assertEqual(named.rfp.case.title, 'Ibadan Dairies · ordering app')
+        self.assertEqual(plain.rfp.case.title, 'Bid RFP-PLAIN')
+        with self.assertRaises(ValidationError):
+            rfp_fresh_intake.record(self.recorder, self.authority.pk, uuid4(), 'RFP-LONG', self.received, 'unknown',
+                                    None, pdf_file(), project_name='x' * 161)
 
     def test_stated_deadline_has_evidence_bound_to_the_attachment(self):
         deadline = self.received + timedelta(days=3)

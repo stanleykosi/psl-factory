@@ -70,7 +70,7 @@ def current_authority(actor, authority_id):
 
 
 def record(actor, authority_id, start_key, reference, received_at, deadline_status, deadline_at, file,
-           *, source_context=None, context_attested=False, note=''):
+           *, source_context=None, context_attested=False, note='', project_name=''):
     from apps.identity.factory_access import require_line
 
     require_line(actor, LINE)
@@ -82,6 +82,10 @@ def record(actor, authority_id, start_key, reference, received_at, deadline_stat
     if not isinstance(note, str) or len(note) > 4000:
         raise ValidationError('Enter a bid intake note of at most 4000 characters.')
     note = note.strip()
+    if not isinstance(project_name, str) or len(project_name.strip()) > 160 or not project_name.strip().isprintable():
+        raise ValidationError('Enter a project name of at most 160 characters.')
+    # 3 Dec 2026: the project is called what the PMO names it; without a name it stays "Bid <reference>".
+    project_name = project_name.strip()
     current = current_authority(actor, authority_id)
     received = aware(received_at, 'Received time').astimezone(datetime_timezone.utc)
     rfp.past(received)
@@ -94,7 +98,7 @@ def record(actor, authority_id, start_key, reference, received_at, deadline_stat
     payload_hash = digest({'reference': reference, 'received': received.isoformat(),
         'deadline_status': deadline_status, 'deadline': deadline.isoformat() if deadline else None,
         'context': asdict(context), 'file_sha256': fingerprint, 'file_size': len(data),
-        **({'note': note} if note else {})})
+        **({'note': note} if note else {}), **({'project_name': project_name} if project_name else {})})
     start_reference = 'received-bid:' + digest([actor.pk, start_key.hex])
     operation = digest([LINE, current.tenant, start_reference])
     try:
@@ -114,7 +118,7 @@ def record(actor, authority_id, start_key, reference, received_at, deadline_stat
                 old = CaseIntake.objects.filter(tenant=current.tenant, reference=start_reference).first()
                 if old:
                     return replay(actor, old, payload_hash, fingerprint, len(data), current.value['classification'])
-                case = identity.create_case(actor, current.tenant, start_reference, 'Bid ' + reference, 'project')
+                case = identity.create_case(actor, current.tenant, start_reference, project_name or 'Bid ' + reference, 'project')
                 upload.authorize_write(actor, case)
                 deadline_proof = None
                 if deadline:
