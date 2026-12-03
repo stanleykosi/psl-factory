@@ -400,3 +400,6 @@ def complete(log, only=None):
     # D-216 / 3 Dec 2026: HR staff the payroll access rule names review the demo payroll runs another HR person prepares.
     from ._psl_demo_preparers import preparers
     preparers(log)
+    # D-216 / 3 Dec 2026: Lagoon's legal billing details, so its invoice document shows the bill-to address.
+    from ._psl_demo_billing_identity import billing_identity
+    billing_identity(log)
