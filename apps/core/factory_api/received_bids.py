@@ -53,6 +53,7 @@ def organisations(request):
 
 @endpoint(method='POST', multipart=True, request=obj({
     'authority': ID, 'start_key': UUID, 'reference': {**TEXT, 'maxLength': 160},
+    'project_name': {**TEXT, 'maxLength': 160, 'description': 'What the project is called; without it, "Bid <reference>".'},
     'note': {'type': 'string', 'maxLength': 4000},
     'received_at': DATETIME, 'deadline_status': choice('unknown', 'stated', 'not_stated'),
     'deadline_at': {'anyOf': [DATETIME, {'type': 'string', 'const': ''}],
@@ -63,7 +64,7 @@ def organisations(request):
     'document': {'type': 'string', 'format': 'binary', 'description': 'Original private Word or PDF file, up to 5 MiB.'},
     'definition': {'type': 'string', 'const': rfp_fresh_intake.LINE, 'deprecated': True,
                    'description': 'The optional hidden identifier sent by the existing Django form.'},
-}, optional=('deadline_at', 'prospect_name', 'submission_method', 'submission_target', 'context_attested', 'definition', 'note')),
+}, optional=('project_name', 'deadline_at', 'prospect_name', 'submission_method', 'submission_target', 'context_attested', 'definition', 'note')),
     response=obj({'receipt_id': ID, 'case_id': UUID, 'django_url': TEXT}), summary='Record the bid with its original private file')
 def record(request):
     from apps.identity.factory_access import require_line

@@ -8489,6 +8489,8 @@ export interface operations {
                     /** Format: uuid */
                     start_key: string;
                     reference: string;
+                    /** @description What the project is called; without it, "Bid <reference>". */
+                    project_name?: string;
                     note?: string;
                     /** Format: date-time */
                     received_at: string;

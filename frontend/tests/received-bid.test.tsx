@@ -78,6 +78,7 @@ const attach = (file: File) => fireEvent.change(document.querySelector('input[ty
 /** Everything the form needs, as a person fills it. */
 async function fill({ file = makeFile('rfp.pdf', 'application/pdf', 600), reference = 'RFP-2026-041', deadline = 'Unknown' } = {}) {
   await choose('Log this bid under', 'Northwind Bank');
+  fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'Northwind Bank · loyalty app' } });
   fireEvent.change(screen.getByLabelText('RFP reference'), { target: { value: reference } });
   attach(file);
   pickNow('Received');
@@ -135,8 +136,8 @@ describe('the one POST (AC2, AC3, AC7)', () => {
     press();
     expect(await screen.findByText('RFP logged.')).toBeTruthy();
     const [sent] = writes();
-    expect(Object.keys(sent.form.fields).sort()).toEqual(['authority', 'deadline_status', 'received_at', 'reference', 'start_key']);
-    expect(sent.form.fields).toMatchObject({ authority: '11', reference: 'RFP-2026-041', deadline_status: 'unknown' });
+    expect(Object.keys(sent.form.fields).sort()).toEqual(['authority', 'deadline_status', 'project_name', 'received_at', 'reference', 'start_key']);
+    expect(sent.form.fields).toMatchObject({ authority: '11', project_name: 'Northwind Bank · loyalty app', reference: 'RFP-2026-041', deadline_status: 'unknown' });
     expect(sent.form.fields.received_at).toMatch(/Z$/);
     expect(sent.form.files.document).toMatchObject({ filename: 'rfp.pdf' });
     const post = hits(/^\/api\/v1\/received-bids$/, 'POST');
@@ -323,13 +324,13 @@ describe('refusals (AC5, AC8)', () => {
     await open();
     press();
     const summary = await screen.findByRole('alert');
-    for (const text of ['Choose where to log this bid.', 'RFP reference is required.', 'RFP document is required.', 'Received is required.', 'Submission deadline is required.']) expect(within(summary).getByText(text)).toBeTruthy();
+    for (const text of ['Choose where to log this bid.', 'Project name is required.', 'RFP reference is required.', 'RFP document is required.', 'Received is required.', 'Submission deadline is required.']) expect(within(summary).getByText(text)).toBeTruthy();
     expect(writes()).toHaveLength(0);
   });
 });
 
 describe('pure rules', () => {
-  const base: Draft = { authority: '11', reference: 'R', receivedAt: '2026-11-20T09:30', deadlineStatus: 'stated', deadlineAt: '', note: '', prospectName: '', submissionMethod: undefined, submissionTarget: '', attested: false, document: null };
+  const base: Draft = { authority: '11', projectName: 'P', reference: 'R', receivedAt: '2026-11-20T09:30', deadlineStatus: 'stated', deadlineAt: '', note: '', prospectName: '', submissionMethod: undefined, submissionTarget: '', attested: false, document: null };
   beforeEach(() => {
     base.document = makeFile('a.pdf', 'application/pdf', 5);
   });

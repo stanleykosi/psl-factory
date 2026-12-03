@@ -56,6 +56,7 @@ const METHODS: { value: SubmissionMethod; label: string }[] = [
 /** The server's field names for this body, by the control that draws them; a name not here is drawn as a general message. */
 const CONTROL: Record<string, string> = {
   authority: 'authority',
+  project_name: 'project_name',
   reference: 'reference',
   received_at: 'received_at',
   deadline_status: 'deadline_status',
@@ -71,6 +72,7 @@ const fieldId = (name: string) => `rb-field-${name}`;
 
 export type Draft = {
   authority: string;
+  projectName: string;
   reference: string;
   receivedAt: string;
   deadlineStatus: DeadlineStatus | undefined;
@@ -82,7 +84,7 @@ export type Draft = {
   attested: boolean;
   document: File | null;
 };
-const EMPTY: Draft = { authority: '', reference: '', receivedAt: '', deadlineStatus: undefined, deadlineAt: '', note: '', prospectName: '', submissionMethod: undefined, submissionTarget: '', attested: false, document: null };
+const EMPTY: Draft = { authority: '', projectName: '', reference: '', receivedAt: '', deadlineStatus: undefined, deadlineAt: '', note: '', prospectName: '', submissionMethod: undefined, submissionTarget: '', attested: false, document: null };
 
 /** A local date and time from the date field, as the offset date-time the server wants; null when it is not one. */
 function offsetTime(local: string): string | null {
@@ -102,6 +104,8 @@ export function refuseDocument(file: Pick<File, 'name' | 'size'>): string | null
 export function problemsOf(draft: Draft): Record<string, string> {
   const out: Record<string, string> = {};
   if (!draft.authority) out.authority = 'Choose where to log this bid.';
+  if (!draft.projectName.trim()) out.project_name = 'Project name is required.';
+  else if (draft.projectName.trim().length > NAME_MAX) out.project_name = `Use ${NAME_MAX} characters or fewer.`;
   if (!draft.reference.trim()) out.reference = 'RFP reference is required.';
   else if (draft.reference.trim().length > NAME_MAX) out.reference = `Use ${NAME_MAX} characters or fewer.`;
   if (!draft.document) out.document = 'RFP document is required.';
@@ -124,6 +128,7 @@ export function inputOf(draft: Draft, startKey: string): LogInput {
   return {
     authority: Number.parseInt(draft.authority, 10),
     startKey,
+    projectName: draft.projectName.trim(),
     reference: draft.reference.trim(),
     receivedAt: offsetTime(draft.receivedAt) ?? '',
     deadlineStatus: draft.deadlineStatus ?? 'unknown',
@@ -434,6 +439,9 @@ function OwnDrawer({ onBack, onClose, pathname }: { onBack: () => void; onClose:
               />
             </div>
           )}
+          <div className="psl-field sw-field" data-field="project_name">
+            <TextField id={fieldId('project_name')} label="Project name" hint="What the team will call it, e.g. Ibadan Dairies · ordering app" aria-required value={draft.projectName} readOnly={readOnly} error={errors.project_name} onChange={(e) => set('projectName', e.target.value, 'project_name')} />
+          </div>
           <div className="psl-field sw-field" data-field="reference">
             <TextField id={fieldId('reference')} label="RFP reference" hint="As written on their document" aria-required value={draft.reference} readOnly={readOnly} error={errors.reference} onChange={(e) => set('reference', e.target.value, 'reference')} />
           </div>

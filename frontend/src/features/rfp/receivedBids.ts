@@ -29,6 +29,8 @@ export type SubmissionMethod = 'email' | 'portal' | 'by_hand' | 'not_stated';
 export type LogInput = {
   authority: number;
   startKey: string;
+  /** What the project is called (3 Dec 2026); the server names it "Bid <reference>" without one. */
+  projectName?: string;
   reference: string;
   receivedAt: string;
   deadlineStatus: DeadlineStatus;
@@ -48,6 +50,7 @@ export function logFormData(input: LogInput): FormData {
   const form = new FormData();
   form.append('authority', String(input.authority));
   form.append('start_key', input.startKey);
+  if (input.projectName) form.append('project_name', input.projectName);
   form.append('reference', input.reference);
   form.append('received_at', input.receivedAt);
   form.append('deadline_status', input.deadlineStatus);
