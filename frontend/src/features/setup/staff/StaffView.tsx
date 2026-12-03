@@ -1,13 +1,13 @@
 'use client';
 
-// /setup/staff (SCR-21-desktop, SCR-21-mobile), read-only: who has an account and what each person can reach. Every cell is a returned
-// field; the server decides who may open it (A-53). No invite, deactivate, restore, resend or edit-roles control is drawn: PSL has not
-// said who holds Admin (D-ADMIN-AUTHORITY), so the writes are held.
+// /setup/staff (SCR-21-desktop, SCR-21-mobile): who has an account and what each person can reach. Every cell is a returned field; the
+// server decides who may open it (A-53). "Invite someone" opens the invitation drawer; deactivate, restore and resend are not drawn here.
 import Link from 'next/link';
 import { useState } from 'react';
 
 import { Button, Callout, EmptyState, formatDateTime, SearchField, Segmented, Table, Tag, useIsPhone } from '@/components';
 
+import { InviteDrawer } from '../people/InviteDrawer';
 import { useSetupPhoneBack, useSetupRead } from '../SetupFrame';
 import type { Invitation, StaffPerson, StatusFilter } from './api';
 import { accessLost, StaffReadState } from './StaffStates';
@@ -27,6 +27,7 @@ export function StaffPageView() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
   const [now] = useState(() => new Date());
+  const [inviting, setInviting] = useState(false);
   const { state, retry, more } = useStaffList(q, status);
   const phone = useIsPhone();
   useSetupPhoneBack();
@@ -39,7 +40,11 @@ export function StaffPageView() {
 
   return (
     <div className="setup-page staff">
-      <h2 className="staff__title">Staff accounts</h2>
+      <div className="staff__head">
+        <h2 className="staff__title">Staff accounts</h2>
+        <Button onClick={() => setInviting(true)}>Invite someone</Button>
+      </div>
+      {inviting && <InviteDrawer onClose={() => setInviting(false)} onInvited={retry} />}
       <div role="search" className="psl-toolbar staff__toolbar">
         <SearchField label="Search staff" fieldClassName="setup-search" placeholder="Search by name or email" value={text} onChange={setText} onSearch={setQ} maxLength={120} />
         <Segmented label="Show" options={STATUSES} value={status} onChange={setStatus} phone={phone} />

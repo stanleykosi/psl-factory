@@ -185,12 +185,13 @@ describe('the staff list', () => {
     expect(staffCalls()).toHaveLength(2);
   });
 
-  it('draws no invite, edit, deactivate, restore or resend control, and sends nothing but reads', async () => {
+  it('draws no edit, deactivate, restore or resend control (only Invite someone), and sends nothing but reads', async () => {
     list();
     await ready();
-    const words = /invite someone|edit roles|deactivate$|restore|resend|history kept/i;
+    const words = /edit roles|deactivate$|restore|resend|history kept/i;
     expect(screen.queryAllByRole('button', { name: words })).toHaveLength(0);
     expect(screen.queryAllByRole('link', { name: words })).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Invite someone' })).toBeTruthy();
     expect(calls.every((c) => c.method === 'GET')).toBe(true);
   });
 });

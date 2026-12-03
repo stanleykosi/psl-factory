@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 
-import { ReservedTab } from '@/features/setup/ReservedTab';
+import { RolesPageView } from '@/features/setup/people/RolesView';
 
 export const metadata: Metadata = { title: 'Roles · Setup · PSL Factory' };
 
 export default function Page() {
-  return <ReservedTab tab="roles" />;
+  return <RolesPageView />;
 }
