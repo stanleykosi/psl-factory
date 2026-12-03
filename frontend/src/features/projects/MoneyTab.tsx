@@ -124,7 +124,7 @@ function StageTable({ items, pick }: { items: MoneyItem[]; pick: Pick }) {
   const columns: Column<MoneyItem>[] = [
     { key: 'stage', header: 'STAGE', cell: (item) => (item.contract_stage ? stageLabel(item) : item.label) },
     { key: 'amount', header: 'AMOUNT', cell: (item) => <AmountCell item={item} pick={pick} /> },
-    { key: 'invoice', header: 'INVOICE', cell: (item) => <InvoiceCell item={item} /> },
+    { key: 'invoice', header: 'INVOICE', cell: (item) => <InvoiceCell item={item} documents /> },
     { key: 'paid', header: 'PAID', cell: (item) => <PaidCell item={item} /> },
   ];
   return <Table caption="Billing by contract stage" columns={columns} rows={items} rowKey={(item) => item.key} empty="No contract stages yet" className="money__table" />;
@@ -138,7 +138,7 @@ function StageCards({ items, pick }: { items: MoneyItem[]; pick: Pick }) {
           <span className="money__stage">{item.contract_stage ? stageLabel(item) : item.label}</span>
           <AmountCell item={item} pick={pick} />
           <span className="money__line">
-            <InvoiceCell item={item} />
+            <InvoiceCell item={item} documents />
           </span>
           <span className="money__line">
             <PaidCell item={item} />

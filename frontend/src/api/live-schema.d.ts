@@ -24561,6 +24561,19 @@ export interface operations {
                         delivery_id: number | null;
                         payments_url: string | null;
                         corrections_url: string;
+                        document: {
+                            stage: string;
+                            stage_label: string;
+                            service: string;
+                            milestone: string | null;
+                            customer: string;
+                            customer_legal_name: string | null;
+                            customer_address: string | null;
+                            contract_total: string | null;
+                            due_date: string | null;
+                            period_from: string;
+                            period_to: string;
+                        };
                     };
                 };
             };
