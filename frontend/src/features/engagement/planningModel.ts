@@ -4,6 +4,7 @@
 import type { ApiError } from '@/api/errors';
 import type { paths } from '@/api/live-schema';
 import { formatDayTime } from '@/components';
+import type { StaffRecords } from '@/features/staff-records/staffRecords';
 import type { Cell, Item, Section } from '@/features/workspace/labels';
 
 type Get<P extends keyof paths> = paths[P] extends { get: { responses: { 200: { content: { 'application/json': infer B } } } } } ? B : never;
@@ -11,7 +12,7 @@ export type OwnerRequests = Get<'/api/v1/work/{work_id}/planning-owner-requests'
 export type Planning = Get<'/api/v1/projects/{case_id}/planning'>;
 export type Sources = Get<'/api/v1/projects/{case_id}/planning/source-clarifications'>;
 export type ReadFailed = { error: ApiError };
-export type PlanningReadback = { requests: OwnerRequests; planning: Planning | ReadFailed; sources: Sources | ReadFailed };
+export type PlanningReadback = { requests: OwnerRequests; planning: Planning | ReadFailed; sources: Sources | ReadFailed; staff?: StaffRecords | null };
 
 type Input = NonNullable<Planning['departments'][number]['input']>;
 

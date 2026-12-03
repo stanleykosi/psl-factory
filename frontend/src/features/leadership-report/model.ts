@@ -2,12 +2,15 @@
 // workspace draws and describes its two writes (correct the draft, decide the review). Presentation only: which verdicts are offered,
 // whether the draft can be corrected and who may act are the readback's answers. Nothing here is summed, derived or filled in: a
 // source the readback does not count reads "Not recorded", a count of 0 from the API reads 0, an empty section reads "Not recorded".
+import type { StaffRecords } from '@/features/staff-records/staffRecords';
 import type { LiveLeadershipReport } from '@/api/types';
 import { formatDateTime } from '@/components';
 import { makeCommand, type CommandDescriptor, type LineContext } from '@/features/workspace/adapter';
 import type { Item, Section } from '@/features/workspace/labels';
 
 export type Report = LiveLeadershipReport;
+/** The report read, and (3 Dec 2026) the monthly review the PMO Lead records when its reviewer cannot sign in. */
+export type LeadershipReadback = Report & { staff?: StaffRecords | null };
 export type Domain = Report['coverage']['counts'][number]['domain'];
 type Editable = NonNullable<Report['editable_sections']>;
 export type SectionKey = keyof Editable | string;
