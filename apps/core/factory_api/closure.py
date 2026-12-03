@@ -46,7 +46,22 @@ def closure_decision(actor, case, dossier, recorded):
     work = FactoryWork.objects.filter(case=case, definition=factory_closure.DEFINITION, request__dossier=dossier.pk
                                       ).exclude(status='cancelled').order_by('-pk').first()
     version = factory_closure.document(work) if work else None
-    return {'version_id': version.pk, 'proofs': proof_rows(case)} if version else None
+    if version is None:
+        return None
+    # 3 Dec 2026: the decisions this person may make here, as the project's Head of PMO (D05). The panel draws Close and
+    # Return from these; someone the project does not name gets no decision.
+    from apps.policy.services import decision_authority
+
+    verdicts = []
+    for verdict in ('approve', 'return'):
+        try:
+            decision_authority(actor, case, 'Head of PMO', verdict)
+        except (PermissionDenied, ValidationError):
+            continue
+        verdicts.append(verdict)
+    if not verdicts:
+        return None
+    return {'version_id': version.pk, 'proofs': proof_rows(case), 'verdicts': verdicts}
 
 
 def closure_review(actor, case, dossier, recorded):
@@ -113,7 +128,8 @@ def finance_confirmation(request, case_id, dossier_id, *, body):
     'debt': nullable(obj({'items': array(obj({'reference': TEXT, 'currency': TEXT, 'basis': TEXT,
         'owed': nullable(TEXT), 'api_url': TEXT}), limit=25), 'limited': BOOLEAN, 'as_of': {'type': 'string', 'format': 'date'}})),
     'retrospective_url': nullable(TEXT),
-    'decision': nullable(obj({'version_id': ID, 'proofs': array(PROOF, limit=50)})),
+    'decision': nullable(obj({'version_id': ID, 'proofs': array(PROOF, limit=50),
+                              'verdicts': array(choice('approve', 'return'), limit=2)}, optional=('verdicts',))),
     'review': nullable(obj({'version_id': ID})),
 }, optional=('decision', 'review')), query={'retrospective_id': ID, 'report_evidence_id': ID},
           summary='Read exact closure evidence and independent prerequisite holds before preparing closure')

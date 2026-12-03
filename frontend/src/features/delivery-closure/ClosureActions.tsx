@@ -26,7 +26,7 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
   const replace = commands.find((c) => c.id === IDS.replace);
   const finance = commands.find((c) => c.id === IDS.finance);
   const proofs = readback.decision?.proofs ?? [];
-  const offered = decisionTask(readback.work)?.verdicts ?? [];
+  const offered = decisionTask(readback.work, readback.decision)?.verdicts ?? [];
   const notice = send.notice?.kind === 'error' ? closureNotice(send.notice, lastId) : null;
   const changed = notice?.text === TEXT.stale;
   const retro = readback.checklist.checks.find((c) => c.key === 'retrospective');
@@ -67,7 +67,7 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
           ) : (
             <Select label="Proof to cite" placeholder="Choose a proof record" options={proofs.map((p) => ({ value: String(p.id), label: proofLabel(p) }))} value={proof} onChange={setProof} />
           )}
-          <TextArea label={offered.includes('return') ? 'Note (needed to return)' : 'Note'} limit={NOTE_LIMIT} value={note} onChange={(ev) => setNote(ev.target.value)} />
+          <TextArea label="Note (needed to close or return)" limit={NOTE_LIMIT} value={note} onChange={(ev) => setNote(ev.target.value)} />
           <div className="wr-buttons">
             {offered.includes('approve') && <Press send={send} command={decide} label="Close the project" held={decideHeld('approve', note, proof, proofs)} onPress={() => void verdict('approve')} />}
             {offered.includes('return') && <Press send={send} command={decide} label="Return with a note" kind="secondary" held={decideHeld('return', note, proof, proofs)} onPress={() => void verdict('return')} />}

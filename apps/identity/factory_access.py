@@ -82,6 +82,8 @@ CEO_ACTIONS = frozenset({
     # 3 Dec 2026: the CEO gives the last commercial approval (PM, then PMO Lead, then CEO), still only as the project's
     # assigned CEO (D05) and never on a proposal she prepared.
     'commercial.read', 'commercial.decide',
+    # 3 Dec 2026: the CEO decides closure where a project names her Head of PMO (D05), as on the older demo projects.
+    'delivery.closure_decide',
 })
 
 # D-217 (2 Dec 2026): Start work offers lines by base role. One map, used by the Start work list, the API and Django

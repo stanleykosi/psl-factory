@@ -92753,6 +92753,17 @@
                                 "additionalProperties": false
                               },
                               "maxItems": 50
+                            },
+                            "verdicts": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "approve",
+                                  "return"
+                                ]
+                              },
+                              "maxItems": 2
                             }
                           },
                           "required": [
