@@ -63,7 +63,7 @@ afterEach(() => {
 const Own = receivedBid.Own;
 const open = async () => {
   const view = render(<Own onBack={vi.fn()} onClose={vi.fn()} pathname="/my-work" />);
-  await screen.findByRole('combobox', { name: 'Organisation' }).catch(() => undefined);
+  await screen.findByRole('combobox', { name: 'Log this bid under' }).catch(() => undefined);
   return view;
 };
 async function choose(name: string, option: string) {
@@ -77,7 +77,7 @@ function pickNow(label: string) {
 const attach = (file: File) => fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [file] } });
 /** Everything the form needs, as a person fills it. */
 async function fill({ file = makeFile('rfp.pdf', 'application/pdf', 600), reference = 'RFP-2026-041', deadline = 'Unknown' } = {}) {
-  await choose('Organisation', 'Northwind Bank');
+  await choose('Log this bid under', 'Northwind Bank');
   fireEvent.change(screen.getByLabelText('RFP reference'), { target: { value: reference } });
   attach(file);
   pickNow('Received');
@@ -88,10 +88,21 @@ const press = (name = 'Log RFP') => fireEvent.click(screen.getByRole('button', {
 describe('the organisation picker (AC1, AC8)', () => {
   it('offers exactly the served organisations and calls neither /lines nor POST /work', async () => {
     await open();
-    fireEvent.click(screen.getByRole('combobox', { name: 'Organisation' }));
+    fireEvent.click(screen.getByRole('combobox', { name: 'Log this bid under' }));
     expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Northwind Bank', 'Harbour Insurance']);
     expect(hits(/^\/api\/v1\/received-bids\/organisations$/)).toHaveLength(1);
     expect(hits(/^\/api\/v1\/(lines|work)$/)).toHaveLength(0);
+  });
+
+  it('with one PSL organisation chooses it and hides the field', async () => {
+    const served = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async (request: Request) =>
+      new URL(request.url).pathname === '/api/v1/received-bids/organisations' ? json(200, { items: [{ id: 11, organisation: 'PSL' }] }) : served(request));
+    render(<Own onBack={vi.fn()} onClose={vi.fn()} pathname="/my-work" />);
+    expect(await screen.findByLabelText('RFP reference')).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Log this bid under' })).toBeNull();
+    press();
+    expect(screen.queryByText('Choose where to log this bid.')).toBeNull();
   });
 
   it('with no organisations says so and keeps the submit off, with its reason', async () => {
@@ -312,7 +323,7 @@ describe('refusals (AC5, AC8)', () => {
     await open();
     press();
     const summary = await screen.findByRole('alert');
-    for (const text of ['Organisation is required.', 'RFP reference is required.', 'RFP document is required.', 'Received is required.', 'Submission deadline is required.']) expect(within(summary).getByText(text)).toBeTruthy();
+    for (const text of ['Choose where to log this bid.', 'RFP reference is required.', 'RFP document is required.', 'Received is required.', 'Submission deadline is required.']) expect(within(summary).getByText(text)).toBeTruthy();
     expect(writes()).toHaveLength(0);
   });
 });
@@ -357,7 +368,7 @@ describe('the registry and the chooser (AC17, AC20)', () => {
     fireEvent.click(await screen.findByRole('radio', { name: /Log a received RFP/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByRole('dialog', { name: 'Log a received RFP' })).toBeTruthy();
-    expect(await screen.findByRole('combobox', { name: 'Organisation' })).toBeTruthy();
+    expect(await screen.findByRole('combobox', { name: 'Log this bid under' })).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull();
     expect(screen.getByText(/Logging an RFP opens a new pre-engagement workspace/)).toBeTruthy();
     expect(screen.getByText('START WORK · PRE-SALE')).toBeTruthy();
