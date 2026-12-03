@@ -173,6 +173,17 @@ def department_cases(actor, role, *, heads_only=False):
     return Case.objects.filter(scope, kind='project')
 
 
+def assistant_cases(actor, persona):
+    """The projects a staff member may ask a department assistant about: their department role's projects and, for the
+    project management assistant, the projects whose current role assignment names them PM (`pm_projects`)."""
+    cases = department_cases(actor, PERSONA_ROLES[persona])
+    if persona == 'tola':
+        from .pm_projects import managed_cases
+
+        cases = cases | Case.objects.filter(pk__in=managed_cases(actor), kind='project')
+    return cases
+
+
 def organisation_scope(memberships):
     return Q(Exists(memberships.filter(case__tenant=OuterRef('tenant'), case__synthetic=OuterRef('synthetic'))))
 

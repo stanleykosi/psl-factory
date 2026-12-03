@@ -10,7 +10,7 @@ from django.urls import reverse
 
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Evidence
-from apps.identity.factory_access import PERSONA_ROLES, department_cases
+from apps.identity.factory_access import PERSONA_ROLES, assistant_cases, department_cases
 from apps.workflows.factory_definitions import DEFINITIONS
 
 
@@ -172,7 +172,7 @@ def registers(persona, cases, actor):
 
 def records(conversation, question=''):
     persona, case = conversation.persona, conversation.case
-    cases = department_cases(conversation.actor, PERSONA_ROLES[persona]).filter(
+    cases = assistant_cases(conversation.actor, persona).filter(
         tenant=case.tenant, synthetic=case.synthetic)
     if conversation.scope == 'project':
         cases = cases.filter(pk=case.pk)

@@ -119,3 +119,15 @@ class ManagedProjectTests(TestCase):
         for action in ('finance.billing.prepare', 'finance.invoice.draft', 'finance.invoice.review',
                        'finance.invoice.issue', 'finance.invoice.deliver', 'finance.cash.record', 'finance.review'):
             self.assertFalse(self.allowed(self.lead, self.other, action), action)
+
+    def test_the_pm_can_ask_the_project_assistant_about_the_project_they_manage_only(self):
+        # 3 Dec 2026: Tola, the project management assistant, opens on the PM's own project and on no other; the
+        # Finance and HR assistants stay closed to a PMO member.
+        from apps.agents.assistant import cases_for
+
+        self.assertIn(self.managed, cases_for(self.fresh(self.pm), 'tola'))
+        self.assertNotIn(self.other, cases_for(self.fresh(self.pm), 'tola'))
+        self.assertNotIn(self.managed, cases_for(self.fresh(self.pm), 'chidi'))
+        self.assertNotIn(self.managed, cases_for(self.fresh(self.pm), 'zainab'))
+        name_roles(self.admin, self.managed, [{'role': 'PM', 'user_id': self.lead.pk}])
+        self.assertNotIn(self.managed, cases_for(self.fresh(self.pm), 'tola'))

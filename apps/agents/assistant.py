@@ -14,7 +14,7 @@ from adapters import openrouter
 from adapters.payroll_questions import TOPICS as PAYROLL_REPORT_TOPICS
 from apps.core.workbench import granted
 from apps.documents.contracts import digest
-from apps.identity.factory_access import PERSONA_ROLES, department_cases, role_managed
+from apps.identity.factory_access import PERSONA_ROLES, assistant_cases, department_cases, role_managed
 
 from .assistant_models import AssistantConversation, AssistantTurn
 from . import assistant_access, assistant_images
@@ -72,7 +72,7 @@ def cases_for(actor, persona):
         hr_cases = granted(actor, ['agent.extract', 'hrfinance.read'])
         return assistant_access.admitted(hr_cases, persona) | report_cases
     if role_managed(actor):
-        return department_cases(actor, PERSONA_ROLES[persona])
+        return assistant_cases(actor, persona)
     actions = ['agent.extract', PERSONAS[persona][2]]
     cases = granted(actor, actions)
     if persona == 'chidi':
