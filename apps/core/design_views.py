@@ -25,8 +25,14 @@ from .workbench import granted
 
 def discoverable_work(actor, *, case_id=None):
     # Payroll and business-unit work require record-specific source or
-    # aggregate-recipient checks. Their native workbenches own that discovery.
-    return visible(actor,case_id=case_id).exclude(definition__in=['finance-payroll/v1', 'finance-bu/v1'])
+    # aggregate-recipient checks. Their native workbenches own that discovery,
+    # except payroll work on a project whose payroll access rule names this person
+    # as a reader (3 Dec 2026: HR prepares and reviews it there; the rule is that check).
+    from apps.identity.factory_access import PAYROLL_READ, payroll_reader_cases
+    works=visible(actor,case_id=case_id)
+    named=payroll_reader_cases(actor,PAYROLL_READ).values('pk')
+    return works.exclude(definition__in=['finance-payroll/v1', 'finance-bu/v1'])|works.filter(
+        definition='finance-payroll/v1',case_id__in=named)
 
 
 class FactorySignInForm(AuthenticationForm):

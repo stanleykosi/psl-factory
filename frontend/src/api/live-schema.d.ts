@@ -1624,6 +1624,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/preparer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read who prepares this work: waiting for the department, or the named preparer */
+        get: operations["preparers_detail"];
+        put?: never;
+        /** Prepare this work yourself, or as the team lead assign it to a member of your own team */
+        post: operations["preparers_name"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/aggregate-receipt": {
         parameters: {
             query?: never;
@@ -10225,6 +10243,14 @@ export interface operations {
                             held_reason: string | null;
                             url: string;
                         }[];
+                        preparation?: {
+                            team: string;
+                            waiting: boolean;
+                            preparer: string | null;
+                            can_take: boolean;
+                            can_assign: boolean;
+                            url: string;
+                        };
                     };
                 };
             };
@@ -15139,6 +15165,116 @@ export interface operations {
                         state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
                         revision: number;
                         record_id: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    preparers_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        revision: number;
+                        team: string;
+                        waiting: boolean;
+                        preparer: string | null;
+                        can_take: boolean;
+                        can_assign: boolean;
+                        members: {
+                            membership_id: number;
+                            name: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    preparers_name: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_revision: number;
+                    membership_id?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                        preparer: string;
                     };
                 };
             };

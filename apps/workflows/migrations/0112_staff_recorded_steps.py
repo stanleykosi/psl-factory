@@ -56,5 +56,5 @@ def backwards(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [('workflows', '0110_leadership_private_projects'), ('pmo', '0086_leadership_period_owner')]
+    dependencies = [('workflows', '0111_leadership_private_projects'), ('pmo', '0086_leadership_period_owner')]
     operations = [migrations.RunPython(forwards, backwards)]

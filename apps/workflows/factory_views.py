@@ -184,6 +184,11 @@ def work_grant_scope(actor, *, include_native=False):
     scope |= Q(definition='commercial/v1', case_id__in=ceo_cases(actor).values('pk'))
 
     scope |= Q(definition='finance-payroll/v1', case_id__in=payroll_reader_cases(actor, PAYROLL_READ).values('pk'))
+    # The invoice the Finance Lead assigned this person to prepare, and a PMO starter's own invoice on a project they run
+    # (factory_preparers: Finance prepares it, the starter follows its progress).
+    scope |= Q(definition='pmo-finance/v1', preparer=actor)
+    scope |= Q(definition='pmo-finance/v1', actor=actor) & (
+        Q(case_id__in=department_cases(actor, 'pmo-lead').values('pk')) | Q(case_id__in=managed_cases(actor)))
     explicit = visible_cases(actor)
     works = FactoryWork.objects.all() if include_native else FactoryWork.objects.exclude(definition='process-handoff/v1')
     if not explicit.exists():
@@ -259,7 +264,8 @@ def permitted(actor,work,action):
 @read_observation
 def presentation(actor,work,*,focus=None,include_progress=False):
     from apps.agents.factory_coordinator import decorate
-    return decorate(actor,work,_presentation(actor,work,focus=focus,include_progress=include_progress))
+    from .factory_preparers import decorate as preparation
+    return decorate(actor,work,preparation(actor,work,_presentation(actor,work,focus=focus,include_progress=include_progress)))
 
 LIST_ROW_SECONDS=60
 
@@ -833,7 +839,7 @@ def queue_context(actor, values, *, scope=None, page_size=8, empty_page_lookahea
     elif queue=='exceptions':query=query.filter(status__in=['blocked','owner_needed','configuration_needed','waiting_effect','followup_needed','ready','waiting'])|query.filter(invoice__invoicejob__status='unknown')|query.filter(definition__in=['pmo-issues/v1','finance-ledger/v1','finance-bu/v1','engagement/v1','pmo-minutes/v1','pmo-escalation/v1','pmo-weekly-report/v1','pmo-leadership-report/v1','finance-schedules/v1','finance-ppe/v1','finance-forecast/v1','finance-payroll/v1','pmo-emergency/v1','pmo-change/v1','rfp-response/v1','planning/v1','commercial/v1','delivery-release/v1','delivery-hypercare/v1','delivery-archive/v1','delivery-handover/v1','delivery-closure/v1','delivery-go-live/v1','finance-accounts/v1'],status='verified')
     elif queue=='needs_me':query=query.exclude(status='cancelled').exclude(status='verified',definition='pmo-finance/v1')
     elif queue=='mine':query=query.filter(actor=actor)
-    elif queue=='waiting':query=query.filter(status__in=['waiting','waiting_effect'])
+    elif queue=='waiting':query=query.filter(status__in=['waiting','waiting_effect','preparer_needed'])
     else:query=query.exclude(status__in=['verified','cancelled'])
     paginator = Paginator(query.distinct().order_by('-updated_at', '-pk'), page_size)
     candidates = paginator.get_page(values.get('page'))

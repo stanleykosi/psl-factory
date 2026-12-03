@@ -397,3 +397,6 @@ def complete(log, only=None):
     # D-216 / 2 Dec 2026: evidence age, leadership rules and December payroll inputs, so the lines get past their stops.
     from ._psl_demo_stop_values import stop_values
     stop_values(log)
+    # D-216 / 3 Dec 2026: HR staff the payroll access rule names review the demo payroll runs another HR person prepares.
+    from ._psl_demo_preparers import preparers
+    preparers(log)

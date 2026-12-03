@@ -112,7 +112,7 @@ class PlanningStaffRecordTests(TestCase):
         self.assertEqual((receipt.payload['decision'], receipt.payload['source_owner']), ('accepted', 'Product Owner'))
         rows = staff_records.department_records(self.case, [receipt.request])
         self.assertEqual(rows[0]['label'], f'Recorded by {staff_records.person_name(self.pm)} for Product Owner')
-        # The database guard (workflows 0111) accepts the recorded decision as the department's current source.
+        # The database guard (workflows 0112) accepts the recorded decision as the department's current source.
         with connection.cursor() as cursor:
             cursor.execute('SELECT psl_progress_department(%s,%s,%s)', [observation.pk, self.pm.pk, 'Product Owner'])
             self.assertIs(cursor.fetchone()[0], True)

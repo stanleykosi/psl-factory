@@ -506,7 +506,7 @@ class SeedDemoLinesTests(TestCase):
 
     def test_kora_leadership_report_verifies_and_never_reads_the_payroll_or_bu_projects(self):
         """The demo's leadership rules on Kora. A report from current information leaves out the payroll and BU totals
-        projects (3 Dec 2026, workflows 0110), so the automated accounts, which hold no grant there, publish it."""
+        projects (3 Dec 2026, workflows 0111), so the automated accounts, which hold no grant there, publish it."""
         from apps.documents.models import Template
         from apps.workflows import factory
         kora = Case.objects.get(tenant='psl-demo', title='Kora Logistics · fleet tracker')
