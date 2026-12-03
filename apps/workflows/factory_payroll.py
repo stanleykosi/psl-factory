@@ -82,7 +82,9 @@ def start(actor,case_id,key,request_id,inputs,reference,expected=None):
         if oq.pk!=q.pk or data['inputs']!=inputs:raise ValidationError('Explicitly replace sources in existing payroll work')
         return old
     w=Work.objects.create(case=case,actor=actor,key=key,definition=DEFINITION,request=payload,request_hash=sha,business_key=business,source_head=capture(actor,case,q,inputs,'factory.payroll_intake'))
-    event(actor,case,'factory.started',work=w.pk,definition=DEFINITION);return w
+    event(actor,case,'factory.started',work=w.pk,definition=DEFINITION)
+    from .factory_preparers import hand_over
+    hand_over(w);return w
 
 def key(work,stage):return 'factory-payroll:'+digest([work.pk,work.source_head_id,stage])
 def selected_request(work):
