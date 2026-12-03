@@ -11,7 +11,7 @@ from tests.helpers import setup_case,signed,rev
 from tests.billing_helpers import coverage,stage_policy,policy,evidence
 from tests.settlement_helpers import configured
 
-def fixture(missing=False,configure=True,responsibility=True,username='factory-maker',synthetic=True,**profile_values):
+def fixture(missing=False,configure=True,responsibility=True,username='factory-maker',synthetic=True,start=True,**profile_values):
     a,c=setup_case(username=username,synthetic=synthetic)
     if synthetic:e=signed(a,c)
     else:
@@ -56,7 +56,7 @@ def fixture(missing=False,configure=True,responsibility=True,username='factory-m
     if configure:
         config=draft_operator_policy(a,c.pk,'OPS.factory_execution',value,e['policy_decision'].pk,timezone.now())
         transition(a,config.pk,'validated');transition(a,config.pk,'active')
-    work=factory.start(a,c.pk,'FACTORY-EXAMPLE',cov.pk,handoff.pk,'FACTORY-INVOICE',rev(c))
+    work=factory.start(a,c.pk,'FACTORY-EXAMPLE',cov.pk,handoff.pk,'FACTORY-INVOICE',rev(c)) if start else None
     return {'actor':a,'case':c,'work':work,'coverage':cov,'handoff':handoff,'proof':proof,'value':value,'config':config,'evidence':e}
 
 def approve(f):
