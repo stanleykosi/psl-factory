@@ -1,6 +1,7 @@
 """Explicit owner appointment drafts and exact policy lifecycle decisions."""
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
+from django.db.models import Q
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import OuterRef, Subquery
@@ -80,6 +81,36 @@ def review(request, case_id, configuration_id, *, body):
     return config_payload(states(Configuration.objects.only('component', 'revision')).get(pk=config.pk))
 
 
+def workspace_people(case, only=None):
+    """Active people who really can read this workspace: stored-grant holders and staff in the same tenant, kept only
+    when the shared permission check passes (a team role counts; a stored grant a role-managed person lost does not)."""
+    from apps.identity.team_models import StaffMembership
+
+    staff = StaffMembership.objects.filter(active=True, case__tenant=case.tenant).values('user_id')
+    candidates = get_user_model().objects.filter(is_active=True).filter(
+        Q(pk__in=staff) | Q(grant__case=case, grant__action='case.read', grant__active=True)
+    )
+    if only is not None:
+        candidates = candidates.filter(pk__in=only)
+    candidates = candidates.order_by('username', 'pk').distinct()[:500]
+    people = []
+    for person in candidates:
+        try:
+            require(person, case, 'case.read')
+        except PermissionDenied:
+            continue
+        people.append(person)
+    return people
+
+
+def may_configure(actor, case):
+    try:
+        require(actor, case, 'policy.configure')
+    except PermissionDenied:
+        return False
+    return True
+
+
 APPOINTMENTS = {'type': 'array', 'minItems': 1, 'maxItems': 100,
                 'items': {'oneOf': list(role_assignments.SCHEMAS.values())}}
 
@@ -98,13 +129,11 @@ def appointment_head(actor, case):
 def appointments(request, case_id):
     actor = request.user
     case = impact.context(actor, case_id)
-    grants = {action for _, action in active_case_grants(actor, [case.pk])}
     with limit_queries(600):
         status = role_assignments.report(actor, case.pk)
         latest = appointment_head(actor, case)
-    people = get_user_model().objects.filter(is_active=True, grant__case=case, grant__action='case.read', grant__active=True)
-    can_draft = 'policy.configure' in grants
-    page = Paginator(people.order_by('username', 'pk').distinct() if can_draft else [], 50).get_page(page_number(request))
+    can_draft = may_configure(actor, case)
+    page = Paginator(workspace_people(case) if can_draft else [], 50).get_page(page_number(request))
     proofs = public_evidence(case.evidence.filter(kind='policy_decision')).order_by('-pk').values_list('pk', flat=True)
     return {'case_revision': case.revision, 'latest_id': latest, 'active_id': status.get('configuration'), 'can_draft': can_draft,
             'people': [{'id': person.pk, 'label': person.get_full_name() or person.username} for person in page],
@@ -126,8 +155,7 @@ def draft_appointments(request, case_id, *, body):
     if not public_evidence(case.evidence.filter(pk=body['evidence_id'], kind='policy_decision')).exists():
         raise Problem(422, 'invalid_input', 'Choose an available owner decision from this project.')
     assignment_ids = {row['user_id'] for row in body['assignments']}
-    eligible = set(get_user_model().objects.filter(pk__in=assignment_ids, is_active=True, grant__case=case,
-        grant__action='case.read', grant__active=True).values_list('pk', flat=True))
+    eligible = {person.pk for person in workspace_people(case, assignment_ids)}
     if eligible != assignment_ids:
         raise Problem(422, 'invalid_input', 'Choose active people with current access to this project.')
     draft = role_assignments.draft(actor, case.pk, body['assignments'], body['evidence_id'], parse_datetime(body['effective_from']))
