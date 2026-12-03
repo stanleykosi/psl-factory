@@ -222,9 +222,11 @@ def go_live_reaffirmation(log):
 
 def commercial_requirements(log):
     """A commercial line still in progress reads the requirements its intake names, which go stale after a day; record a
-    current copy of them and a new intake pointing at it."""
+    current copy of them and a new intake pointing at it. The new intake names the project's current proposal as its
+    predecessor (3 Dec 2026: an intake naming an older one stops the line on "Commercial predecessor changed")."""
     from apps.core.services import add_evidence
     from apps.pmo import commercial_intake
+    from apps.pmo.models import CommercialCase
     from ._psl_demo_lines import person
     from tests.helpers import rev
     renewed = 0
@@ -236,12 +238,15 @@ def commercial_requirements(log):
         pm = head.created_by
         value = commercial_intake.read(pm, case, head)
         current = case.evidence.get(pk=value['requirements']) if value['requirements'] else None
-        if current is None or current.created_at > timezone.now() - RENEW_AFTER:
+        proposal = CommercialCase.objects.filter(case=case).values_list('current_id', flat=True).first()
+        if current is None or (current.created_at > timezone.now() - RENEW_AFTER and value['predecessor_id'] == proposal):
             continue
-        fresh = add_evidence(pm, case.pk, 'requirements',
-                             f'{case.title}: requirements as they stand today. Synthetic demo data (D-216), not a real record.',
-                             SOURCE)
-        commercial_intake.capture(pm, case.pk, {**value, 'requirements': fresh.pk}, head.pk, rev(case))
+        if current.created_at <= timezone.now() - RENEW_AFTER:
+            current = add_evidence(pm, case.pk, 'requirements',
+                                   f'{case.title}: requirements as they stand today. Synthetic demo data (D-216), not a '
+                                   'real record.', SOURCE)
+        commercial_intake.capture(pm, case.pk, {**value, 'requirements': current.pk, 'predecessor_id': proposal}, head.pk,
+                                  rev(case))
         renewed += 1
     log(f'PMO demo values: {renewed} commercial intakes now point at current requirements')
 
