@@ -74,10 +74,24 @@ def copy(applier, source, case, decision):
     """
     import uuid
 
+    from .costing_validators import COMPONENT as COSTING
     from .models import RegisteredReference
     from .services import register_reference, save_draft, transition
 
     original = source.configuration
+    if original.component == COSTING:
+        # The costing rule, its price check and their reviews live on the home workspace; a project pins the
+        # organisation's reviewed calculator through the existing studio link instead of copying record ids.
+        from django.utils import timezone
+
+        from apps.pmo.costing_studio import draft_application
+
+        config = draft_application(applier, case.pk, source.pk, decision.pk, timezone.now())
+        transition(applier, config.pk, 'validated')
+        transition(applier, config.pk, 'active')
+        event(applier, case, 'policy.organisation_rule_copied', configuration=config.pk, component=original.component,
+              source=source.pk, source_revision=source.revision, source_configuration=original.pk)
+        return config
     envelope = dict(original.envelope, subject_scope={'kind': 'project', 'ref': str(case.pk)},
                     evidence_refs=[f'evidence:{decision.pk}'], human_decision_ref=f'evidence:{decision.pk}')
     if original.component != 'D04.iana_timezone':
