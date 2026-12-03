@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -98,6 +98,11 @@ describe('BottomSheet', () => {
     fireEvent.pointerDown(head, { clientY: 100 });
     fireEvent.pointerUp(head, { clientY: 200 });
     expect(onClose).toHaveBeenCalledTimes(1);
+    // Closed, it stays hidden while the page catches up: a second Esc does nothing yet.
+    fireEvent.keyDown(sheet, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // A page that kept it open sees it come back, and Esc closes it again.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1600)));
     fireEvent.keyDown(sheet, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(2);
   });
