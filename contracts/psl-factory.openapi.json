@@ -70102,6 +70102,103 @@
                     "corrections_url": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "document": {
+                      "type": "object",
+                      "properties": {
+                        "stage": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "stage_label": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "service": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "milestone": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "customer": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "customer_legal_name": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "customer_address": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "contract_total": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "due_date": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "period_from": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "period_to": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "stage",
+                        "stage_label",
+                        "service",
+                        "milestone",
+                        "customer",
+                        "customer_legal_name",
+                        "customer_address",
+                        "contract_total",
+                        "due_date",
+                        "period_from",
+                        "period_to"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -70118,7 +70215,8 @@
                     "issue_id",
                     "delivery_id",
                     "payments_url",
-                    "corrections_url"
+                    "corrections_url",
+                    "document"
                   ],
                   "additionalProperties": false
                 }
