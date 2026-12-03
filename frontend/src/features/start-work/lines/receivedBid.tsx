@@ -101,7 +101,7 @@ export function refuseDocument(file: Pick<File, 'name' | 'size'>): string | null
 /** What is missing or wrong before anything is sent, by control, in the order drawn. */
 export function problemsOf(draft: Draft): Record<string, string> {
   const out: Record<string, string> = {};
-  if (!draft.authority) out.authority = 'Organisation is required.';
+  if (!draft.authority) out.authority = 'Choose where to log this bid.';
   if (!draft.reference.trim()) out.reference = 'RFP reference is required.';
   else if (draft.reference.trim().length > NAME_MAX) out.reference = `Use ${NAME_MAX} characters or fewer.`;
   if (!draft.document) out.document = 'RFP document is required.';
@@ -165,7 +165,10 @@ function OwnDrawer({ onBack, onClose, pathname }: { onBack: () => void; onClose:
   const loadOrganisations = useCallback(async () => {
     setOrgs({ status: 'loading' });
     try {
-      setOrgs({ status: 'ready', items: await fetchOrganisations() });
+      const items = await fetchOrganisations();
+      setOrgs({ status: 'ready', items });
+      // Only one PSL organisation: it is chosen for the person and the field is not shown.
+      if (items.length === 1) setDraft((d) => (d.authority ? d : { ...d, authority: String(items[0].id) }));
     } catch (error) {
       if (error instanceof ApiError && error.kind === 'unauthenticated') setSignedOut(true);
       else setOrgs({ status: 'error', error: error instanceof ApiError ? error : new ApiError(0, 'network', 'network_error', '') });
@@ -416,18 +419,21 @@ function OwnDrawer({ onBack, onClose, pathname }: { onBack: () => void; onClose:
       {none && <Callout kind="info">{NO_ORGANISATIONS}</Callout>}
       {orgs.status === 'ready' && !none && (
         <>
-          <div className="psl-field sw-field" data-field="authority">
-            <Select
-              id={fieldId('authority')}
-              label="Organisation"
-              options={organisations.map((o) => ({ value: String(o.id), label: o.organisation }))}
-              value={draft.authority || undefined}
-              placeholder="Choose an organisation"
-              disabled={readOnly}
-              error={errors.authority}
-              onChange={(value) => set('authority', value, 'authority')}
-            />
-          </div>
+          {organisations.length > 1 && (
+            <div className="psl-field sw-field" data-field="authority">
+              <Select
+                id={fieldId('authority')}
+                label="Log this bid under"
+                hint="Your PSL organisation, not the client"
+                options={organisations.map((o) => ({ value: String(o.id), label: o.organisation }))}
+                value={draft.authority || undefined}
+                placeholder="Choose your organisation"
+                disabled={readOnly}
+                error={errors.authority}
+                onChange={(value) => set('authority', value, 'authority')}
+              />
+            </div>
+          )}
           <div className="psl-field sw-field" data-field="reference">
             <TextField id={fieldId('reference')} label="RFP reference" hint="As written on their document" aria-required value={draft.reference} readOnly={readOnly} error={errors.reference} onChange={(e) => set('reference', e.target.value, 'reference')} />
           </div>
