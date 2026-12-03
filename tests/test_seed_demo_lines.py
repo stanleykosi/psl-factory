@@ -504,9 +504,9 @@ class SeedDemoLinesTests(TestCase):
         self.assertTrue(all('Synthetic demo data (D-216)' in line for line in lines if line.startswith('stop values: ')
                             and ' kept: ' not in line), lines)
 
-    def test_kora_leadership_report_runs_but_never_reads_the_payroll_or_bu_projects(self):
-        """The demo's leadership rules on Kora. The automated accounts get no grant on the payroll and BU totals projects,
-        so a report from current information (which covers every project) stops at coverage instead of publishing."""
+    def test_kora_leadership_report_verifies_and_never_reads_the_payroll_or_bu_projects(self):
+        """The demo's leadership rules on Kora. A report from current information leaves out the payroll and BU totals
+        projects (3 Dec 2026, workflows 0110), so the automated accounts, which hold no grant there, publish it."""
         from apps.documents.models import Template
         from apps.workflows import factory
         kora = Case.objects.get(tenant='psl-demo', title='Kora Logistics · fleet tracker')
@@ -517,8 +517,11 @@ class SeedDemoLinesTests(TestCase):
         work = FactoryWork.objects.get(pk=response.json()['work_id'])
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
-        self.assertEqual((work.status, work.finding),
-                         ('blocked', 'Current permission to the exact covered projects and evidence is required.'))
+        self.assertEqual((work.status, work.finding), ('verified', ''))
+        from apps.pmo.models import MinutesReportBinding
+        from apps.workflows import factory_leadership
+        manifest = MinutesReportBinding.objects.get(version=factory_leadership.document(work)).manifest
+        covered = {member['case'] for member in manifest['project_scope']['projects']}
         for prefix in ('psl-demo-leadership-preparer-', 'psl-demo-leadership-inbox-'):
             account = get_user_model().objects.get(username=prefix + kora.pk.hex[:8])
             self.assertFalse(account.has_usable_password(), account.username)
@@ -533,6 +536,8 @@ class SeedDemoLinesTests(TestCase):
         automated = get_user_model().objects.filter(Q(username__startswith='psl-demo-leadership-')
                                                     | Q(username__startswith='preparer-leadership'))
         self.assertFalse(Grant.objects.filter(case__in=private, user__in=automated).exists())
+        self.assertTrue(covered)
+        self.assertFalse(covered & {str(case.pk) for case in private}, 'a leadership report covered a private project')
 
     def test_december_payroll_exports_are_supplied_again_by_their_owner_only(self):
         from datetime import timedelta
@@ -553,3 +558,102 @@ class SeedDemoLinesTests(TestCase):
             payroll.input_current(fresh)
         self.assertEqual(list(PayrollInput.objects.exclude(request__case=december).order_by('pk')
                               .values_list('pk', 'version')), others)
+
+    # -- 3 Dec 2026 design engineer decisions (PM, then PMO Lead, then CEO; staff-recorded steps) --------------------------
+
+    def post(self, person, url, body):
+        return self.client_for(person).post(url, body, content_type='application/json')
+
+    def test_kora_commercial_is_approved_by_tunde_then_kemi_then_folake_through_the_api(self):
+        from apps.pmo.models import CommercialDecision
+        from apps.workflows import factory
+        work = FactoryWork.objects.get(definition='commercial/v1', case__title='Kora Logistics · fleet tracker')
+        factory.run_until_wait(work.pk)
+        url = f'/api/v1/work/{work.pk}/commercial-decisions'
+
+        def turn(person, role, expected=201):
+            read = self.client_for(person).get(url).json()
+            response = self.post(person, url, {'action': 'decide', 'expected_revision': read['expected_revision'],
+                                               'case_revision': read['case_revision'], 'role': role, 'verdict': 'approve',
+                                               'note': f'{role} approves the exact Kora costing'})
+            self.assertEqual(response.status_code, expected, (person, role, response.content))
+            return read
+
+        read = self.client_for('tunde').get(url).json()
+        self.assertEqual([row['role'] for row in read['approvals']], ['PM', 'PMO Lead', 'CEO'])
+        pending = [row['role'] for row in read['approvals'] if row['status'] != 'approved']
+        if 'PM' in pending:
+            turn('tunde', 'PM')
+        # The CEO approves last; the PM is not the PMO Lead.
+        self.assertFalse(any(row['can_decide'] for row in self.client_for('folake').get(url).json()['approvals']))
+        turn('folake', 'CEO', expected=403)
+        turn('tunde', 'PMO Lead', expected=403)
+        read = turn('kemi', 'PMO Lead')
+        self.assertEqual([row['status'] for row in read['approvals']], ['approved', 'waiting', 'not_yet'])
+        turn('folake', 'CEO')
+        revision = CommercialDecision.objects.filter(revision__dossier__case=work.case).order_by('-pk').first().revision
+        self.assertEqual([(row.role, row.actor.username.split('@')[0]) for row in revision.decisions.order_by('pk')],
+                         [('PM', 'tunde.bello'), ('PMO Lead', 'kemi.adebayo'), ('CEO', 'folake.bello')])
+        factory.run_until_wait(work.pk)
+        read = self.client_for('kemi').get(url).json()
+        self.assertTrue(read['can_review_document'], read)
+        response = self.post('kemi', url, {'action': 'review_document', 'expected_revision': read['expected_revision'],
+                                           'case_revision': read['case_revision'], 'version_id': read['document_version_id'],
+                                           'verdict': 'approve', 'note': 'The PMO Lead reviewed the exact SOW'})
+        self.assertEqual(response.status_code, 201, response.content)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual((work.status, work.finding), ('verified', ''))
+
+    def record_staff_step(self, person, work, step, reported_by, proof):
+        from django.utils import timezone
+        url = f'/api/v1/work/{work.pk}/staff-records'
+        read = self.client_for(person).get(url).json()
+        action = step['action']
+        field = {'record_department_decision': 'request_id', 'record_leadership_review': 'version_id'}[action]
+        return self.post(person, url, {
+            'action': action, 'expected_revision': read['expected_revision'], 'case_revision': read['case_revision'],
+            field: step['subject_id'], 'verdict': 'approve', 'reported_by': reported_by,
+            'reported_at': (timezone.now() - timezone.timedelta(seconds=1)).isoformat(), 'received_via': 'email',
+            'evidence_id': proof, 'note': f'{step["for_role"]} decision as reported by email.'})
+
+    def test_tunde_records_the_agege_planning_owners_decisions_and_planning_verifies(self):
+        from apps.core.services import add_evidence
+        from apps.workflows import factory
+        work = self.run_line('tunde', 'planning/v1', 'Agege Bank · loyalty app', lambda c, f: {'packet_id': f['packet_id']},
+                             'CHECK-PLANNING-OWNERS')
+        self.assertIn('Current department-owned source observation required', work.finding)
+        url = f'/api/v1/work/{work.pk}/staff-records'
+        steps = self.client_for('tunde').get(url).json()['steps']
+        self.assertEqual({step['for_role'] for step in steps}, {'Product Owner', 'Engineering Lead'})
+        self.assertTrue(all(step['can_record'] for step in steps))
+        self.assertFalse(any(step['can_record'] for step in self.client_for('kemi').get(url).json()['steps']))
+        tunde = get_user_model().objects.get(username='tunde.bello@psl-demo.test')
+        for step, name in zip(steps, ('Bola Ade', 'Femi Okon')):
+            proof = add_evidence(tunde, work.case_id, 'client_feedback', f'Email from the {step["for_role"]}', 'staff-record-proof')
+            response = self.record_staff_step('tunde', work, step, name, proof.pk)
+            self.assertEqual(response.status_code, 201, response.content)
+        records = self.client_for('tunde').get(url).json()['records']
+        self.assertEqual({row['label'] for row in records},
+                         {'Recorded by Tunde Bello for Product Owner', 'Recorded by Tunde Bello for Engineering Lead'})
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual((work.status, work.finding), ('verified', ''))
+
+    def test_kemi_records_the_psl_leadership_monthly_review_and_it_publishes(self):
+        from apps.workflows import factory
+        work = FactoryWork.objects.get(definition='pmo-leadership-report/v1', case__title='PSL leadership · monthly report')
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'waiting', work.finding)
+        url = f'/api/v1/work/{work.pk}/staff-records'
+        read = self.client_for('kemi').get(url).json()
+        [step] = read['steps']
+        self.assertEqual((step['for_role'], step['can_record'], step['action']), ('PMO Lead', True, 'record_leadership_review'))
+        response = self.record_staff_step('kemi', work, step, 'PSL leadership team', read['proofs'][0]['id'])
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(self.client_for('kemi').get(url).json()['records'][0]['label'],
+                         'Recorded by Kemi Adebayo for PMO Lead')
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual((work.status, work.finding), ('verified', ''))
