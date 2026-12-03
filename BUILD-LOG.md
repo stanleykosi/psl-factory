@@ -1,5 +1,7 @@
 # Build progress log
 
+3 December 2026. Added `demo_new_bid`: a freshly logged demo bid (Ikoyi Logistics) with the setup the other demo projects run on, so the presenter moves it forward live. Synthetic demo data (D-216); nothing is advanced and the command is repeatable.
+
 23 November 2026. API 1.26.0 adds on-demand leadership reports. Either lead can generate the Tuesday or monthly format from current information without entering dates. The factory coordinates its specialist work over the authorised project sources and stores the report's capture time. [Backend Answers](delivery/connect/backend-answers.md)
 
 23 November 2026. Implemented the final backend changes for the 224-question frontend handoff in API 1.25.0. Added bid loss note readback, reviewed naira bid price changes, PMO Lead milestone confirmation and automatic PSL-wide leadership coverage. [Backend Answers](delivery/connect/backend-answers.md)
