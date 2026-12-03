@@ -120,7 +120,7 @@ function JoinLink({ invited, onClose }: { invited: Invited; onClose: () => void 
   };
   return (
     <div className="people-form">
-      <Callout kind="success">{invited.invitation.name} is invited. They are not set up until they open the link.</Callout>
+      <Callout kind="info">{invited.invitation.name} is invited. They are not set up until they open the link.</Callout>
       <p className="setup-plain">No email is sent. Send this link to the person; it expires in {minutesValid(invited.invitation)} minutes.</p>
       <TextField label="Join link" value={link} readOnly onFocus={(e) => e.currentTarget.select()} />
       <div className="people-actions">

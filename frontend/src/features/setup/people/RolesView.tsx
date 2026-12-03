@@ -4,7 +4,7 @@
 // way to change it. Every name and role is a returned field; who may do what is the server's decision, and a refusal is shown as it comes.
 import { Suspense, useState } from 'react';
 
-import { Button, Callout, Drawer, EmptyState, Select, TextField } from '@/components';
+import { Button, Callout, Drawer, EmptyState, Select, TextField, useToast } from '@/components';
 
 import { OutcomeNotice, type Notice } from '../Notice';
 import { useRead } from '../read';
@@ -31,7 +31,7 @@ function RolesBody({ caseId }: { caseId: string }) {
   const { state, retry, refresh } = useRead(() => readTeams(caseId));
   const [creating, setCreating] = useState(false);
   const [changing, setChanging] = useState<TeamMember | null>(null);
-  const [made, setMade] = useState<string | null>(null);
+  const toast = useToast();
   useSetupPhoneBack();
   useSetupRead(state.status === 'error' ? 'ready' : state.status);
   if (state.status !== 'ready') return <SetupReadState state={state} retry={() => void retry()} what="the teams" />;
@@ -43,7 +43,6 @@ function RolesBody({ caseId }: { caseId: string }) {
         <h2 className="people-title">Teams and roles</h2>
         <Button onClick={() => setCreating(true)}>Create team</Button>
       </div>
-      {made && <Callout kind="success">The team “{made}” is created. Invite its lead from Staff accounts.</Callout>}
       {departments.map((dept) => {
         const rows = teams.filter((t) => t.role === dept.role);
         return (
@@ -55,7 +54,7 @@ function RolesBody({ caseId }: { caseId: string }) {
       })}
       {teams.length === 0 && <EmptyState title="No teams yet.">Create a team for each department, then invite its lead.</EmptyState>}
       {creating && (
-        <CreateTeam caseId={caseId} departments={departments} onClose={() => setCreating(false)} onCreated={(name) => { setCreating(false); setMade(name); void refresh(); }} />
+        <CreateTeam caseId={caseId} departments={departments} onClose={() => setCreating(false)} onCreated={(name) => { setCreating(false); toast.show(`The team “${name}” is created. Invite its lead from Staff accounts.`); void refresh(); }} />
       )}
       {changing && <RoleChange caseId={caseId} person={changing} onClose={() => setChanging(null)} onChanged={() => void refresh()} />}
     </div>

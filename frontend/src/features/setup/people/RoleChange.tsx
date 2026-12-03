@@ -4,7 +4,7 @@
 // reviewed access again when it is confirmed; a lost answer is retried under the same operation key, so it can never apply twice.
 import { useState } from 'react';
 
-import { Button, Callout, Drawer, Select, TextArea } from '@/components';
+import { Button, Callout, Drawer, Select, TextArea, useToast } from '@/components';
 
 import { OutcomeNotice, type Notice } from '../Notice';
 import { asApiError, useRead } from '../read';
@@ -21,7 +21,7 @@ export function RoleChange({ caseId, person, onClose, onChanged }: { caseId: str
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string>();
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [done, setDone] = useState(false);
+  const toast = useToast();
   const [operation] = useState(() => crypto.randomUUID());
   const { busy, run } = useSetupWrite();
 
@@ -47,9 +47,11 @@ export function RoleChange({ caseId, person, onClose, onChanged }: { caseId: str
     const result = await run(() => applyRole(caseId, person.person_id, { role_key: picked === NONE ? null : picked!, fingerprint: preview.fingerprint, reason: reason.trim(), operation }));
     if (!result) return;
     if (result.ok) {
-      setDone(true);
-      setNotice(null);
+      // D-151: what a press did is a toast, not a success callout.
+      const name = picked === NONE ? 'none' : data?.roles.find((r) => r.key === picked)?.name;
+      toast.show(`${person.name}’s primary role is now ${name}.`);
       onChanged();
+      onClose();
     } else {
       setNotice(failureNotice(result.error));
     }
@@ -64,13 +66,7 @@ export function RoleChange({ caseId, person, onClose, onChanged }: { caseId: str
         {review.state.status === 'error' && (
           <Callout kind="problem" announce={false}>{review.state.error.kind === 'forbidden' ? 'You can’t change this person’s role.' : review.state.error.message}</Callout>
         )}
-        {data && done && (
-          <>
-            <Callout kind="success">{person.name}’s primary role is now {picked === NONE ? 'none' : data.roles.find((r) => r.key === picked)?.name}.</Callout>
-            <div className="people-actions"><Button onClick={onClose}>Done</Button></div>
-          </>
-        )}
-        {data && !done && (
+        {data && (
           <>
             <Select label="New primary role" placeholder="Choose a role" value={picked}
               options={[...data.roles.map((r) => ({ value: r.key, label: r.name, hint: r.description || undefined })), { value: NONE, label: 'No primary role' }]} onChange={(v) => void choose(v)} />
