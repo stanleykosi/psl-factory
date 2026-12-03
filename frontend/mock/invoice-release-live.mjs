@@ -108,6 +108,11 @@ function invoiceOf(id) {
     delivery_id: done ? 92 : null,
     payments_url: null,
     corrections_url: `/api/v1/work/${id}/corrections`,
+    document: {
+      stage: 'completion', stage_label: 'Completion', service: 'patient app', milestone: 'Go-live',
+      customer: 'Lagoon Health', customer_legal_name: null, customer_address: null, contract_total: null,
+      due_date: null, period_from: '2026-10-01', period_to: '2026-12-31',
+    },
   };
 }
 

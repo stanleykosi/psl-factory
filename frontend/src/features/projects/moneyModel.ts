@@ -62,10 +62,17 @@ export function amountText(amount: string | null, currency: string): string | un
   return digits === UNKNOWN ? undefined : `${currency} ${digits}`;
 }
 
+/** The printable invoice for an invoice's read url (/api/v1/projects/<case>/billing-invoices/<id>); undefined for any other url. */
+export function documentHref(apiUrl: string): string | undefined {
+  const match = /^\/api\/v1\/projects\/([A-Za-z0-9_~-][A-Za-z0-9._~-]*)\/billing-invoices\/(\d+)$/.exec(apiUrl);
+  return match ? `/finance/invoices/${match[1]}/${match[2]}` : undefined;
+}
+
 /** The invoices of an item as sent, in order: reference and status text, paid and owed as text (undefined = Unknown). */
 export function invoiceLines(item: MoneyItem) {
   return item.invoices.map((invoice) => ({
     id: invoice.id,
+    document: documentHref(invoice.api_url),
     reference: invoice.reference,
     status: invoice.status,
     paid: amountText(invoice.paid, invoice.currency),

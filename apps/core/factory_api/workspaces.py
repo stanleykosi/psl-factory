@@ -280,10 +280,31 @@ def money(request, case_id):
         'finance_url': reverse('finance_settlement', args=[case.pk])}
 
 
+def invoice_document(row):
+    """What the printable invoice needs beyond the amounts: the exact coverage, its billing identity, and the configured contract value."""
+    from apps.core.models import ClientBillingIdentityRevision
+    from apps.policy.services import reference_values, resolve
+
+    cover = row.preparation.coverage
+    identity = ClientBillingIdentityRevision.objects.filter(case=row.case, customer_ref=cover.customer).order_by('-number').first()
+    policy = resolve('D12.currency_amount_basis', row.case)
+    basis = [v for v in reference_values(policy.configuration) if v['coverage_id'] == cover.pk] if policy.status == 'ACTIVE' else []
+    handoff = row.preparation.handoff
+    return {'stage': row.preparation.kind, 'stage_label': project_money.STAGES.get(row.preparation.kind, row.preparation.kind),
+            'service': cover.service, 'milestone': handoff.milestone.name if handoff else None, 'customer': cover.customer,
+            'customer_legal_name': identity.legal_name if identity else None,
+            'customer_address': identity.billing_address if identity else None,
+            'contract_total': basis[0].get('contract_value') if len(basis) == 1 else None, 'due_date': row.due_date,
+            'period_from': cover.from_period, 'period_to': cover.to_period}
+
+
 @endpoint(response=obj({'id': ID, 'reference': TEXT, 'version': REVISION, 'issued_at': nullable(DATETIME),
     'delivered_at': nullable(DATETIME), 'currency': TEXT, 'amount': TEXT, 'paid': MONEY, 'owed': MONEY,
     'preparation_id': ID, 'issue_id': nullable(ID), 'delivery_id': nullable(ID),
-    'payments_url': nullable(TEXT), 'corrections_url': TEXT}),
+    'payments_url': nullable(TEXT), 'corrections_url': TEXT,
+    'document': obj({'stage': TEXT, 'stage_label': TEXT, 'service': TEXT, 'milestone': nullable(TEXT), 'customer': TEXT,
+                     'customer_legal_name': nullable(TEXT), 'customer_address': nullable(TEXT), 'contract_total': MONEY,
+                     'due_date': nullable(DATES), 'period_from': TEXT, 'period_to': TEXT})}),
     summary='Read the exact permitted invoice, issued and delivered records, and current amounts')
 def billing_invoice(request, case_id, invoice_id):
     from apps.core.read_budget import ReadBudget, limit_queries
@@ -300,7 +321,7 @@ def billing_invoice(request, case_id, invoice_id):
     issue = getattr(row, 'invoiceissue', None)
     delivery = getattr(row, 'invoicedelivery', None)
     root = f'/api/v1/projects/{case.pk}'
-    return {'id': row.pk, 'reference': row.reference, 'version': row.version, 'currency': row.currency,
+    return {'document': invoice_document(row), 'id': row.pk, 'reference': row.reference, 'version': row.version, 'currency': row.currency,
             'issued_at': issue.created_at if issue else None, 'delivered_at': delivery.created_at if delivery else None,
             'amount': str(row.amount), 'paid': str(paid) if paid is not None else None,
             'owed': str(owed) if owed is not None else None, 'preparation_id': row.preparation_id,

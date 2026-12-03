@@ -1,5 +1,7 @@
 // The invoice and paid cells and the Unknown-or-text value, as the Money and Milestones tabs both draw them.
-import { Unknown, VisuallyHidden } from '@/components';
+import { Fragment } from 'react';
+
+import { Link, Unknown, VisuallyHidden } from '@/components';
 
 import { invoiceLines, type MoneyItem } from './moneyModel';
 
@@ -9,7 +11,8 @@ export function Value({ text }: { text: string | undefined }) {
 }
 
 /** One line per invoice as sent: its reference and its own status text. No invoice reads a dash. */
-export function InvoiceCell({ item }: { item: MoneyItem }) {
+/** `documents` adds a link to each invoice's printable document (the Money tab only). */
+export function InvoiceCell({ item, documents = false }: { item: MoneyItem; documents?: boolean }) {
   const lines = invoiceLines(item);
   if (lines.length === 0) {
     return (
@@ -22,9 +25,16 @@ export function InvoiceCell({ item }: { item: MoneyItem }) {
   return (
     <>
       {lines.map((line) => (
-        <span key={line.id} className="money__block">
-          {line.reference} · {line.status}
-        </span>
+        <Fragment key={line.id}>
+          <span className="money__block">
+            {line.reference} · {line.status}
+          </span>
+          {documents && line.document && (
+            <Link href={line.document} quiet className="money__doc">
+              View invoice {line.reference}
+            </Link>
+          )}
+        </Fragment>
       ))}
     </>
   );
