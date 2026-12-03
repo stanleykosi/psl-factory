@@ -614,7 +614,7 @@ class SeedDemoLinesTests(TestCase):
         return self.post(person, url, {
             'action': action, 'expected_revision': read['expected_revision'], 'case_revision': read['case_revision'],
             field: step['subject_id'], 'verdict': 'approve', 'reported_by': reported_by,
-            'reported_at': (timezone.now() - timezone.timedelta(seconds=1)).isoformat(), 'received_via': 'email',
+            'reported_at': timezone.now().isoformat(), 'received_via': 'email',
             'evidence_id': proof, 'note': f'{step["for_role"]} decision as reported by email.'})
 
     def test_tunde_records_the_agege_planning_owners_decisions_and_planning_verifies(self):

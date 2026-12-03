@@ -5,8 +5,9 @@ SUPPORTED = {'D05.revision_invalidation_rules'}
 
 def validate_reference(component, target, case):
     properties = {
+        # 3 Dec 2026: the PMO Lead approval is part of the costing chain (PM, then PMO Lead, then CEO), so it may be reused.
         'unchanged_subject_reuse_roles': {'type': 'array', 'uniqueItems': True,
-            'items': {'enum': ROLES[:4]}},
+            'items': {'enum': ROLES[:4] + ['PMO Lead']}},
         'changed_cost_requires_full_chain': {'const': True}}
     schema = 'schema:psl/commercial-revision/v1'
     if target.schema_ref == 'schema:psl/commercial-revision/v2':

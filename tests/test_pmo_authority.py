@@ -96,7 +96,7 @@ class PlanningStaffRecordTests(TestCase):
 
     def record(self, key='scope', **changes):
         values = {'verdict': 'accepted', 'reported_by': 'Bola Ade', 'received_via': 'email',
-                  'reported_at': (timezone.now() - timedelta(seconds=1)).isoformat(), 'evidence_id': self.proof.pk,
+                  'reported_at': timezone.now().isoformat(), 'evidence_id': self.proof.pk,
                   'note': 'The Product Owner accepted the scope by email.', **changes}
         return staff_records.record_department_decision(self.pm, self.case.pk, self.f['pair']['requests'][key],
                                                         expected=rev(self.case), **values)
