@@ -127,3 +127,18 @@ class PilotRuntimeReceipt(AppendOnly):
     sha256 = models.CharField(max_length=64)
     signature = models.CharField(max_length=64)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class OrganisationRuleSet(AppendOnly):
+    """3 Dec 2026: the organisation's rules are set once on its home workspace and copied into each new project.
+
+    `applier` is the organisation's technical set-up account (no sign-in). It applies the active organisation rules to a
+    new project, so the platform's own check that "whoever applied a rule may still configure it" stays true for as long
+    as the project uses the rule. One row per organisation and classification; a later row replaces an earlier one.
+    """
+    tenant = models.CharField(max_length=100)
+    synthetic = models.BooleanField()
+    home = models.ForeignKey('core.Case', on_delete=models.PROTECT, related_name='+')
+    applier = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
