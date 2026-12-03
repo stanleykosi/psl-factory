@@ -504,8 +504,9 @@ class SeedDemoLinesTests(TestCase):
         self.assertTrue(all('Synthetic demo data (D-216)' in line for line in lines if line.startswith('stop values: ')
                             and ' kept: ' not in line), lines)
 
-    def test_kemi_generates_kora_tuesday_leadership_report_from_current_information(self):
-        """The demo's leadership rules on Kora, and migration 0109: a current-information report publishes."""
+    def test_kora_leadership_report_runs_but_never_reads_the_payroll_or_bu_projects(self):
+        """The demo's leadership rules on Kora. The automated accounts get no grant on the payroll and BU totals projects,
+        so a report from current information (which covers every project) stops at coverage instead of publishing."""
         from apps.documents.models import Template
         from apps.workflows import factory
         kora = Case.objects.get(tenant='psl-demo', title='Kora Logistics · fleet tracker')
@@ -516,11 +517,22 @@ class SeedDemoLinesTests(TestCase):
         work = FactoryWork.objects.get(pk=response.json()['work_id'])
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
-        self.assertEqual(work.status, 'verified', work.finding)
+        self.assertEqual((work.status, work.finding),
+                         ('blocked', 'Current permission to the exact covered projects and evidence is required.'))
         for prefix in ('psl-demo-leadership-preparer-', 'psl-demo-leadership-inbox-'):
             account = get_user_model().objects.get(username=prefix + kora.pk.hex[:8])
             self.assertFalse(account.has_usable_password(), account.username)
             self.assertIn('D-216', account.first_name)
+        # Private pay and BU data stay out of leadership reports: the automated accounts hold nothing on those projects.
+        from apps.core.management.commands._psl_demo_stop_values import private_project
+        from apps.identity.models import Grant
+        private = [case for case in Case.objects.filter(tenant='psl-demo') if private_project(case)]
+        self.assertTrue(any(case.title.startswith('PSL HR') for case in private), private)
+        self.assertTrue(any('business unit totals' in case.title for case in private), private)
+        from django.db.models import Q
+        automated = get_user_model().objects.filter(Q(username__startswith='psl-demo-leadership-')
+                                                    | Q(username__startswith='preparer-leadership'))
+        self.assertFalse(Grant.objects.filter(case__in=private, user__in=automated).exists())
 
     def test_december_payroll_exports_are_supplied_again_by_their_owner_only(self):
         from datetime import timedelta

@@ -216,8 +216,19 @@ def reference_values_or_empty(component, case):
         return []
 
 
-# A report from current information covers every PSL project; its automated preparer and inbox read each one it covers.
+# A report from current information covers every PSL project; its automated preparer and inbox read each one it covers,
+# except the payroll and BU totals projects.
 LEADERSHIP_READS = ('case.read', 'report.read', 'meeting.read', 'issue.read', 'change.read')
+
+
+def private_project(case):
+    """Payroll and BU totals projects: private pay and BU data never reach a leadership report, even in the demo."""
+    from apps.policy.bu_validators import SOURCE
+    from apps.policy.payroll_validators import ACCESS
+    from apps.policy.services import resolve
+    if case.title.startswith('PSL HR \u00b7') or 'business unit totals' in case.title:
+        return True
+    return any(resolve(component, case).status == 'ACTIVE' for component in (ACCESS, SOURCE))
 
 
 def leadership_reads(log):
@@ -232,6 +243,8 @@ def leadership_reads(log):
         if user.has_usable_password():
             continue
         for case in demo_projects():
+            if private_project(case):
+                continue
             for action in LEADERSHIP_READS:
                 added += Grant.objects.get_or_create(case=case, user=user, action=action, defaults={'active': True})[1]
     log(f'stop values: {added} read grants for the automated leadership preparers and inboxes ({LABEL})')
