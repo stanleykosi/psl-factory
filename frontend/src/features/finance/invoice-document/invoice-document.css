@@ -5,7 +5,7 @@
 .invdoc-hint { font-size: var(--text-hint-size); color: var(--ink-muted); }
 
 .invdoc {
-  box-sizing: border-box; width: 210mm; max-width: 100%; min-height: 297mm; padding: 16mm 14mm 14mm; background: #fff; color: #000;
+  box-sizing: border-box; width: 210mm; max-width: 100%; min-height: 297mm; padding: 16mm 14mm 14mm; background: var(--invdoc-paper); color: var(--invdoc-ink);
   border: 1px solid var(--ink-muted); display: flex; flex-direction: column;
   font-family: Inter, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 10pt; line-height: 1.5;
 }
@@ -17,15 +17,15 @@
 .invdoc__head > div:last-child { width: 46%; }
 .invdoc__ref { font-weight: 600; font-size: 10.5pt; margin-bottom: 4mm !important; }
 .invdoc__meta { display: grid; grid-template-columns: max-content 1fr; gap: 2mm 6mm; margin: 0; }
-.invdoc__meta dt { font-size: 8pt; font-weight: 500; color: #555; text-transform: uppercase; }
+.invdoc__meta dt { font-size: 8pt; font-weight: 500; color: var(--invdoc-muted); text-transform: uppercase; }
 .invdoc__meta dd { margin: 0; }
-.invdoc__label { font-size: 8.5pt; font-weight: 500; color: #555; margin-bottom: 2mm !important; }
+.invdoc__label { font-size: 8.5pt; font-weight: 500; color: var(--invdoc-muted); margin-bottom: 2mm !important; }
 .invdoc__customer { font-weight: 600; font-size: 10.5pt; }
 .invdoc__address { overflow-wrap: anywhere; }
 
 .invdoc__table { width: 100%; border-collapse: collapse; font-size: 8.5pt; table-layout: fixed; }
-.invdoc__table th { background: #0a0a0f; color: #fff; text-align: left; font-weight: 600; padding: 3mm 2.5mm; font-size: 8pt; }
-.invdoc__table td { border: 1px solid #b9b9c6; padding: 3.5mm 2.5mm; vertical-align: top; overflow-wrap: anywhere; }
+.invdoc__table th { background: var(--invdoc-header); color: var(--invdoc-paper); text-align: left; font-weight: 600; padding: 3mm 2.5mm; font-size: 8pt; }
+.invdoc__table td { border: 1px solid var(--invdoc-rule); padding: 3.5mm 2.5mm; vertical-align: top; overflow-wrap: anywhere; }
 .invdoc__table th:nth-child(1), .invdoc__table td:nth-child(1) { width: 11mm; text-align: center; }
 .invdoc__table th:nth-child(3) { width: 24mm; }
 .invdoc__table th:nth-child(4) { width: 32mm; }
@@ -35,12 +35,12 @@
 .invdoc__c { text-align: center; }
 
 .invdoc__totals { align-self: flex-end; width: 82mm; margin-top: 8mm; font-size: 8.5pt; }
-.invdoc__totals > div { display: flex; justify-content: space-between; padding: 1.5mm 2mm; font-weight: 500; border-bottom: 1px solid #b9b9c6; }
-.invdoc__totals > .invdoc__due { margin-top: 1mm; border: 1.5px solid #000; padding: 2mm; font-size: 11pt; font-weight: 500; }
+.invdoc__totals > div { display: flex; justify-content: space-between; padding: 1.5mm 2mm; font-weight: 500; border-bottom: 1px solid var(--invdoc-rule); }
+.invdoc__totals > .invdoc__due { margin-top: 1mm; border: 1.5px solid var(--invdoc-ink); padding: 2mm; font-size: 11pt; font-weight: 500; }
 
 .invdoc__foot { margin-top: auto; padding-top: 40mm; display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; font-size: 8pt; line-height: 1.9; }
 .invdoc__strong { font-weight: 600; font-size: 8.5pt; }
-.invdoc__version { grid-column: 1 / -1; margin-top: 6mm !important; font-size: 6.5pt; line-height: 1.3; color: #777; }
+.invdoc__version { grid-column: 1 / -1; margin-top: 6mm !important; font-size: 6.5pt; line-height: 1.3; color: var(--invdoc-faint); }
 
 @media (max-width: 719.98px) {
   .invdoc { padding: 8mm 6mm; min-height: 0; font-size: 9pt; }
@@ -55,6 +55,6 @@
   /* Everything but the invoice goes (app chrome, the toolbar), whatever the shell renders around it. */
   body * { visibility: hidden !important; }
   .invdoc, .invdoc * { visibility: visible !important; }
-  html, body { background: #fff !important; margin: 0 !important; }
+  html, body { background: var(--invdoc-paper) !important; margin: 0 !important; }
   .invdoc { position: absolute; left: 0; top: 0; width: 210mm; height: 297mm; min-height: 0; border: 0; overflow: hidden; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
