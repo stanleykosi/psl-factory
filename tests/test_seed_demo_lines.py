@@ -469,3 +469,87 @@ class SeedDemoLinesTests(TestCase):
         mushin_lines(lines.append)
         self.assertEqual(lines, ['mushin lines: started nothing'])
         self.assertEqual(FactoryWork.objects.count(), before)
+
+    # -- 2 Dec 2026 stop values (Synthetic demo data, D-216; _psl_demo_stop_values.py) --------------------------------
+
+    def test_a_second_stop_values_run_adds_nothing(self):
+        from apps.core.management.commands._psl_demo_stop_values import stop_values
+        from apps.finance.models import PayrollInput
+        from apps.identity.models import Grant
+        from apps.pmo.approval_models import ApprovalObservation
+        from apps.policy.models import Configuration
+
+        def counts():
+            return [model.objects.count() for model in (Configuration, Grant, PayrollInput, ApprovalObservation,
+                                                        get_user_model())]
+
+        before = counts()
+        stop_values(lambda text: None)
+        self.assertEqual(counts(), before)
+
+    def test_demo_rules_accept_month_old_evidence_on_demo_projects_only(self):
+        from apps.core.management.commands._psl_demo_complete import active_value
+        from apps.core.management.commands._psl_demo_pmo_values import DEMO_MAX_AGE, reissue
+        from apps.core.management.commands._psl_demo_stop_values import stop_values
+        from apps.policy.models import Configuration
+        agege = Case.objects.get(tenant='psl-demo', title='Agege Bank · loyalty app')
+        reissue(agege, 'planning/v1', max_age_seconds=86400)
+        latest = Configuration.objects.order_by('-pk').values_list('pk', flat=True).first()
+        lines = []
+        stop_values(lines.append)
+        self.assertEqual(active_value('OPS.factory_planning_execution', agege)['max_age_seconds'], DEMO_MAX_AGE)
+        made = Configuration.objects.filter(pk__gt=latest)
+        self.assertTrue(made.exists())
+        self.assertEqual(set(made.values_list('case__tenant', flat=True)), {'psl-demo'})
+        self.assertTrue(all('Synthetic demo data (D-216)' in line for line in lines if line.startswith('stop values: ')
+                            and ' kept: ' not in line), lines)
+
+    def test_kora_leadership_report_runs_but_never_reads_the_payroll_or_bu_projects(self):
+        """The demo's leadership rules on Kora. The automated accounts get no grant on the payroll and BU totals projects,
+        so a report from current information (which covers every project) stops at coverage instead of publishing."""
+        from apps.documents.models import Template
+        from apps.workflows import factory
+        kora = Case.objects.get(tenant='psl-demo', title='Kora Logistics · fleet tracker')
+        template = Template.objects.get(case=kora, name='Internal Tuesday leadership report (test template)')
+        response = self.start('kemi', 'pmo-leadership-report/v1', kora.title, lambda c, f: {
+            'inputs': {'template_id': template.pk, 'kind': 'internal_tuesday', 'audience': 'internal'}})
+        self.assertEqual(response.status_code, 200, response.content)
+        work = FactoryWork.objects.get(pk=response.json()['work_id'])
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual((work.status, work.finding),
+                         ('blocked', 'Current permission to the exact covered projects and evidence is required.'))
+        for prefix in ('psl-demo-leadership-preparer-', 'psl-demo-leadership-inbox-'):
+            account = get_user_model().objects.get(username=prefix + kora.pk.hex[:8])
+            self.assertFalse(account.has_usable_password(), account.username)
+            self.assertIn('D-216', account.first_name)
+        # Private pay and BU data stay out of leadership reports: the automated accounts hold nothing on those projects.
+        from apps.core.management.commands._psl_demo_stop_values import private_project
+        from apps.identity.models import Grant
+        private = [case for case in Case.objects.filter(tenant='psl-demo') if private_project(case)]
+        self.assertTrue(any(case.title.startswith('PSL HR') for case in private), private)
+        self.assertTrue(any('business unit totals' in case.title for case in private), private)
+        from django.db.models import Q
+        automated = get_user_model().objects.filter(Q(username__startswith='psl-demo-leadership-')
+                                                    | Q(username__startswith='preparer-leadership'))
+        self.assertFalse(Grant.objects.filter(case__in=private, user__in=automated).exists())
+
+    def test_december_payroll_exports_are_supplied_again_by_their_owner_only(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from apps.core.management.commands import _psl_demo_stop_values as stop
+        from apps.finance import payroll
+        from apps.finance.models import PayrollInput
+        december = Case.objects.get(tenant='psl-demo', title='PSL HR · payroll run, December')
+        others = list(PayrollInput.objects.exclude(request__case=december).order_by('pk').values_list('pk', 'version'))
+        old = {row.provider: row for row in PayrollInput.objects.filter(request__case=december).order_by('version')}
+        with patch.object(stop, 'RENEW_AFTER', timedelta(seconds=-1)):
+            stop.december_payroll(lambda text: None)
+        for provider, previous in old.items():
+            fresh = PayrollInput.objects.filter(request__case=december, provider=provider).order_by('-version').first()
+            self.assertEqual(fresh.version, previous.version + 1)
+            self.assertEqual(fresh.actor_id, previous.actor_id)
+            self.assertEqual(fresh.payload['rows'], previous.payload['rows'])
+            payroll.input_current(fresh)
+        self.assertEqual(list(PayrollInput.objects.exclude(request__case=december).order_by('pk')
+                              .values_list('pk', 'version')), others)
