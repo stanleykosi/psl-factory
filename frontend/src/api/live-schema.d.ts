@@ -30652,6 +30652,9 @@ export interface operations {
                                 kind: string;
                             }[];
                         } | null;
+                        review?: {
+                            version_id: number;
+                        } | null;
                     };
                 };
             };

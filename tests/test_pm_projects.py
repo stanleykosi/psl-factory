@@ -131,3 +131,12 @@ class ManagedProjectTests(TestCase):
         self.assertNotIn(self.managed, cases_for(self.fresh(self.pm), 'zainab'))
         name_roles(self.admin, self.managed, [{'role': 'PM', 'user_id': self.lead.pk}])
         self.assertNotIn(self.managed, cases_for(self.fresh(self.pm), 'tola'))
+
+    def test_screens_find_a_lead_s_organisation_projects_and_keep_a_member_to_their_own(self):
+        # 3 Dec 2026: the closure and document screens look a project up through `readable_cases`: a PMO Lead finds every
+        # project in the organisation through the role, a member only what they manage; each action still checks itself.
+        from apps.identity.factory_access import readable_cases
+
+        self.assertIn(self.other, readable_cases(self.fresh(self.lead)))
+        self.assertNotIn(self.other, visible_cases(self.fresh(self.lead)))
+        self.assertNotIn(self.other, readable_cases(self.fresh(self.pm)))

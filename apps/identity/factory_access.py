@@ -21,6 +21,9 @@ LEAD_ACTIONS = {
         # 1 Dec 2026: the PMO Lead logs received bids. A bid opens a new workspace whose grants a staff member does not
         # hold through grants alone, so the lead holds the intake action through the role.
         'rfp.intake',
+        # 3 Dec 2026: the PMO Lead is PSL's Head of PMO and decides project closure on the report the PMO reviewed. A
+        # project still names its Head of PMO in its role assignments (D05) before anyone can decide.
+        'delivery.closure_decide',
         # Leads run their department: the line's own read action still has to be one of the department's reads.
         'factory.execute',
         # D-217 (2 Dec 2026): the PMO Lead starts costing (commercial/v1). Its intake read (`costing.read`,
@@ -337,6 +340,14 @@ def project_cases(actor):
     from .services import visible_cases
 
     return (visible_cases(actor) | role_cases(actor, ['case.read']) | management_cases(actor)).filter(kind='project')
+
+
+def readable_cases(actor):
+    """The cases a screen may look a record up in: stored grants that still count, and the projects a staff role opens
+    (`project_cases`). Each read and action still checks its own authority (`require`)."""
+    from .services import visible_cases
+
+    return visible_cases(actor) | project_cases(actor)
 
 
 def project_actions(actor, case):

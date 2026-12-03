@@ -108,6 +108,20 @@ describe('reading', () => {
     expect(screen.getAllByText('Closure · Ready to prepare').length).toBeGreaterThan(0);
     expect(fetchStub.mock.calls.some(([r]) => /finance-confirmation$/.test(new URL(r.url).pathname))).toBe(false);
   });
+  it('a report waiting for this person\'s review links to it; without that, no link', async () => {
+    closureAdapter.read = async (ref, ctx) => {
+      const rb = await realRead(ref, ctx);
+      return { ...rb, checklist: { ...rb.checklist, review: { version_id: 15 } } };
+    };
+    await open(6203);
+    const link = screen.getByRole('link', { name: 'Review the closure report' });
+    expect(link.getAttribute('href')).toMatch(/^\/projects\/[0-9a-f-]{36}\/documents\/15$/);
+    cleanup();
+    closureAdapter.read = realRead;
+    await open(6203);
+    expect(screen.queryByRole('link', { name: 'Review the closure report' })).toBeNull();
+  });
+
   it('6203 (awaiting): says the Head of PMO decides, draws no decision control, and gives the finding as the reason nothing can be confirmed', async () => {
     await open(6203);
     expect(screen.getAllByText('Closure · Awaiting Head of PMO').length).toBeGreaterThan(0);

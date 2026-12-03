@@ -11,18 +11,23 @@ from apps.core.read_budget import ReadBudget, ReadLimit, limit_queries
 from apps.documents import controlled, design_review, template_catalog, template_uploads
 from apps.documents.contracts import FIELDS, PMO_DOCUMENT_TYPES, digest
 from apps.documents.delivery import operate_publication
-from apps.documents.models import PublicationJob, PublicationReceipt, Template, TemplateFile
+from apps.documents.models import PublicationJob, PublicationReceipt, Template, TemplateFile, Version
 from apps.documents.template_access import visible_templates
 from apps.documents.template_lists import LIST_PAGE, LIST_QUERY_LIMIT, template_page
-from apps.identity.services import active_case_grants, require, visible_cases
+from apps.identity.factory_access import readable_cases
+from apps.identity.services import active_case_grants, require
 from apps.workflows.models import HumanTask
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 
 
-def report(actor, case_id, version_id):
-    case = get_object_or_404(visible_cases(actor), pk=case_id)
+def report(actor, case_id, version_id, *, review=False):
+    case = get_object_or_404(readable_cases(actor), pk=case_id)
     require(actor, case, 'document.read')
-    version = get_object_or_404(design_review.visible_reports(case).select_related('template', 'document'), pk=version_id)
+    reports = design_review.visible_reports(case)
+    if review:
+        # Reading and reviewing (not authoring or publishing) also cover a project's closure report (delivery-closure/v1).
+        reports = reports | Version.objects.filter(document__case=case, deliverydocumentbinding__purpose='closure')
+    version = get_object_or_404(reports.select_related('template', 'document'), pk=version_id)
     design_review.sources_for(case, version)
     return case, version
 
@@ -33,7 +38,7 @@ def report(actor, case_id, version_id):
     summary='Read the current audience preview and available decisions for an exact standalone report')
 def preview(request, case_id, version_id):
     actor = request.user
-    case, version = report(actor, case_id, version_id)
+    case, version = report(actor, case_id, version_id, review=True)
     task = HumanTask.objects.filter(version=version, status='open').first()
     current = version.document.current_id == version.pk
     decisions = []
@@ -90,7 +95,7 @@ def compare(request, case_id, version_id):
     summary='Approve or return the exact standalone report version through its native review')
 @transaction.atomic
 def decide(request, case_id, version_id, *, body):
-    case, version = report(request.user, case_id, version_id)
+    case, version = report(request.user, case_id, version_id, review=True)
     if controlled.preflight(version):
         raise Problem(422, 'action_unavailable', 'Resolve the document checks before recording a decision.')
     result = controlled.review_version(request.user, case.pk, version.pk, body['verdict'], body['note'],
@@ -184,7 +189,7 @@ def report_command(http, case_id, version_id, *, body):
     'request_key': UUID, 'file': {'type':'string','format':'binary'}}),
     response=obj({'template_id': ID, 'version': ID, 'django_url': TEXT}), summary='Upload a replacement template and keep its original version')
 def replace_template(request, case_id):
-    case = get_object_or_404(visible_cases(request.user), pk=case_id, kind='project')
+    case = get_object_or_404(readable_cases(request.user), pk=case_id, kind='project')
     for action in ('document.read','document.template','evidence.add'):
         require(request.user, case, action)
     if request.content_type != 'multipart/form-data':
@@ -221,7 +226,7 @@ def version_list(request, case_id):
     from .intake_sources import positive_id
 
     actor = request.user
-    case = get_object_or_404(visible_cases(actor), pk=case_id)
+    case = get_object_or_404(readable_cases(actor), pk=case_id)
     require(actor, case, 'document.read')
     before = positive_id(request, 'before')
     query = design_review.visible_reports(case).select_related('document', 'template').order_by('-pk')
@@ -250,7 +255,7 @@ def version_list(request, case_id):
 }), query={'templates': CURSOR}, summary='Browse the visible template catalogue and first-version upload evidence')
 def catalogue(request, case_id):
     actor = request.user
-    case = get_object_or_404(visible_cases(actor), kind='project', pk=case_id)
+    case = get_object_or_404(readable_cases(actor), kind='project', pk=case_id)
     require(actor, case, 'document.read')
     with limit_queries(LIST_QUERY_LIMIT):
         versions, link = template_page(request, case)
@@ -282,7 +287,7 @@ def catalogue(request, case_id):
           summary='Register the first version of a private project template with owner evidence')
 def first_template(request, case_id):
     actor = request.user
-    case = get_object_or_404(visible_cases(actor), kind='project', pk=case_id)
+    case = get_object_or_404(readable_cases(actor), kind='project', pk=case_id)
     for action in UPLOAD_GRANTS:
         require(actor, case, action)
     form = template_catalog.NewTemplateForm(request.POST, request.FILES)

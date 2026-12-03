@@ -53,6 +53,11 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
           <Link href={`/projects/${readback.caseId}/retrospective?dossier=${readback.dossierId}`}>Write the retrospective</Link>
         </p>
       )}
+      {readback.checklist.review && (
+        <p className="wr-line">
+          <Link href={`/projects/${readback.caseId}/documents/${readback.checklist.review.version_id}`}>Review the closure report</Link>
+        </p>
+      )}
       {decide && (
         <section className="wr-block" aria-label="Close or return">
           <h3 className="wr-head">Close or return</h3>
