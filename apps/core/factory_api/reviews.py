@@ -26,12 +26,13 @@ VERDICT = choice('approve', 'return', 'reject')
 KEY = {**TEXT, 'maxLength': 100}
 
 
-def review_schema(kind, fields):
-    return obj({'kind': {'type': 'string', 'const': kind}, **VERSIONS, **fields})
+def review_schema(kind, fields, optional=()):
+    return obj({'kind': {'type': 'string', 'const': kind}, **VERSIONS, **fields}, optional=optional)
 
 
 REVIEWS = {'oneOf': [
-    review_schema('document', {'version_id': ID, 'verdict': VERDICT, 'note': NOTE}),
+    review_schema('document', {'version_id': ID, 'verdict': VERDICT, 'note': NOTE,
+                               'source_check': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}}, optional=('source_check',)),
     review_schema('bid', {'subject': choice('response', 'commercial', 'document'),
                           'target_id': ID, 'role': {**TEXT, 'maxLength': 64}, 'verdict': VERDICT,
                           'evidence_id': nullable(ID), 'note': NOTE}),
@@ -57,7 +58,8 @@ def review(request, work_id, *, body):
     job, verdict = body['kind'], body['verdict']
     note = body.get('note', '')
     if job == 'document' and work.definition in DOCUMENTS:
-        recorded = DOCUMENTS[work.definition](*args, body['version_id'], verdict, note)
+        options = {'source_check': body.get('source_check')} if work.definition == factory_reporting.DEFINITION else {}
+        recorded = DOCUMENTS[work.definition](*args, body['version_id'], verdict, note, **options)
     elif job == 'bid' and work.definition == 'rfp-response/v1':
         recorded = rfp_command(*args, body['subject'], body['target_id'], body['role'], verdict,
                                body['evidence_id'] or 0, note)

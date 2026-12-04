@@ -191,6 +191,7 @@ type RowProps = { alert: Alert; now: number; onOpen: OpenAlert; onMark: (alert: 
 function AlertRow({ alert, now, onOpen, onMark, notice }: RowProps) {
   const unread = !alert.read;
   const href = alertHref(alert);
+  const TargetLink = href?.startsWith('/api/') ? 'a' : NextLink;
   const content = (
     <>
       <AlertAvatar agent={alert.agent} />
@@ -205,9 +206,9 @@ function AlertRow({ alert, now, onOpen, onMark, notice }: RowProps) {
   return (
     <li className={unread ? 'alerts-row alerts-row--unread' : 'alerts-row'}>
       {href ? (
-        <NextLink href={href} className="alerts-link" onClick={(event) => void onOpen(event, alert)}>
+        <TargetLink href={href} download={href.startsWith('/api/') || undefined} className="alerts-link" onClick={(event) => void onOpen(event, alert)}>
           {content}
-        </NextLink>
+        </TargetLink>
       ) : (
         <div className="alerts-link alerts-link--plain">{content}</div>
       )}

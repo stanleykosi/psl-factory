@@ -110,18 +110,22 @@ def current_assignment(c):
 @transaction.atomic
 def register(a,case_id,value,role,evidence_id,plan_id,key,details_id=None):
     c=scope(a,case_id,'register');e=proof(c,evidence_id);assignment=current_assignment(c)
-    plan=public_evidence(c.evidence.all()).filter(pk=plan_id,kind='plan').first()
+    from . import engagement_details as details
+    plan = details.initiation_source(c, current_capture(c), plan_id)
     if plan is None:raise ValidationError('Planning evidence required for formal project registration; signature is not required')
     cfg,v,owner=authority(a,c,REGISTER,role,'registration');normalized=normalize(value,v)
-    from . import engagement_details as details
-    selected=details.check_registration(c,v,value,plan_id,evidence_id,details_id)
+    prior=Record.objects.filter(case=c,operation_key=key,kind='registration').first()
+    pmo_intake = (prior.data.get('registration_standard') == details.PMO_REGISTRATION
+                  if prior else not c.synthetic)
+    selected=details.check_registration(c,v,value,plan_id,evidence_id,details_id,pmo_intake=pmo_intake)
     contract={k:v[k] for k in ['format','case_sensitive','max_length']}
     namespace=Identifier.objects.filter(tenant=c.tenant,namespace=v['namespace']).first()
     if namespace and namespace.rules!=contract:raise ValidationError('Namespace normalization contract conflicts with existing identity history; use a reviewed namespace version')
     old=Identifier.objects.filter(tenant=c.tenant,namespace=v['namespace'],normalized=normalized).first()
     if old and old.case_id!=c.pk:raise ValidationError('Identifier already belongs to another case; resolve the identity conflict explicitly')
     data={'capture':current_capture(c).pk,'assignment':assignment.pk,'namespace':v['namespace'],'value':value,'normalized':normalized,'plan':plan.pk,'plan_sha256':plan.sha256,'policy':cfg.pk,'role':role,'authority':owner,'previous_registration':latest(c,'registration').pk if latest(c,'registration') else None}
-    prior=Record.objects.filter(case=c,operation_key=key,kind='registration').first()
+    if pmo_intake:
+        data['registration_standard'] = details.PMO_REGISTRATION
     if prior:
         data['previous_registration']=prior.data['previous_registration']
         binding=details.Binding.objects.filter(registration=prior).first()

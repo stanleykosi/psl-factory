@@ -67,6 +67,7 @@ export function engagementSections({ engagement: e, intake }: Readback): Section
       title: 'Details recorded',
       items: [
         { id: 'reference', label: 'Reference', value: e.details.reference },
+        { id: 'brief', label: 'Project description', value: e.details.brief || NOT_RECORDED },
         { id: 'start', label: 'Planned start', value: e.details.planned_start ?? NOT_RECORDED },
         { id: 'contact', label: 'Client contact', value: e.details.contact_id === null ? NOT_RECORDED : 'Recorded' },
       ],

@@ -18,6 +18,31 @@ class PlanningTests(TestCase):
     @classmethod
     def setUpTestData(cls):cls.f=h.fixture()
 
+    def test_assigned_pm_attaches_agreed_plan_to_exact_packet(self):
+        from unittest.mock import patch
+        from apps.agents.models import CaseUpload
+        from apps.pmo import engagement, planning_agreement
+        from apps.policy.engagement_validators import ASSIGN
+        from tests.test_engagement_intake import activate
+        f=self.f
+        actor,case,packet=f['a'],f['c'],f['packet']
+        capture=engagement.current_capture(case)
+        activate(actor,case,ASSIGN,{'assignment_roles':['PMO Lead'],'allow_synthetic':True},f['e']['policy_decision'])
+        engagement.assign(actor,case.pk,actor.pk,'PMO Lead',capture.evidence_id,'meeting-assign')
+        self.client.force_login(actor)
+        upload=CaseUpload.objects.create(case=case,actor=actor,name='Delivery plan.xlsx',key='plan-file',sha256='a'*64,size=4)
+        with self.assertRaises(ValidationError):
+            planning_agreement.pin(case,packet)
+        with patch('adapters.case_uploads.read', return_value=b'test'):
+            reply=self.client.post(f'/api/v1/projects/{case.pk}/planning',{
+                'action':'attach_agreed_plan','packet_id':packet.pk,'upload_id':upload.pk,'revision':rev(case)
+            },content_type='application/json')
+        self.assertEqual(reply.status_code,200,reply.content)
+        self.assertEqual(planning_agreement.pin(case,packet),{
+            'upload_id':upload.pk,'sha256':upload.sha256,'evidence_id':reply.json()['record_id']})
+        with self.assertRaises(PermissionDenied):
+            planning_agreement.attach(f['owners']['scope'],case,packet.pk,upload.pk)
+
     def test_pre_signature_packet_separate_source_decisions_real_delivery_planning_bridge(self):
         f=self.f;a,c,e=f['a'],f['c'],f['e']
         self.assertIsNone(Baseline.objects.get(case=c).signed_id)

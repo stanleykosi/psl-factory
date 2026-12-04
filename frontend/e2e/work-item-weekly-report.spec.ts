@@ -64,8 +64,12 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await loaded(page);
       const main = page.locator('main#main');
       await main.getByRole('button', { name: 'Approve and send' }).click();
+      await expect(main.getByText('Write a note first.')).toBeVisible();
+      expect(sent).toEqual([]);
+      await main.getByLabel('Note').fill('Checked the project records.');
+      await main.getByRole('button', { name: 'Approve and send' }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Recorded.' })).toContainText('This item is now: Waiting');
-      expect(sent).toEqual([{ path: '/api/v1/work/4130/reviews', body: { kind: 'document', expected_revision: 6, case_revision: 12, version_id: 9101, verdict: 'approve', note: '' } }]);
+      expect(sent).toEqual([{ path: '/api/v1/work/4130/reviews', body: { kind: 'document', expected_revision: 6, case_revision: 12, version_id: 9101, verdict: 'approve', note: 'Checked the project records.' } }]);
       await expect(main.getByRole('button', { name: 'Approve and send' })).toHaveCount(0);
       await expect(main.getByText('No receipt yet')).toBeVisible();
     });
@@ -90,6 +94,7 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await scenario(page, 'w403');
       await page.goto('/work/4130');
       await loaded(page);
+      await page.locator('main#main').getByLabel('Note').fill('Checked the figures.');
       const main = page.locator('main#main');
       await main.getByRole('button', { name: 'Approve and send' }).click();
       await expect(main.getByText('You can’t do this.')).toBeVisible();
@@ -109,6 +114,7 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await scenario(page, 'wdrop0');
       await page.goto('/work/4130');
       await loaded(page);
+      await page.locator('main#main').getByLabel('Note').fill('Checked the figures.');
       const main = page.locator('main#main');
       await main.getByRole('button', { name: 'Approve and send' }).click();
       await expect(main.getByText('We couldn’t confirm that this happened. Check the page before trying again.')).toBeVisible();

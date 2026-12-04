@@ -1,4 +1,29 @@
 {
+  "pmo_meeting_20261202": {
+    "status": "implemented_in_part_live_acceptance_open",
+    "answers": "docs/acceptance/PMO-MEETING-2026-12-02.md",
+    "railway_weekly_acceptance": "Verified in Railway design on 4 December. The PMO lead approved work 1, version 1. The recipient downloaded the eleven-slide PowerPoint from the Factory inbox.",
+    "implemented": [
+      "operational registration from original request",
+      "version-bound agreed plan upload",
+      "Jira Cloud project links, owners, issues and progress",
+      "contract-based handover route and PM confirmation of Support receipt in Delivery, work and closure",
+      "project-filtered support workbook import and private report source review",
+      "reviewed weekly PowerPoint, private source checks and recipient download",
+      "worker-based Tola OpenRouter drafting with project records, source rechecks and generation receipt",
+      "bid discount, management counteroffer and revised quotation",
+      "PMO Lead response review, commercial and final pack approval, submission and receipt"
+    ],
+    "awaiting_source": [
+      "real Jira project and credentials",
+      "PMO-owned support tracker and project column mapping",
+      "Engineering preapproved changes and evidence registers"
+    ],
+    "engineering_acceptance": [
+      "deployed weekly report and bid receipts on designated project routes using PSL staff browsers",
+      "full 63-process live acceptance"
+    ]
+  },
   "frontend_backend_questions_20261123": {
     "status": "backend_implemented_nextjs_connection_pending",
     "product_decisions": "13 priority questions, 5 follow-ups and 224 screen questions answered",

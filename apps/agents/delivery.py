@@ -15,7 +15,7 @@ def investigate_delivery(actor,case_id,dossier_id,expected,closure_data=None):
     def closure_check(dossier):
         from apps.pmo.models import DeliveryDocumentBinding
         binding=DeliveryDocumentBinding.objects.filter(dossier=dossier,purpose='closure').order_by('-pk').first()
-        if not binding:raise ValidationError('Prepare the PM closure report after current archive, Support/Operations receipts, retrospective and Finance coverage')
+        if not binding:raise ValidationError('Prepare the PM closure report after checking the project archive, handover outcome, retrospective and Finance confirmation')
         return closure_inputs(dossier,binding.data)
     for name,fn in [('planning',planning_inputs),('release_evidence',readiness_inputs),('hypercare',hypercare_inputs),
             ('archive',lambda x:{'archive_id':current_archive(x).pk}),('closure',closure_check)]:
@@ -29,7 +29,7 @@ def investigate_delivery(actor,case_id,dossier_id,expected,closure_data=None):
     result.update(checks=checks,closure_requirements=LocalDeliveryAdapter().read_closure(d,closure_data),recorded_closure_id=closed.pk if closed else None,capability='A03/A04/A07 delivery chronology and prerequisite investigation',approval_granted=False,
         deployment_dispatched=False,external_authenticity_verified=False,
         next_work='Preserve recorded closure and archive; assess further work in a new candidate dossier. No release or payment authority is granted.' if closed else
-        'Resolve the cited owner/source gaps, record actual outcomes truthfully and obtain only the prescribed current human decisions. Hypercare, archive, Support receipts, retrospective and Finance notification coverage stay separate from debt and release authority.')
+        'Resolve the cited owner/source gaps, record actual outcomes truthfully and obtain only the prescribed current human decisions. Hypercare, archive, the project handover outcome, the retrospective and Finance notification coverage stay separate from debt and release authority.')
     run=AgentRun.objects.create(case=case,actor=actor,evidence=d.evidence,provider='deterministic-delivery-investigation-v1',process_id='P39',result=result)
     event(actor,case,'agent.delivery_investigation',run=run.pk,dossier=d.pk);return run
 

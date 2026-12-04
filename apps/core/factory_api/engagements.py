@@ -32,12 +32,12 @@ SHARED = {'key': KEY, 'evidence_id': ID}
 COMMANDS = {
     'assign': {**SHARED, 'role': ROLE, 'pm_id': ID},
     'details': {**SHARED, 'capture_id': ID, 'reference': REFERENCE, 'plan_id': ID, 'checked': {'const': True},
-                'planned_start': nullable(DATE), 'contact_id': nullable(ID)},
+                'planned_start': nullable(DATE), 'contact_id': nullable(ID), 'brief': {'type': 'string', 'maxLength': 2000}},
     'register': {**SHARED, 'role': ROLE, 'value': REFERENCE, 'plan_id': ID, 'details_id': nullable(ID)},
     'reassess': {'capture_id': nullable(ID), 'reason': {**NOTE, 'maxLength': 2000}},
 }
 DETAILS = obj({'id': ID, 'reference': TEXT, 'plan_id': ID, 'evidence_id': ID, 'planned_start': nullable(DATE),
-               'contact_id': nullable(ID)})
+               'contact_id': nullable(ID), 'brief': {'type': 'string'}})
 LINK = obj({'label': TEXT, 'url': TEXT})
 
 
@@ -78,7 +78,7 @@ def options(request, case_id):
     'project': LINK, 'planning': nullable(LINK),
     'packet_sources': array(obj({'key': choice('scope', 'price', 'plan'), 'label': TEXT,
                                  'evidence_id': nullable(ID), 'url': nullable(TEXT)}), limit=3),
-    'details': nullable(DETAILS), 'project_contact_id': nullable(ID)}),
+    'details': nullable(DETAILS), 'project_contact_id': nullable(ID), 'request_source_id': nullable(ID)}, optional=('request_source_id',)),
     summary='Read the exact engagement assignment, registration inputs and Planning handoff')
 def detail(request, work_id):
     actor = request.user
@@ -108,7 +108,7 @@ def detail(request, work_id):
             else:
                 saved = {'id': details.pk, 'reference': details.reference, 'plan_id': details.plan_id,
                          'evidence_id': details.evidence_id, 'planned_start': details.planned_start,
-                         'contact_id': contact.pk if contact else None}
+                         'contact_id': contact.pk if contact else None, 'brief': details.brief}
         evidence_ids = {row for row in (capture['evidence_id'] if capture else None, saved['plan_id'] if saved else None) if row}
         admitted = set(public_evidence(case.evidence.filter(pk__in=evidence_ids)).values_list('pk', flat=True))
         packet = []
@@ -117,9 +117,14 @@ def detail(request, work_id):
         if 'finance.read' in grants:
             packet.append({'key': 'price', 'label': 'Recorded project figures', 'evidence_id': None, 'url': f'{prefix}/money'})
         if saved and saved['plan_id'] in admitted and link_to_planning:
-            packet.append({'key': 'plan', 'label': 'Selected plan evidence', 'evidence_id': saved['plan_id'],
+            packet.append({'key': 'plan', 'label': 'Registration source', 'evidence_id': saved['plan_id'],
                            'url': link_to_planning['url']})
         candidates = public_evidence(case.evidence.filter(kind__in=PROOFS)).only('id', 'kind', 'version').order_by('-pk')
+        choices = list(candidates[:35]) if actions else []
+        if manage and not any(item.kind == 'plan' for item in choices):
+            plan = candidates.filter(kind='plan').first()
+            if plan:
+                choices = choices[:34] + [plan]
         contact_id = None
         if manage:
             contact_id = ClientContactRevision.objects.filter(case=case, purpose='project', customer='').order_by('-number')
@@ -129,10 +134,11 @@ def detail(request, work_id):
             'planning_receipt_id': native.get('receipt'), 'planning_packet_id': native.get('planning_packet'), 'finding': native['finding'],
             'actions': actions, 'assignment_roles': assign, 'registration_roles': register, 'managers': managers,
             'project': {'label': workspace_name(case), 'url': prefix}, 'planning': link_to_planning, 'packet_sources': packet,
-            'source_proofs': proof_rows(candidates[:35]) if actions else [], 'details': saved, 'project_contact_id': contact_id}
+            'source_proofs': proof_rows(choices), 'details': saved, 'project_contact_id': contact_id,
+            'request_source_id': capture['evidence_id'] if capture and manage and not case.synthetic else None}
 
 
-@endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, **fields})
+@endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, **fields}, optional=('brief',))
     for action, fields in COMMANDS.items()]}, response=obj({**WORK_RESULT['properties'], 'record_id': ID}), status=201,
     summary='Assign the PM, attest planning details or register the exact source-owned project identity')
 def command(request, work_id, *, body):
@@ -144,6 +150,6 @@ def command(request, work_id, *, body):
     if action == 'reassess':
         current = workflow.reassess(*args, body['reason'], body['capture_id'], case_expected=body['case_revision'])
     else:
-        fields = {key: body[key] for key in COMMANDS[action]}
+        fields = {key: body[key] for key in COMMANDS[action] if key in body}
         current = workflow.human(*args, body['case_revision'], action, fields)
     return recorded(work, current)

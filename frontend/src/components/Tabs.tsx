@@ -10,6 +10,7 @@ import { useRef, type KeyboardEvent } from 'react';
 
 import { CountBadge } from './CountBadge';
 import { cx } from './internal';
+import { SlideCopy, useSlidingFill } from './SlidingFill';
 
 export type TabItem<K extends string> = { key: K; label: string; count?: number; /** `count` is a lower bound ("12+"). */ atLeast?: boolean; href?: string; /** Shown, but cannot be opened. */ disabled?: boolean };
 
@@ -26,6 +27,9 @@ export function Tabs<K extends string>({ label, tabs, selected, onSelect, panelI
   className?: string;
 }) {
   const refs = useRef<(HTMLElement | null)[]>([]);
+  const list = useRef<HTMLDivElement>(null);
+  const at = tabs.findIndex((t) => t.key === selected);
+  const { ready, copy } = useSlidingFill(list, refs, at);
 
   function keys(event: KeyboardEvent<HTMLElement>, at: number) {
     const enabled = tabs.map((t, i) => (t.disabled ? -1 : i)).filter((i) => i >= 0);
@@ -53,7 +57,7 @@ export function Tabs<K extends string>({ label, tabs, selected, onSelect, panelI
   }
 
   return (
-    <div role="tablist" aria-label={label} className={cx('psl-tabs', strip && 'psl-tabs--strip', className)}>
+    <div ref={list} role="tablist" aria-label={label} className={cx('psl-tabs', strip && 'psl-tabs--strip', ready && 'is-sliding', className)}>
       {tabs.map((tab, at) => {
         const isSelected = tab.key === selected;
         const common = {
@@ -107,6 +111,13 @@ export function Tabs<K extends string>({ label, tabs, selected, onSelect, panelI
           </button>
         );
       })}
+      {ready && (
+        <SlideCopy
+          copy={copy}
+          selected={at}
+          items={tabs.map((t) => ({ label: t.label, count: t.count, atLeast: t.atLeast, className: t.href ? 'psl-tab' : 'psl-tab cmp-tabbutton' }))}
+        />
+      )}
     </div>
   );
 }

@@ -6,6 +6,7 @@ from django.urls import reverse
 from django.utils.dateparse import parse_date, parse_datetime
 
 from apps.core.services import add_evidence
+from apps.core.read_observation import read_observation
 from apps.identity.services import require
 from apps.workflows import factory_minutes, factory_rfp, factory_rfp_submission_pack as submission_pack
 from apps.workflows.factory_rfp_views import human_command
@@ -51,6 +52,7 @@ PACK = obj({'pack_id': ID, 'number': REVISION, 'cover_note': {'type': 'string'},
 
 
 @endpoint(response=PACK, summary='Read the exact current bid pack and permitted review readback')
+@read_observation
 def bid_pack(request, work_id):
     work = require_line(request.user, work_id, factory_rfp.DEFINITION)
     require(request.user, work.case, 'document.read')

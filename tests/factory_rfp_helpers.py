@@ -26,6 +26,19 @@ def configured(reference='RFP-001', *, portal=False, context=None, include_secur
     return {'actor':actor,'case':case,'evidence':evidence,'template':template,'route':route,'profile':profile,'value':value,'payload':payload}
 
 
+def admit_bid_reviewer(data):
+    from apps.policy.services import active_component, register_reference
+    from tests.helpers import activate, admit_department
+    pm, case, proof = data['actor'], data['case'], data['evidence']['policy_decision']
+    lead, _ = admit_department(pm, case, 'pmo-lead')
+    refs = active_component('D05.role_principal_assignments', case).envelope['value']
+    ref = register_reference(pm, case.pk, 'test:bid-lead', 'schema:psl/role-assignment/v1',
+                             {'role':'PMO Lead','user_id':lead.pk}, proof.pk)
+    activate(pm, case, 'D05.role_principal_assignments', [r for r in refs if r != 'expanded:PMO Lead'] + [ref.ref], proof)
+    rfp.assign(pm, case.pk, pm, 'CEO', proof.pk, 'Confirm accountable PM', rev(case))
+    return lead
+
+
 def start(data,key='RFP-FACTORY-1',payload=None):
     return factory_rfp.start(data['actor'],data['case'].pk,key,payload if payload is not None else data['payload'],
         'Synthetic bid response',rev(data['case']))

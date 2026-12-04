@@ -5,12 +5,12 @@
 // return. Which verdicts and whether correcting is offered is the server's answer (commands are described by the adapter from
 // `review_verdicts` and `can_correct`); the client has no rule about who may review. Sending, locking and error words are
 // useWorkCommand's. The result is told from the re-read, never from the 200/201.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { LiveWeeklyReport } from '@/api/types';
-import { Button, Callout, TextArea, TextField, useToastWhen } from '@/components';
+import { Button, Callout, Select, TextArea, TextField, useToastWhen } from '@/components';
 
-import type { CommandDescriptor, LineActionsProps } from './adapter';
+import { makeCommand, type CommandDescriptor, type LineActionsProps } from './adapter';
 import { useWorkCommand } from './useWorkCommand';
 
 const SECTION_NAMES: Record<string, string> = {
@@ -87,6 +87,24 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
   const reviews = IDS.slice(1).map(byId).filter((c): c is CommandDescriptor => !!c);
   const approveHeld = report.review_verdicts.includes('approve') && report.document_version_id !== null && !byId('weekly-report.approve');
   const locked = IDS.some((id) => send.lockedReason(id) !== null);
+  const [template, setTemplate] = useState('');
+  const [objective, setObjective] = useState('');
+  const [dependencies, setDependencies] = useState('');
+  const [draftNotes,setDraftNotes] = useState<Record<string,string>>({});
+  const templates = report.template_options ?? [];
+  const templateId = template ? parseInt(template, 10) : templates.length === 1 ? templates[0].id : 0;
+  const prepare = makeCommand({ id:'weekly-report.prepare', label:'Prepare weekly report', url:'/api/v1/work/'+ctx.workId+'/weekly-report/prepare',
+    tokens:{expected_revision:report.expected_revision, case_revision:report.case_revision},action:null,successStatuses:[200] });
+  const writing = report.writing;
+  const pendingWriting = writing?.state === 'queued' || writing?.state === 'writing';
+  const awaitingDelivery = !!report.deck_url && (ctx.state === 'waiting' || ctx.state === 'ready' || ctx.state === 'processing')
+    && (!report.recipients.length || report.recipients.some(recipient => recipient.receipt_id === null));
+  const awaitingReview = pendingWriting || awaitingDelivery || (writing?.state === 'ready' && !report.document_version_id) || report.source_checks?.token === null;
+  useEffect(() => {
+    if (!awaitingReview) return;
+    const timer = window.setInterval(() => { void reload(); }, 8000);
+    return () => window.clearInterval(timer);
+  }, [awaitingReview, reload]);
   const editable = report.editable_parts;
   const canEdit = !!correct && !correct.disabledReason && !!editable;
   const editBlocked = report.can_correct && correct?.disabledReason && (!editable || ctx.revision === null) ? correct.disabledReason : null;
@@ -104,7 +122,7 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
     await send.run(command, inputs);
   };
   const review = (command: CommandDescriptor) => {
-    if (command.id !== 'weekly-report.approve' && note.trim() === '') {
+    if (note.trim() === '') {
       setNoteError('Write a note first.');
       return;
     }
@@ -115,7 +133,7 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
     if (!correct || !editable || formError) return;
     void press(correct, {
       draft_id: report.draft?.id ?? null,
-      selection: report.selection,
+      selection: {...report.selection, content_id:null},
       parts: Object.fromEntries(PARTS.map(([key]) => [key, { text: text(key), evidence_ids: editable[key].evidence_ids }])),
       reason,
     });
@@ -138,12 +156,40 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
 
   return (
     <div className="wr-actions">
+      {writing && <p role="status">{writing.state === 'queued' ? 'Tola is waiting to write the report.' :
+        writing.state === 'writing' ? 'Tola is writing from the project records.' :
+        writing.state === 'ready' ? (report.document_version_id ? 'Tola has written this version.' : 'Tola has written the draft. Preparing the copy for PMO review.') : writing.message}</p>}
+      {templates.length > 0 && <section aria-label="Prepare weekly report">
+        <Select label="Client report template" placeholder="Choose a template" value={templateId ? String(templateId) : undefined}
+          options={templates.map(t=>({ value: String(t.id), label: t.name }))} onChange={setTemplate} />
+        <TextArea label="Client-facing objectives from the agreed plan (optional)" value={objective} onChange={e=>setObjective(e.target.value)} />
+        <TextArea label="Dependencies from the agreed plan (optional)" value={dependencies} onChange={e=>setDependencies(e.target.value)} />
+        <details><summary>Add client-facing detail to the draft</summary>
+          {PARTS.map(([key,label])=><TextArea key={key} label={label} value={draftNotes[key]??''} onChange={e=>setDraftNotes({...draftNotes,[key]:e.target.value})} />)}
+          <p>Include the action owner and target date when known. Blank sections use the project records.</p>
+        </details>
+        <Button kind="primary" disabled={!templateId || pendingWriting || send.busy || !!send.lockedReason(prepare.id)} onClick={()=>void press(prepare,{template_id:templateId,objective,dependencies,notes:draftNotes})}>Prepare weekly report</Button>
+      </section>}
       <ReportText report={report} />
+      {report.citations?.length ? <details><summary>Sources used for this report</summary><ul>{report.citations.map(c=><li key={c}>{c}</li>)}</ul></details> : null}
+      {report.deck_url && <a className="psl-link" href={report.deck_url}>Download approved PowerPoint</a>}
+      {report.activity_sources?.map((feed) => (
+        <details key={feed.id} className="wr-block">
+          <summary>{feed.label} · {feed.state} · {feed.count ?? 'Unknown'} items</summary>
+          <p>Latest project information for staff review. Last successful check {feed.last_success ? new Date(feed.last_success).toLocaleString('en-GB') : 'pending'}.</p>
+          <ul>{feed.items.map((item) => <li key={item.reference}>{item.reference} · {item.description} · {item.status}</li>)}</ul>
+        </details>
+      ))}
       {reviews.length > 0 && (
         <section className="wr-block" aria-label="Your review">
           <h3 className="wr-head">Your review</h3>
           <p className="wr-line">Approving sends this exact version to the client.</p>
-          <TextArea label="Note" hint="Needed to return or refuse" limit={NOTE_LIMIT} value={note} error={noteError ?? undefined} onChange={(e) => setNote(e.target.value)} />
+          {report.source_checks && <div>
+            <h4>Check the draft against the project records</h4>
+            <ul>{report.source_checks.details.map(detail => <li key={detail}>{detail}</li>)}</ul>
+            {report.source_checks.token && <p>Include your decision on these checks in your review note.</p>}
+          </div>}
+          <TextArea label="Note" hint="Give a short reason for your decision" limit={NOTE_LIMIT} value={note} error={noteError ?? undefined} onChange={(e) => setNote(e.target.value)} />
           <div className="wr-buttons">{reviews.map((c) => button(c, c.id === 'weekly-report.approve' ? 'primary' : c.id === 'weekly-report.reject' ? 'reject' : 'secondary', () => review(c)))}</div>
         </section>
       )}

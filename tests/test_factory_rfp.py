@@ -131,6 +131,57 @@ class FactoryRFPTests(TestCase):
             self.assertContains(page, text)
 
 
+    def test_new_price_requires_fresh_response_reviews_and_reaches_submission(self):
+        from apps.pmo import bid_negotiation, rfp_pricing
+        data = self.data
+        pm, case, evidence = data['actor'],data['case'],data['evidence']
+        lead = helpers.admit_bid_reviewer(data)
+        work = helpers.start(data)
+        def change(actor, action, **values):
+            work.refresh_from_db()
+            last = bid_negotiation.latest(work)
+            return bid_negotiation.change(actor, work.pk, {'expected_revision':work.revision,'case_revision':rev(case),
+                'previous': last.pk if last else None, 'reason':'Reviewed client request', 'action':action, **values})
+        change(pm,'set_quote', value='1000',basis='total',terms='Full delivery')
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        original = factory_rfp.response_for(work)
+        self.assertIsNotNone(original,work.finding)
+        change(pm,'request',proof_id=evidence['rfp_intake'].pk,mode='percentage',value='20')
+        with self.assertRaises(PermissionDenied):
+            change(pm,'accept')
+        change(lead,'counter',mode='amount',value='100')
+        with self.assertRaises(ValidationError):
+            bid_negotiation.require_settled_response(original)
+        change(pm,'apply',terms='Agreed full delivery')
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        current = factory_rfp.response_for(work)
+        self.assertNotEqual(current.pk,original.pk)
+        self.assertFalse(current.reviews.exists())
+        self.assertEqual(rfp_pricing.read(rfp.public_terms_for(current),rfp_pricing.QUOTE)['amount'],900)
+        self.client.force_login(lead)
+        url = f'/api/v1/work/{work.pk}'
+        response = self.client.get(url+'/bid-review')
+        self.assertEqual(response.status_code,200,response.content)
+        decision = next(d for d in response.json()['decisions'] if d['role']=='PMO Lead')
+        response = self.client.post(url+'/reviews',{'expected_revision':work.revision,'case_revision':rev(case),
+            'kind':'bid','subject':'response','target_id':decision['target'],'role':decision['role'],'verdict':'approve',
+            'note':'Review of revised client price','evidence_id':current.evidence_id},content_type='application/json')
+        self.assertEqual(response.status_code,200,response.content)
+        rfp.review(pm,case.pk,current.pk,'Engineering Lead','approve',current.evidence_id,'Reviewed solution',rev(case))
+        helpers.costing_review(data,current)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        document = factory_rfp.review_document(work)
+        self.assertIsNotNone(document,work.finding)
+        from apps.documents.controlled import review_version
+        review_version(lead,case.pk,document.pk,'approve','Reviewed exact pack',rev(case))
+        factory.run_until_wait(work.pk)
+        submitted = RFPSubmission.objects.get(response=current)
+        self.assertTrue(submitted.receipt_ids)
+        self.assertIn('900',str(document.payload))
+
     def test_intake_useful_agent_human_reviews_receipt_and_won_route_a(self):
         self.assertEqual(connection.vendor,'postgresql')
         f=self.data;work=helpers.start(f);starter=work.actor_id

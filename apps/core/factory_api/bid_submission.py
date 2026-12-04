@@ -5,8 +5,9 @@ from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 
+from apps.core.read_observation import read_observation
 from apps.documents import controlled
-from apps.documents.models import PublicationJob
+from apps.documents.models import PublicationJob, PublicationReceipt
 from apps.identity.services import require
 from apps.pmo import rfp_submission_artifacts as artifacts
 from apps.pmo.models import RFPDocumentBinding, RFPSubmission
@@ -41,6 +42,7 @@ def scope(request, work_id):
                         'sections': array(obj({'name': TEXT})), 'sample': BOOLEAN,
                         'approval_recorded': BOOLEAN}),
           summary='Read the exact client PDF checks, recorded approval, outbound job and original submission receipt')
+@read_observation
 def detail(request, work_id):
     work, version, binding = scope(request, work_id)
     job = PublicationJob.objects.filter(publication__version=version, publication__factory_work=work).first()
@@ -69,6 +71,21 @@ def pdf(request, work_id, version_id):
     if version.pk != version_id:
         raise Http404
     return artifacts.pdf_response(request.user, work.case, version.pk, as_attachment=True)
+
+
+@endpoint(response={'type': 'string', 'format': 'binary'}, media_type='application/pdf',
+          summary='Download the exact submitted bid PDF from your own inbox receipt')
+def received_pdf(request, receipt_id):
+    receipt = get_object_or_404(PublicationReceipt.objects.select_related('publication__version'),
+        pk=receipt_id, recipient=request.user, publication__version__audience='client',
+        publication__version__rfpdocumentbinding__snapshot__route__method='internal_recipient_inbox')
+    version = receipt.publication.version
+    if receipt.payload_sha256 != version.payload_sha256 or receipt.payload != version.payload:
+        raise Http404
+    artifact = artifacts.metadata(binding__version=version)
+    if artifact is None:
+        raise Http404
+    return artifacts.saved_pdf(artifact, version, as_attachment=True)
 
 
 @endpoint(method='POST', request=obj({**VERSIONS, 'version_id': ID}), response=WORK_RESULT, status=202,

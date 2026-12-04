@@ -227,7 +227,8 @@ def verify(work,actor=None):
     if n['identity_conflicts'] or not all(n[k] for k in ['assignment','registration','planning_packet','planning_work']):raise ValidationError('Current assignment, registration and conflict-free native planning handoff required')
     if n['planning_source']!=n['planning_packet'] or n['planning_status'] in ['cancelled','followup_needed'] or Work.objects.filter(pk=n['planning_work'],cancel_requested=True).exists():raise ValidationError('Current active same-engagement planning work required')
     registration=engagement.current_registration(work.case)
-    plan=public_evidence(Evidence.objects.filter(case=work.case,pk=registration.data['plan'],kind='plan')).first()
+    from apps.pmo.engagement_details import initiation_source
+    plan = initiation_source(work.case, engagement.current_capture(work.case), registration.data['plan'])
     if not plan or plan.sha256!=registration.data['plan_sha256']:raise ValidationError('Actual retained planning evidence for registration required')
     if not engagement.Identifier.objects.filter(case=work.case,tenant=work.case.tenant,namespace=registration.data['namespace'],normalized=registration.data['normalized']).exists():raise ValidationError('Existing native registered project identity required')
     return {'verified':True,'verification_scope':'current_engagement_identity_and_internal_planning_handoff','head':work.source_head_id,

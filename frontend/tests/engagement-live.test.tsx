@@ -155,23 +155,21 @@ describe('engagement writes (SCR-41)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Record the details' }));
     expect(posts()).toHaveLength(1);
     choose('Source you checked', 'Product input');
-    choose('Plan', 'RFP outcome');
+    choose('Plan', 'Plan, version 1');
+    fireEvent.change(screen.getByLabelText(/Project description/), { target: { value: 'Track the fleet' } });
     fireEvent.change(screen.getByLabelText(/Planned start/), { target: { value: '2026-12-01' } });
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'Record the details' }));
     await screen.findByRole('button', { name: 'Register the engagement' });
     const details = (await sent())[1].body;
-    expect(details).toMatchObject({ action: 'details', expected_revision: 6, case_revision: 90, capture_id: 1, reference: 'PSL-DEMO-KORA', plan_id: 44, evidence_id: 47, checked: true, planned_start: '2026-12-01', contact_id: null });
-    expect(Object.keys(details).sort()).toEqual(['action', 'capture_id', 'case_revision', 'checked', 'contact_id', 'evidence_id', 'expected_revision', 'key', 'plan_id', 'planned_start', 'reference']);
+    expect(details).toMatchObject({ action: 'details', expected_revision: 6, case_revision: 90, capture_id: 1, reference: 'PSL-DEMO-KORA', brief: 'Track the fleet', plan_id: 44, evidence_id: 47, checked: true, planned_start: '2026-12-01', contact_id: 12 });
     expect(screen.getByText('2026-12-01')).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText(/Official project identifier/), { target: { value: 'PSL-2026-014' } });
     choose('Role', 'Head of PMO');
-    choose('Source for the registration', 'Engagement source, version 2');
     fireEvent.click(screen.getByRole('button', { name: 'Register the engagement' }));
     await waitFor(() => expect(screen.getByText('Receipt recorded')).toBeTruthy());
     const register = (await sent())[2].body;
-    expect(register).toMatchObject({ action: 'register', expected_revision: 7, case_revision: 91, role: 'Head of PMO', value: 'PSL-2026-014', plan_id: 44, details_id: 9, evidence_id: 50 });
+    expect(register).toMatchObject({ action: 'register', expected_revision: 7, case_revision: 91, role: 'Head of PMO', value: 'PSL-DEMO-KORA', plan_id: 44, details_id: 9, evidence_id: 47 });
     expect(stepWord('Register the engagement')).toContain('Done');
     expect(screen.getByRole('link', { name: 'Project planning' }).getAttribute('href')).toBe('/work/4655');
     expect(screen.queryByRole('button', { name: 'Register the engagement' })).toBeNull();

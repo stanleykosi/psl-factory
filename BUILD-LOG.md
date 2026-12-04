@@ -1,5 +1,25 @@
 # Build progress log
 
+4 December 2026. Fixed the weekly report review and delivery. Railway design verified the original Harbour draft, independent PMO approval, recipient receipt and browser download of version 1. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
+
+4 December 2026. Created a fictional Harbour project and three project-only test sign-ins in Railway design. Confirmed Tola's hosted OpenRouter draft using the in-app browser. Recorded the outstanding handoff to PMO review and restored the standard design API release.
+
+## 4 December 2026 · Tola weekly writing
+
+Connected the report form and weekly-report worker to Tola’s OpenRouter writer. API version 1.45.0 exposes drafting status. Project rates and handover migrations share a merged database history.
+
+## 4 December 2026 · Contract and Support handover
+
+Connected the PM’s contract choice and receipt to Delivery, handover work, factory verification and project closure. API 1.44.0 adds the project handover read and write. Previously published handover evidence stays in project history. The meeting handoff records PSL’s decision and the browser checks.
+
+## 4 December 2026 · PMO report and bid delivery
+
+Connected project observations to the weekly draft, review, distribution and PowerPoint download. Added formal bid negotiation and made the PMO Lead’s response and final pack decisions available on the Next.js work page. API contract 1.43.0 includes both paths. [PMO handoff](docs/acceptance/PMO-MEETING-2026-12-02.md)
+
+## 4 December 2026 · PMO meeting and Jira project tracking
+
+Implemented the December meeting changes to registration, agreed-plan evidence, engineering project links and private report inputs. Updated the API contract, the generated Next.js types and the PMO handoff. Testing used isolated PostgreSQL and sample provider responses. [PMO meeting answers and outstanding items](docs/acceptance/PMO-MEETING-2026-12-02.md)
+
 3 December 2026. Added `demo_new_bid`: a freshly logged demo bid (Ikoyi Logistics) with the setup the other demo projects run on, so the presenter moves it forward live. Synthetic demo data (D-216); nothing is advanced and the command is repeatable.
 
 23 November 2026. API 1.26.0 adds on-demand leadership reports. Either lead can generate the Tuesday or monthly format from current information without entering dates. The factory coordinates its specialist work over the authorised project sources and stores the report's capture time. [Backend Answers](delivery/connect/backend-answers.md)

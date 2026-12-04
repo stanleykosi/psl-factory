@@ -1,5 +1,17 @@
 # Build decisions
 
+## 4 December 2026 · Weekly draft review
+
+The lead reviews the exact client copy beside its source findings. When an optional final check on a fictional test project cannot be verified, the lead may record a decision against the saved findings. Configured project checks, access checks and separate reviewer and recipient roles still apply. The recipient receives only the approved report.
+
+## 4 December 2026 · PMO report content and bid price revisions
+
+Engineering work stays in Jira. PSL will supply a test account later. Tola’s weekly report uses dated project evidence. A reviewer controls the text the client receives. Where PM adds objectives or dependencies from the agreed plan, the version of the plan is recorded. For formal bids the PM can request a discount and management can accept, return or counter. Changing the price creates a new response for review. Existing commercial and final document approvals still apply. [PMO meeting answers](docs/acceptance/PMO-MEETING-2026-12-02.md)
+
+## 4 December 2026 · PMO meeting and Jira project tracking
+
+Engineering keeps technical tasks in Jira. PMO owns and maintains the shared workbook for post-launch issues. In the follow-up to the meeting, PSL clarified that PMO uses each project’s contract to specify whether post-handover Support is needed. If it is, the contract governs when Support takes over and for how long. The assigned PM can confirm receipt for Support. Support’s only record is the issue entry in the PMO-owned Excel tracker. A PMO lead or administrator maps an existing Factory project to a verified Jira project key. Factory uses a read-only Jira Cloud API connection. A new operational registration can precede the agreed plan. The assigned PM confirms the actual agreed file at planning exit. Private project data and reviewed client distribution have different audiences. [PMO meeting answers and outstanding items](docs/acceptance/PMO-MEETING-2026-12-02.md)
+
 23 November 2026. PSL confirmed both department leads can generate either leadership report format on demand. The date of the request sets when its current information was gathered. The report format does not set a schedule. Existing project access, specialist work and native report review govern the draft and any later distribution. [Backend Answers](delivery/connect/backend-answers.md)
 
 23 November 2026. Finance approval binds to one exact pending naira price change and needs a different person from the proposer. Both leads can generate leadership reports for the same period. Each report version retains the access of its source view and uses the existing controlled review and distribution checks. PMO Lead milestone confirmation keeps the exact go-live acceptance and completion evidence on the audit record. [Backend Answers](delivery/connect/backend-answers.md)

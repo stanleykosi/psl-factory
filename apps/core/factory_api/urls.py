@@ -6,6 +6,7 @@ from django.http import JsonResponse
 from django.urls import path, re_path
 from django.views.decorators.http import require_safe
 
+from . import bid_review, support_contract
 from . import (
     accounting, accounting_work, accounts, agents, archive_files, assets, assistant_drafts, authority_recovery,
     bank_payments, bid_assignments, bid_delivery, bid_pricing, bid_requirements, bid_responses, bid_submission, business_units, changes,
@@ -20,7 +21,7 @@ from . import (
     validation_intake, visibility_settings, weekly_reports, work, work_access, work_information, work_proofs,
     work_tracking, workspaces,
 )
-from . import commercial_decisions, finance_reviews, preparers, project_rates, proposal_discount, staff_records
+from . import jira, commercial_decisions, finance_reviews, preparers, project_rates, proposal_discount, staff_records
 from .http import ID, TEXT, UUID, array, error, missing, nullable, obj
 from .refusal_codes import START_REFUSAL_CODES
 
@@ -60,6 +61,7 @@ ROUTES = (
     ('projects/<uuid:case_id>/intake-sources', intake_sources.options),
     ('projects/<uuid:case_id>/forecast-scenarios/<int:scenario_id>/intake', intake_sources.forecast_selection),
     ('projects/<uuid:case_id>/engagement-intake', engagements.options),
+    ('projects/<uuid:case_id>/engineering', jira.detail, jira.change),
     ('projects/<uuid:case_id>/weekly-report-intake', weekly_reports.intake_options, weekly_reports.intake_command),
     ('projects/<uuid:case_id>/leadership-report-intake', leadership_reports.options, leadership_reports.submit),
     ('projects/<uuid:case_id>/minutes/intake', intake.upload_minutes),
@@ -160,10 +162,12 @@ ROUTES = (
     ('work/<int:work_id>/bid-answers', bid_responses.answers, bid_responses.answer_command),
     ('work/<int:work_id>/bid-clarifications', bid_requirements.clarifications, bid_requirements.capture),
     ('work/<int:work_id>/bid-outcomes', bid_responses.outcomes),
+    ('work/<int:work_id>/bid-review', bid_review.detail, bid_review.change),
     ('work/<int:work_id>/bid-pricing', bid_pricing.detail, bid_pricing.adjust),
     ('work/<int:work_id>/security-estimate', bid_pricing.security, bid_pricing.security_command),
     ('work/<int:work_id>/bid-submission', bid_submission.detail, bid_submission.queue),
     ('work/<int:work_id>/bid-submission/pdf/<int:version_id>', bid_submission.pdf),
+    ('receipts/<int:receipt_id>/bid-pdf', bid_submission.received_pdf),
     ('projects/<uuid:case_id>/business-unit-intake', business_units.intake_options, business_units.capture),
     ('work/<int:work_id>/business-units', business_units.detail, business_units.command),
     ('projects/<uuid:case_id>/incumbent-resolutions', ledger.collisions, ledger.resolve_collision),
@@ -179,6 +183,8 @@ ROUTES = (
     ('work/<int:work_id>/archive-files/rules', archive_files.draft_rules),
     ('work/<int:work_id>/emergency', emergency.detail, emergency.command),
     ('work/<int:work_id>/weekly-report', weekly_reports.detail, weekly_reports.correction),
+    ('work/<int:work_id>/weekly-report/prepare', weekly_reports.prepare),
+    ('work/<int:work_id>/weekly-report/deck/<int:version_id>', weekly_reports.deck),
     ('work/<int:work_id>/leadership-report', leadership_reports.detail, leadership_reports.correct),
     ('work/<int:work_id>/escalation', escalations.detail, escalations.command),
     ('work/<int:work_id>/engagement', engagements.detail, engagements.command),
@@ -261,6 +267,7 @@ ROUTES = (
     ('projects/<uuid:case_id>/validation-acceptance/<int:review_id>', validation_intake.receipt),
     ('projects/<uuid:case_id>/delivery/<int:dossier_id>/closure-checklist', closure.checklist),
     ('projects/<uuid:case_id>/delivery-overview', delivery.overview),
+    ('projects/<uuid:case_id>/delivery/<int:dossier_id>/support-contract', support_contract.read, support_contract.change),
     ('projects/<uuid:case_id>/delivery/<int:dossier_id>/finance-confirmation', closure.finance_options,
      closure.finance_confirmation),
     ('projects/<uuid:case_id>/delivery/<int:dossier_id>/client-testing', client_uat.desk, client_uat.command),
@@ -418,7 +425,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.42.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.46.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

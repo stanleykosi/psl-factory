@@ -257,6 +257,9 @@ def current_archive(d):
 
 @observed_fact
 def handover_inputs(d,data):
+    from . import support_handover as support
+    if d.contract_handover or support.selected(d):
+        raise ValidationError('PMO records this handover from the project Delivery page using the signed contract.')
     archive=current_archive(d)
     if set(data)!={'support_document','escalation_document'}:raise ValidationError('Support and escalation source documents required')
     result = {'archive_id':archive.pk,'acceptance_id':accepted_go_live(d).pk,
@@ -395,7 +398,14 @@ def closure_requirements(d,data=None):
     check('go_live','Go-live acceptance',lambda:accepted_go_live(d),'Review current client delivery and actual signatures')
     check('hypercare','Release stability',lambda:qualified_hypercare(d),'Resolve current stability criteria and observations')
     check('archive','Project archive',lambda:current_archive(d),'Complete the current declared archive inventory')
-    check('handover','Support handover',lambda:received_handover(d),'Resolve actual recipient receipt or handover gaps')
+    from . import support_handover as support
+    if d.contract_handover or support.selected(d):
+        check('handover','Contract and Support handover',lambda:support.completion(d),'Check the contract and the PM’s receipt confirmation')
+        if checks[-1]['status'] == 'current':
+            checks[-1]['summary'] = ('PM confirmed that Support received the handover.' if support.selected(d).data['required']
+                                     else 'The contract specifies direct handover to the client.')
+    else:
+        check('handover','Support handover',lambda:received_handover(d),'Resolve actual recipient receipt or handover gaps')
     check('retrospective','Retrospective',lambda:current_retrospective(d,data['retrospective_id']),'Select the current record of an actual post-release retrospective','retrospective_id')
     check('finance','Finance notification coverage',lambda:current_finance_confirmation(d),'Ask an authorised Finance person to confirm the exact milestone notification inventory')
     check('report','PM closure report',lambda:subject(d.case,data['report_evidence_id'],'closure_report'),'Select the PM closure report evidence','report_evidence_id')
@@ -446,7 +456,8 @@ def recorded_closure_requirements(actor, dossier, closed):
         ('go_live', 'Go-live acceptance', 'acceptance_id', ('go_live', 'go_live_reaffirmation')),
         ('hypercare', 'Release stability', 'hypercare_id', ('hypercare',)),
         ('archive', 'Project archive', 'archive_id', ('archive',)),
-        ('handover', 'Support handover', 'handover_ids', ('handover',)),
+        ('handover', 'Contract and Support handover' if dossier.contract_handover or dossier.records.filter(kind='support_terms').exists() else 'Support handover',
+         'handover_ids', ('handover', 'support_terms', 'pm_support_receipt')),
         ('finance', 'Finance notification coverage', 'finance_confirmation_id', ('finance_confirmation',)),
     )
     references = {}
@@ -492,7 +503,13 @@ def recorded_closure_requirements(actor, dossier, closed):
 def closure_inputs(d,data):
     closure_selection(data)
     accepted=accepted_go_live(d);h=qualified_hypercare(d);archive=current_archive(d)
-    acknowledgements=received_handover(d);meeting=current_retrospective(d,data['retrospective_id']);finance=current_finance_confirmation(d)
+    from . import support_handover as support
+    if d.contract_handover or support.selected(d):
+        outcome = support.completion(d)
+        acknowledgements = [outcome.pk]
+    else:
+        acknowledgements = received_handover(d)
+    meeting=current_retrospective(d,data['retrospective_id']);finance=current_finance_confirmation(d)
     report=subject(d.case,data['report_evidence_id'],'closure_report')
     return {'acceptance_id':accepted.pk,'hypercare_id':h.pk,'archive_id':archive.pk,'handover_ids':acknowledgements,
         'retrospective_id':meeting.pk,'finance_confirmation_id':finance.pk,'report_evidence_id':report.pk,

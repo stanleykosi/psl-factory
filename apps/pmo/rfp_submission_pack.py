@@ -125,6 +125,9 @@ def require_verified_files(binding):
         artifact = metadata(binding=binding)
         if artifact:
             approved_format(binding, artifact)
+            if binding.snapshot['route']['method'] == 'internal_recipient_inbox':
+                # The immutable inbox receipt exposes this version’s exact PDF to its recipient.
+                return
             raise ValidationError('This submission route does not carry the verified PDF.')
         if requirements(pack):
             raise ValidationError('Verify that the client files meet the stated requirements before sending from the factory.')

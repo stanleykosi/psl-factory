@@ -178,7 +178,7 @@ def compare(a,case_id,packet_id,verdict,evidence_id):
         if before.get('packet_id')==e.pk and before.get('verdict')=='difference_unresolved' and verdict=='no_difference' and before.get('evidence_id')==source.pk:raise ValidationError('New supporting evidence is required to resolve a previously recorded contract difference')
     return write(a,c,'comparison',{'packet_id':e.pk,'packet_sha256':e.sha256,'sow_id':base.sow_id,'signature_id':base.signed_id,'policy_id':p.pk,'verdict':verdict,'evidence_id':source.pk,'authority':auth})
 
-def inputs(c,e,comparison_required,reader):
+def inputs(c,e,comparison_required,reader,*,agreed_plan=None):
     _,v=packet(c,e.pk);payload=v['payload']
     from .planning_sources import require_complete
     if v['protocol']!='planning-packet/v2':raise ValidationError('Legacy packet retains history only; capture explicit source bindings in a successor for current readiness')
@@ -202,9 +202,14 @@ def inputs(c,e,comparison_required,reader):
     pair,observations=requests(c,e,reader)
     result={'policy_id':p.pk,'alignment_links':links,'candidate_id':pair['candidate_id'],'observations':observations,'comparison_id':comparison_context(c,e,p,rules) if comparison_required else None,
         'source_hashes':{k:proof(c,payload[k]).sha256 for k in SOURCE_KINDS},'source_correlation':correlation,'native_verified':False}
+    if agreed_plan is True or (agreed_plan is None and not c.synthetic):
+        from .planning_agreement import pin
+        result['agreed_plan'] = pin(c, e)
+        if not payload.get('collect_department_inputs'):
+            raise ValidationError('Include the department planning checklist before finishing planning.')
     if payload.get('collect_department_inputs'):
         from .planning_inputs import required
-        result['department_inputs']=required(c,e,reader)
+        result['department_inputs']=required(c,e,reader,meeting_checklist='agreed_plan' in result)
     return result
 
 def guard_prepare(a,c,packet_id):
@@ -233,7 +238,7 @@ def current_readiness(c,evidence_id):
     item=c.evidence.filter(pk=evidence_id,kind=KINDS['ready']).first();value=read(c,item,'ready','prepare')
     if set(value)!={'packet_id','packet_sha256','comparison_required','inputs'} or type(value['comparison_required']) is not bool:raise ValidationError('Closed readiness protocol required')
     e,_=packet(c,value['packet_id'])
-    if value['packet_sha256']!=e.sha256 or value['inputs']!=inputs(c,e,value['comparison_required'],item.created_by):raise ValidationError('Current planning readiness source/criteria/authority changed')
+    if value['packet_sha256']!=e.sha256 or value['inputs']!=inputs(c,e,value['comparison_required'],item.created_by,agreed_plan='agreed_plan' in value['inputs']):raise ValidationError('Current planning readiness source/criteria/authority changed')
     return value
 
 @transaction.atomic
