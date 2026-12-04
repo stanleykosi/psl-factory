@@ -71,3 +71,11 @@ export function replaceTemplate(caseId: string, fields: ReplaceFields) {
     }),
   );
 }
+
+export type AppointmentsRead = Json<'policy_reviews_appointments'>;
+export type AppointmentBody = operations['policy_reviews_draft_appointments']['requestBody']['content']['application/json'];
+export type AppointmentSaved = Json<'policy_reviews_draft_appointments', 201>;
+export const readAppointments = (caseId: string, page?: number) =>
+  call(liveApi.GET('/api/v1/setup/{case_id}/decision-appointments', { params: { ...path(caseId), query: page ? { page } : {} } }));
+export const saveAppointmentDraft = (caseId: string, body: AppointmentBody) =>
+  call(liveApi.POST('/api/v1/setup/{case_id}/decision-appointments', { params: writePath(caseId), body }));

@@ -100292,6 +100292,10 @@
                             "minimum": 1,
                             "maximum": 9223372036854775807
                           },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
                           "roles": {
                             "type": "array",
                             "items": {
@@ -100306,6 +100310,7 @@
                         },
                         "required": [
                           "user_id",
+                          "name",
                           "roles",
                           "eligibility"
                         ],
