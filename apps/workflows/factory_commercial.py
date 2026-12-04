@@ -112,8 +112,12 @@ def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     if not CostingBinding.objects.filter(run=row,costing_id=revision.sources['costing']).exists():return ['ACT11'],'Prepare a genuinely revised proposal from the changed native costing contract'
     commercial.current_revision(work.case,revision.pk)
     if commercial.terminal(revision):return [],'Commercial proposal was returned, rejected or withdrawn; record revised intake sources'
-    try:commercial.valid_approvals(revision)
+    try:commercial.valid_approvals(revision,discount_hold=False)
     except (ValidationError,PermissionDenied):return [],'Waiting for the commercial approvals: PM, then PMO Lead, then CEO'
+    # 4 Dec 2026: a below-floor client discount holds the proposal until the CEO's separate approval of it.
+    from apps.pmo.proposal_discount import hold as discount_hold
+    held=discount_hold(revision)
+    if held:return [],held
     if data['template_id'] is None:return [],'Select a controlled SOW template before preparing the client version'
     version=document(work)
     if not version:return ['ACT09'],'Prepare the exact controlled client SOW and its native review task'
@@ -255,7 +259,7 @@ def projection(actor,work):
                     decision_authority(actor,work.case,role)
                     commercial.valid_approvals(revision,commercial.ROLES[:commercial.ROLES.index(role)])
                     old=decisions.get(role)
-                    if old and old.verdict=='approve':commercial.check_decision(old);continue
+                    if old and old.verdict=='approve' and not commercial.stale_approval(revision,old):commercial.check_decision(old);continue
                     commercial.independence(actor,revision,role)
                     if not commercial.terminal(revision):result['decision_roles'].append(role)
                 except (ValidationError,PermissionDenied):continue

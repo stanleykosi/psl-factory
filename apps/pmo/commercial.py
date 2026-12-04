@@ -60,8 +60,20 @@ def check_decision(decision):
             raise ValidationError('Decision reuse policy changed; obtain a new direct decision')
 
 
-def valid_approvals(revision, roles=ROLES, *, check_authority=True):
-    return _valid_approvals(revision.dossier, revision.pk, roles, check_authority=check_authority)
+def valid_approvals(revision, roles=ROLES, *, check_authority=True, discount_hold=True):
+    """The current approvals of these roles, in order; a ValidationError names what is missing.
+
+    4 Dec 2026: an approval given before the client discount in force does not cover its price, and once the whole chain
+    has approved, a below-floor discount still holds the proposal until the CEO's separate approval of it.
+    """
+    from .proposal_discount import require_clear, stale_roles
+    ids = _valid_approvals(revision.dossier, revision.pk, roles, check_authority=check_authority)
+    stale = stale_roles(revision, ids)
+    if stale:
+        raise ValidationError('Current commercial approvals missing: ' + stale[0] + ' (given before the client discount)')
+    if discount_hold and set(ROLES) <= set(roles):
+        require_clear(revision)
+    return ids
 
 
 def bound_approvals(binding):
@@ -108,6 +120,12 @@ def _valid_approvals(dossier, revision_id, roles, *, check_authority=True):
             raise ValidationError('Current commercial approvals missing: ' + role)
         if check_authority:check_decision(d)
     return [decisions[role].pk for role in roles]
+
+
+def stale_approval(revision, decision):
+    """True when this approval was given before the client discount now in force (4 Dec 2026), so must be given again."""
+    from .proposal_discount import approval_covers, current
+    return not approval_covers(current(revision), decision)
 
 
 def terminal(revision):
@@ -200,7 +218,7 @@ def decide_proposal(actor, case_id, revision_id, role, verdict, note, expected, 
         independence(actor, revision, role)
         valid_approvals(revision, roles[:roles.index(role)])
         last = latest_decisions(revision).get(role)
-        if last and last.verdict == verdict and last.authority == authority:
+        if last and last.verdict == verdict and last.authority == authority and not stale_approval(revision, last):
             raise ValidationError('This exact approval is already current')
     result = CommercialDecision.objects.create(revision=revision, role=role, verdict=verdict, note=note,
         actor=actor, authority=authority, delegated=delegated)

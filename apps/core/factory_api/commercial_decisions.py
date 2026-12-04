@@ -34,7 +34,8 @@ def approvals(actor, work, panel):
     rows, waiting = [], False
     for role in commercial.ROLES:
         decision = decisions.get(role)
-        approved = bool(decision and decision.verdict == 'approve')
+        # 4 Dec 2026: an approval given before the client discount in force does not cover its price.
+        approved = bool(decision and decision.verdict == 'approve' and not commercial.stale_approval(revision, decision))
         if approved:
             try:
                 commercial.check_decision(decision)

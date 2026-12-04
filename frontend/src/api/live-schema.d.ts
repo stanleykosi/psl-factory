@@ -1641,6 +1641,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/proposal-discount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the discount agreed with the client: price before and after, cost, margin, health and any hold */
+        get: operations["proposal_discount_detail"];
+        put?: never;
+        /** Record the discount agreed with the client (PM), or the CEO approval of a below-floor discount */
+        post: operations["proposal_discount_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/preparer": {
         parameters: {
             query?: never;
@@ -15269,6 +15287,186 @@ export interface operations {
                     version_id: number;
                     /** @enum {string} */
                     verdict: "approve" | "return" | "reject";
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                        record_id: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    proposal_discount_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        expected_revision: number;
+                        case_revision: number;
+                        proposal_id: number | null;
+                        proposal_number: number | null;
+                        figures_visible: boolean;
+                        standard: {
+                            currency: string | null;
+                            price_before: string | null;
+                            discount_amount: string | null;
+                            price_after: string | null;
+                            project_cost: string | null;
+                            price_baseline: string | null;
+                            price_floor: string | null;
+                            margin_percent: string | null;
+                            /** @enum {string} */
+                            label: "healthy" | "below_baseline" | "below_floor" | "unknown";
+                            bands: {
+                                standard: string;
+                                baseline: string;
+                                floor: string;
+                            } | null;
+                        } | null;
+                        discount: {
+                            id: number;
+                            /** @enum {string} */
+                            kind: "percent" | "amount";
+                            value: string;
+                            reason: string;
+                            recorded_by: string;
+                            /** Format: date-time */
+                            recorded_at: string;
+                            figures: {
+                                currency: string | null;
+                                price_before: string | null;
+                                discount_amount: string | null;
+                                price_after: string | null;
+                                project_cost: string | null;
+                                price_baseline: string | null;
+                                price_floor: string | null;
+                                margin_percent: string | null;
+                                /** @enum {string} */
+                                label: "healthy" | "below_baseline" | "below_floor" | "unknown";
+                                bands: {
+                                    standard: string;
+                                    baseline: string;
+                                    floor: string;
+                                } | null;
+                            } | null;
+                            files: {
+                                name: string;
+                            }[];
+                        } | null;
+                        below_floor: {
+                            /** @enum {string} */
+                            status: "not_needed" | "waiting" | "approved" | "unknown";
+                            by: string | null;
+                            at: string | null;
+                            note: string | null;
+                            can_approve: boolean;
+                        };
+                        hold: string | null;
+                        can_record: boolean;
+                        record_reason: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    proposal_discount_decide: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    action: "record";
+                    expected_revision: number;
+                    case_revision: number;
+                    proposal_id: number;
+                    /** @enum {string} */
+                    kind: "percent" | "amount";
+                    value: string;
+                    reason: string;
+                    upload_ids: number[];
+                    /** Format: uuid */
+                    operation_key: string;
+                    predecessor_id: number | null;
+                } | {
+                    /** @constant */
+                    action: "approve_below_floor";
+                    expected_revision: number;
+                    case_revision: number;
+                    discount_id: number;
                     note: string;
                 };
             };

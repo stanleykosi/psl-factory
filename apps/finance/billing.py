@@ -98,9 +98,15 @@ def inputs(cov,kind,usage=None,handoff=None):
         from apps.pmo.models import Baseline
         b=Baseline.objects.filter(case=cov.case).first()
         snapshot['signed_baseline']=b.signed_id if b else None
+        # 4 Dec 2026: a client discount on the signed proposal makes its discounted total the contract value the stages use.
+        from apps.pmo.proposal_discount import signed_agreed_total
+        agreed=signed_agreed_total(cov.case)
+        if agreed is not None:snapshot['agreed_total']=agreed
     return snapshot,values,findings
 
-def calculate(cov,kind,usage,handoff,values,findings):
+def number_text(value):return format(value,'f')
+
+def calculate(cov,kind,usage,handoff,values,findings,agreed_total=None):
     lines=[];due=None
     if kind=='usage':
         findings+=list(usage.findings)
@@ -125,6 +131,15 @@ def calculate(cov,kind,usage,handoff,values,findings):
             v=values.get(key,[None])[0]
             if v and v['coverage_id']!=cov.pk:findings.append(key+': belongs to different contract coverage version')
         basis=values.get('D12.currency_amount_basis',[None])[0]
+        agreed=agreed_total
+        if agreed is not None:
+            # The stages bill the discounted total agreed with the client, never the price before the discount.
+            if not basis or basis['contract_value'] is None or Decimal(basis['contract_value'])!=Decimal(agreed):findings.append('Contract value must be the agreed total after the client discount ('+agreed+')')
+            staged=[v for v in values.get('D12.stage_terms',[]) if v['coverage_id']==cov.pk]
+            if {v['stage'] for v in staged}=={'signed_sow','uat','completion'} and all(v['amount'] is not None for v in staged):
+                with localcontext() as ctx:
+                    ctx.prec=512;total=sum((Decimal(v['amount']) for v in staged),Decimal(0))
+                if total!=Decimal(agreed):findings.append('Stage amounts add up to '+number_text(total)+', not the agreed total after the client discount ('+agreed+')')
         if basis and amount is not None:
             with localcontext() as ctx:
                 ctx.prec=512
@@ -148,7 +163,7 @@ def prepare(actor,case_id,coverage_id,kind,usage_id,handoff_id,expected):
     cov=exact(case,BillingCoverage,coverage_id);usage=exact(case,BillingUsage,usage_id) if usage_id else None;handoff=exact(case,Handoff,handoff_id) if handoff_id else None
     if (kind=='usage')!=(usage is not None) or usage and usage.coverage_id!=cov.pk or kind=='usage' and handoff:raise ValidationError('Select only exact usage for usage preparation, and optional exact PMO handoff for a stage')
     snapshot,values,findings=inputs(cov,kind,usage,handoff)
-    result=calculate(cov,kind,usage,handoff,values,findings)
+    result=calculate(cov,kind,usage,handoff,values,findings,snapshot.get('agreed_total'))
     operation_key=digest({'case':str(case.pk),'kind':kind,'snapshot':snapshot})
     old=BillingPreparation.objects.filter(operation_key=operation_key).first()
     if old:return old
@@ -161,7 +176,7 @@ def ensure_current(record):
         return fixed_current(record)
     require(record.actor,record.case,'finance.billing.prepare');require(record.actor,record.case,'finance.read')
     snapshot,values,findings=inputs(record.coverage,record.kind,record.usage,record.handoff)
-    if snapshot!=record.snapshot or calculate(record.coverage,record.kind,record.usage,record.handoff,values,findings)!=record.result:raise ValidationError('Billing preparation is stale; rebuild against current exact evidence and policy')
+    if snapshot!=record.snapshot or calculate(record.coverage,record.kind,record.usage,record.handoff,values,findings,snapshot.get('agreed_total'))!=record.result:raise ValidationError('Billing preparation is stale; rebuild against current exact evidence and policy')
     if record.result['status']!='prepared':raise ValidationError(record.result['findings'])
 
 

@@ -25,8 +25,8 @@ from tests.helpers import activate,rev
 
 DEFINITION={'document_type':'sow','required_fields':['executive_summary','scope','timeline'],'audience_fields':{'client': ['executive_summary', 'scope', 'timeline', 'risks', 'dependencies', 'status']}}
 
-def setup(configure=True,missing=False):
-    f=costing_fixture();a=f['actor'];c=f['case'];e=f['sources']
+def setup(configure=True,missing=False,costing=None):
+    f=costing_fixture(**(costing or {}));a=f['actor'];c=f['case'];e=f['sources']
     t=register_template(a,c.pk,'Synthetic factory client SOW',DEFINITION,e['policy_decision'].pk,rev(c))
     r=register_reference(a,c.pk,'factory-commercial:recipient','schema:psl/document-recipient/v1',{'audience':'client','user_id':a.pk},e['policy_decision'].pk)
     activate(a,c,'D11.recipient_grant_refs',[r.ref],e['policy_decision'])
