@@ -32906,6 +32906,8 @@ export interface operations {
                             name: string;
                             roles: string[];
                             eligibility: string;
+                            valid_from: string | null;
+                            valid_until: string | null;
                         }[];
                         next_page: number | null;
                     };
