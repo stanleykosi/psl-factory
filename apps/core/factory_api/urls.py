@@ -21,7 +21,7 @@ from . import (
     validation_intake, visibility_settings, weekly_reports, work, work_access, work_information, work_proofs,
     work_tracking, workspaces,
 )
-from . import jira, commercial_decisions, finance_reviews, preparers, proposal_discount, staff_records
+from . import jira, commercial_decisions, finance_reviews, preparers, project_rates, proposal_discount, staff_records
 from .http import ID, TEXT, UUID, array, error, missing, nullable, obj
 from .refusal_codes import START_REFUSAL_CODES
 
@@ -125,6 +125,7 @@ ROUTES = (
     ('work/<int:work_id>/staff-records', staff_records.detail, staff_records.record),
     ('work/<int:work_id>/commercial-decisions', commercial_decisions.detail, commercial_decisions.decide),
     ('work/<int:work_id>/proposal-discount', proposal_discount.detail, proposal_discount.decide),
+    ('work/<int:work_id>/project-rates', project_rates.detail, project_rates.decide),
     ('work/<int:work_id>/preparer', preparers.detail, preparers.name),
     ('work/<int:work_id>/aggregate-receipt', reviews.acknowledge_aggregate),
     ('work/<int:work_id>/payroll-operations', payroll_sources.work_options, payroll_sources.operate),
