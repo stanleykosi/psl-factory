@@ -7,6 +7,8 @@ type Json<K extends keyof operations, S extends number = 200> = operations[K]['r
 export type InviteOptions = Json<'staff_access_invitations'>;
 export type InviteBody = operations['staff_access_invite']['requestBody']['content']['application/json'];
 export type Invited = Json<'staff_access_invite', 201>;
+export type MyTeams = Json<'staff_access_my_teams'>;
+export type MyTeam = MyTeams['teams'][number];
 export type TeamsRead = Json<'roles_team_list'>;
 export type Team = TeamsRead['teams'][number];
 export type TeamMember = Team['members'][number];
@@ -17,7 +19,10 @@ export type RoleApplied = Json<'roles_apply'>;
 const path = (caseId: string) => ({ path: { case_id: caseId } });
 const write = (caseId: string) => ({ ...path(caseId), ...csrfHeader });
 
-export const readInviteOptions = (caseId: string) => call(liveApi.GET('/api/v1/setup/{case_id}/invitations', { params: { ...path(caseId), query: {} } }));
+/** `teamId` reads a team lead's own authority and that team's member invitations; without it, the administrator's. */
+export const readInviteOptions = (caseId: string, teamId?: number) =>
+  call(liveApi.GET('/api/v1/setup/{case_id}/invitations', { params: { ...path(caseId), query: teamId === undefined ? {} : { team_id: teamId } } }));
+export const readMyTeams = () => call(liveApi.GET('/api/v1/setup/my-teams'));
 export const sendInvitation = (caseId: string, body: InviteBody) => call(liveApi.POST('/api/v1/setup/{case_id}/invitations', { params: write(caseId), body }));
 
 export const readTeams = (caseId: string) => call(liveApi.GET('/api/v1/setup/{case_id}/teams', { params: path(caseId) }));

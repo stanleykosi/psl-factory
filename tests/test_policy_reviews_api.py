@@ -141,8 +141,12 @@ class AppointmentPeopleTests(TestCase):
         self.assertEqual((parse_datetime(both['valid_from']), parse_datetime(both['valid_until'])), (start, end))
         self.assertEqual((rows[self.finance.pk]['valid_from'], rows[self.finance.pk]['valid_until']), (None, None))
 
-    def test_a_team_lead_without_policy_read_cannot_open_or_draft(self):
+    def test_a_team_lead_reads_the_appointments_but_cannot_draft(self):
+        # 4 Dec 2026: department leads read the organisation's rules (read-only); drafting still needs policy.configure.
         self.client.force_login(self.pmo)
-        self.assertEqual(self.client.get(self.url).status_code, 403)
+        opened = self.client.get(self.url)
+        self.assertEqual(opened.status_code, 200, opened.content)
+        self.assertFalse(opened.json()['can_draft'])
+        self.assertEqual(opened.json()['people'], [])
         refused = self.client.post(self.url, self.body((self.pmo, 'PMO Lead')), content_type='application/json')
         self.assertEqual(refused.status_code, 403, refused.content)
