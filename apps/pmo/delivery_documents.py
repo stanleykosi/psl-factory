@@ -33,7 +33,7 @@ def draft_delivery_document(actor,case_id,dossier_id,purpose,template_id,data,ex
     else:
         source=data['report_evidence_id'];audience='internal'
         fields={'scope':{'text':subject(case,source).body,'evidence_ids':[source]},
-            'next_steps':{'text':'Archive and Support/Operations receipts, retrospective and Finance notification coverage are bound to this exact report. This does not settle debt or authorize deployment.','evidence_ids':[source]}}
+'next_steps':{'text':'The project archive, recorded handover route, retrospective and Finance confirmation are linked to this report.','evidence_ids':[source]}}
     fields.update(executive_summary={'text':f'{purpose.replace("_"," ").title()} for {d.candidate.reference}; source-bound evidence, no deployment dispatch.','evidence_ids':[source]},
         status={'text':'Actual '+purpose.replace('_',' ')+' evidence; independent financial and release controls remain.','evidence_ids':[source]})
     if purpose=='handover':

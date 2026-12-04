@@ -119,6 +119,10 @@ def pdf_response(actor, case, version_id, *, as_attachment=False):
     visible = public_evidence(case.evidence.filter(pk__in={item[0] for item in expected}))
     if set(visible.values_list('pk', 'version', 'sha256')) != expected:
         raise PermissionDenied('The exact bid pack sources are outside current reading authority.')
+    return saved_pdf(artifact, version, as_attachment=as_attachment)
+
+
+def saved_pdf(artifact, version, *, as_attachment):
     data = bytes(RFPSubmissionArtifact.objects.values_list('content', flat=True).get(pk=artifact.pk))
     if (artifact.payload_sha256 != version.payload_sha256 or len(data) != artifact.size
             or sha256(data).hexdigest() != artifact.sha256):
@@ -126,4 +130,5 @@ def pdf_response(actor, case, version_id, *, as_attachment=False):
     response = FileResponse(BytesIO(data), as_attachment=as_attachment, filename=f'bid-pack-v{version.number}.pdf',
                             content_type='application/pdf')
     response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Cache-Control'] = 'private, no-store'
     return response

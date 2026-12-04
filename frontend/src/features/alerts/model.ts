@@ -51,6 +51,8 @@ function decoded(segment: string): string | undefined {
  * segments, dots) gives no link; the retired Django page is never linked.
  */
 export function alertHref(alert: Pick<Alert, 'api_url' | 'django_url'>): string | undefined {
+  if (alert.api_url && /^\/api\/v1\/work\/[1-9]\d*\/weekly-report\/deck\/[1-9]\d*$/.test(alert.api_url)) return alert.api_url;
+  if (alert.api_url && /^\/api\/v1\/receipts\/[1-9]\d*\/bid-pdf$/.test(alert.api_url)) return alert.api_url;
   for (const [pattern, base] of LINKS) {
     const id = alert.api_url ? pattern.exec(alert.api_url)?.[1] : undefined;
     const value = id === undefined ? undefined : decoded(id);

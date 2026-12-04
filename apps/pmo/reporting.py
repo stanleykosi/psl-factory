@@ -129,6 +129,8 @@ def draft_period_report(actor,case_id,kind,start_at,end_at,template_id,audience,
     if client_safe:
         values=client_safe_values(snapshot,start_at,end_at,as_of)
         values.update({key:section['text'] for key,section in client_sections.items()})
+        if content.source == 'psl:weekly-client-draft/v2':
+            values['executive_summary'] = f'{case.title} weekly update for the period ending {end_at:%d %B %Y}. Progress reflects the dated records available for this project.'
     evidence=add_evidence(actor,case.pk,'ops_client_report_projection' if client_safe else 'report_snapshot','\n'.join(k+': '+v for k,v in values.items()),('psl:weekly-client-projection:' if client_safe else 'psl:period-report:')+str(report.pk),expected)
     case.refresh_from_db()
     title='Report: '+kind+' · '+start_at.isoformat()+' / '+end_at.isoformat()
@@ -195,6 +197,9 @@ def client_content(case,snapshot,content_id):
     try:data=json.loads(content.body)
     except (ValueError,TypeError):raise ValidationError('Client report content must be a typed source document') from None
     section={'type':'object','properties':{'text':{'type':'string','minLength':1,'maxLength':10000},'evidence_ids':{'type':'array','minItems':1,'maxItems':18,'uniqueItems':True,'items':{'type':'integer','minimum':1}}},'required':['text','evidence_ids'],'additionalProperties':False}
+    from . import weekly_client_sources
+    if isinstance(data, dict) and data.get('protocol') == weekly_client_sources.PROTOCOL:
+        return content, weekly_client_sources.verified(case, content, data)
     keys=['status','risks','timeline','next_steps']
     validate({'type':'object','properties':{'protocol':{'const':'pmo-weekly-client-content/v1'},'sections':{'type':'object','properties':{k:section for k in keys},'required':keys,'additionalProperties':False}},'required':['protocol','sections'],'additionalProperties':False},data)
     permitted=client_citation_ids(case,snapshot)

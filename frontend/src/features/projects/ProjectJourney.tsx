@@ -180,6 +180,7 @@ function ProjectView({ journey, base, tab, more, showMore, children }: { journey
             {journey.title}
           </PageTitle>
           <SampleLabel show={journey.sample} />
+          {journey.engineering_access && <Link href={base + '/engineering'}>Engineering work in Jira</Link>}
         </header>
         <ProjectTabs base={base} current={tab} tabs={journey.tabs} />
         <div role="tabpanel" id={PANEL_ID} aria-label={PROJECT_TABS.find((t) => t.key === tab)?.label} className="projects__panel">

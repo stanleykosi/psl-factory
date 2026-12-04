@@ -72,6 +72,15 @@ def schedule(work, child, process, sources, profile):
     if not assignments:
         return None
     keys = [key for key, *_ in assignments]
+    if process == "P41":
+        from .weekly_draft_checks import written_source
+        source_id = written_source(work)
+        if source_id and all(source.pk == source_id for _, _, source, _, _ in assignments):
+            candidates = SpecialistPacket.objects.filter(work=work, process=process, coordinator_model=coordinator_model,
+                                                        superseded_by=None, members__identity=keys[0])
+            for prior in candidates:
+                if set(prior.members.values_list("identity", flat=True)) == set(keys):
+                    return prior
     packet_key = digest([work.pk, child.pk, process, keys])
     packet = SpecialistPacket.objects.filter(identity=packet_key).first()
     if packet:
@@ -211,10 +220,15 @@ def inspect(packet, actor, *, include_coordination=True):
     }
 
 
-def join(work, actor, sources, profile):
+def join(work, actor, sources, profile, *, assembling_weekly=False):
+    from . import weekly_draft_checks
     results = []
     outstanding = SpecialistPacket.objects.filter(work=work, consumed_at=None, superseded_by=None)
+    draft_source = weekly_draft_checks.written_source(work) if work.definition == "pmo-weekly-report/v1" and outstanding.exists() else None
     for packet in list(outstanding.select_related("child").order_by("pk")):
+        draft_check = weekly_draft_checks.matches(packet, draft_source)
+        if assembling_weekly and draft_check:
+            continue
         try:
             result = inspect(packet, actor)
         except (PermissionDenied, ValidationError):
@@ -228,6 +242,10 @@ def join(work, actor, sources, profile):
             packet.save(update_fields=["superseded_by"])
             return "waiting", []
         if result["state"] != "ready":
+            reviewer = weekly_draft_checks.accepted(work, packet, result) if draft_check else None
+            if reviewer:
+                results.append(dict(result, reviewer=reviewer, state="reviewed_by_pmo"))
+                continue
             if result["review_input"]:
                 SpecialistCoordination.objects.get_or_create(packet=packet, phase="review",
                     defaults={"input_sha256": result["review_input"]})

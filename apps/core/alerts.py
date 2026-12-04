@@ -19,6 +19,24 @@ def items(actor):
     from apps.workflows.factory_invoice_review import assigned_alerts
     rows = list(reminders(actor))
     rows.extend(assigned_alerts(actor))
+    from apps.documents.models import PublicationReceipt
+    reports = PublicationReceipt.objects.filter(recipient=actor, publication__factory_work__definition='pmo-weekly-report/v1',
+        publication__version__audience='client').select_related('publication__factory_work__case','publication__version').order_by('-pk')[:25]
+    for receipt in reports:
+        publication = receipt.publication
+        path = f'/api/v1/work/{publication.factory_work_id}/weekly-report/deck/{publication.version_id}'
+        rows.append({'key':digest(['received_weekly_deck',receipt.pk]),'label':'Weekly report ready to download',
+                     'subject':publication.factory_work.case.title,'detail':f'Approved PowerPoint, version {publication.version.number}',
+                     'url':path,'api_url':path,'target_kind':'weekly_report_deck','group':'update','at':receipt.created_at})
+    bids = PublicationReceipt.objects.filter(recipient=actor, publication__version__audience='client',
+        publication__version__rfpdocumentbinding__snapshot__route__method='internal_recipient_inbox',
+        publication__version__rfpdocumentbinding__rfpsubmissionartifact__isnull=False
+    ).select_related('publication__version').order_by('-pk')[:25]
+    for receipt in bids:
+        path = f'/api/v1/receipts/{receipt.pk}/bid-pdf'
+        rows.append({'key': digest(['received_bid_pdf', receipt.pk]), 'label': 'Bid PDF ready to download',
+                     'subject': '', 'detail': f'Approved bid, version {receipt.publication.version.number}',
+                     'url': path, 'api_url': path, 'target_kind': 'bid_pdf', 'group': 'update', 'at': receipt.created_at})
     for item in work(actor, limit=8)['rows']:
         # Incumbent or fixed-charge settlement applies a further domain check.
         if item['kind'] == 'initiated_finance_intent':

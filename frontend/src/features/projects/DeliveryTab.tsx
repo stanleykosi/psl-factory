@@ -9,6 +9,7 @@ import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { SignedOutState } from '@/shell/FrameStates';
 
 import { deliveryRows, stateWords, type DeliveryOverview, type HoldReason } from './deliveryModel';
+import { ProjectHandover } from './SupportContract';
 import { ProjectNoAccess } from './ProjectStates';
 import { useDeliveryOverview } from './useDeliveryOverview';
 
@@ -41,7 +42,10 @@ export function DeliveryTab({ caseId }: { caseId: string }) {
       </Panel>
     );
   }
-  return <DeliveryRows overview={state.overview} reasons={state.reasons} />;
+  return <>
+    <DeliveryRows overview={state.overview} reasons={state.reasons} />
+    {state.overview.support_dossiers && <ProjectHandover caseId={caseId} dossiers={state.overview.support_dossiers} onSaved={() => void retry(true)} />}
+  </>;
 }
 
 function DeliveryRows({ overview, reasons }: { overview: DeliveryOverview; reasons: HoldReason[] }) {
@@ -57,7 +61,9 @@ function DeliveryRows({ overview, reasons }: { overview: DeliveryOverview; reaso
               <span className="dlvov__num psl-mono" aria-hidden="true">
                 {number}
               </span>
-              {href ? (
+              {line.key === 'delivery-handover/v1' && Boolean(overview.support_dossiers?.length) && !href ? (
+                <a href="#support-handover" className="dlvov__title">Contract and Support handover</a>
+              ) : href ? (
                 <Link href={href} className="dlvov__title">
                   {line.title}
                 </Link>
@@ -66,7 +72,7 @@ function DeliveryRows({ overview, reasons }: { overview: DeliveryOverview; reaso
               )}
               {reference && <span className="dlvov__ref psl-mono">{reference}</span>}
               <Tag tone={tone} className="dlvov__tag">
-                {text}
+                {line.key === 'delivery-handover/v1' && Boolean(overview.support_dossiers?.length) && !href ? 'See contract decision' : text}
               </Tag>
               {updatedAt && <span className="dlvov__date">Updated {formatDayMonth(updatedAt)}</span>}
               {closure && reasons.length > 0 && (
@@ -86,7 +92,7 @@ function DeliveryRows({ overview, reasons }: { overview: DeliveryOverview; reaso
           );
         })}
       </ol>
-      {!phone && <p className="dlvov__rule">Hypercare, archive and handover run side by side after go-live. Closure needs all of them, a saved retrospective and Finance&#39;s confirmation.</p>}
+      {!phone && <p className="dlvov__rule">{overview.support_dossiers ? "Closure checks the contract handover route, stability, the archive, the retrospective and Finance's confirmation." : "Hypercare, archive and handover run side by side after go-live. Closure needs all of them, a saved retrospective and Finance's confirmation."}</p>}
       <p className="projects__note dlvov__asof">Checked {formatDateTime(overview.as_of)}</p>
     </Panel>
   );

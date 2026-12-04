@@ -145,6 +145,7 @@ function Rows({ items, now, primary, onOpen, onMark, notices, empty }: RowsProps
     <ul className="alerts-dlist">
       {items.map((alert) => {
         const href = alertHref(alert);
+        const TargetLink = href?.startsWith('/api/') ? 'a' : NextLink;
         return (
           <li key={alert.id} className={alert.read === false ? 'alerts-row alerts-row--unread alerts-drow' : 'alerts-row alerts-drow'}>
             <AlertAvatar agent={alert.agent} />
@@ -153,14 +154,15 @@ function Rows({ items, now, primary, onOpen, onMark, notices, empty }: RowsProps
               <RowTail alert={alert} notice={notices[alert.id]} onMark={onMark} />
             </span>
             {href && (
-              <NextLink
+              <TargetLink
                 href={href}
+                download={href.startsWith('/api/') || undefined}
                 className={`${buttonClass(primary ? 'primary' : 'secondary', 'sm')} cmp-btn-sm`}
                 aria-label={`Open: ${alert.title}`}
                 onClick={(event) => void onOpen(event, alert)}
               >
                 Open
-              </NextLink>
+              </TargetLink>
             )}
           </li>
         );

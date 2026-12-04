@@ -15,7 +15,7 @@ from apps.core.services import add_evidence, lock_case
 from apps.identity.services import active_case_grants, require
 from apps.identity.factory_access import project_actions
 from apps.pmo import delivery, delivery_ui, gates, go_live_attestations, phase_evidence
-from apps.pmo.models import DeliverySource, GateRecord, MeetingVersion
+from apps.pmo.models import DeliveryDossier, DeliverySource, GateRecord, MeetingVersion
 from apps.pmo.services import GO_LIVE_PDF
 from apps.workflows import factory_delivery, factory_go_live, factory_handover
 from apps.workflows.factory_progress import wake_waiting
@@ -43,7 +43,7 @@ DELIVERY_PANELS = ('release-register', 'go-live-signoff', 'stability', 'support-
     'key': choice(*DELIVERY_LINES), 'title': TEXT, 'work_id': nullable(ID), 'state': nullable(STATE),
     'reference': nullable(TEXT), 'updated_at': nullable(DATETIME), 'work_url': nullable(TEXT),
     'gate_state': choice(*STATE['enum'], 'not_started'), 'gate_url': nullable(TEXT),
-}))}), summary='Read the six Delivery lines and their latest visible work in this project')
+})), 'support_dossiers': array(obj({'id':ID,'reference':TEXT}))}, optional=('support_dossiers',)), summary='Read the six Delivery lines and their latest visible work in this project')
 def overview(request, case_id):
     from django.utils import timezone
     from .workspaces import project_for
@@ -57,14 +57,23 @@ def overview(request, case_id):
     lines = []
     for key, panel in zip(DELIVERY_LINES, DELIVERY_PANELS):
         work = latest.get(key)
-        lines.append({'key': key, 'title': DEFINITIONS[key]['title'], 'work_id': work.pk if work else None,
+        gate_url = f'/api/v1/work/{work.pk}/{panel}' if work else None
+        title = DEFINITIONS[key]['title']
+        if work and key == 'delivery-handover/v1':
+            from apps.pmo.support_handover import selected
+            d = DeliveryDossier.objects.filter(case=case, pk=work.request.get('dossier')).first()
+            if d and (d.contract_handover or selected(d)):
+                gate_url = f'/api/v1/projects/{case.pk}/delivery/{d.pk}/support-contract'
+                title = 'Contract and Support handover'
+        lines.append({'key': key, 'title': title, 'work_id': work.pk if work else None,
                       'state': state(work) if work else None,
                       'reference': (work.request.get('reference') or None) if work else None,
                       'updated_at': work.updated_at if work else None,
                       'gate_state': state(work) if work else 'not_started',
-                      'gate_url': f'/api/v1/work/{work.pk}/{panel}' if work else None,
+                      'gate_url': gate_url,
                       'work_url': f'/api/v1/work/{work.pk}' if work else None})
-    return {'as_of': timezone.now(), 'lines': lines}
+    dossiers = DeliveryDossier.objects.filter(case=case).order_by('-pk').values_list('pk','candidate__reference')
+    return {'as_of': timezone.now(), 'lines': lines, 'support_dossiers': [{'id':pk, 'reference':ref} for pk, ref in dossiers]}
 
 
 def proof_rows(rows):

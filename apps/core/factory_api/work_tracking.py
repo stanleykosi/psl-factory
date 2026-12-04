@@ -13,9 +13,10 @@ from apps.core.evidence_access import public_agent_runs
 from apps.core.services import add_evidence, lock_case
 from apps.core.templatetags.studio_ui import readable
 from apps.documents.models import PublicationReceipt
+from apps.documents.controlled import validate_review
 from apps.finance.models import InvoiceDelivery, InvoiceReview
 from apps.workflows.factory import uncertain_job
-from apps.workflows.models import FactoryAttempt, FactoryWork, TaskEvent
+from apps.workflows.models import FactoryAttempt, FactoryWork, HumanTask, TaskEvent
 
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, Problem, array, choice, endpoint, nullable, obj
 from .work import FINANCE_INVOICE, observed_work
@@ -71,6 +72,21 @@ def tracking(request, work_id):
     facts['reviewed'] = True if latest else None
     facts['approved'] = True if latest == 'approve' else False if latest else None
     facts['verified'] = work.status == 'verified' and not row.get('readiness_changed', False)
+    weekly_task = None
+    weekly_review = None
+    if work.definition == 'pmo-weekly-report/v1':
+        panel = row['reporting']
+        version = panel['document']
+        facts.update(drafted=bool(version), reviewed=False, approved=False, sent=False, receipt=False)
+        if version:
+            weekly_task = HumanTask.objects.filter(case=work.case, version=version, status='open').first()
+            weekly_review = version.reviews.select_related('actor').order_by('-pk').first()
+            facts['reviewed'] = weekly_review is not None
+            if weekly_review and weekly_review.verdict == 'approve' and not panel['readiness_changed']:
+                try:
+                    facts['approved'] = validate_review(work.case, version) is not None
+                except (PermissionDenied, ValidationError):
+                    pass
     if work.definition == FINANCE_INVOICE:
         facts['drafted'] = work.invoice_id is not None
         if work.invoice_id:
@@ -85,7 +101,7 @@ def tracking(request, work_id):
             version__document__case_id=work.case_id).select_related('review').order_by('-pk').first()
         if publication:
             facts['drafted'] = True
-            if publication.review_id and publication.review.version_id == publication.version_id:
+            if work.definition != 'pmo-weekly-report/v1' and publication.review_id and publication.review.version_id == publication.version_id:
                 facts['reviewed'] = True
                 facts['approved'] = publication.review.verdict == 'approve'
             recipients = set(publication.recipient_ids)
@@ -96,7 +112,7 @@ def tracking(request, work_id):
     station = 'intake'
     if activity or work.status not in ('ready', 'configuration_needed'):
         station = 'execution'
-    if any(task.status == 'open' for task in row.get('tasks', ())) or row.get('department_wait'):
+    if weekly_task or any(task.status == 'open' for task in row.get('tasks', ())) or row.get('department_wait'):
         station = 'decision'
     if work.status == 'waiting_effect' or facts['receipt']:
         station = 'delivery'
@@ -105,9 +121,18 @@ def tracking(request, work_id):
     history = f'/api/v1/work/{work.pk}/history?kind='
     effects = original_effects(row)
     owner = row.get('owner') or None
+    if weekly_task and station == 'decision' and not row['reporting']['review_verdicts']:
+        owner = weekly_task.required_role
     initiator = work.actor.get_full_name() or work.actor.get_username()
-    reviewer = recorded_decision.actor if recorded_decision else None
+    reviewer = weekly_review.actor if weekly_review else recorded_decision.actor if recorded_decision else None
     station_actors = {'intake': initiator, 'decision': reviewer.get_full_name() or reviewer.get_username() if reviewer else None}
+    if work.definition == 'pmo-weekly-report/v1':
+        content_id = panel['data']['inputs']['content_id']
+        if content_id and work.weekly_writing.filter(status='ready', evidence_id=content_id).exclude(generation_id='').exists():
+            station_actors['execution'] = 'Tola'
+        delivered_to = [entry['recipient'] for entry in panel['delivery'] if entry['receipt']]
+        if delivered_to:
+            station_actors['delivery'] = delivered_to[0] if len(delivered_to) == 1 else f'{len(delivered_to)} recipients'
     recorded = {'intake': True, 'execution': bool(attempt), 'decision': facts['reviewed'],
                 'delivery': facts['receipt'], 'verified': facts['verified']}
     names = list(STEPS)

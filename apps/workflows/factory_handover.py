@@ -1,4 +1,4 @@
-"""P37 native handover: scoped drafting/publication, then actual recipient receipt or gaps."""
+"""P37 contract handover and PM receipt, including recovery of earlier publications."""
 import json,hashlib
 from datetime import timedelta
 from django.contrib.auth import get_user_model
@@ -141,8 +141,17 @@ def snapshot(work,value,reader=None):
     missing=[k for k in value['required_evidence_kinds'] if k not in latest]
     stale=[k for k in value['required_evidence_kinds'] if k in latest and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
     stale+=['input:'+e.kind for e in chosen.values() if e.created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
-    try:inputs=prerequisites(d,data);checks={'status':'ready','inputs':inputs}
-    except (ValidationError,PermissionDenied) as exc:checks={'status':'held','finding':finding_text(exc)}
+    from apps.pmo import support_handover as support
+    contract_state = support.status(d) if d.contract_handover or support.selected(d) else None
+    if contract_state:
+        try:
+            support.verified_outcome(d)
+            checks = {'status':'ready'}
+        except (ValidationError, PermissionDenied) as exc:
+            checks = {'status':'held', 'finding':finding_text(exc)}
+    else:
+        try:inputs=prerequisites(d,data);checks={'status':'ready','inputs':inputs}
+        except (ValidationError,PermissionDenied) as exc:checks={'status':'held','finding':finding_text(exc)}
     v=document(work);p,receipts=receipt_state(work,v);jobs=list(PublicationJob.objects.filter(publication__factory_work=work).order_by('pk'))
     review={'status':'unprepared'}
     if v:
@@ -151,6 +160,8 @@ def snapshot(work,value,reader=None):
     state={'case_revision':work.case.revision,'profile':work.policy_id,'sources':[(e.pk,e.sha256) for e in latest.values()],
         'native':native,'checks':checks,'document':v.pk if v else None,'review':review,'publication':p.pk if p else None,
         'jobs':[(j.pk,j.status) for j in jobs],'receipts':[(x['receipt'].pk,x['receipt'].payload_sha256,x['ack'].pk if x['ack'] else None,x['ack'].data['status'] if x['ack'] else None) for x in receipts]}
+    if contract_state:
+        state['contract_support'] = contract_state
     state['hash']=digest(state);state['work_revision']=work.revision
     return state,latest,missing,stale,[],jobs
 
@@ -164,6 +175,13 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
     pending=pending_job(jobs)
     if pending:return ['ACT11' if pending.status=='pending' else 'ACT12'],'Deliver the exact recorded handover' if pending.status=='pending' else 'Reconcile the original handover receipt'
     if any(j.status in ['held','leased'] for j in jobs):return [],'Review the original handover delivery before continuing'
+    if 'contract_support' in state:
+        if state['contract_support'] in ('direct', 'received'):
+            if state['checks']['status'] != 'ready':
+                return [], state['checks']['finding']
+            return ['ACT13'], 'Verify the project contract and the recorded handover outcome'
+        return [], {'undecided':'PMO checks the contract and selects a handover route.', 'review_contract':'PMO checks the updated contract.',
+                    'awaiting_receipt':'The PM confirms when Support receives the handover.'}[state['contract_support']]
     if not Activity.objects.filter(work=work,key=investigation_key(work,state),status='succeeded').exists():return ['ACT04'],'Investigate archive, support and escalation evidence'
     if missing or stale:return [],'Current required handover evidence is missing or stale: '+', '.join(missing+stale)
     if state['checks']['status']!='ready':return [],state['checks']['finding']
@@ -298,6 +316,13 @@ def current_delivery(work, actor=None):
 
 
 def verify(work,actor=None):
+    from apps.pmo import support_handover as support
+    d, _, _ = source(work, actor)
+    if d.contract_handover or support.selected(d):
+        outcome = support.verified_outcome(d)
+        return {'verified':True, 'verification_scope':'project_contract_handover', 'head':work.source_head_id,
+                'dossier':d.pk, 'support_outcome':outcome.pk, 'support_required':outcome.kind == support.RECEIVED,
+                'separate_handover_approval':False, 'closure_approved':False, 'deployment_authorized':False}
     v, p, rows, receipts = current_delivery(work, actor)
     binding=DeliveryDocumentBinding.objects.get(version=v);acks=[]
     for item in rows:
@@ -510,7 +535,12 @@ def projection(actor,work):
     from .factory import access
     access(actor,work.case,envelope=DEFINITION);d,data,rows=source(work,actor,current=False);v=document(work);p,receipts=receipt_state(work,v)
     finding='';changed=False
-    try:source(work,actor);prerequisites(d,data)
+    from apps.pmo import support_handover as support
+    contract_route = d.contract_handover or support.selected(d) is not None
+    try:
+        source(work,actor)
+        if not contract_route:
+            prerequisites(d,data)
     except (ValidationError,PermissionDenied) as exc:finding=finding_text(exc)
     if work.status=='verified':
         try:verify(work,actor=actor)
@@ -521,10 +551,10 @@ def projection(actor,work):
         can_correct=not work.cancel_requested and work.status not in ['cancelled','followup_needed'] and not (work.lease_until and work.lease_until>timezone.now()) and not PublicationJob.objects.filter(publication__factory_work=work,status__in=['pending','unknown','leased','held']).exists()
     except (ValidationError,PermissionDenied):pass
     for item in receipts:
-        item['can_ack'] = item['receipt'].recipient_id == actor.pk and can_acknowledge(actor, work, v)
+        item['can_ack'] = not contract_route and item['receipt'].recipient_id == actor.pk and can_acknowledge(actor, work, v)
     from apps.pmo.handover_replies import available_roles, decorate_receipts
     decorate_receipts(work.case, receipts)
-    reply_roles = available_roles(actor, work.case)
+    reply_roles = [] if contract_route else available_roles(actor, work.case)
     for item in receipts:
         item['can_record_reply'] = bool(reply_roles and not work.cancel_requested and
             work.status not in ['cancelled', 'followup_needed'])
@@ -581,11 +611,11 @@ def projection(actor,work):
     return {'dossier':d,'data':data,'inputs':[{'kind':k,'evidence':rows.get(data['inputs'][k]),'missing':data['inputs'][k] is None} for k in FIELDS[1:]],
         'document':v,'publication':p,'receipts':receipts,'finding':finding,'readiness_changed':changed,'can_correct':can_correct,
         'can_review':can_review,'review_pending':review_pending,'review_owner_names':review_owners,'pending_owner_names':pending_owners,
-        'reply_roles':reply_roles,
+        'reply_roles':reply_roles, 'contract_state':support.status(d) if contract_route else None,
         'publication_current':publication_current,'jobs':jobs,'recorded_receipt':recorded_receipt}
 
 
 def attempt_projection(attempt):
     allowed={'head','dossier','source_refs','document_version','native_review_task','publication','publisher','publication_job','verified','verification_scope',
-        'receipt_ids','handover_ids','separate_handover_approval','closure_approved','financial_release_granted','deployment_authorized','external_authenticity_verified'}
+        'receipt_ids','handover_ids','support_outcome','support_required','separate_handover_approval','closure_approved','financial_release_granted','deployment_authorized','external_authenticity_verified'}
     return {k:v for k,v in attempt.result.items() if k in allowed}

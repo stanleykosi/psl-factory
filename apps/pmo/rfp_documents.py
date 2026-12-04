@@ -22,6 +22,8 @@ def inputs(v,key,*,dispatch=False):
 def _inputs(r,response_id,key,*,dispatch=False):
     case=r.case;v=current_response(case,response_id)
     public_terms_for(v)
+    from .bid_negotiation import require_settled_response
+    require_settled_response(v)
     reviews=reviewed(v);decisions=valid_approvals(v.commercial,['PM','Head of PMO','CEO'])
     c=active_component('D11.adapter_configuration_refs',case)
     routes=[r for r in reference_values(c) if r.get('kind')=='rfp_submission' and r['key']==key]

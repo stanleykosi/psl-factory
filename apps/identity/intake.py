@@ -124,6 +124,8 @@ def create_case(actor,tenant,reference,title,kind):
     # 3 Dec 2026: a new project starts with the organisation's active rules (apps/policy/organisation_rules.py).
     from apps.policy.organisation_rules import apply_to_new_project
     apply_to_new_project(c,cfg)
+    # Copying the rules moves the project's version on; the caller continues from the current one (4 Dec 2026).
+    c.refresh_from_db(fields=['revision'])
     return c
 
 @transaction.atomic

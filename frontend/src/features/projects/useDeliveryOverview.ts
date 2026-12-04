@@ -36,9 +36,9 @@ export function useDeliveryOverview(caseId: string) {
     [caseId],
   );
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (background = false) => {
     const mine = ++seq.current;
-    setState({ status: 'loading' });
+    if (!background) setState({ status: 'loading' });
     try {
       const data = await call(liveApi.GET('/api/v1/projects/{case_id}/delivery-overview', { params: { path: { case_id: caseId } } }));
       if (mine !== seq.current) return;

@@ -108,10 +108,14 @@ export function useAlertActions({ onRead, onGone, onSignedOut }: Handlers) {
   const open: OpenAlert = useCallback(
     async (event, alert) => {
       if (alert.read || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return 'held';
+      const href = alertHref(alert);
+      if (href?.startsWith('/api/')) {
+        void markRead(alert);
+        return 'held'; // Keep the browser's normal file download.
+      }
       event.preventDefault();
       if (opening.current) return 'held';
       opening.current = true;
-      const href = alertHref(alert);
       const notice = await markRead(alert);
       opening.current = false;
       if (!href || notice === 'gone' || notice === 'session' || notice === 'signedout') return 'held';

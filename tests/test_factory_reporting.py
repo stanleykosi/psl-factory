@@ -3,6 +3,7 @@
 These checks do not establish full-process acceptance or live distribution.
 """
 import json
+from unittest.mock import patch
 from datetime import timedelta
 from pathlib import Path
 
@@ -91,6 +92,132 @@ class FactoryReportingTests(TestCase):
         self.inputs = {'start_at': (now - timedelta(days=7)).isoformat(),
                        'end_at': now.isoformat(),
                        'template_id': self.template.pk, 'content_id': self.content.pk}
+
+    @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model'})
+    def test_dated_tracker_to_reviewed_powerpoint_and_recipient(self):
+        self.check_weekly_report_download(coordinate=False)
+
+    @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model', 'PSL_OPENROUTER_COORDINATION':'1'})
+    def test_lead_reviews_verified_source_findings_when_optional_final_model_call_fails(self):
+        self.check_weekly_report_download(coordinate=True)
+
+    def check_weekly_report_download(self, *, coordinate):
+        from io import BytesIO
+        from pptx import Presentation
+        from apps.pmo.activity_feeds import ProjectActivityFeed, record
+        from apps.workflows.factory_progress import set_progress
+        from apps.agents import specialist_memory
+        self.start_work(inputs=dict(self.inputs, content_id=None))
+        Grant.objects.get_or_create(case=self.case, user=self.actor, action='agent.extract')
+        set_progress(self.actor, self.work.pk, self.work.revision, True)
+        self.work.refresh_from_db()
+        feed = ProjectActivityFeed.objects.create(case=self.case, kind='jira', source_key='sample/101')
+        Grant.objects.get_or_create(case=self.case,user=self.actor,action='delivery.progress.read')
+        observed = timezone.now() - timedelta(minutes=2)
+        record(feed.pk, observed, [{'reference':'TEST-9','description':'Private support root cause',
+            'status':'Released','category':'done'}])
+        self.client.force_login(self.actor)
+        path = f'/api/v1/work/{self.work.pk}/weekly-report'
+        reply = self.client.post(path+'/prepare', {'expected_revision':self.work.revision, 'case_revision':rev(self.case),
+            'template_id':self.template.pk, 'objective':'','dependencies':''},content_type='application/json')
+        self.assertEqual(reply.status_code,200,reply.content)
+        from apps.agents import weekly_writer
+        def write(model, instructions, content, **settings):
+            self.assertNotIn('Private support root cause', content)
+            self.assertTrue(settings['with_receipt'])
+            sections = json.loads(content)['project_facts']
+            sections['status'] = 'Tola reviewed the recorded progress. ' + sections['status']
+            return sections, 'gen-weekly-fixture', model
+        with patch('adapters.openrouter.completion', side_effect=write) as model:
+            self.assertTrue(weekly_writer.worker_once(self.work.pk))
+            model.assert_called_once()
+        self.assertEqual(self.work.weekly_writing.get().status, 'ready', self.work.weekly_writing.get().message)
+        self.advance()
+        version = reporting.document(self.work)
+        self.assertIsNotNone(version,self.work.finding)
+        self.assertIn('including 1 marked complete',version.fields['status']['text'])
+        self.assertNotIn('Private support root cause',str(version.payload))
+        url = f'{path}/deck/{version.pk}'
+        self.assertNotEqual(self.client.get(url).status_code,200)
+        # The independent lead can inspect the copy before the optional model checks finish.
+        detail = self.client.get(path).json()
+        self.assertIn('approve', detail['review_verdicts'])
+        tracking = f'/api/v1/work/{self.work.pk}/tracking'
+        before = self.client.get(tracking).json()
+        self.assertTrue(before['facts']['drafted'])
+        self.assertFalse(before['facts']['approved'])
+        self.assertEqual(before['station']['key'], 'decision')
+        self.assertIsNone(detail['source_checks']['token'])
+        from apps.agents import specialist_coordination
+        from contextlib import ExitStack
+        external = ExitStack()
+        self.addCleanup(external.close)
+        objects = {}
+        external.enter_context(patch('adapters.case_uploads.put', side_effect=objects.__setitem__))
+        external.enter_context(patch('adapters.case_uploads.read', side_effect=lambda reading: objects[reading.key]))
+        def check_source(model, instructions, payload, **kwargs):
+            source = json.loads(payload)
+            if 'roles' in source:
+                return {'order': list(source['roles'])}
+            if coordinate and 'reports' not in source:
+                return {'summary':'The records do not establish project health.', 'quotes':['1'],
+                        'gaps':['Overall delivery health is unknown.'], 'assessment':'insufficient', 'facts':[]}
+            raise TimeoutError
+        with patch.dict('os.environ', {'OPENROUTER_API_KEY':'test-only'}), patch('adapters.openrouter.completion', side_effect=check_source):
+            if coordinate:
+                self.assertTrue(specialist_coordination.run_once())
+            while specialist_memory.run_once():
+                pass
+            if coordinate:
+                self.advance()
+                self.assertTrue(specialist_coordination.run_once())
+        detail = self.client.get(path).json()
+        if coordinate:
+            self.assertIn('final automated cross-check', ' '.join(detail['source_checks']['details']))
+        params = {'expected_revision':detail['expected_revision'], 'case_revision':detail['case_revision'],
+                  'kind':'document', 'version_id':version.pk, 'verdict':'approve',
+                  'note':'Checked the progress against the project records and approved this version.'}
+        review_url = f'/api/v1/work/{self.work.pk}/reviews'
+        self.assertGreaterEqual(self.client.post(review_url, dict(params, source_check='0'*64), content_type='application/json').status_code, 400)
+        self.assertFalse(version.reviews.filter(verdict='approve').exists())
+        token = detail['source_checks']['token']
+        self.assertTrue(token)
+        response = self.client.post(review_url, dict(params, source_check=token), content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
+        after = self.client.get(tracking).json()['facts']
+        self.assertTrue(after['reviewed'] and after['approved'])
+        self.assertFalse(after['sent'] or after['receipt'])
+        self.advance()
+        self.assertEqual(self.work.status,'verified',self.work.finding)
+        stations = {station['key']: station['owner'] for station in self.client.get(tracking).json()['stations']}
+        self.assertEqual(stations['execution'], 'Tola')
+        self.assertTrue(stations['decision'] and stations['delivery'])
+        self.client.force_login(self.recipient)
+        reply = self.client.get(url)
+        self.assertEqual(reply.status_code,200)
+        deck = Presentation(BytesIO(reply.content))
+        self.assertEqual(len(deck.slides),11)
+        text = ' '.join(shape.text for slide in deck.slides for shape in slide.shapes if shape.has_text_frame)
+        self.assertIn('marked complete',text)
+        self.assertNotIn('TEST-9',text)
+        self.assertNotIn('INTERNAL-ACTION-SECRET',text)
+
+    @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model'})
+    def test_writer_deduplicates_requests_and_provider_failure_keeps_report_unpublished(self):
+        from apps.agents import weekly_writer
+        self.start_work(inputs=dict(self.inputs, content_id=None))
+        self.client.force_login(self.actor)
+        path = f'/api/v1/work/{self.work.pk}/weekly-report/prepare'
+        body = {'expected_revision':self.work.revision, 'case_revision':rev(self.case), 'template_id':self.template.pk,
+                'objective':'', 'dependencies':''}
+        for _ in range(2):
+            self.assertEqual(self.client.post(path,body,content_type='application/json').status_code,200)
+        self.assertEqual(self.work.weekly_writing.count(),1)
+        with patch('adapters.openrouter.completion', side_effect=TimeoutError):
+            self.assertTrue(weekly_writer.worker_once(self.work.pk))
+        self.assertEqual(self.work.weekly_writing.get().status,'failed')
+        self.assertIsNone(reporting.document(self.work))
+        self.assertFalse(self.work.weekly_writing.filter(evidence__isnull=False).exists())
 
     def configure(self, **overrides):
         value = json.loads(Path('fixtures/factory-reporting.json').read_text())

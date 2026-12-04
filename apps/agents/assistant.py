@@ -367,6 +367,17 @@ def cached_tool_context(conversation, *, question=''):
     access = [list(Grant.objects.filter(user_id=conversation.actor_id, active=True).order_by('pk').values_list('pk', flat=True)),
               list(StaffMembership.objects.filter(user_id=conversation.actor_id, active=True).order_by('pk')
                    .values_list('pk', 'mode', 'role'))]
+    if conversation.persona == 'tola':
+        from apps.pmo.activity_feed_models import ProjectActivityFeed
+        from apps.identity.factory_access import assistant_cases
+        feeds = ProjectActivityFeed.objects.filter(kind='jira', enabled=True, case__in=assistant_cases(conversation.actor, 'tola'),
+                                                  case__tenant=conversation.case.tenant, case__synthetic=conversation.case.synthetic)
+        if conversation.scope == 'project':
+            feeds = feeds.filter(case_id=conversation.case_id)
+        access.append('jira-project-links/v1')
+        if feeds.exists():
+            # Project and issue visibility can change at the source between two polls of this chat.
+            return tool_context(conversation, question=question)
     key = 'assistant-ctx:' + hashlib.sha256('|'.join([str(conversation.pk), str(conversation.actor_id),
         conversation.updated_at.isoformat() if conversation.updated_at else '', question, repr(access)]).encode()).hexdigest()
     hit = cache.get(key)

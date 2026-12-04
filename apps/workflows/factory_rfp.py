@@ -22,6 +22,7 @@ from .models import FactoryWork as Work,FactoryActivity as Activity,FactoryAttem
 DEFINITION='rfp-response/v1'
 FIELDS={'response_evidence','public_terms','sources','matrix','lessons'}
 
+@observed_fact
 def subject(work):
     root=RFPCase.objects.filter(case=work.case,pk=work.request['rfp']).select_related('current_intake').first()
     if not root:raise ValidationError('Exact native RFP workspace required')
@@ -97,7 +98,7 @@ def uncaptured(work):
     return native_publications(work).filter(job__status='confirmed',version__rfpsubmission__isnull=True).select_related('version').order_by('pk').first()
 
 @transaction.atomic
-def correct(actor,work_id,expected,case_revision,payload,reason):
+def correct(actor,work_id,expected,case_revision,payload,reason,*,negotiated_offer=None):
     from .factory import access
     from apps.agents.factory_coordinator import pending,has_receipt
     if type(work_id) is not int or type(expected) is not int or type(case_revision) is not int:raise ValidationError('Exact work and source revisions required')
@@ -109,6 +110,10 @@ def correct(actor,work_id,expected,case_revision,payload,reason):
     if work.lease_until and work.lease_until>timezone.now():raise ValidationError('CONFLICT: current worker owns this instruction')
     original=pending(work)
     if pending_jobs(work).exists() or uncaptured(work) or original and not has_receipt(original):raise ValidationError('Resolve original effects and submission records before changing the instruction')
+    from apps.pmo.bid_negotiation import latest, hold
+    price = latest(work)
+    if not price or price.pk != negotiated_offer or price.data['step'] not in ('accept','counter'):
+        hold(work)
     rfp.ensure_open(subject(work));previous=work.source_head_id;old=inputs(work)
     # Loss-lesson follow-up must not rewrite the received source of a delivered bid.
     retained_intake=old['intake'] if submission_for(work) and isinstance(payload,dict) and {k:payload.get(k) for k in FIELDS if k!='lessons'}=={k:old[k] for k in FIELDS if k!='lessons'} else None
@@ -269,6 +274,11 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
         except PermissionDenied:return [],'Review current outcome-owner or processor permissions before the outcome handoff'
         except ValidationError as exc:return [],'; '.join(exc.messages)
         return ['ACT11'],'Record the native project route or loss archive from the actual human outcome'
+    from apps.pmo.bid_negotiation import hold
+    try:
+        hold(work)
+    except ValidationError as exc:
+        return [], exc.messages[0]
     if not state['instruction_current']:return [],'A currently authorised source owner must reaffirm the response instruction'
     if not Activity.objects.filter(work=work,key=investigation_key(work,state),status='succeeded').exists():return ['ACT04'],'Investigate the RFP sources and outstanding decisions'
     if any(job.publication.factory_work_id!=work.pk and job.status in ['pending','unknown','leased','held'] for job in jobs):return [],'Resolve the original native response delivery before revising or submitting'

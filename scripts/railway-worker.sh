@@ -61,11 +61,17 @@ poll assistant &
 assistant_worker=$!
 
 workers="$source_worker $effect_worker $progress_worker $upload_worker $assistant_worker"
+if [ -n "${PSL_PMO_TRACKERS+x}${PSL_JIRA_CONNECTIONS+x}" ]; then
+    trackers() { run_child python manage.py sync_pmo_trackers || echo 'Check PMO tracker configuration' >&2; }
+    poll trackers &
+    tracker_worker=$!
+    workers="$workers $tracker_worker"
+fi
 trap 'kill $workers 2>/dev/null || true; wait || true' EXIT
 trap 'exit 0' TERM INT
 while true; do
     for runner in "specialist:$source_worker" "effects:$effect_worker" "progress:$progress_worker" \
-                  "uploads:$upload_worker" "assistant:$assistant_worker"; do
+                  "uploads:$upload_worker" "assistant:$assistant_worker" ${tracker_worker:+"trackers:$tracker_worker"}; do
         if ! kill -0 "${runner#*:}" 2>/dev/null; then
             echo "The ${runner%:*} runner stopped. Restarting the worker service." >&2
             exit 1

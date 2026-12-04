@@ -37,7 +37,7 @@ def answer(model, department, question, sources, allowed_next, history, *, image
     return completion(model, instructions, data)
 
 
-def completion(model, instructions, data, *, max_tokens=700, timeout=45, plugins=None):
+def completion(model, instructions, data, *, max_tokens=700, timeout=45, plugins=None, with_receipt=False):
     body = {
         'model': model,
         'provider': {'data_collection': 'deny'},
@@ -59,4 +59,10 @@ def completion(model, instructions, data, *, max_tokens=700, timeout=45, plugins
         payload = json.loads(response.read(1024 * 1024))
     if payload['choices'][0].get('finish_reason') == 'length':
         raise ValueError('Incomplete model response')
-    return json.loads(payload['choices'][0]['message']['content'])
+    result = json.loads(payload['choices'][0]['message']['content'])
+    if with_receipt:
+        generation, actual_model = payload.get('id'), payload.get('model')
+        if not isinstance(generation, str) or not 1 <= len(generation) <= 240 or not isinstance(actual_model, str) or not 1 <= len(actual_model) <= 240:
+            raise ValueError('Missing OpenRouter generation receipt')
+        return result, generation, actual_model
+    return result

@@ -52,6 +52,10 @@ def inventory(actor,case,inputs):
     snapshot=LocalPMOReportingAdapter().read_client_facts(case,start,end,timezone.now())
     report_source_access(actor,case,snapshot['manifest'])
     content=Evidence.objects.filter(case=case,pk=inputs['content_id'],kind='agent_private_report_content').first()
+    if content and content.source == 'psl:weekly-client-draft/v2':
+        pins = json.loads(content.body)['sources']
+        if (pins['start'], pins['end']) != (start.isoformat(), end.isoformat()):
+            raise ValidationError('This weekly draft belongs to another reporting period.')
     snapshot['manifest']=client_manifest(snapshot,content)
     return snapshot
 
@@ -129,7 +133,8 @@ def _bound_document(work, data, v, current_inventory):
     projection=Evidence.objects.filter(case=work.case,pk__in=[x['id'] for x in v.source_manifest],kind='ops_client_report_projection',source='psl:weekly-client-projection:'+str(b.report_id),created_by_id=v.created_by_id).first()
     if not projection or len(v.source_manifest)!=1 or any(x['evidence_ids']!=[projection.pk] for x in v.fields.values()) or any(v.fields.get(k,{}).get('text')!=x['text'] for k,x in sections.items()):raise ValidationError('Exact substantive narrative, private native citations and generated-only outward projection required')
     from apps.pmo.reporting import CLIENT_SCOPE_COVERAGE, CLIENT_DEPENDENCY_COVERAGE
-    for key, text in [('scope', CLIENT_SCOPE_COVERAGE), ('dependencies', CLIENT_DEPENDENCY_COVERAGE)]:
+    for key, fallback in [('scope', CLIENT_SCOPE_COVERAGE), ('dependencies', CLIENT_DEPENDENCY_COVERAGE)]:
+        text = sections.get(key, {}).get('text', fallback)
         if v.fields.get(key, {}).get('text') != text or not any(s['heading'] == key and s['text'] == text for s in v.payload['sections']):
             raise ValidationError('Exact generated client scope and dependency coverage statements required')
     current_version(work.case,v.pk);return data,v,b
@@ -198,6 +203,8 @@ def _snapshot(work, value, data, current_inventory, issue, v, jobs):
         'checks':{'inventory_current':current},'native':{'stage':'report','manifest':data['manifest']},'document':v.pk if v else None,'review':review,
         'publication':Publication.objects.filter(version=v,factory_work=work).values_list('pk',flat=True).first() if v else None,
         'jobs':[(j.pk,j.status) for j in jobs],'receipts':list(PublicationReceipt.objects.filter(publication__factory_work=work).values_list('pk','payload_sha256'))}
+    if not v and data['inputs']['content_id'] and work.weekly_writing.filter(status='ready', evidence_id=data['inputs']['content_id']).exists():
+        state['awaiting_review_copy'] = data['inputs']['content_id']
     state['hash']=digest(state);state['work_revision']=work.revision
     # The exact source hash already binds the template. Keep existing observation
     # and investigation identities while exposing that selection to eligibility.
@@ -213,7 +220,11 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
     if missing or stale:return [],'Required report evidence missing or stale: '+', '.join(missing+stale)
     if not state['document'] and not state['template_selected']:
         return [], TEMPLATE_REQUIRED
-    if not state['document']:return ['ACT09'],'Prepare the native client-safe weekly report'
+    if not state['document']:
+        writer = work.weekly_writing.filter(source_head=work.source_head).order_by('-pk').first()
+        if writer and writer.status in ('queued', 'writing', 'failed'):
+            return [], writer.message or 'Tola is preparing the weekly report from the current project records.'
+        return ['ACT09'],'Prepare the native client-safe weekly report'
     if not HumanTask.objects.filter(version_id=state['document']).exists():return ['ACT09'],'Request native PMO Lead review of the retained exact report'
     if state['review']['status']!='ready':return [],'Await current exact PMO Lead review or deliberate source-owned rework'
     if not state['publication']:return ['ACT11'],'Reserve the exact reviewed weekly client report'
@@ -236,6 +247,10 @@ def act(work,choice,value,latest,missing,tasks,jobs):
     if kind=='ACT09':
         from apps.documents.controlled import request_review
         if not data['inputs']['template_id']:raise ValidationError(TEMPLATE_REQUIRED)
+        if not data['inputs']['content_id'] and not document(work):
+            from apps.agents import weekly_writer
+            job = weekly_writer.reserve(work.actor, work, {'template_id':data['inputs']['template_id'], 'objective':'', 'dependencies':''})
+            return {'head':work.source_head_id, 'writing_request':job.pk, 'approval_granted':False}
         u=principal(work,value,'preparer_id');inventory(u,case,data['inputs']);v=document(work)
         if not v:
             start,end=input_rows(case,data['inputs']);client_content(case,inventory(u,case,data['inputs']),data['inputs']['content_id'])
@@ -311,7 +326,7 @@ def correct(actor,work_id,expected,case_expected,inputs,reason):
     return w
 
 @transaction.atomic
-def review(actor,work_id,expected,case_expected,version_id,verdict,note,*,scoped=False):
+def review(actor,work_id,expected,case_expected,version_id,verdict,note,*,scoped=False,source_check=None):
     from .factory import access
     from apps.documents.controlled import review_version
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
@@ -325,7 +340,13 @@ def review(actor,work_id,expected,case_expected,version_id,verdict,note,*,scoped
         reader = w.source_head.created_by
     _,v,_=bound_document(w,reader)
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.lease_until and w.lease_until>timezone.now() or v.pk!=version_id:raise ValidationError('STALE_VERSION: select exact current weekly report')
-    return review_version(actor,w.case_id,version_id,verdict,note,case_expected)
+    review = review_version(actor,w.case_id,version_id,verdict,note,case_expected)
+    if verdict == 'approve':
+        from apps.agents import weekly_draft_checks
+        weekly_draft_checks.record(actor, w, v, review, source_check)
+        from .factory_progress import wake_waiting
+        wake_waiting(w.pk)
+    return review
 
 def reconcile(actor,work_id,expected,adapter=None):
     from .factory import access,cancellation_status

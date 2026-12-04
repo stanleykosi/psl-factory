@@ -35,6 +35,7 @@ export function EngagementActions({ readback, ctx, commands, reload, onAccessLos
   const field = (name: string, fallback = '') => form[name] ?? fallback;
   const set = (name: string) => (value: string) => setForm({ ...form, [name]: value });
   const proofs: SelectOption[] = e.source_proofs.map((p) => ({ value: String(p.id), label: proofLabel(p) }));
+  const plans = e.source_proofs.filter((p) => p.kind === 'plan').map((p) => ({ value: String(p.id), label: proofLabel(p) }));
   const managers: SelectOption[] = e.managers.map((m) => ({ value: String(m.id), label: m.name }));
   const locked = commands.some((c) => send.lockedReason(c.id) !== null);
 
@@ -89,19 +90,20 @@ export function EngagementActions({ readback, ctx, commands, reload, onAccessLos
       )}
       {d && (
         <section className="wr-block" aria-label="Record the details">
-          <h3 className="wr-head">Record the plan and contact details</h3>
+          <h3 className="wr-head">Record the project details</h3>
           <TextField label="Reference" value={field('reference', e.capture?.reference ?? '')} maxLength={VALUE_LIMIT} onChange={(ev) => set('reference')(ev.target.value)} error={shown('details', field('reference', e.capture?.reference ?? '').trim() ? null : 'Add the reference.')} />
           <Select label="Source you checked" placeholder="Choose a source" options={proofs} value={field('details_proof') || undefined} onChange={set('details_proof')} error={shown('details', field('details_proof') ? null : 'Choose the source you checked.')} />
-          <Select label="Plan" placeholder="Choose the plan" options={proofs} value={field('plan') || undefined} onChange={set('plan')} error={shown('details', field('plan') ? null : 'Choose the plan.')} />
-          <TextField label="Planned start" optional type="date" value={field('start')} onChange={(ev) => set('start')(ev.target.value)} />
-          <p className="wr-line">The client contact can’t be chosen here yet, so none is recorded with these details.</p>
+          <TextArea label="Project description" limit={2000} value={field('brief', e.details?.brief ?? '')} onChange={(ev) => set('brief')(ev.target.value)} />
+          {e.request_source_id ? <p className="wr-line">The original client request is on file. You can register before planning finishes.</p> : <Select label="Plan" placeholder="Choose the plan" options={plans} value={field('plan') || undefined} onChange={set('plan')} error={shown('details', field('plan') ? null : 'Choose the plan.')} />}
+          <TextField label="Planned start" hint="Tentative until the team confirms the plan." type="date" value={field('start', e.details?.planned_start ?? '')} onChange={(ev) => set('start')(ev.target.value)} />
+          <p className="wr-line">{e.project_contact_id ? 'These details use the current primary contact from the project.' : 'Add the primary contact in the client record before registering this project.'}</p>
           <Checkbox label="I checked the captured details and the source" checked={checked} onChange={(ev) => setChecked(ev.target.checked)} error={shown('details', checked ? null : 'Tick to confirm you checked them.')} />
           <div className="wr-buttons">
             {button(d, d.label, () => {
               setTried('details');
               const reference = field('reference', e.capture?.reference ?? '').trim();
-              if (!reference || !field('details_proof') || !field('plan') || !checked || !e.capture) return;
-              void press(d, { capture_id: e.capture.id, reference, plan_id: Number(field('plan')), checked: true, planned_start: field('start') || null, contact_id: null, evidence_id: Number(field('details_proof')) });
+              if (!reference || !field('details_proof') || !(e.request_source_id || field('plan')) || !checked || !e.capture) return;
+              void press(d, { capture_id: e.capture.id, reference, brief: field('brief', e.details?.brief ?? '').trim(), plan_id: e.request_source_id ?? Number(field('plan')), checked: true, planned_start: field('start', e.details?.planned_start ?? '') || null, contact_id: e.project_contact_id, evidence_id: Number(field('details_proof')) });
             }, missing(['There is no captured request to attach the details to.', e.capture !== null]))}
           </div>
         </section>
@@ -109,14 +111,13 @@ export function EngagementActions({ readback, ctx, commands, reload, onAccessLos
       {r && (
         <section className="wr-block" aria-label="Register the engagement">
           <h3 className="wr-head">Register the engagement</h3>
-          <TextField label="Official project identifier" hint="As the registry writes it" value={field('value')} maxLength={VALUE_LIMIT} onChange={(ev) => set('value')(ev.target.value)} error={shown('register', field('value').trim() ? null : 'Add the identifier.')} />
+          <p className="wr-line">Project identifier: {e.details?.reference}</p>
           <Select label="Role" placeholder="Choose a role" options={options(e.registration_roles)} value={field('reg_role') || undefined} onChange={set('reg_role')} error={shown('register', field('reg_role') ? null : 'Choose the role.')} />
-          <Select label="Source for the registration" placeholder="Choose a source" options={proofs} value={field('reg_proof') || undefined} onChange={set('reg_proof')} error={shown('register', field('reg_proof') ? null : 'Choose a source.')} />
           <div className="wr-buttons">
             {button(r, r.label, () => {
               setTried('register');
-              if (!e.details || !field('value').trim() || !field('reg_role') || !field('reg_proof')) return;
-              void press(r, { role: field('reg_role'), value: field('value').trim(), plan_id: e.details.plan_id, details_id: e.details.id, evidence_id: Number(field('reg_proof')) });
+              if (!e.details || !field('reg_role')) return;
+              void press(r, { role: field('reg_role'), value: e.details.reference, plan_id: e.details.plan_id, details_id: e.details.id, evidence_id: e.details.evidence_id });
             }, missing(['Record the details first.', e.details !== null]))}
           </div>
         </section>

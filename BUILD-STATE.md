@@ -1,5 +1,23 @@
 # PSL Operations Factory build state
 
+On Railway design, the PMO lead approved Tola’s Harbour weekly report. Factory recorded delivery and the recipient downloaded the approved eleven-slide PowerPoint. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
+
+## 4 December 2026 · Weekly report writing
+
+The API queues Tola’s draft and the worker uses OpenRouter. The report keeps its source references, the model and generation receipt. The PMO review still controls release.
+
+## 4 December 2026 · Project handover to Support
+
+On the project Delivery page and handover work item, PMO records the contract route. The PM can confirm Support received the handover after go-live and archive checks. Closure uses the saved outcome. Tracker issues continue through the project’s Excel feed. Local browser evidence is in the [meeting handoff](docs/acceptance/PMO-MEETING-2026-12-02.md).
+
+## 4 December 2026 · Weekly reports and formal bids
+
+The weekly work page can prepare a client report from current project records, take corrections and independent approval, and give the recipient a PowerPoint. The bid page supports discount requests, management counteroffers, fresh reviews of the revised price, and submission of the approved pack. Jira is ready for a test account. These changes are local. [PMO handoff](docs/acceptance/PMO-MEETING-2026-12-02.md)
+
+## 4 December 2026 · PMO meeting and Jira project tracking
+
+New operational registrations accept the original request and require the client, contact, PM, brief and proposed start. The project engineering page can link Jira Cloud, read engineering work by assignee and report dated progress. Private reviewer inputs and client publication remain separate. [PMO meeting answers and outstanding items](docs/acceptance/PMO-MEETING-2026-12-02.md)
+
 ## Frontend backend questions · 23 November 2026
 
 The frontend handoff pairs all 224 original screen questions with their answers. API 1.26.0 lets both leads request either leadership report format at any time using the current information across all PSL projects that their role permits. The same release reads back bid loss notes, applies naira bid changes after Finance Lead approval and records the PMO Lead's exact go-live milestone confirmation. [Backend Answers](delivery/connect/backend-answers.md)

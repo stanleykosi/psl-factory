@@ -8,6 +8,7 @@ import { useRef, type KeyboardEvent } from 'react';
 
 import { CountBadge } from './CountBadge';
 import { cx } from './internal';
+import { SlideCopy, useSlidingFill } from './SlidingFill';
 
 export type SegmentedOption<T extends string> = {
   value: T;
@@ -30,9 +31,11 @@ export function Segmented<T extends string>({ label, labelledBy, options, value,
   className?: string;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const list = useRef<HTMLDivElement>(null);
   const checked = options.findIndex((o) => o.value === value);
   const firstEnabled = options.findIndex((o) => !o.disabled);
   const tabStop = checked >= 0 ? checked : firstEnabled;
+  const { ready, copy } = useSlidingFill(list, refs, checked);
 
   function move(at: number) {
     refs.current[at]?.focus();
@@ -54,7 +57,7 @@ export function Segmented<T extends string>({ label, labelledBy, options, value,
   }
 
   return (
-    <div role="radiogroup" aria-label={label} aria-labelledby={labelledBy} className={cx('psl-seg', phone && 'psl-seg--phone', className)}>
+    <div ref={list} role="radiogroup" aria-label={label} aria-labelledby={labelledBy} className={cx('psl-seg', phone && 'psl-seg--phone', ready && 'is-sliding', className)}>
       {options.map((option, at) => (
         <button
           key={option.value}
@@ -82,6 +85,7 @@ export function Segmented<T extends string>({ label, labelledBy, options, value,
           )}
         </button>
       ))}
+      {ready && <SlideCopy copy={copy} selected={checked} items={options.map((o) => ({ label: o.label, count: o.count, className: 'psl-seg__opt' }))} />}
     </div>
   );
 }
