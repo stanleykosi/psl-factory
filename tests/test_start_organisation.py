@@ -127,3 +127,54 @@ class OrganisationRulesTests(TestCase):
         proof = add_evidence(self.ada, self.home.pk, 'policy_decision', 'Proof.', 'synthetic:test')
         with self.assertRaises(PermissionDenied):
             save_draft(self.ada, project.pk, envelope(project, 'D04.iana_timezone', 'UTC', proof))
+
+
+class PmoLeadLogsBidsTests(TestCase):
+    """4 Dec 2026: a joined PMO Lead is allowed to log received bids, and logs one through the live API."""
+
+    def test_only_a_joined_pmo_lead_is_allowed_and_they_log_a_bid(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from uuid import uuid4
+
+        from django.utils import timezone
+
+        from apps.pmo import rfp_fresh_intake
+        from apps.pmo.models import RFPIntake
+        from tests.test_rfp_intake_upload import pdf_file
+
+        out = run('--tenant', 'acme', '--admin-username', 'ada@acme.example', '--admin-name', 'Ada Admin',
+                  '--admin-email', 'ada@acme.example')
+        staff.accept(re.search(r'/staff/join#(\S+)', out).group(1), 'a-throwaway-test-passphrase-91')
+        run('--tenant', 'acme', '--confirm-admin', 'ada@acme.example')
+        users = get_user_model().objects
+        ada, home = users.get(username='ada@acme.example'), Case.objects.get(tenant='acme')
+        pmo = teams.create_team(ada, home.pk, 'pmo-lead', 'PMO')
+        home.refresh_from_db(fields=['revision'])
+        _, token = staff.invite_person(ada, home.pk, 'kosi@acme.example', 'Kosi Lead', 'kosi@acme.example',
+                                       home.revision, role='pmo-lead', mode='lead', team_id=pmo.pk)
+        with self.assertRaises(CommandError):
+            run('--tenant', 'acme', '--allow-bids', 'kosi@acme.example')   # not joined yet
+        staff.accept(token, 'another-throwaway-test-passphrase-27')
+        kosi = users.get(username='kosi@acme.example')
+        self.assertFalse(rfp_fresh_intake.available(kosi).exists())
+        with self.assertRaises(CommandError):
+            run('--tenant', 'acme', '--allow-bids', 'ada@acme.example')    # the admin is not a PMO Lead
+        self.assertIn('can now log received bids', run('--tenant', 'acme', '--allow-bids', 'kosi@acme.example'))
+        self.assertFalse(users.get(username='acme-root').is_active)
+        authority = rfp_fresh_intake.available(kosi).get()
+        self.assertFalse(authority.value['manage_access'])
+
+        self.client.force_login(kosi)
+        self.assertEqual(self.client.get('/api/v1/received-bids/organisations').json()['items'],
+                         [{'id': authority.pk, 'organisation': 'acme'}])
+        received = (timezone.now() - timedelta(minutes=5)).replace(microsecond=0)
+        with patch('adapters.case_uploads.put'):
+            response = self.client.post('/api/v1/received-bids', {
+                'authority': authority.pk, 'start_key': uuid4(), 'reference': 'ACME-RFP-001',
+                'project_name': 'Port billing portal', 'received_at': received.isoformat(), 'deadline_status': 'unknown',
+                'prospect_name': 'Sample Port Authority', 'submission_method': 'email',
+                'submission_target': 'procurement@example.invalid', 'context_attested': 'true', 'document': pdf_file()})
+        self.assertEqual(response.status_code, 200, response.content)
+        bid = RFPIntake.objects.get(pk=response.json()['receipt_id']).rfp.case
+        self.assertEqual((bid.tenant, bid.kind), ('acme', 'project'))

@@ -26,6 +26,12 @@ CARD = {**SHEET, 'roles': [{**r, 'monthly_rate': str(r['monthly_rate'])} for r i
 WORKED = {'pm_ba': 100, 'developer': 82, 'uiux': 25, 'qa': 30, 'infrastructure': 5}
 
 
+def costing_projects_list_has_home(test, user, home):
+    test.client.force_login(user)
+    return any(row.get('case_id') == str(home.pk) or row.get('id') == str(home.pk)
+               for row in test.client.get(f'{BASE}/projects').json().get('items', []))
+
+
 def rows(values):
     return [{'key': key, 'value': str(value)} for key, value in values.items()]
 
@@ -153,6 +159,9 @@ class CostingSetupTests(TestCase):
         self.assertFalse(self.read(self.ada)['can']['publish'])
 
         project = intake.create_case(self.ada, 'acme', 'ACME-P1', 'Kora Logistics · fleet tracker', 'project')
+        # 4 Dec 2026: copying the organisation's rules moves the project's version on; the caller holds the current one.
+        self.assertEqual(project.revision, Case.objects.get(pk=project.pk).revision)
+        self.assertFalse(costing_projects_list_has_home(self, self.ada, self.home))
         self.assertEqual(resolve(costing.COMPONENT, project).status, 'ACTIVE')
         from apps.pmo.rate_card import inputs_for
         from adapters.costing import calculate

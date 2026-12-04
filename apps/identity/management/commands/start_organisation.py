@@ -54,12 +54,16 @@ class Command(BaseCommand):
         parser.add_argument('--admin-email', help='Their email address')
         parser.add_argument('--confirm-admin', metavar='USERNAME',
                             help='After they accepted: give this administrator the organisation\'s staff administration')
+        parser.add_argument('--allow-bids', metavar='USERNAME',
+                            help='Let this joined PMO Lead log received bids (each opens a new project workspace)')
         parser.add_argument('--synthetic', action='store_true', help='Mark the organisation as test data')
 
     def handle(self, *args, **o):
         tenant = o['tenant'].strip().lower()
         try:
-            if o['confirm_admin']:
+            if o['allow_bids']:
+                self.allow_bids(tenant, o['allow_bids'].strip().lower(), o['synthetic'])
+            elif o['confirm_admin']:
                 self.confirm(tenant, o['confirm_admin'].strip().lower(), o['synthetic'])
             else:
                 for key in ('admin_username', 'admin_name', 'admin_email'):
@@ -106,6 +110,31 @@ class Command(BaseCommand):
         self.stdout.write(f'Send them this link (no email is sent): /staff/join#{token}')
         self.stdout.write(f'After they accept, run: manage.py start_organisation --tenant {tenant} '
                           f'--confirm-admin {invitation.username}' + (' --synthetic' if synthetic else ''))
+
+    @transaction.atomic
+    def allow_bids(self, tenant, username, synthetic):
+        """4 Dec 2026: a joined PMO Lead logs received bids. Logging one opens the bid's own project workspace, so they
+        need the organisation's permission to open project workspaces, and only that: no staff administration, and on
+        the new workspace only the bid's own actions (rfp_fresh_intake.GRANTS)."""
+        from apps.identity.team_models import StaffMembership
+        from apps.pmo.rfp_fresh_intake import GRANTS
+
+        person = get_user_model().objects.filter(username=username, is_active=True).first()
+        if person is None:
+            raise CommandError(f'No active account "{username}" yet: they need to accept their invitation first.')
+        if not StaffMembership.objects.filter(user=person, active=True, role='pmo-lead', mode='lead',
+                                              case__tenant=tenant).exists():
+            raise CommandError(f'{username} is not a PMO Lead in "{tenant}"; only a PMO Lead logs received bids.')
+        actions = sorted(GRANTS)
+        value = {'format': 'psl.tenant-access/v1', 'create_cases': True, 'manage_access': False, 'kinds': ['project'],
+                 'classification': 'synthetic' if synthetic else 'operational', 'allowed_actions': actions,
+                 'initial_actions': actions}
+        root = self.root(tenant)
+        intake.provision(root, person, tenant, value, timezone.now() + timedelta(days=VALID_DAYS), True,
+                         'PMO Lead logs received bids for the organisation; not a business appointment.')
+        root.is_active = False
+        root.save()
+        self.stdout.write(f'{username} can now log received bids for "{tenant}" (Start work, Log a received bid).')
 
     @transaction.atomic
     def confirm(self, tenant, username, synthetic):
