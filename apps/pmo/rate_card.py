@@ -138,3 +138,26 @@ def inputs_for(card, days_by_role, running_costs):
     rows += [{'key': f'running:{key}', 'unit': card['currency'], 'value': _text(_money(running_costs.get(key, 0), label))}
              for key, label in RUNNING_COSTS]
     return rows
+
+
+def card_for(rule):
+    """The plain rate card the rule was built from (the stored card whose hash the rule pins), or None."""
+    import json
+
+    from apps.documents.contracts import digest
+
+    if rule.payload.get('calculator_ref') != 'psl-rate-card':
+        return None
+    for proof in rule.case.evidence.filter(kind='p14_rate_card').order_by('-pk')[:20]:
+        try:
+            card = json.loads(proof.body)
+        except ValueError:
+            continue
+        if digest(card) == rule.payload['calculator_sha256']:
+            return card
+    return None
+
+
+def daily_rate(monthly, working_days):
+    """The daily rate the card uses for a monthly rate: monthly / working days, to the kobo."""
+    return (Decimal(monthly) / Decimal(working_days)).quantize(Decimal('0.01'))

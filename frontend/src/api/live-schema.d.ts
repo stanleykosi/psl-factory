@@ -1659,6 +1659,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/project-rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the project’s rates by role: the card rate, any different rate in force and any request waiting */
+        get: operations["project_rates_detail"];
+        put?: never;
+        /** Ask for a different rate for a role on this project (PM), or approve, return or withdraw that request */
+        post: operations["project_rates_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/preparer": {
         parameters: {
             query?: never;
@@ -15467,6 +15485,177 @@ export interface operations {
                     expected_revision: number;
                     case_revision: number;
                     discount_id: number;
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                        record_id: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    project_rates_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        expected_revision: number;
+                        case_revision: number;
+                        rates_visible: boolean;
+                        currency: string | null;
+                        working_days: number | null;
+                        roles: {
+                            key: string;
+                            name: string;
+                            card_monthly: string;
+                            project_monthly: string;
+                            differs: boolean;
+                            in_force: {
+                                id: number;
+                                monthly_rate: string;
+                                reason: string;
+                                asked_by: string;
+                                /** Format: date-time */
+                                asked_at: string;
+                                approved_by: string;
+                                /** Format: date-time */
+                                approved_at: string;
+                                note: string;
+                                files: {
+                                    name: string;
+                                }[];
+                            } | null;
+                            waiting: {
+                                id: number;
+                                monthly_rate: string;
+                                reason: string;
+                                asked_by: string;
+                                /** Format: date-time */
+                                asked_at: string;
+                                files: {
+                                    name: string;
+                                }[];
+                                decider: string;
+                                can_decide: boolean;
+                                decide_reason: string | null;
+                                can_withdraw: boolean;
+                            } | null;
+                        }[];
+                        history: {
+                            id: number;
+                            role: string;
+                            monthly_rate: string;
+                            /** @enum {string} */
+                            verdict: "approve" | "return" | "withdraw";
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            note: string;
+                        }[];
+                        fixed: boolean;
+                        can_request: boolean;
+                        request_reason: string | null;
+                        note: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    project_rates_decide: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    action: "request";
+                    expected_revision: number;
+                    case_revision: number;
+                    role_key: string;
+                    monthly_rate: string;
+                    reason: string;
+                    upload_ids: number[];
+                    /** Format: uuid */
+                    operation_key: string;
+                } | {
+                    /** @enum {string} */
+                    action: "approve" | "return" | "withdraw";
+                    expected_revision: number;
+                    case_revision: number;
+                    rate_id: number;
                     note: string;
                 };
             };
