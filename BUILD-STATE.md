@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 4 December 2026 · Weekly report writing
+
+The API queues Tola’s draft and the worker uses OpenRouter. The report keeps its source references, the model and generation receipt. The PMO review still controls release.
+
 ## 4 December 2026 · Project handover to Support
 
 On the project Delivery page and handover work item, PMO records the contract route. The PM can confirm Support received the handover after go-live and archive checks. Closure uses the saved outcome. Tracker issues continue through the project’s Excel feed. Local browser evidence is in the [meeting handoff](docs/acceptance/PMO-MEETING-2026-12-02.md).

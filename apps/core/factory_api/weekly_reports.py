@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404
 
 from apps.core.evidence_access import forecast_private_query
 from apps.core.read_budget import ReadBudget, limit_queries
+from apps.agents import weekly_writer
 from apps.core.services import add_evidence
 from apps.documents.models import Template
 from apps.documents.template_access import visible_templates
@@ -211,7 +212,8 @@ def review_context(actor, work, panel, return_id):
     'return_note': nullable({'type': 'string'}), 'preview': nullable(REPORT_PREVIEW), 'review_notes': array(REVIEW_NOTE),
     'review_verdicts': array(VERDICT), 'recipients': array(RECIPIENT), 'next_action': TEXT,
     'evidence': array(PROOF, limit=50), 'activity_sources': TRACKERS, 'citations': array(TEXT),
-    'template_options': array(TEMPLATE), 'deck_url': nullable(TEXT)}, optional=('activity_sources','citations','template_options','deck_url')),
+    'writing': nullable(obj({'state':choice('queued','writing','ready','failed'), 'message':{'type':'string'}, 'generation':nullable(TEXT)})),
+    'template_options': array(TEMPLATE), 'deck_url': nullable(TEXT)}, optional=('activity_sources','citations','template_options','deck_url','writing')),
     summary='Read sources, returned drafts, review and exact weekly report receipts')
 def detail(request, work_id):
     actor = request.user
@@ -240,6 +242,7 @@ def detail(request, work_id):
     content = work.case.evidence.filter(pk=inputs['content_id']).first() if preview or can_correct else None
     templates = sources(actor, work.case, None, None)['templates'] if can_correct and not panel['document'] else []
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'selection': inputs,
+            'writing': weekly_writer.status(work) if can_correct or preview else None,
             'citations': weekly_sources.citations(actor, work.case, content), 'template_options': templates,
             'deck_url': approved_deck_url(work, panel['document']) if preview else None,
             'editable_parts': sections, 'draft': draft_payload(draft), 'return_review_id': return_id,
@@ -295,16 +298,8 @@ def prepare(request, work_id, *, body):
         raise ValidationError('Use the current review or request a correction first.')
     if body['template_id'] not in [t['id'] for t in sources(actor, case, None, None)['templates']]:
         raise ValidationError('Choose an available client weekly report template.')
-    inputs = dict(reporting.source(work, actor, False)['inputs'], template_id=body['template_id'], content_id=None)
-    snapshot = reporting.inventory(actor, case, inputs)
-    pins, sections = weekly_sources.facts(actor, case, inputs, snapshot, body['objective'].strip(), body['dependencies'].strip())
-    for topic, wording in body.get('notes', {}).items():
-        if wording.strip():
-            sections[topic] = wording.strip()
-    inputs['content_id'] = weekly_sources.save(actor, case, pins, sections).pk
-    case.refresh_from_db()
-    revised = reporting.correct(actor, work.pk, work.revision, case.revision, inputs, 'Prepare the client report from project records.')
-    return result(revised)
+    weekly_writer.reserve(actor, work, body)
+    return result(work)
 
 
 def approved_deck_url(work, version):

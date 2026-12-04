@@ -5,7 +5,7 @@
 // return. Which verdicts and whether correcting is offered is the server's answer (commands are described by the adapter from
 // `review_verdicts` and `can_correct`); the client has no rule about who may review. Sending, locking and error words are
 // useWorkCommand's. The result is told from the re-read, never from the 200/201.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { LiveWeeklyReport } from '@/api/types';
 import { Button, Callout, TextArea, TextField, useToastWhen } from '@/components';
@@ -95,6 +95,13 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
   const templateId = Number(template || (templates.length === 1 ? templates[0].id : 0));
   const prepare = makeCommand({ id:'weekly-report.prepare', label:'Prepare weekly report', url:'/api/v1/work/'+ctx.workId+'/weekly-report/prepare',
     tokens:{expected_revision:report.expected_revision, case_revision:report.case_revision},action:null,successStatuses:[200] });
+  const writing = report.writing;
+  const pendingWriting = writing?.state === 'queued' || writing?.state === 'writing';
+  useEffect(() => {
+    if (!pendingWriting) return;
+    const timer = window.setInterval(() => { void reload(); }, 8000);
+    return () => window.clearInterval(timer);
+  }, [pendingWriting, reload]);
   const editable = report.editable_parts;
   const canEdit = !!correct && !correct.disabledReason && !!editable;
   const editBlocked = report.can_correct && correct?.disabledReason && (!editable || ctx.revision === null) ? correct.disabledReason : null;
@@ -146,6 +153,9 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
 
   return (
     <div className="wr-actions">
+      {writing && <p role="status">{writing.state === 'queued' ? 'Tola is waiting to write the report.' :
+        writing.state === 'writing' ? 'Tola is writing from the project records.' :
+        writing.state === 'ready' ? 'Tola’s OpenRouter draft is ready for review.' : writing.message}</p>}
       {templates.length > 0 && <section aria-label="Prepare weekly report">
         <label>Client report template <select value={templateId || ''} onChange={e=>setTemplate(e.target.value)}><option value="">Choose a template</option>{templates.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         <TextArea label="Client-facing objectives from the agreed plan (optional)" value={objective} onChange={e=>setObjective(e.target.value)} />
@@ -154,7 +164,7 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
           {PARTS.map(([key,label])=><TextArea key={key} label={label} value={draftNotes[key]??''} onChange={e=>setDraftNotes({...draftNotes,[key]:e.target.value})} />)}
           <p>Include the action owner and target date when known. Blank sections use the project records.</p>
         </details>
-        <Button kind="primary" disabled={!templateId || send.busy || !!send.lockedReason(prepare.id)} onClick={()=>void press(prepare,{template_id:templateId,objective,dependencies,notes:draftNotes})}>Prepare weekly report</Button>
+        <Button kind="primary" disabled={!templateId || pendingWriting || send.busy || !!send.lockedReason(prepare.id)} onClick={()=>void press(prepare,{template_id:templateId,objective,dependencies,notes:draftNotes})}>Prepare weekly report</Button>
       </section>}
       <ReportText report={report} />
       {report.citations?.length ? <details><summary>Sources used for this report</summary><ul>{report.citations.map(c=><li key={c}>{c}</li>)}</ul></details> : null}

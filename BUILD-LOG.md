@@ -1,5 +1,9 @@
 # Build progress log
 
+## 4 December 2026 · Tola weekly writing
+
+Connected the report form and weekly-report worker to Tola’s OpenRouter writer. API version 1.45.0 exposes drafting status. Project rates and handover migrations share a merged database history.
+
 ## 4 December 2026 · Contract and Support handover
 
 Connected the PM’s contract choice and receipt to Delivery, handover work, factory verification and project closure. API 1.44.0 adds the project handover read and write. Previously published handover evidence stays in project history. The meeting handoff records PSL’s decision and the browser checks.

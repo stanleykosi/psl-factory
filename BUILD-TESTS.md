@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 4 December 2026 · Tola’s weekly report
+
+The local PostgreSQL walkthrough used a simulated OpenRouter response and the actual worker, dated project facts, review, publication, recipient download and eleven-slide PowerPoint. It checked that private tracker descriptions stayed out of the provider input and delivered file.
+
 ## 4 December 2026 · Contract handover and PM receipt
 
 Four focused checks passed for direct handover, the PM’s receipt, tracker access and reading the correct Excel rows. The handover tests used PostgreSQL and ran the actual worker to verification. They covered an early confirmation, a future contract date, changed terms, a reader without PM authority and a repeated confirmation. The receipt test also ran through the retrospective, Finance confirmation, PMO closure decision and final project closure. The saved closure cited the PM’s exact receipt. Two earlier regression checks passed for the prior published handover and final closure. The three delivery, handover and closure frontend suites passed all 71 checks. TypeScript passed. A real local Chrome session saved both contract choices, confirmed receipt on the work item and read the closure checklist. The in-app browser connection timed out. [Browser evidence](docs/acceptance/PMO-MEETING-2026-12-02.md)

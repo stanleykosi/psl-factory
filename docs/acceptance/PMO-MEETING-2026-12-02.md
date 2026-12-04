@@ -41,6 +41,10 @@ Configure the API and worker with the same `PSL_JIRA_CONNECTIONS` JSON. Each org
 
 PMO supplies the shared Excel tracker and identifies the project column. To connect it, configure the worker's `PSL_PMO_TRACKERS` list with the Factory case UUID, `kind: workbook`, Microsoft Graph drive, file and named table, exact project reference, the names of the project/reference/description/status columns, and an `auth_env` credential reference. Each mapping admits one project. Remove a retired mapping from the list, or set it to an empty list to retire every workbook mapping. The supplied project-plan workbook is a different file. No live connection is asserted.
 
+## Tola’s weekly report
+
+The worker now asks OpenRouter to write six client-facing report sections from the chosen project’s dated records and any client-facing wording entered by the PM. It saves the provider’s generation receipt, checks the project records again, and hands the resulting draft to the existing review and delivery flow. A provider failure is visible on the work item and can be retried.
+
 ## Browser checks on 4 December
 
 These checks used sample accounts. The report and bid used the actual Next.js app, Django services and PostgreSQL. No external client was contacted.

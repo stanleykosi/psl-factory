@@ -218,7 +218,11 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
     if missing or stale:return [],'Required report evidence missing or stale: '+', '.join(missing+stale)
     if not state['document'] and not state['template_selected']:
         return [], TEMPLATE_REQUIRED
-    if not state['document']:return ['ACT09'],'Prepare the native client-safe weekly report'
+    if not state['document']:
+        writer = work.weekly_writing.filter(source_head=work.source_head).order_by('-pk').first()
+        if writer and writer.status in ('queued', 'writing', 'failed'):
+            return [], writer.message or 'Tola is preparing the weekly report from the current project records.'
+        return ['ACT09'],'Prepare the native client-safe weekly report'
     if not HumanTask.objects.filter(version_id=state['document']).exists():return ['ACT09'],'Request native PMO Lead review of the retained exact report'
     if state['review']['status']!='ready':return [],'Await current exact PMO Lead review or deliberate source-owned rework'
     if not state['publication']:return ['ACT11'],'Reserve the exact reviewed weekly client report'
@@ -241,6 +245,10 @@ def act(work,choice,value,latest,missing,tasks,jobs):
     if kind=='ACT09':
         from apps.documents.controlled import request_review
         if not data['inputs']['template_id']:raise ValidationError(TEMPLATE_REQUIRED)
+        if not data['inputs']['content_id'] and not document(work):
+            from apps.agents import weekly_writer
+            job = weekly_writer.reserve(work.actor, work, {'template_id':data['inputs']['template_id'], 'objective':'', 'dependencies':''})
+            return {'head':work.source_head_id, 'writing_request':job.pk, 'approval_granted':False}
         u=principal(work,value,'preparer_id');inventory(u,case,data['inputs']);v=document(work)
         if not v:
             start,end=input_rows(case,data['inputs']);client_content(case,inventory(u,case,data['inputs']),data['inputs']['content_id'])

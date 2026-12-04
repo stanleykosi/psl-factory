@@ -232,6 +232,7 @@ from .issue_message_models import (IssueMessageDraft, IssueMessageReview, IssueM
 from .discount_models import ProposalDiscount, BelowFloorApproval
 
 from .activity_feed_models import ActivitySnapshot, ProjectActivityFeed
+from .weekly_writing_model import WeeklyWritingRequest
 
 # 4 Dec 2026: a different rate for one role on one project, and its independent decision.
 from .project_rate_models import ProjectRate, ProjectRateDecision

@@ -22846,6 +22846,12 @@ export interface operations {
                             }[];
                         }[];
                         citations?: string[];
+                        writing?: {
+                            /** @enum {string} */
+                            state: "queued" | "writing" | "ready" | "failed";
+                            message: string;
+                            generation: string | null;
+                        } | null;
                         template_options?: {
                             id: number;
                             name: string;

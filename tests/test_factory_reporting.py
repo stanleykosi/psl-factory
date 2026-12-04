@@ -3,6 +3,7 @@
 These checks do not establish full-process acceptance or live distribution.
 """
 import json
+from unittest.mock import patch
 from datetime import timedelta
 from pathlib import Path
 
@@ -92,6 +93,7 @@ class FactoryReportingTests(TestCase):
                        'end_at': now.isoformat(),
                        'template_id': self.template.pk, 'content_id': self.content.pk}
 
+    @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model'})
     def test_dated_tracker_to_reviewed_powerpoint_and_recipient(self):
         from io import BytesIO
         from pptx import Presentation
@@ -107,6 +109,17 @@ class FactoryReportingTests(TestCase):
         reply = self.client.post(path+'/prepare', {'expected_revision':self.work.revision, 'case_revision':rev(self.case),
             'template_id':self.template.pk, 'objective':'','dependencies':''},content_type='application/json')
         self.assertEqual(reply.status_code,200,reply.content)
+        from apps.agents import weekly_writer
+        def write(model, instructions, content, **settings):
+            self.assertNotIn('Private support root cause', content)
+            self.assertTrue(settings['with_receipt'])
+            sections = json.loads(content)['project_facts']
+            sections['status'] = 'Tola reviewed the recorded progress. ' + sections['status']
+            return sections, 'gen-weekly-fixture', model
+        with patch('adapters.openrouter.completion', side_effect=write) as model:
+            self.assertTrue(weekly_writer.worker_once(self.work.pk))
+            model.assert_called_once()
+        self.assertEqual(self.work.weekly_writing.get().status, 'ready', self.work.weekly_writing.get().message)
         self.advance()
         version = reporting.document(self.work)
         self.assertIsNotNone(version,self.work.finding)
@@ -126,6 +139,23 @@ class FactoryReportingTests(TestCase):
         self.assertIn('marked complete',text)
         self.assertNotIn('TEST-9',text)
         self.assertNotIn('INTERNAL-ACTION-SECRET',text)
+
+    @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model'})
+    def test_writer_deduplicates_requests_and_provider_failure_keeps_report_unpublished(self):
+        from apps.agents import weekly_writer
+        self.start_work(inputs=dict(self.inputs, content_id=None))
+        self.client.force_login(self.actor)
+        path = f'/api/v1/work/{self.work.pk}/weekly-report/prepare'
+        body = {'expected_revision':self.work.revision, 'case_revision':rev(self.case), 'template_id':self.template.pk,
+                'objective':'', 'dependencies':''}
+        for _ in range(2):
+            self.assertEqual(self.client.post(path,body,content_type='application/json').status_code,200)
+        self.assertEqual(self.work.weekly_writing.count(),1)
+        with patch('adapters.openrouter.completion', side_effect=TimeoutError):
+            self.assertTrue(weekly_writer.worker_once(self.work.pk))
+        self.assertEqual(self.work.weekly_writing.get().status,'failed')
+        self.assertIsNone(reporting.document(self.work))
+        self.assertFalse(self.work.weekly_writing.filter(evidence__isnull=False).exists())
 
     def configure(self, **overrides):
         value = json.loads(Path('fixtures/factory-reporting.json').read_text())

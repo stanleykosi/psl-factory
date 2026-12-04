@@ -1,4 +1,8 @@
 
+## 4 December 2026 · Tola writes weekly client reports
+
+**Prepare weekly report** queues Tola on the Railway worker. The worker sends the project’s client-facing facts to OpenRouter, records the generation receipt and attaches the returned text to the report for independent review. The reviewer can return it or approve the exact client version. A failed call leaves the report available to retry.
+
 ## 4 December 2026 · Weekly client updates and bids through submission
 
 Open the weekly work item to prepare, review or correct Tola’s draft. Recipients can open their approved PowerPoint from Factory alerts. On the bid work item the PM can request a discount, management can counter, and the PM can apply the agreed terms. Reviewers see the revised response and final pack before submission. The meeting handoff includes the 17 answers, local checks, source setup and the information still needed from PSL. [PMO meeting handoff](docs/acceptance/PMO-MEETING-2026-12-02.md)
