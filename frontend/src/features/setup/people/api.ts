@@ -40,3 +40,10 @@ export function joinLink(joinUrl: string, origin: string): string {
 /** How long the invitation lasts, in whole minutes, from the two times the server returned. */
 export const minutesValid = (invited: Pick<Invited['invitation'], 'created_at' | 'expires_at'>) =>
   Math.max(1, Math.round((new Date(invited.expires_at).getTime() - new Date(invited.created_at).getTime()) / 60_000));
+
+/** How long a join link lasts, in plain words: "7 days", "2 hours", "45 minutes". */
+export function validFor(invited: Pick<Invited['invitation'], 'created_at' | 'expires_at'>): string {
+  const minutes = minutesValid(invited);
+  const [n, unit] = minutes >= 1440 ? [Math.round(minutes / 1440), 'day'] : minutes >= 60 ? [Math.round(minutes / 60), 'hour'] : [minutes, 'minute'];
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+}

@@ -104,7 +104,7 @@ describe('the invite drawer', () => {
     expect(posts()).toHaveLength(1);
     expect(posts()[0].body).toEqual({ revision: 4, name: 'Sola Martins', username: 'sola', email: 'sola@psl.example', authority_id: 77, membership_id: null,
       role: 'finance-lead', mode: 'lead', team_id: 6, preceding_id: null });
-    expect(screen.getByText(/No email is sent\. Send this link to the person; it expires in 30 minutes\./)).toBeTruthy();
+    expect(screen.getByText(/No email is sent\. Send this link to the person; it works once and expires in 30 minutes\./)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(link));
     expect(await screen.findByText('Link copied.')).toBeTruthy();
