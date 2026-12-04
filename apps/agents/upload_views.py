@@ -10,7 +10,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from adapters import case_uploads
 from apps.core.workbench import granted
-from apps.identity.factory_access import project_actions
+from apps.identity.factory_access import project_actions, readable_cases
 from apps.identity.services import require, visible_cases
 from .models import AgentJob, CaseUpload
 from .upload_jobs import FOLLOW_UP, ROLES, authorize
@@ -19,7 +19,9 @@ from . import upload_recovery
 
 
 def file_workspaces(actor):
-    return visible_cases(actor) | granted(actor, ['agent.extract', 'evidence.add']).filter(synthetic=True)
+    # 4 Dec 2026: a staff role (e.g. the organisation admin on PSL's home workspace) opens the workspaces it reads; each
+    # upload still checks `evidence.add` there.
+    return readable_cases(actor) | granted(actor, ['agent.extract', 'evidence.add']).filter(synthetic=True)
 
 
 def upload_file(actor, case, file):
