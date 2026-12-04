@@ -281,6 +281,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/my-teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the teams the signed-in person currently leads, with their members */
+        get: operations["staff_access_my_teams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup/{case_id}/invitations": {
         parameters: {
             query?: never;
@@ -6473,6 +6490,63 @@ export interface operations {
             415: components["responses"]["Http415"];
             422: components["responses"]["Http422"];
             429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    staff_access_my_teams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        teams: {
+                            /** Format: uuid */
+                            case_id: string;
+                            team_id: number;
+                            team: string;
+                            /** @enum {string} */
+                            role: "pmo-lead" | "finance-lead" | "ceo" | "cto" | "hr" | "admin";
+                            department: string;
+                            membership_id: number;
+                            can_invite: boolean;
+                            members: {
+                                membership_id: number;
+                                person_id: number;
+                                name: string;
+                                /** @enum {string} */
+                                mode: "lead" | "member";
+                            }[];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */

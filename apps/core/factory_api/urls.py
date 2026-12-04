@@ -43,6 +43,7 @@ ROUTES = (
     ('staff/<int:person_id>/deactivation', staff_access.departure, staff_access.deactivate),
     ('staff/<int:person_id>/restoration', staff_access.restoration, staff_access.restore),
     ('staff/delegations/<int:authority_id>', staff_access.delegation, staff_access.update_delegation),
+    ('setup/my-teams', staff_access.my_teams),
     ('setup/<uuid:case_id>/invitations', staff_access.invitations, staff_access.invite),
     ('setup/<uuid:case_id>/people/<int:person_id>/profile', staff_access.profile, staff_access.apply_profile),
     ('setup/<uuid:case_id>/people/<int:person_id>/departure', staff_access.workspace_departure, staff_access.remove_workspace_access),
@@ -415,7 +416,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.38.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.40.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

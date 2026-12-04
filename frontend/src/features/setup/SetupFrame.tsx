@@ -7,13 +7,14 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { EmptyState, PageTitle, Tabs, usePagedRows, type PageSize } from '@/components';
+import type { Me } from '@/api/types';
 import { useMe, usePhoneBack } from '@/shell/AppShell';
 import { hasDestination, visibleDestinations } from '@/shell/destinations';
 import { NotOpenState } from '@/shell/FrameStates';
 
 import './setup.css';
 
-export type SetupTab = 'roles' | 'rules' | 'costing-rule' | 'delegation' | 'who-does-what' | 'payroll-visibility' | 'staff' | 'templates';
+export type SetupTab = 'roles' | 'rules' | 'costing-rule' | 'delegation' | 'who-does-what' | 'payroll-visibility' | 'staff' | 'templates' | 'your-team';
 
 export const SETUP_TABS: readonly { key: SetupTab; label: string; href: string }[] = [
   { key: 'roles', label: 'Roles', href: '/setup/roles' },
@@ -24,7 +25,17 @@ export const SETUP_TABS: readonly { key: SetupTab; label: string; href: string }
   { key: 'payroll-visibility', label: 'Payroll visibility', href: '/setup/payroll-visibility' },
   { key: 'staff', label: 'Staff accounts', href: '/setup/staff' },
   { key: 'templates', label: 'Templates', href: '/setup/templates' },
+  // 5 Dec 2026: the one tab a team lead who is not an administrator sees (their own team's members and invitations).
+  { key: 'your-team', label: 'Your team', href: '/setup/your-team' },
 ];
+
+/** The tabs for this person: an administrator sees the eight; a team lead without that role sees only their own team. */
+export function tabsFor(me: Pick<Me, 'positions'>): readonly (typeof SETUP_TABS)[number][] {
+  const admin = me.positions.some((p) => p.role === 'admin');
+  const lead = me.positions.some((p) => p.mode === 'lead');
+  if (admin || !lead) return SETUP_TABS.filter((t) => t.key !== 'your-team');
+  return SETUP_TABS.filter((t) => t.key === 'your-team');
+}
 
 /** "?company=…" or "?workspace=…" as the address holds them, so a tab link keeps the choice (F-74); empty when neither is there. */
 export function useKeptQuery(): string {
@@ -38,13 +49,13 @@ export function useKeptQuery(): string {
   return text ? `?${text}` : '';
 }
 
-export function SetupFrame({ current, rolesMissing, notSet, query = '' }: { current: SetupTab; rolesMissing?: number; notSet?: number; query?: string }) {
+export function SetupFrame({ current, rolesMissing, notSet, query = '', tabs = SETUP_TABS }: { current: SetupTab; rolesMissing?: number; notSet?: number; query?: string; tabs?: readonly (typeof SETUP_TABS)[number][] }) {
   const badges: Partial<Record<SetupTab, number | undefined>> = { roles: rolesMissing, rules: notSet };
   return (
     <>
       <p className="psl-crumb setup-eyebrow">SETUP</p>
       <PageTitle size={34}>Roles, rules and delegation</PageTitle>
-      <Tabs label="Setup" tabs={SETUP_TABS.map((tab) => ({ ...tab, href: `${tab.href}${query}`, count: badges[tab.key] }))} selected={current} className="setup-tabs" />
+      <Tabs label="Setup" tabs={tabs.map((tab) => ({ ...tab, href: `${tab.href}${query}`, count: badges[tab.key] }))} selected={current} className="setup-tabs" />
     </>
   );
 }
@@ -54,7 +65,7 @@ type SetupRead = { status: 'loading' | 'ready' | 'error'; counts?: { rolesMissin
 const SetupReadContext = createContext<(read: SetupRead) => void>(() => {});
 
 /** Tabs without a screen yet draw the frame on a phone too, as their page does; the other tabs draw it on desktop only. */
-const PHONE_FRAME: SetupTab[] = ['roles', 'costing-rule', 'payroll-visibility', 'staff'];
+const PHONE_FRAME: SetupTab[] = ['roles', 'costing-rule', 'payroll-visibility', 'staff', 'your-team'];
 
 /**
  * The layout of the Setup tabs: the frame stays across a tab change and only the tab's body loads. The frame shows only
@@ -63,6 +74,8 @@ const PHONE_FRAME: SetupTab[] = ['roles', 'costing-rule', 'payroll-visibility', 
 export function SetupLayoutFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '';
   const query = useKeptQuery();
+  const me = useMe();
+  const tabs = tabsFor(me);
   const tab = SETUP_TABS.find((t) => pathname === t.href || pathname.startsWith(`${t.href}/`))?.key ?? 'rules';
   const [frame, setFrame] = useState<{ open: boolean; rolesMissing?: number; notSet?: number }>({ open: false });
   const report = useCallback((read: SetupRead) => {
@@ -78,7 +91,7 @@ export function SetupLayoutFrame({ children }: { children: ReactNode }) {
       <SetupReadContext.Provider value={report}>
         {frame.open && (
           <div className={PHONE_FRAME.includes(tab) ? 'setup-page setup-frame' : 'setup-page setup-frame setup-frame--desktop'}>
-            <SetupFrame current={tab} rolesMissing={frame.rolesMissing} notSet={frame.notSet} query={query} />
+            <SetupFrame current={tab} rolesMissing={frame.rolesMissing} notSet={frame.notSet} query={query} tabs={tabs} />
           </div>
         )}
         {children}

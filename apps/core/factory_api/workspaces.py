@@ -62,7 +62,7 @@ def me(request):
         ('projects', 'Projects', 'workspace_overview', '/projects', project_cases(actor).exists()),
         ('overview', 'Overview', 'design_overview', '/overview', True),
         ('setup', 'Setup', 'design_setup', '/setup',
-         any(position['role'] == 'admin' for position in positions) or workbench.granted(actor, ['policy.read']).exists()),
+         any(position['role'] == 'admin' or position['mode'] == 'lead' for position in positions) or workbench.granted(actor, ['policy.read']).exists()),
         ('clients', 'Clients', 'design_clients', '/clients',
          client_directory.active_links(client_directory.visible_links(actor)).exists()),
         ('assistant', 'Assistant', 'design_agents', '/assistant', True),

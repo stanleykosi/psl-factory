@@ -19,7 +19,7 @@ from apps.identity.staff_account_views import DepartureForm, roster_projection
 from apps.identity.staff_models import StaffAccountChange, StaffInvitation
 from apps.identity.staff_profile_views import person_projection
 from apps.identity.staff_views import DepartureForm as WorkspaceDepartureForm
-from apps.identity.team_models import StaffTeam
+from apps.identity.team_models import StaffMembership, StaffTeam
 
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 from .intake_sources import positive_id
@@ -86,6 +86,33 @@ def roster(request):
             'people_total': data['people'].paginator.count, 'invitations_total': data['invitations'].paginator.count,
             'next_invitations_page': next_page(data['invitations']),
             'observed_at': data['observed_at'], 'available': data['available']}
+
+
+MY_TEAM = obj({'case_id': UUID, 'team_id': ID, 'team': TEXT, 'role': ROLE, 'department': TEXT, 'membership_id': ID, 'can_invite': BOOLEAN,
+               'members': array(obj({'membership_id': ID, 'person_id': ID, 'name': TEXT, 'mode': choice('lead', 'member')}),
+                                limit=200)})
+
+
+@endpoint(response=obj({'teams': array(MY_TEAM, limit=50)}),
+          summary='Read the teams the signed-in person currently leads, with their members')
+def my_teams(request):
+    """5 Dec 2026: a lead sees only the teams they lead now; nothing here reads other teams or other people's access."""
+    leads = list(teams.memberships(request.user).filter(mode='lead').select_related('case', 'team')
+                 .order_by('case__title', 'team__name', 'pk')[:50])
+    rows = []
+    for lead in leads:
+        try:
+            teams.invitation_authority(request.user, lead.case, 'member', team_id=lead.team_id, membership_id=lead.pk)
+            can_invite = True
+        except PermissionDenied:
+            can_invite = False
+        members = (StaffMembership.objects.filter(case=lead.case, team=lead.team, active=True, user__is_active=True)
+                   .select_related('user').order_by('mode', 'user__first_name', 'user__username')[:200])
+        rows.append({'case_id': lead.case_id, 'team_id': lead.team_id, 'team': lead.team.name,
+                     'role': lead.role, 'department': teams.FOCUS[lead.role][0], 'membership_id': lead.pk, 'can_invite': can_invite,
+                     'members': [{'membership_id': m.pk, 'person_id': m.user_id,
+                                  'name': m.user.get_full_name() or m.user.get_username(), 'mode': m.mode} for m in members]})
+    return {'teams': rows}
 
 
 @endpoint(response=obj({'person': PERSON, 'workspaces': array(obj({'case_id': UUID, 'name': TEXT, 'access': TEXT,
