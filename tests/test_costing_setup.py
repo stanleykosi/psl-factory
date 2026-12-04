@@ -179,3 +179,52 @@ class CostingSetupTests(TestCase):
         self.send(self.ada, {**body, 'card': CARD, 'owner_id': stranger.pk}, 422)
         self.send(self.pat, {**body, 'card': CARD}, 403)                                       # not allowed to enter it
         self.assertEqual(self.read(self.ada)['rule'], None)
+
+
+class CostingSetupThroughTeamRolesTests(CostingSetupTests):
+    """4 Dec 2026: the same path with the PMO Lead and Finance Lead admitted as team leads (no stored grants), named by
+    PSL's own role names, and department leads reading the organisation's rules in Setup without changing them."""
+
+    def setUp(self):
+        out = StringIO()
+        call_command('start_organisation', '--tenant', 'acme', '--admin-username', 'ada@acme.example',
+                     '--admin-name', 'Ada Admin', '--admin-email', 'ada@acme.example', stdout=out)
+        staff.accept(re.search(r'/staff/join#(\S+)', out.getvalue()).group(1), PASSWORD)
+        call_command('start_organisation', '--tenant', 'acme', '--confirm-admin', 'ada@acme.example', stdout=StringIO())
+        from apps.identity import teams
+
+        users = get_user_model().objects
+        self.ada = users.get(username='ada@acme.example')
+        self.home = Case.objects.get(tenant='acme')
+        self.pat = self.lead(teams.create_team(self.ada, self.home.pk, 'pmo-lead', 'PMO'), 'pat@acme.example', 'pmo-lead')
+        self.fin = self.lead(teams.create_team(self.ada, self.home.pk, 'finance-lead', 'Finance'), 'fin@acme.example',
+                             'finance-lead')
+        self.assertFalse(Grant.objects.filter(user__in=[self.pat, self.fin], case=self.home).exists())
+        self.proof = add_evidence(self.ada, self.home.pk, 'policy_decision', 'Signed decision.', 'synthetic:test')
+        self.appoint({self.pat: 'PMO Lead', self.fin: 'Finance'})
+
+    def lead(self, team, username, role):
+        self.home.refresh_from_db(fields=['revision'])
+        _, token = staff.invite_person(self.ada, self.home.pk, username, username.split('@')[0].title(), username,
+                                       self.home.revision, role=role, mode='lead', team_id=team.pk)
+        staff.accept(token, PASSWORD)
+        return get_user_model().objects.get(username=username)
+
+    def rate_card(self):
+        return self.send(self.ada, {
+            'action': 'rate_card', 'card': CARD, 'predecessor_id': None, 'evidence_id': self.proof.pk,
+            'owner_id': self.pat.pk, 'owner_role': 'PMO Lead', 'price_check_owner_id': self.fin.pk,
+            'price_check_role': 'Finance'})
+
+    def test_department_leads_read_the_organisation_rules_but_never_change_them(self):
+        from django.core.exceptions import PermissionDenied
+
+        from apps.identity.services import require
+
+        for lead in (self.pat, self.fin):
+            self.client.force_login(lead)
+            self.assertEqual(self.client.get(f'{BASE}/setup/{self.home.pk}/rules').status_code, 200)
+            require(lead, self.home, 'policy.read')
+            for action in ('policy.configure', 'policy.activate'):
+                with self.assertRaises(PermissionDenied):
+                    require(lead, self.home, action)

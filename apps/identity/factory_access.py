@@ -41,6 +41,8 @@ LEAD_ACTIONS = {
         # rule, as her role. Each still needs her D05 role assignment on the project, the rule's named owner and the
         # independence checks; she never approves her own preparation.
         'commercial.decide', 'costing.rule.review',
+        # 4 Dec 2026: department leads read the organisation's rules in Setup (read-only; never configure or activate).
+        'policy.read',
     }),
     'finance-lead': frozenset({
         'case.read', 'factory.read', 'factory.start', 'agent.extract', 'evidence.add',
@@ -63,6 +65,10 @@ LEAD_ACTIONS = {
         # 3 Dec 2026: the Finance Lead confirms the costing price check (oracle) as her role, still only as the rule's
         # named oracle owner and independent of its preparer and owner.
         'costing.oracle.review',
+        # 4 Dec 2026: the Finance Lead enters the costing price-check examples she then confirms (as its named owner).
+        'costing.oracle.capture',
+        # 4 Dec 2026: department leads read the organisation's rules in Setup (read-only; never configure or activate).
+        'policy.read',
     }),
     'hr': frozenset({'case.read', 'agent.extract', 'evidence.add', 'hrfinance.read'}),
     # 3 Dec 2026: the Administration lead writes, reviews and switches on the organisation's rules on the home workspace

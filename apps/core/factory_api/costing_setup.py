@@ -35,7 +35,7 @@ from apps.policy.services import active_component, reference_values, transition
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, array, choice, endpoint, nullable, obj
 
 # The rule stores the owner's role as a single token, so only the one-word decision roles can be named (not "PMO Lead").
-OWNER_ROLES = [role for role in ROLES if role.isalnum()]
+OWNER_ROLES = list(ROLES)   # every decision role name, e.g. "PMO Lead", "Head of PMO", "Finance"
 RULE_REFERENCE = 'psl-rate-card'
 CHECK_REFERENCE = 'psl-price-check'
 OUTPUTS = (('project_cost', 'Project cost'), ('price:standard', 'Standard price'), ('price:baseline', 'Baseline price'),
