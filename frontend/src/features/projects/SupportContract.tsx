@@ -4,7 +4,7 @@ import './supportContract.css';
 import { useEffect, useState } from 'react';
 import { call, csrfHeader, liveApi } from '@/api/client';
 import type { paths } from '@/api/live-schema';
-import { Button, Panel, TextField, formatDateTime } from '@/components';
+import { Button, Panel, Segmented, Select, TextField, formatDateTime } from '@/components';
 import { readPanel, type LineAdapter } from '@/features/workspace/adapter';
 
 const route = '/api/v1/projects/{case_id}/delivery/{dossier_id}/support-contract';
@@ -62,9 +62,10 @@ function ContractForm({ data, onSave }: { data: Data; onSave: (data: Data) => vo
         ...(required ? { timing:timing.trim(), duration:duration.trim(), starts_on:startsOn || null } : {}) });
     }}>
       <fieldset disabled={busy}>
-        <legend>Does the signed contract include Support after handover?</legend>
-        <label><input type="radio" name={'handover-route-'+data.dossier_id} checked={required === false} onChange={() => setRequired(false)} /> No, hand directly to the client</label>
-        <label><input type="radio" name={'handover-route-'+data.dossier_id} checked={required === true} onChange={() => setRequired(true)} /> Yes, Support takes over</label>
+        <legend id={'handover-route-'+data.dossier_id}>Does the signed contract include Support after handover?</legend>
+        <Segmented labelledBy={'handover-route-'+data.dossier_id} value={required === null ? undefined : required ? 'yes' : 'no'}
+          options={[{ value: 'no', label: 'No, hand directly to the client' }, { value: 'yes', label: 'Yes, Support takes over' }]}
+          onChange={(v) => setRequired(v === 'yes')} />
       </fieldset>
       {required && <>
         <TextField label="When does Support start?" value={timing} maxLength={1000} onChange={e => setTiming(e.target.value)} />
@@ -109,8 +110,8 @@ export function SupportContract({ caseId, dossierId, onSaved }: { caseId:string;
 export function ProjectHandover({ caseId, dossiers, onSaved }: { caseId:string; dossiers:{id:number;reference:string}[]; onSaved:()=>void }) {
   const [id,setId] = useState(dossiers[0]?.id);
   return <section id="support-handover"><Panel head="Contract and Support handover" headingLevel={2}>
-    {dossiers.length > 1 && <label>Delivery <select value={id} onChange={event=>setId(Number(event.target.value))}>
-      {dossiers.map(d=><option value={d.id} key={d.id}>{d.reference}</option>)}</select></label>}
+    {dossiers.length > 1 && <Select label="Delivery" placeholder="Choose a delivery" value={id ? String(id) : undefined}
+      options={dossiers.map(d=>({ value: String(d.id), label: d.reference }))} onChange={v=>setId(Number(v))} />}
     {id ? <SupportContract key={id} caseId={caseId} dossierId={id} onSaved={onSaved}/> : <p>Open a project delivery to record its handover route.</p>}
   </Panel></section>;
 }

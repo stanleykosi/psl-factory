@@ -22,8 +22,8 @@ export function EngineeringTracker({ caseId, initialSearch = '' }: { caseId: str
 
   useEffect(() => {
     const controller = new AbortController();
-    setError('');
     const timer = setTimeout(() => {
+      setError('');
       void call(liveApi.GET(route, { params: { path: { case_id: caseId }, query: { q: search, page } }, signal: controller.signal }))
         .then((value) => { if (!controller.signal.aborted) setData(value); })
         .catch((problem: Error) => { if (!controller.signal.aborted) { setData(null); setError(problem.message); } });

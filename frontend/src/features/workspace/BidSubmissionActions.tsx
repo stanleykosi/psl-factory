@@ -10,7 +10,7 @@
 // receipt (a proof picked from a list and an attestation the contract does not word).
 import { useState } from 'react';
 
-import { Button, Callout, TextArea, useToastWhen } from '@/components';
+import { Button, Callout, Select, TextArea, useToastWhen } from '@/components';
 
 import { makeCommand, type CommandDescriptor, type LineActionsProps } from './adapter';
 import { openReviews } from './bidPack';
@@ -90,11 +90,12 @@ export function BidSubmissionActions({ readback, ctx, commands, reload, onAccess
       )}
       {portal?.hold && <p>{portal.hold}</p>}
       {portal?.ready && !portal.receipt && <section aria-label="Client portal receipt"><h3>Record the client portal receipt</h3>
-        <label>Receipt evidence <select value={proof} onChange={e=>setProof(e.target.value)}><option value="">Choose a record</option>{portal.proofs.map(p=><option key={p.id} value={p.id}>Record {p.id} · version {p.version}</option>)}</select></label>
+        <Select label="Receipt evidence" placeholder="Choose a record" value={proof || undefined}
+          options={portal.proofs.map(p=>({ value: String(p.id), label: `Record ${p.id} · version ${p.version}` }))} onChange={setProof} />
         <TextArea label="What the portal confirmed" value={attestation} onChange={e=>setAttestation(e.target.value)} />
         <Button kind="primary" disabled={!proof || !attestation.trim() || send.busy} onClick={()=>void press(makeCommand({id:'bid-submission.portal',label:'Record portal receipt',
           url:'/api/v1/work/'+ctx.workId+'/bid-pack/portal-receipt',action:null,tokens:{case_revision:portal.case_revision},successStatuses:[201]}),
-          {version_id:portal.version_id,evidence_id:Number(proof),attestation})}>Record portal receipt</Button></section>}
+          {version_id:portal.version_id,evidence_id:parseInt(proof, 10),attestation})}>Record portal receipt</Button></section>}
       {portal?.receipt && <p>Portal receipt · {portal.receipt.reference}</p>}
       {(showSend || queue) && (
         <div className="wr-buttons">

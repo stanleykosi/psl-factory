@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import type { paths } from '@/api/live-schema';
-import { Button, Callout, TextArea, TextField, useToastWhen } from '@/components';
+import { Button, Callout, Select, TextArea, TextField, useToastWhen } from '@/components';
 import { makeCommand, readPanel, type LineActionsProps, type LineAdapter } from './adapter';
 import { useWorkCommand } from './useWorkCommand';
 
@@ -43,25 +43,28 @@ function BidReviewActions({ readback: bid, ctx, commands, reload, onAccessLost }
       <TextField label="Requested file extension (optional)" value={ext} onChange={e=>setExtension(e.target.value)} />
       <TextField label="Requested number of files (optional)" value={fileCount} onChange={e=>setCount(e.target.value)} />
       <TextField label="File size limit in bytes (optional)" value={bytes} onChange={e=>setSize(e.target.value)} />
-      {bytes && <label>File size rule <select value={rule} onChange={e=>setSizeRule(e.target.value)}><option value="at_most">At most</option><option value="less_than">Less than</option></select></label>}
+      {bytes && <Select label="File size rule" placeholder="Choose a rule" value={rule || undefined}
+        options={[{ value: 'at_most', label: 'At most' }, { value: 'less_than', label: 'Less than' }]} onChange={setSizeRule} />}
       <Button kind="secondary" disabled={send.busy} onClick={()=>void send.run(makeCommand({id:'bid-pack.save',label:'Save submission pack',url:'/api/v1/work/'+ctx.workId+'/bid-pack',
         tokens:{expected_revision:bid.expected_revision,case_revision:bid.case_revision},action:null,successStatuses:[200]}),{response_id:bid.pack_response_id,base_pack_id:bid.pack_id,
-        cover_note:coverText,file_extension:ext,file_count:fileCount ? Number(fileCount) : null,file_size_rule:bytes ? rule : '',file_size_bytes:bytes ? Number(bytes) : null})}>Save submission pack</Button>
+        cover_note:coverText,file_extension:ext,file_count:fileCount ? parseInt(fileCount, 10) : null,file_size_rule:bytes ? rule : '',file_size_bytes:bytes ? parseInt(bytes, 10) : null})}>Save submission pack</Button>
     </details>}
     {commands.length > 0 && <TextArea label="Reason for your decision" value={reason} onChange={e=>setReason(e.target.value)} />}
     {pricing.includes('set_quote') && <><TextField label="Opening quotation in naira" value={amount} onChange={e=>setAmount(e.target.value)} /><TextField label="What the amount covers" value={basis} onChange={e=>setBasis(e.target.value)} /></>}
     {offers && <>
-      <label>Discount type <select value={mode} onChange={e=>setMode(e.target.value)}><option value="amount">Naira off the quoted price</option><option value="percentage">Percentage off the quoted price</option></select></label>
+      <Select label="Discount type" placeholder="Choose a discount type" value={mode || undefined}
+        options={[{ value: 'amount', label: 'Naira off the quoted price' }, { value: 'percentage', label: 'Percentage off the quoted price' }]} onChange={setMode} />
       <TextField label="Discount" value={amount} onChange={e=>setAmount(e.target.value)} />
     </>}
-    {pricing.includes('request') && <label>Client request evidence <select value={proof} onChange={e=>setProof(e.target.value)}><option value="">Choose a record</option>{bid.proofs.map(p=><option key={p.id} value={p.id}>{p.kind} · {p.id}</option>)}</select></label>}
+    {pricing.includes('request') && <Select label="Client request evidence" placeholder="Choose a record" value={proof || undefined}
+      options={bid.proofs.map(p=>({ value: String(p.id), label: `${p.kind} · ${p.id}` }))} onChange={setProof} />}
     {(pricing.includes('apply') || pricing.includes('set_quote')) && <TextArea label="Exact terms to show the client" value={terms} onChange={e=>setTerms(e.target.value)} />}
     <div className="wr-buttons">{commands.map(c=>{
       const action = c.id.split('.').at(-1);
       const offer = action === 'request' || action === 'counter';
       const invalid = !reason.trim() || (offer && !amount.trim()) || (action === 'request' && !proof) || (action === 'apply' && !terms.trim());
       const review = c.id.startsWith('bid-decision.');
-      const inputs = review ? { note:reason } : { reason, ...(offer ? {mode,value:amount} : {}), ...(action === 'request' ? {proof_id:Number(proof)} : {}), ...(action === 'apply' ? {terms} : {}), ...(action === 'set_quote' ? {terms, value:amount, basis:basis.trim().toLowerCase().replace(/ +/g,'_')} : {}) };
+      const inputs = review ? { note:reason } : { reason, ...(offer ? {mode,value:amount} : {}), ...(action === 'request' ? {proof_id:parseInt(proof, 10)} : {}), ...(action === 'apply' ? {terms} : {}), ...(action === 'set_quote' ? {terms, value:amount, basis:basis.trim().toLowerCase().replace(/ +/g,'_')} : {}) };
       return <Button key={c.id} kind="secondary" disabled={invalid || send.busy || !!send.lockedReason(c.id)} onClick={()=>void send.run(c, inputs)}>{c.label}</Button>;
     })}</div>
     {send.notice?.kind==='error' && <Callout kind="problem">{send.notice.text} {send.notice.detail}</Callout>}
