@@ -108,7 +108,7 @@ describe('the sections', () => {
     expect(sections(4801).some((x) => x.key === 'uat')).toBe(false);
   });
   it('the owner-needed state draws Owner needed and the people and eligibility as given (AC16)', () => {
-    const appointments = { case_revision: 1, latest_id: null, active_id: null, people: [{ id: 31, label: 'Tunde Bello' }], proofs: [], can_draft: false, appointments: [{ user_id: 31, name: 'Person 31', roles: ['PM'], eligibility: 'Eligible' }], next_page: null };
+    const appointments = { case_revision: 1, latest_id: null, active_id: null, people: [{ id: 31, label: 'Tunde Bello' }], proofs: [], can_draft: false, appointments: [{ user_id: 31, name: 'Person 31', roles: ['PM'], eligibility: 'Eligible', valid_from: null, valid_until: null }], next_page: null };
     const text = JSON.stringify(sections(4807, 'owner_needed', { appointments }));
     expect(text).toMatch(/PMO Lead assigned.*Owner needed/);
     expect(text).toMatch(/Tunde Bello.*PM.*Eligible/);

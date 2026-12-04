@@ -121,6 +121,26 @@ class AppointmentPeopleTests(TestCase):
         self.assertEqual([(r['user_id'], r['name']) for r in rows],
                          [(self.pmo.pk, self.pmo.get_full_name() or self.pmo.username)])
 
+    def test_a_two_role_person_returns_their_window_and_a_single_role_person_returns_nulls(self):
+        from apps.policy.role_assignments import draft
+        from apps.policy.services import transition
+
+        start, end = timezone.now() - timedelta(days=1), timezone.now() + timedelta(days=365)
+        window = {'roles': ['PMO Lead', 'Head of PMO'], 'valid_from': start.isoformat(), 'valid_until': end.isoformat()}
+        config = draft(self.owner, self.case.pk, [
+            {'role': 'PMO Lead', 'user_id': self.pmo.pk, 'eligibility': window},
+            {'role': 'Head of PMO', 'user_id': self.pmo.pk, 'eligibility': window},
+            {'role': 'Finance', 'user_id': self.finance.pk}], self.evidence.pk, timezone.now())
+        transition(self.owner, config.pk, 'validated')
+        transition(self.owner, config.pk, 'active')
+        self.client.force_login(self.owner)
+        rows = {r['user_id']: r for r in self.client.get(self.url).json()['appointments']}
+        from django.utils.dateparse import parse_datetime
+        both = rows[self.pmo.pk]
+        self.assertEqual(both['eligibility'], 'explicit_current')
+        self.assertEqual((parse_datetime(both['valid_from']), parse_datetime(both['valid_until'])), (start, end))
+        self.assertEqual((rows[self.finance.pk]['valid_from'], rows[self.finance.pk]['valid_until']), (None, None))
+
     def test_a_team_lead_without_policy_read_cannot_open_or_draft(self):
         self.client.force_login(self.pmo)
         self.assertEqual(self.client.get(self.url).status_code, 403)
