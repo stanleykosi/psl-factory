@@ -24,6 +24,7 @@ import {
   StationTrack,
   Tabs,
   Tag,
+  useArrived,
   useIsPhone,
 } from '@/components';
 import { adapterFor, type LineContext, type PanelRef } from '@/features/workspace/adapter';
@@ -39,7 +40,7 @@ import { ACTOR_TAGS, nextStepKind, STATE_TAGS } from '../labels';
 import { NoAccessState, WorkErrorCard } from '../WorkItemStates';
 import { DeliveryObservationPanel } from './DeliveryObservationPanel';
 import { ItemControls } from './ItemControls';
-import { decisionHref, activityOf, factsOf, historyCaption, historyLine, HISTORY_FILTERS, lineName, safeHref, stationsOf, words } from './model';
+import { decisionHref, activityOf, workAgentRing, factsOf, historyCaption, historyLine, HISTORY_FILTERS, lineName, safeHref, stationsOf, words } from './model';
 import { useLiveHistory } from './useLiveHistory';
 import { useLiveTracking } from './useLiveTracking';
 import { useLiveWorkItem } from './useLiveWorkItem';
@@ -268,11 +269,18 @@ function AgentCard({ item, tracking }: { item: LiveWorkItem; tracking: LiveTrack
   const last = tracking?.last_activity ?? null;
   if (!item.agent && !activity && !last) return null;
   const key = agentKey(item.agent);
+  return <AgentCardBody item={item} agentKey={key} activity={activity} last={last} />;
+}
+
+function AgentCardBody({ item, agentKey: key, activity, last }: { item: LiveWorkItem; agentKey: ReturnType<typeof agentKey>; activity: ReturnType<typeof activityOf>; last: LiveTracking['last_activity'] | null }) {
+  const ring = workAgentRing(item);
+  // The verified tick pops only when the record turns verified while the page is open.
+  const popped = useArrived(ring) && ring === 'verified';
   return (
     <section className="psl-agent work-agent" aria-label="Agent at work">
       {item.agent && (
         <div className="psl-agent__head">
-          {key ? <AgentAvatar agent={key} working={item.current_activity?.watching === true} /> : <PersonAvatar name={item.agent} />}
+          {key ? <AgentAvatar agent={key} state={ring} pop={popped} /> : <PersonAvatar name={item.agent} />}
           <span>
             <strong>{item.agent}</strong>
           </span>

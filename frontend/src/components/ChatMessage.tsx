@@ -28,6 +28,8 @@ export type ChatMessageProps =
       cannot?: string;
       /** A DraftCard. */
       draft?: ReactNode;
+      /** The avatar's ring (agent states storyboard): blue turning while working, orange still when a person is needed. */
+      ring?: 'working' | 'waiting';
       className?: string;
     };
 
@@ -60,11 +62,13 @@ export function ChatMessage(props: ChatMessageProps) {
       </div>
     );
   }
-  const { agent, children, handoff, steps, sources, cannot, draft, hideWho, className } = props;
+  const { agent, children, handoff, steps, sources, cannot, draft, hideWho, ring, className } = props;
   const who = AGENTS[agent];
   return (
     <article className={cx('cmp-chat cmp-chat--agent', hideWho && 'cmp-chat--nowho', className)} aria-label={`${who.name}, ${who.role}`}>
-      {!hideWho && <AgentAvatar agent={agent} size={phone ? 32 : 40} className="cmp-chat__avatar" />}
+      {!hideWho && <span className="cmp-chat__avatar">
+          <AgentAvatar agent={agent} size={phone ? 32 : 40} state={ring} />
+        </span>}
       {!hideWho && (
         <span className="cmp-chat__who">
           <strong>{who.name}</strong> <span>· {who.role}</span>

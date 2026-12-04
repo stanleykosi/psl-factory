@@ -5,23 +5,29 @@
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
-import { AGENTS, Button, ChatMessage, Link, SourceTag } from '@/components';
+import { AGENTS, AgentStateLine, Button, ChatMessage, Link, SourceTag } from '@/components';
 
 import { transferTurn } from './api';
 import { DraftPanel } from './DraftPanel';
 import { imagesAttached, NO_QUESTIONS, SENDING, TRANSFER_REFUSED, watWords, WRITE_UNSURE } from './labels';
-import { internalHref, messageState, turnIdOf, workHref } from './model';
+import { internalHref, messageAgentState, messageState, turnIdOf, workHref } from './model';
 import type { AgentName, Conversation, Message } from './types';
 import type { Pending } from './useSend';
 
-function Working({ phase, message, at }: { phase: 'waiting' | 'running'; message?: Pick<Message, 'started_at'>; at: string }) {
-  const started = message?.started_at;
-  return (
-    <div className="as-working" role="status">
-      <strong>Working on it</strong>
-      <span>{phase === 'running' && started ? `Started ${watWords(started)}` : phase === 'waiting' ? `Waiting to start. Asked at ${watWords(at)}` : `Asked at ${watWords(at)}`}</span>
-    </div>
-  );
+const DRAFT_WAITING = 'Check the draft below';
+
+/** Where the agent stands on this message (agent states storyboard), from the server's status only. "Working on it"
+ *  while queued or running, "Needs you" while a draft waits for the person, "Can’t continue" when it stopped; a
+ *  finished answer needs no line. */
+function StateLine({ state, phase, message, at }: { state: ReturnType<typeof messageAgentState>; phase?: 'waiting' | 'running'; message?: Pick<Message, 'started_at'>; at: string }) {
+  if (state === 'working') {
+    const started = message?.started_at;
+    const detail = phase === 'running' && started ? `Started ${watWords(started)}` : phase === 'waiting' ? `Waiting to start. Asked at ${watWords(at)}` : `Asked at ${watWords(at)}`;
+    return <AgentStateLine state="working" title="Working on it" detail={detail} className="as-state" />;
+  }
+  if (state === 'waiting') return <AgentStateLine state="waiting" title="Needs you" detail={DRAFT_WAITING} className="as-state" />;
+  if (state === 'cant') return <AgentStateLine state="cant" title="Can’t continue" className="as-state" />;
+  return null;
 }
 
 /** "Pass to <agent>": only on a message the server marks transferable, and only to the other agents the person may use. */
@@ -77,6 +83,7 @@ export function Thread({ conversation, agents, pending, onAskDifferent, onReload
     <section className="as__thread" aria-label="Conversation">
       {conversation.messages.map((message) => {
         const state = messageState(message);
+        const agentState = messageAgentState(message);
         const sources = message.sources.map((source, at) => <SourceTag key={at} label={source.label} href={internalHref(source.django_url)} />);
         return (
           <div key={message.id} className="as-turn">
@@ -86,7 +93,8 @@ export function Thread({ conversation, agents, pending, onAskDifferent, onReload
             <ChatMessage
               from="agent"
               agent={agent}
-              steps={state.kind === 'working' ? <Working phase={state.phase} message={message} at={message.at} /> : undefined}
+              ring={agentState === 'working' || agentState === 'waiting' ? agentState : undefined}
+              steps={<StateLine state={agentState} phase={state.kind === 'working' ? state.phase : undefined} message={message} at={message.at} />}
               cannot={state.kind === 'cant' ? state.text : undefined}
               sources={sources.length > 0 && (state.kind === 'answered' || state.kind === 'drafted') ? sources : undefined}
               draft={
@@ -118,7 +126,7 @@ export function Thread({ conversation, agents, pending, onAskDifferent, onReload
             {pending.text}
           </ChatMessage>
           {!pending.sending && (
-            <ChatMessage from="agent" agent={agent} steps={<Working phase="waiting" at={pending.at} />}>
+            <ChatMessage from="agent" agent={agent} ring="working" steps={<StateLine state="working" phase="waiting" at={pending.at} />}>
               {undefined}
             </ChatMessage>
           )}

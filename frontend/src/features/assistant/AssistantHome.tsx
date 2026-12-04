@@ -71,7 +71,7 @@ function HomeFor({ agent, me, project }: { agent: AgentName; me: Me; project?: s
           {phone && <p className="as__note">Agents use only records you can see. They draft, read and explain; they cannot approve, send, pay or change a record.</p>}
         </section>
       </div>
-      {!phone && <SidePanel agent={agent} pose="idle" status={`${who.name} is ready.`} scope={undefined} />}
+      {!phone && <SidePanel agent={agent} state="idle" status={`${who.name} is ready.`} scope={undefined} />}
     </>
   );
 }
