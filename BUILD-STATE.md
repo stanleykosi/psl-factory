@@ -1,5 +1,7 @@
 # PSL Operations Factory build state
 
+Harbour work 2 completed the final comparison of three source reviews before the PMO lead could approve. The approved report reached the test inbox. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
+
 On Railway design, the PMO lead approved Tola’s Harbour weekly report. Factory recorded delivery and the recipient downloaded the approved eleven-slide PowerPoint. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
 ## 4 December 2026 · Weekly report writing

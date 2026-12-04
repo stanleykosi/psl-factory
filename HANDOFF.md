@@ -1,6 +1,8 @@
 
 ## 4 December 2026 · Tola writes weekly client reports
 
+For new weekly reports, the lead can approve once the final comparison of source findings finishes. The review shows the result and provider receipt. Decisions in work history show who approved and when. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
+
 The Harbour weekly report passed the full journey on Railway design. The PMO lead reviewed version 1, the worker recorded the receipt and the test recipient downloaded the approved PowerPoint from their inbox. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
 **Prepare weekly report** queues Tola on the Railway worker. The worker sends the project’s client-facing facts to OpenRouter, records the generation receipt and attaches the returned text to the report for independent review. The reviewer can return it or approve the exact client version. A failed call leaves the report available to retry.

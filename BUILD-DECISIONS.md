@@ -2,7 +2,7 @@
 
 ## 4 December 2026 · Weekly draft review
 
-The lead reviews the exact client copy beside its source findings. When an optional final check on a fictional test project cannot be verified, the lead may record a decision against the saved findings. Configured project checks, access checks and separate reviewer and recipient roles still apply. The recipient receives only the approved report.
+The lead reviews the exact client copy beside its source findings. New weekly reports require the final automated comparison to finish before approval. The first Harbour rehearsal used an earlier optional check. Its recorded decision and receipt remain part of the audit history. Only the approved report is released to the recipient.
 
 ## 4 December 2026 · PMO report content and bid price revisions
 

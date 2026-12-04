@@ -203,6 +203,11 @@ class FactoryReportingTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         after = self.client.get(tracking).json()['facts']
         self.assertTrue(after['reviewed'] and after['approved'])
+        decision = self.client.get(f'/api/v1/work/{self.work.pk}/history?kind=decision').json()['items'][0]
+        self.assertEqual(decision['status'], 'approve')
+        if coordinate:
+            from datetime import datetime
+            self.assertLess(datetime.fromisoformat(comparison['checked_at']), datetime.fromisoformat(decision['at']))
         self.assertFalse(after['sent'] or after['receipt'])
         self.advance()
         self.assertEqual(self.work.status,'verified',self.work.finding)

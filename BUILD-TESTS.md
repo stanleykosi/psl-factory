@@ -1,5 +1,7 @@
 # Actual test execution ledger
 
+4 December 2026. Harbour work 2 on Railway design showed approval disabled during the comparison and available after the real OpenRouter receipt at 19:31:05 WAT. The lead approved and Factory verified delivery. PostgreSQL checks covered a blocked comparison, completed comparison, record order and recipient download. All 14 frontend weekly-review tests passed. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
+
 4 December 2026. Railway design, Harbour work 1. An independent PMO lead reviewed Tola’s OpenRouter draft against the three specialist findings and approved version 1. The worker delivered it at 19:03 WAT. The recipient downloaded the file through Factory notifications in the in-app browser. The 40,354-byte PowerPoint opened with eleven slides, included the two completed tasks out of three and excluded the staff-only review notes. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
 ## 4 December 2026 · Tola’s weekly report
