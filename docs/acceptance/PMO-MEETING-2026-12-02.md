@@ -1,5 +1,11 @@
 # PMO meeting decisions and implementation handoff
 
+## Hosted weekly report check on 4 December
+
+On Railway design, a test project manager selected the Harbour client template and asked Tola to prepare the weekly report. OpenRouter returned generation `gen-1796402354-4KhtGnSNF1Z53ZBi5q0d`. The draft cited the fictional engineering snapshot with three tasks, two complete. The design API was restored to the standard release `981a54bc` after creating the project.
+
+The project manager saw the draft. The PMO lead could open the work, but Factory had not created a document version to approve. Resuming the work did not advance it. The test recipient’s inbox was empty. Hosted approval, delivery and PowerPoint download remain open. [Railway design work item](https://psl-design-frontend-design-acceptance.up.railway.app/work/1)
+
 The 2 December 2026 call, written governance answers and four working templates are the business sources for this review. The 27 November brief supplies the question order. The transcript covers the one-hour call. Its Jira and shared workbook discussion is at roughly 04–23 minutes, costing and discounts at 31–43 minutes, and recording and retention in the final portion. The private originals stay in PSL's meeting folder. The examples in the supplied files do not appoint staff or set a client price, deadline or signing authority.
 
 ## Answers to the 17 questions

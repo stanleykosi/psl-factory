@@ -1,5 +1,7 @@
 # PSL Operations Factory build state
 
+Railway design work 1 has a real OpenRouter weekly draft. The PMO lead is still waiting for the reviewable document. [Hosted weekly report check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
+
 ## 4 December 2026 · Weekly report writing
 
 The API queues Tola’s draft and the worker uses OpenRouter. The report keeps its source references, the model and generation receipt. The PMO review still controls release.

@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 
 import type { LiveWeeklyReport } from '@/api/types';
-import { Button, Callout, TextArea, TextField, useToastWhen } from '@/components';
+import { Button, Callout, Select, TextArea, TextField, useToastWhen } from '@/components';
 
 import { makeCommand, type CommandDescriptor, type LineActionsProps } from './adapter';
 import { useWorkCommand } from './useWorkCommand';
@@ -92,7 +92,7 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
   const [dependencies, setDependencies] = useState('');
   const [draftNotes,setDraftNotes] = useState<Record<string,string>>({});
   const templates = report.template_options ?? [];
-  const templateId = Number(template || (templates.length === 1 ? templates[0].id : 0));
+  const templateId = template ? parseInt(template, 10) : templates.length === 1 ? templates[0].id : 0;
   const prepare = makeCommand({ id:'weekly-report.prepare', label:'Prepare weekly report', url:'/api/v1/work/'+ctx.workId+'/weekly-report/prepare',
     tokens:{expected_revision:report.expected_revision, case_revision:report.case_revision},action:null,successStatuses:[200] });
   const writing = report.writing;
@@ -157,7 +157,8 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
         writing.state === 'writing' ? 'Tola is writing from the project records.' :
         writing.state === 'ready' ? 'Tola’s OpenRouter draft is ready for review.' : writing.message}</p>}
       {templates.length > 0 && <section aria-label="Prepare weekly report">
-        <label>Client report template <select value={templateId || ''} onChange={e=>setTemplate(e.target.value)}><option value="">Choose a template</option>{templates.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+        <Select label="Client report template" placeholder="Choose a template" value={templateId ? String(templateId) : undefined}
+          options={templates.map(t=>({ value: String(t.id), label: t.name }))} onChange={setTemplate} />
         <TextArea label="Client-facing objectives from the agreed plan (optional)" value={objective} onChange={e=>setObjective(e.target.value)} />
         <TextArea label="Dependencies from the agreed plan (optional)" value={dependencies} onChange={e=>setDependencies(e.target.value)} />
         <details><summary>Add client-facing detail to the draft</summary>
