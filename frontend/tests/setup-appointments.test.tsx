@@ -108,7 +108,7 @@ describe('the Who does what screen', () => {
     expect(screen.getByRole('button', { name: 'Remove Kemi Lead' })).toBeTruthy();
   });
 
-  it('adds a person and sends the whole list with the chosen proof, then points to Rules', async () => {
+  it('adds a person and sends the whole list with the chosen proof, then offers the review right here', async () => {
     open();
     await screen.findByText('PMO Lead');
     await choose('Role', 'Finance');
@@ -121,7 +121,7 @@ describe('the Who does what screen', () => {
     expect(posts()).toHaveLength(1);
     expect(posts()[0].body).toMatchObject({ case_revision: 4, latest_id: 50, evidence_id: 41,
       assignments: [{ user_id: 21, role: 'PMO Lead' }, { user_id: 22, role: 'Finance' }] });
-    expect(screen.getByRole('link', { name: 'Review it in Rules' }).getAttribute('href')).toBe('/setup/rules');
+    expect(screen.getByRole('region', { name: 'Versions of Who does what' })).toBeTruthy();
     expect(screen.queryByRole('status', { name: /success/i })).toBeNull();
   });
 

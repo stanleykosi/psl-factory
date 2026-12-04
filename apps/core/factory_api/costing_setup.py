@@ -199,7 +199,9 @@ def costing_rule(request, case_id):
     rule_status = review_status(rule) if rule else None
     oracle_status = review_status(rule, oracle) if oracle else None
     can_review = rule is not None and allowed(native.authority, actor, rule) and rule_status != 'confirmed'
-    can_check = oracle is not None and allowed(native.authority, actor, rule, oracle) and oracle_status != 'confirmed'
+    # 4 Dec 2026: the examples are confirmed against a confirmed rule, so the rule owner goes first.
+    can_check = (oracle is not None and rule_status == 'confirmed' and allowed(native.authority, actor, rule, oracle)
+                 and oracle_status != 'confirmed')
     publication = published(case, rule, oracle)
     can = {
         'rate_card': all(allowed(require, actor, case, a) for a in ('costing.capture', 'evidence.add')),
