@@ -95,6 +95,13 @@ class FactoryReportingTests(TestCase):
 
     @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model'})
     def test_dated_tracker_to_reviewed_powerpoint_and_recipient(self):
+        self.check_weekly_report_download(coordinate=False)
+
+    @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model', 'PSL_OPENROUTER_COORDINATION':'1'})
+    def test_lead_reviews_verified_source_findings_when_optional_final_model_call_fails(self):
+        self.check_weekly_report_download(coordinate=True)
+
+    def check_weekly_report_download(self, *, coordinate):
         from io import BytesIO
         from pptx import Presentation
         from apps.pmo.activity_feeds import ProjectActivityFeed, record
@@ -136,10 +143,32 @@ class FactoryReportingTests(TestCase):
         detail = self.client.get(path).json()
         self.assertIn('approve', detail['review_verdicts'])
         self.assertIsNone(detail['source_checks']['token'])
-        with patch.dict('os.environ', {'OPENROUTER_API_KEY':'test-only'}), patch('adapters.openrouter.completion', side_effect=TimeoutError):
+        from apps.agents import specialist_coordination
+        from contextlib import ExitStack
+        external = ExitStack()
+        self.addCleanup(external.close)
+        objects = {}
+        external.enter_context(patch('adapters.case_uploads.put', side_effect=objects.__setitem__))
+        external.enter_context(patch('adapters.case_uploads.read', side_effect=lambda reading: objects[reading.key]))
+        def check_source(model, instructions, payload, **kwargs):
+            source = json.loads(payload)
+            if 'roles' in source:
+                return {'order': list(source['roles'])}
+            if coordinate and 'reports' not in source:
+                return {'summary':'The records do not establish project health.', 'quotes':['1'],
+                        'gaps':['Overall delivery health is unknown.'], 'assessment':'insufficient', 'facts':[]}
+            raise TimeoutError
+        with patch.dict('os.environ', {'OPENROUTER_API_KEY':'test-only'}), patch('adapters.openrouter.completion', side_effect=check_source):
+            if coordinate:
+                self.assertTrue(specialist_coordination.run_once())
             while specialist_memory.run_once():
                 pass
+            if coordinate:
+                self.advance()
+                self.assertTrue(specialist_coordination.run_once())
         detail = self.client.get(path).json()
+        if coordinate:
+            self.assertIn('final automated cross-check', ' '.join(detail['source_checks']['details']))
         params = {'expected_revision':detail['expected_revision'], 'case_revision':detail['case_revision'],
                   'kind':'document', 'version_id':version.pk, 'verdict':'approve',
                   'note':'Checked the progress against the project records and approved this version.'}

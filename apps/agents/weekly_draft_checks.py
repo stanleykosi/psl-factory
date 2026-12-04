@@ -46,11 +46,28 @@ def can_decide(packet, observation):
         return True
     # A PMO lead may check the wording personally if an optional model check
     # failed. A project-mandated reading or coordination agreement still applies.
-    return (observation['state'] == 'unavailable' and not packet.coordinator_model
-            and packet.work.case.synthetic and not packet.members.exclude(permission_id=None).exists()
+    if observation['state'] != 'unavailable':
+        return False
+    if packet.coordinator_model:
+        # All three specialists must have finished and the failed final check
+        # must refer to those exact readings. Preserve a required project policy.
+        if (packet.members.exclude(status='ready').exists()
+                or not packet.coordination.filter(phase='route', status='ready').exists()
+                or not packet.coordination.filter(phase='review', status__in=('held', 'uncertain'),
+                                                  input_sha256=observation['digest']).exists()):
+            return False
+    return (
+            packet.work.case.synthetic and not packet.members.exclude(permission_id=None).exists()
             and resolve(specialist_packets.memory.COMPONENT, packet.work.case).status == 'MISSING'
             and not packet.members.filter(finding__in=('Source permission changed.', 'Private file receipt could not be confirmed.')).exists()
             and not packet.members.filter(status__in=('awaiting_route','queued','reading','storing')).exists())
+
+
+def review_fingerprint(packet, result):
+    if packet.coordinator_model and result['state'] == 'unavailable':
+        phases = list(packet.coordination.order_by('phase').values_list('phase', 'status', 'input_sha256', 'output_sha256'))
+        return digest([result['digest'], phases])
+    return result['digest']
 
 
 def for_review(work, version):
@@ -70,10 +87,15 @@ def for_review(work, version):
             return {'token': None, 'details': ['Project evidence or access changed. Refresh the source before approval.']}
         if result['state'] == 'ready':
             continue
-        fingerprints.append([packet.pk, result['digest']])
+        fingerprints.append([packet.pk, review_fingerprint(packet, result)])
         blocked |= not can_decide(packet, result)
         if result['state'] == 'waiting':
             details.append('Automated checks of the draft are still running.')
+        if result['state'] == 'unavailable' and packet.coordinator_model:
+            if can_decide(packet, result):
+                details.append('The final automated cross-check could not be verified. Compare the findings below with the project records before deciding.')
+            else:
+                details.append('The final automated cross-check is unavailable. A current check of the same project records is required.')
         for index, entry in enumerate(result['contributions'], 1):
             if entry['status'] == 'ready' and entry['assessment'] == 'supported':
                 continue
@@ -121,5 +143,5 @@ def accepted(work, packet, result):
         return None
     approved = work.case.audit.filter(actor_id=review.actor_id, action='report.weekly_checks_reviewed',
         data={'work':work.pk, 'head':work.source_head_id, 'version':version.pk, 'review':review.pk,
-              'packet':packet.pk, 'fingerprint':result['digest']}).exists()
+              'packet':packet.pk, 'fingerprint':review_fingerprint(packet, result)}).exists()
     return review.actor_id if approved else None
