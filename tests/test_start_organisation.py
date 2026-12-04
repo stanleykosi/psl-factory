@@ -52,9 +52,14 @@ class StartOrganisationTests(TestCase):
         self.assertFalse(users.get(username='acme-root').is_active)
         pmo = teams.create_team(ada, home.pk, 'pmo-lead', 'Project management')
         home.refresh_from_db(fields=['revision'])
-        invitation, _ = staff.invite_person(ada, home.pk, 'kemi@acme.example', 'Kemi Lead', 'kemi@acme.example',
+        invitation, token = staff.invite_person(ada, home.pk, 'kemi@acme.example', 'Kemi Lead', 'kemi@acme.example',
                                             home.revision, role='pmo-lead', mode='lead', team_id=pmo.pk)
         self.assertEqual(invitation.role_scope['role'], 'pmo-lead')
+        # 4 Dec 2026: the person the administrator invited can join (the admin works through their staff role).
+        staff.accept(token, 'another-throwaway-test-passphrase-27')
+        kemi = users.get(username='kemi@acme.example')
+        self.assertTrue(StaffMembership.objects.filter(user=kemi, case=home, role='pmo-lead', mode='lead', team=pmo,
+                                                       active=True).exists())
         self.assertTrue(intake.options(ada, 'create_cases'))
 
     def test_the_confirmed_admin_opens_the_setup_screens_through_their_role(self):
