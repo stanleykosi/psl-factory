@@ -4377,6 +4377,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/{case_id}/costing-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the costing rate card, its price check, confirmations and use for the organisation */
+        get: operations["costing_setup_costing_rule"];
+        put?: never;
+        /** Enter the rate card or price check, confirm them, or use the rule for the organisation */
+        post: operations["costing_setup_command"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup/{case_id}/decision-proofs": {
         parameters: {
             query?: never;
@@ -32515,6 +32533,274 @@ export interface operations {
             405: components["responses"]["Http405"];
             409: components["responses"]["Http409"];
             422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    costing_setup_costing_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        revision: number;
+                        organisation: string;
+                        is_home: boolean;
+                        home_case_id: string | null;
+                        card: {
+                            roles: {
+                                key: string;
+                                name: string;
+                                monthly_rate: string;
+                            }[];
+                            working_days: number;
+                            margins: {
+                                standard: string;
+                                baseline: string;
+                                floor: string;
+                            };
+                            currency: string;
+                        } | null;
+                        rule: {
+                            id: number;
+                            version: number;
+                            owner: {
+                                id: number;
+                                name: string;
+                                role: string;
+                                appointed: boolean;
+                            };
+                            price_check_owner: {
+                                id: number;
+                                name: string;
+                                role: string;
+                                appointed: boolean;
+                            };
+                            /** @enum {string} */
+                            status: "waiting" | "confirmed" | "disputed" | "withdrawn";
+                        } | null;
+                        examples: {
+                            id: number;
+                            version: number;
+                            /** @enum {string} */
+                            status: "waiting" | "confirmed" | "disputed" | "withdrawn";
+                            items: {
+                                /** @enum {string} */
+                                key: "normal" | "exception";
+                                inputs: {
+                                    key: string;
+                                    label: string;
+                                    value: string | null;
+                                }[];
+                                expected: {
+                                    key: string;
+                                    label: string;
+                                    value: string | null;
+                                }[];
+                                actual: {
+                                    key: string;
+                                    label: string;
+                                    value: string | null;
+                                }[];
+                                /** @enum {string} */
+                                expected_status: "known" | "held";
+                                /** @enum {string} */
+                                actual_status: "known" | "held";
+                                findings: string[];
+                                matches: boolean;
+                            }[];
+                        } | null;
+                        publication: {
+                            /** @enum {string} */
+                            state: "not_published" | "current" | "older";
+                            source_id: number | null;
+                        };
+                        can: {
+                            rate_card: boolean;
+                            examples: boolean;
+                            rule_review: boolean;
+                            oracle_review: boolean;
+                            publish: boolean;
+                        };
+                        people: {
+                            id: number;
+                            name: string;
+                        }[];
+                        roles: string[];
+                        proofs: {
+                            id: number;
+                            version: number;
+                        }[];
+                        outputs: {
+                            key: string;
+                            label: string;
+                        }[];
+                        running: {
+                            key: string;
+                            label: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    costing_setup_command: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    action: "rate_card";
+                    revision: number;
+                    card: {
+                        roles: {
+                            key: string;
+                            name: string;
+                            monthly_rate: string;
+                        }[];
+                        working_days: number;
+                        margins: {
+                            standard: string;
+                            baseline: string;
+                            floor: string;
+                        };
+                        currency: string;
+                    };
+                    predecessor_id: number | null;
+                    evidence_id: number;
+                    owner_id: number;
+                    /** @enum {string} */
+                    owner_role: "HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team";
+                    price_check_owner_id: number;
+                    /** @enum {string} */
+                    price_check_role: "HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team";
+                } | {
+                    /** @constant */
+                    action: "examples";
+                    revision: number;
+                    rule_id: number;
+                    predecessor_id: number | null;
+                    normal: {
+                        days: {
+                            key: string;
+                            value: string;
+                        }[];
+                        running: {
+                            key: string;
+                            value: string;
+                        }[];
+                        expected: {
+                            key: string;
+                            value: string;
+                        }[];
+                    };
+                    exception: {
+                        days: {
+                            key: string;
+                            value: string;
+                        }[];
+                        running: {
+                            key: string;
+                            value: string;
+                        }[];
+                        unknown: string;
+                    };
+                } | {
+                    /** @constant */
+                    action: "rule_review";
+                    revision: number;
+                    rule_id: number;
+                    /** @enum {string} */
+                    verdict: "confirm" | "dispute" | "withdraw";
+                } | {
+                    /** @constant */
+                    action: "oracle_review";
+                    revision: number;
+                    rule_id: number;
+                    /** @enum {string} */
+                    verdict: "confirm" | "dispute" | "withdraw";
+                    oracle_id: number;
+                } | {
+                    /** @constant */
+                    action: "publish";
+                    revision: number;
+                    rule_id: number;
+                    oracle_id: number;
+                    evidence_id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */

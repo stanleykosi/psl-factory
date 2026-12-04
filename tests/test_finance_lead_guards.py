@@ -20,7 +20,8 @@ from . import ppe_helpers, schedule_helpers
 from .helpers import admit_department, rev
 
 MIGRATION = import_module('apps.workflows.migrations.0105_finance_lead_role_guards')
-LATEST = import_module('apps.workflows.migrations.0107_finance_lead_invoice_draft')
+LATEST = import_module('apps.workflows.migrations.0113_finance_lead_policy_read')
+INVOICE = import_module('apps.workflows.migrations.0107_finance_lead_invoice_draft')
 APPS = Path(__file__).resolve().parent.parent / 'apps'
 CALL = re.compile(r'psl_(?:ppe|schedules)_grants\([^;]*?ARRAY\[([^\]]*)\]')
 PREPARATION = ['case.read', 'finance.read', 'ppe.read', 'ppe.capture', 'ppe.prepare', 'ppe.report', 'evidence.add',
@@ -51,7 +52,10 @@ class FinanceLeadGuardListTests(TestCase):
 
     def test_the_list_holds_no_review_decision_policy_or_publishing_action(self):
         for action in LATEST.FINANCE_LEAD_ACTIONS:
+            if action == 'policy.read':   # 4 Dec 2026: department leads read the organisation's rules (read-only)
+                continue
             self.assertNotRegex(action, r'review|policy|publish|approve|decide|accept|record|manage', action)
+        self.assertFalse({'policy.configure', 'policy.activate'} & set(LATEST.FINANCE_LEAD_ACTIONS))
         self.assertFalse(set(REFUSED) & LEAD_ACTIONS['finance-lead'])
 
 
@@ -131,7 +135,7 @@ class FinanceLeadGuardTests(TestCase):
         actor = self.f['actor']
         self.assertTrue(guard('psl_ppe_grants', self.f['case'], actor, ['ppe.review', 'ppe.prepare']))
         with connection.schema_editor(atomic=False) as editor:
-            LATEST.backwards(None, editor)
+            INVOICE.backwards(None, editor)
         self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.lead, ['finance.invoice.draft']))
         self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, ['ledger.capture']))
         with connection.schema_editor(atomic=False) as editor:

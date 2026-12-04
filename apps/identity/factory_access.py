@@ -41,6 +41,8 @@ LEAD_ACTIONS = {
         # rule, as her role. Each still needs her D05 role assignment on the project, the rule's named owner and the
         # independence checks; she never approves her own preparation.
         'commercial.decide', 'costing.rule.review',
+        # 4 Dec 2026: department leads read the organisation's rules in Setup (read-only; never configure or activate).
+        'policy.read',
     }),
     'finance-lead': frozenset({
         'case.read', 'factory.read', 'factory.start', 'agent.extract', 'evidence.add',
@@ -63,12 +65,19 @@ LEAD_ACTIONS = {
         # 3 Dec 2026: the Finance Lead confirms the costing price check (oracle) as her role, still only as the rule's
         # named oracle owner and independent of its preparer and owner.
         'costing.oracle.review',
+        # 4 Dec 2026: the Finance Lead enters the costing price-check examples she then confirms (as its named owner).
+        'costing.oracle.capture',
+        # 4 Dec 2026: department leads read the organisation's rules in Setup (read-only; never configure or activate).
+        'policy.read',
     }),
     'hr': frozenset({'case.read', 'agent.extract', 'evidence.add', 'hrfinance.read'}),
     # 3 Dec 2026: the Administration lead writes, reviews and switches on the organisation's rules on the home workspace
     # (their team's workspace only; admin is not a department lead, so this never reaches a project). New projects copy
     # the active organisation rules (apps/policy/organisation_rules.py).
-    'admin': frozenset({'case.read', 'evidence.add', 'policy.read', 'policy.configure', 'policy.activate'}),
+    # They also enter the rate card of the organisation's costing rule (Setup, costing rule): `costing.capture` and the
+    # costing reads that the capture needs. Confirming the rule and its price check stays with the named owners.
+    'admin': frozenset({'case.read', 'evidence.add', 'policy.read', 'policy.configure', 'policy.activate',
+                        'costing.read', 'costing.source.read', 'costing.capture'}),
 }
 
 # The CEO's standalone role may start and run every line on every project in the organisation. It carries the lines' intake
