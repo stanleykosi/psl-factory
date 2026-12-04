@@ -203,6 +203,8 @@ def _snapshot(work, value, data, current_inventory, issue, v, jobs):
         'checks':{'inventory_current':current},'native':{'stage':'report','manifest':data['manifest']},'document':v.pk if v else None,'review':review,
         'publication':Publication.objects.filter(version=v,factory_work=work).values_list('pk',flat=True).first() if v else None,
         'jobs':[(j.pk,j.status) for j in jobs],'receipts':list(PublicationReceipt.objects.filter(publication__factory_work=work).values_list('pk','payload_sha256'))}
+    if not v and data['inputs']['content_id'] and work.weekly_writing.filter(status='ready', evidence_id=data['inputs']['content_id']).exists():
+        state['awaiting_review_copy'] = data['inputs']['content_id']
     state['hash']=digest(state);state['work_revision']=work.revision
     # The exact source hash already binds the template. Keep existing observation
     # and investigation identities while exposing that selection to eligibility.
@@ -324,7 +326,7 @@ def correct(actor,work_id,expected,case_expected,inputs,reason):
     return w
 
 @transaction.atomic
-def review(actor,work_id,expected,case_expected,version_id,verdict,note,*,scoped=False):
+def review(actor,work_id,expected,case_expected,version_id,verdict,note,*,scoped=False,source_check=None):
     from .factory import access
     from apps.documents.controlled import review_version
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
@@ -338,7 +340,11 @@ def review(actor,work_id,expected,case_expected,version_id,verdict,note,*,scoped
         reader = w.source_head.created_by
     _,v,_=bound_document(w,reader)
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.lease_until and w.lease_until>timezone.now() or v.pk!=version_id:raise ValidationError('STALE_VERSION: select exact current weekly report')
-    return review_version(actor,w.case_id,version_id,verdict,note,case_expected)
+    review = review_version(actor,w.case_id,version_id,verdict,note,case_expected)
+    if verdict == 'approve':
+        from apps.agents import weekly_draft_checks
+        weekly_draft_checks.record(actor, w, v, review, source_check)
+    return review
 
 def reconcile(actor,work_id,expected,adapter=None):
     from .factory import access,cancellation_status

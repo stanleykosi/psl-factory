@@ -8,7 +8,7 @@ from django.shortcuts import get_object_or_404
 
 from apps.core.evidence_access import forecast_private_query
 from apps.core.read_budget import ReadBudget, limit_queries
-from apps.agents import weekly_writer
+from apps.agents import weekly_draft_checks, weekly_writer
 from apps.core.services import add_evidence
 from apps.documents.models import Template
 from apps.documents.template_access import visible_templates
@@ -213,7 +213,8 @@ def review_context(actor, work, panel, return_id):
     'review_verdicts': array(VERDICT), 'recipients': array(RECIPIENT), 'next_action': TEXT,
     'evidence': array(PROOF, limit=50), 'activity_sources': TRACKERS, 'citations': array(TEXT),
     'writing': nullable(obj({'state':choice('queued','writing','ready','failed'), 'message':{'type':'string'}, 'generation':nullable(TEXT)})),
-    'template_options': array(TEMPLATE), 'deck_url': nullable(TEXT)}, optional=('activity_sources','citations','template_options','deck_url','writing')),
+    'source_checks': nullable(obj({'token': nullable(TEXT), 'details': array(TEXT)})),
+    'template_options': array(TEMPLATE), 'deck_url': nullable(TEXT)}, optional=('activity_sources','citations','template_options','deck_url','writing','source_checks')),
     summary='Read sources, returned drafts, review and exact weekly report receipts')
 def detail(request, work_id):
     actor = request.user
@@ -239,6 +240,7 @@ def detail(request, work_id):
             preview, return_note, notes = review_context(actor, work, panel, return_id)
         except PermissionDenied:
             preview, return_note, notes = None, None, []
+    checks = weekly_draft_checks.for_review(work, panel['document']) if preview and panel['review_verdicts'] else None
     content = work.case.evidence.filter(pk=inputs['content_id']).first() if preview or can_correct else None
     templates = sources(actor, work.case, None, None)['templates'] if can_correct and not panel['document'] else []
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'selection': inputs,
@@ -248,6 +250,7 @@ def detail(request, work_id):
             'editable_parts': sections, 'draft': draft_payload(draft), 'return_review_id': return_id,
             'can_correct': can_correct, 'document_version_id': panel['document'].pk if panel['document'] else None,
             'preview': preview, 'return_note': return_note, 'review_notes': notes,
+            'source_checks': {key: checks[key] for key in ('token', 'details')} if checks else None,
             'activity_sources': review_sources(actor, work.case) if preview or can_correct else [],
             'review_verdicts': panel['review_verdicts'], 'next_action': panel['next_action'], 'evidence': proofs,
             'recipients': [{'name': item['recipient'], 'status': item['status'], 'recorded_at': item['at'],

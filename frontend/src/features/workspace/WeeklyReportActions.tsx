@@ -97,11 +97,12 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
     tokens:{expected_revision:report.expected_revision, case_revision:report.case_revision},action:null,successStatuses:[200] });
   const writing = report.writing;
   const pendingWriting = writing?.state === 'queued' || writing?.state === 'writing';
+  const awaitingReview = pendingWriting || (writing?.state === 'ready' && !report.document_version_id) || report.source_checks?.token === null;
   useEffect(() => {
-    if (!pendingWriting) return;
+    if (!awaitingReview) return;
     const timer = window.setInterval(() => { void reload(); }, 8000);
     return () => window.clearInterval(timer);
-  }, [pendingWriting, reload]);
+  }, [awaitingReview, reload]);
   const editable = report.editable_parts;
   const canEdit = !!correct && !correct.disabledReason && !!editable;
   const editBlocked = report.can_correct && correct?.disabledReason && (!editable || ctx.revision === null) ? correct.disabledReason : null;
@@ -155,7 +156,7 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
     <div className="wr-actions">
       {writing && <p role="status">{writing.state === 'queued' ? 'Tola is waiting to write the report.' :
         writing.state === 'writing' ? 'Tola is writing from the project records.' :
-        writing.state === 'ready' ? 'Tola’s OpenRouter draft is ready for review.' : writing.message}</p>}
+        writing.state === 'ready' ? (report.document_version_id ? 'Tola has written this version.' : 'Tola has written the draft. Preparing the copy for PMO review.') : writing.message}</p>}
       {templates.length > 0 && <section aria-label="Prepare weekly report">
         <Select label="Client report template" placeholder="Choose a template" value={templateId ? String(templateId) : undefined}
           options={templates.map(t=>({ value: String(t.id), label: t.name }))} onChange={setTemplate} />
@@ -181,6 +182,11 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
         <section className="wr-block" aria-label="Your review">
           <h3 className="wr-head">Your review</h3>
           <p className="wr-line">Approving sends this exact version to the client.</p>
+          {report.source_checks && <div>
+            <h4>Check the draft against the project records</h4>
+            <ul>{report.source_checks.details.map(detail => <li key={detail}>{detail}</li>)}</ul>
+            {report.source_checks.token && <p>Include your decision on these checks in your review note.</p>}
+          </div>}
           <TextArea label="Note" hint="Give a short reason for your decision" limit={NOTE_LIMIT} value={note} error={noteError ?? undefined} onChange={(e) => setNote(e.target.value)} />
           <div className="wr-buttons">{reviews.map((c) => button(c, c.id === 'weekly-report.approve' ? 'primary' : c.id === 'weekly-report.reject' ? 'reject' : 'secondary', () => review(c)))}</div>
         </section>

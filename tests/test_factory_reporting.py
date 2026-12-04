@@ -98,7 +98,12 @@ class FactoryReportingTests(TestCase):
         from io import BytesIO
         from pptx import Presentation
         from apps.pmo.activity_feeds import ProjectActivityFeed, record
+        from apps.workflows.factory_progress import set_progress
+        from apps.agents import specialist_memory
         self.start_work(inputs=dict(self.inputs, content_id=None))
+        Grant.objects.get_or_create(case=self.case, user=self.actor, action='agent.extract')
+        set_progress(self.actor, self.work.pk, self.work.revision, True)
+        self.work.refresh_from_db()
         feed = ProjectActivityFeed.objects.create(case=self.case, kind='jira', source_key='sample/101')
         Grant.objects.get_or_create(case=self.case,user=self.actor,action='delivery.progress.read')
         observed = timezone.now() - timedelta(minutes=2)
@@ -127,7 +132,24 @@ class FactoryReportingTests(TestCase):
         self.assertNotIn('Private support root cause',str(version.payload))
         url = f'{path}/deck/{version.pk}'
         self.assertNotEqual(self.client.get(url).status_code,200)
-        self.review()
+        # The independent lead can inspect the copy before the optional model checks finish.
+        detail = self.client.get(path).json()
+        self.assertIn('approve', detail['review_verdicts'])
+        self.assertIsNone(detail['source_checks']['token'])
+        with patch.dict('os.environ', {'OPENROUTER_API_KEY':'test-only'}), patch('adapters.openrouter.completion', side_effect=TimeoutError):
+            while specialist_memory.run_once():
+                pass
+        detail = self.client.get(path).json()
+        params = {'expected_revision':detail['expected_revision'], 'case_revision':detail['case_revision'],
+                  'kind':'document', 'version_id':version.pk, 'verdict':'approve',
+                  'note':'Checked the progress against the project records and approved this version.'}
+        review_url = f'/api/v1/work/{self.work.pk}/reviews'
+        self.assertGreaterEqual(self.client.post(review_url, dict(params, source_check='0'*64), content_type='application/json').status_code, 400)
+        self.assertFalse(version.reviews.filter(verdict='approve').exists())
+        token = detail['source_checks']['token']
+        self.assertTrue(token)
+        response = self.client.post(review_url, dict(params, source_check=token), content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
         self.advance()
         self.assertEqual(self.work.status,'verified',self.work.finding)
         self.client.force_login(self.recipient)

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef } from 'react';
 
@@ -40,6 +41,7 @@ export function NotAdmittedBody({ title = 'Sign in', onSignedOut }: { title?: st
     <div className="signin-form">
       <h1 className="signin-title">{title}</h1>
       <Callout kind="info">You’re signed in, but no work is open to you yet. Ask your administrator.</Callout>
+      <Link className="psl-link" href="/notifications">Open my notifications</Link>
       <Button kind="secondary" size="lg" busy={busy} busyLabel="Signing out…" onClick={() => void signOut()}>
         Sign out
       </Button>

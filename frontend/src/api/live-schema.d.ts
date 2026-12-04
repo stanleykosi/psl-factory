@@ -12970,6 +12970,7 @@ export interface operations {
                     /** @enum {string} */
                     verdict: "approve" | "return" | "reject";
                     note: string;
+                    source_check?: string;
                 } | {
                     /** @constant */
                     kind: "bid";
@@ -22851,6 +22852,10 @@ export interface operations {
                             state: "queued" | "writing" | "ready" | "failed";
                             message: string;
                             generation: string | null;
+                        } | null;
+                        source_checks?: {
+                            token: string | null;
+                            details: string[];
                         } | null;
                         template_options?: {
                             id: number;
