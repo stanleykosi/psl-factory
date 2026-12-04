@@ -32718,10 +32718,10 @@ export interface operations {
                     evidence_id: number;
                     owner_id: number;
                     /** @enum {string} */
-                    owner_role: "HR" | "PM" | "CEO" | "Product" | "Engineering" | "Client" | "QA" | "PMO" | "CTO" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation";
+                    owner_role: "HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team";
                     price_check_owner_id: number;
                     /** @enum {string} */
-                    price_check_role: "HR" | "PM" | "CEO" | "Product" | "Engineering" | "Client" | "QA" | "PMO" | "CTO" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation";
+                    price_check_role: "HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team";
                 } | {
                     /** @constant */
                     action: "examples";

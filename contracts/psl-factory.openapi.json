@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.37.0",
+    "version": "1.38.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -75930,7 +75930,7 @@
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$"
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.:-]{0,59}$"
                                 },
                                 {
                                   "type": "null"
@@ -75952,7 +75952,7 @@
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$"
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.:-]{0,59}$"
                                 },
                                 {
                                   "type": "null"
@@ -99799,19 +99799,27 @@
                         "enum": [
                           "HR",
                           "PM",
+                          "Head of PMO",
                           "CEO",
+                          "PMO Lead",
                           "Product",
+                          "Product Owner",
                           "Engineering",
+                          "Engineering Lead",
+                          "Security Manager",
                           "Client",
                           "QA",
                           "PMO",
                           "CTO",
+                          "Security Lead",
                           "Finance",
                           "BaaS",
                           "Data",
                           "Legal",
                           "Support",
-                          "Reconciliation"
+                          "Reconciliation",
+                          "Process User",
+                          "Automation Team"
                         ]
                       },
                       "price_check_owner_id": {
@@ -99824,19 +99832,27 @@
                         "enum": [
                           "HR",
                           "PM",
+                          "Head of PMO",
                           "CEO",
+                          "PMO Lead",
                           "Product",
+                          "Product Owner",
                           "Engineering",
+                          "Engineering Lead",
+                          "Security Manager",
                           "Client",
                           "QA",
                           "PMO",
                           "CTO",
+                          "Security Lead",
                           "Finance",
                           "BaaS",
                           "Data",
                           "Legal",
                           "Support",
-                          "Reconciliation"
+                          "Reconciliation",
+                          "Process User",
+                          "Automation Team"
                         ]
                       }
                     },
