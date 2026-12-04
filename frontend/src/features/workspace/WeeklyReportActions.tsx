@@ -97,7 +97,9 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
     tokens:{expected_revision:report.expected_revision, case_revision:report.case_revision},action:null,successStatuses:[200] });
   const writing = report.writing;
   const pendingWriting = writing?.state === 'queued' || writing?.state === 'writing';
-  const awaitingReview = pendingWriting || (writing?.state === 'ready' && !report.document_version_id) || report.source_checks?.token === null;
+  const awaitingDelivery = !!report.deck_url && (ctx.state === 'waiting' || ctx.state === 'ready' || ctx.state === 'processing')
+    && (!report.recipients.length || report.recipients.some(recipient => recipient.receipt_id === null));
+  const awaitingReview = pendingWriting || awaitingDelivery || (writing?.state === 'ready' && !report.document_version_id) || report.source_checks?.token === null;
   useEffect(() => {
     if (!awaitingReview) return;
     const timer = window.setInterval(() => { void reload(); }, 8000);

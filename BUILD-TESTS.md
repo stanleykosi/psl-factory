@@ -1,6 +1,6 @@
 # Actual test execution ledger
 
-4 December 2026. Railway design, Harbour weekly report, work 1. The project manager signed in, selected the template and requested a draft. The worker received a real OpenRouter generation and cited two completed tasks out of three. A separate PMO lead signed in and could open the work. The review document was missing and the test recipient had zero alerts. The hosted journey stops before approval. [Browser screenshot](docs/acceptance/evidence/pmo-dec-2026/railway-harbour-weekly.jpg)
+4 December 2026. Railway design, Harbour work 1. An independent PMO lead reviewed Tola’s OpenRouter draft against the three specialist findings and approved version 1. The worker delivered it at 19:03 WAT. The recipient downloaded the file through Factory notifications in the in-app browser. The 40,354-byte PowerPoint opened with eleven slides, included the two completed tasks out of three and excluded the staff-only review notes. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
 ## 4 December 2026 · Tola’s weekly report
 

@@ -1,6 +1,6 @@
 # PSL Operations Factory build state
 
-Railway design work 1 has a real OpenRouter weekly draft. The PMO lead is still waiting for the reviewable document. [Hosted weekly report check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
+On Railway design, the PMO lead approved Tola’s Harbour weekly report. Factory recorded delivery and the recipient downloaded the approved eleven-slide PowerPoint. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
 ## 4 December 2026 · Weekly report writing
 

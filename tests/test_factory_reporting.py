@@ -142,6 +142,11 @@ class FactoryReportingTests(TestCase):
         # The independent lead can inspect the copy before the optional model checks finish.
         detail = self.client.get(path).json()
         self.assertIn('approve', detail['review_verdicts'])
+        tracking = f'/api/v1/work/{self.work.pk}/tracking'
+        before = self.client.get(tracking).json()
+        self.assertTrue(before['facts']['drafted'])
+        self.assertFalse(before['facts']['approved'])
+        self.assertEqual(before['station']['key'], 'decision')
         self.assertIsNone(detail['source_checks']['token'])
         from apps.agents import specialist_coordination
         from contextlib import ExitStack
@@ -179,8 +184,14 @@ class FactoryReportingTests(TestCase):
         self.assertTrue(token)
         response = self.client.post(review_url, dict(params, source_check=token), content_type='application/json')
         self.assertEqual(response.status_code, 200, response.content)
+        after = self.client.get(tracking).json()['facts']
+        self.assertTrue(after['reviewed'] and after['approved'])
+        self.assertFalse(after['sent'] or after['receipt'])
         self.advance()
         self.assertEqual(self.work.status,'verified',self.work.finding)
+        stations = {station['key']: station['owner'] for station in self.client.get(tracking).json()['stations']}
+        self.assertEqual(stations['execution'], 'Tola')
+        self.assertTrue(stations['decision'] and stations['delivery'])
         self.client.force_login(self.recipient)
         reply = self.client.get(url)
         self.assertEqual(reply.status_code,200)

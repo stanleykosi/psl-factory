@@ -2,7 +2,7 @@
   "pmo_meeting_20261202": {
     "status": "implemented_in_part_live_acceptance_open",
     "answers": "docs/acceptance/PMO-MEETING-2026-12-02.md",
-    "railway_weekly_acceptance": "Design work 1: real OpenRouter draft and source citation verified. PMO review document, delivery receipt and recipient download still pending.",
+    "railway_weekly_acceptance": "Verified in Railway design on 4 December. The PMO lead approved work 1, version 1. The recipient downloaded the eleven-slide PowerPoint from the Factory inbox.",
     "implemented": [
       "operational registration from original request",
       "version-bound agreed plan upload",
