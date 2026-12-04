@@ -79,6 +79,12 @@ describe('the company and its authority workspace', () => {
     expect(resolveCompany(data, 'B')?.caseId).toBe('y');
   });
 
+  it('a new company with no published organisation rule reads through its home workspace', () => {
+    const data = scopes({ organisations: ['psl'], workspaces: [workspace('home')], policies: [], homes: [{ organisation: 'psl', case_id: 'home' }] });
+    expect(resolveCompany(data, 'psl')).toEqual({ company: 'psl', caseId: 'home', canConfigure: true });
+    expect(resolveCompany(scopes({ organisations: ['psl'], policies: [] }), 'psl')?.caseId).toBeUndefined();
+  });
+
   it('can configure only when the matching workspace says so; not found means no', () => {
     expect(resolveCompany(scopes({ policies: [policy('PSL Nigeria', 'b')] }), null)?.canConfigure).toBe(false);
     expect(resolveCompany(scopes({ policies: [policy('PSL Nigeria', 'elsewhere')] }), null)).toMatchObject({ caseId: 'elsewhere', canConfigure: false });

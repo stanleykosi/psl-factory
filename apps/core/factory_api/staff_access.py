@@ -11,6 +11,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.agents.staff_accounts import investigate_restoration
 from apps.core.views import accessible_case
+from apps.identity.factory_access import readable_cases
 from apps.identity import primary_roles, staff, staff_accounts, staff_profiles, staff_reactivation, teams
 from apps.identity.intake_models import TenantAuthority
 from apps.identity.models import Grant
@@ -29,7 +30,9 @@ NAMED = obj({'id': ID, 'name': TEXT})
 PERSON = obj({'id': ID, 'name': TEXT, 'username': TEXT, 'email': {'type': 'string'}, 'active': BOOLEAN})
 INVITATION = obj({'id': ID, 'case_id': UUID, 'name': TEXT, 'username': TEXT, 'email': {'type': 'string'},
                   'access': TEXT, 'created_at': DATETIME, 'expires_at': DATETIME,
-                  'status': choice('pending', 'expired', 'accepted', 'superseded')})
+                  'status': choice('pending', 'expired', 'accepted', 'superseded'),
+                  'role': nullable(TEXT), 'mode': nullable(TEXT), 'team_id': nullable(ID)},
+                 optional=('role', 'mode', 'team_id'))
 ROSTER_PERSON = obj({**PERSON['properties'], 'workspace_count': {'type': 'integer', 'minimum': 0},
                      'access': TEXT, 'departure_available': BOOLEAN, 'reactivation_available': BOOLEAN,
                      'last_signed_in_at': nullable(DATETIME), 'deactivated_at': nullable(DATETIME)})
@@ -51,7 +54,10 @@ def invitation_payload(row):
     return {'id': row.pk, 'case_id': row.case_id, 'name': row.name, 'username': row.username, 'email': row.email,
             'access': teams.describe_pin(row.role_scope) if row.role_scope else row.profile_label or 'Individual workspace access',
             'created_at': row.created_at, 'expires_at': row.expires_at, 'status': 'accepted' if hasattr(row, 'admission') else
-            'superseded' if getattr(row, 'superseded', False) else 'expired' if row.expires_at <= timezone.now() else 'pending'}
+            'superseded' if getattr(row, 'superseded', False) else 'expired' if row.expires_at <= timezone.now() else 'pending',
+            # 4 Dec 2026: the role and team the invitation was for, so the admin can issue a new link for it.
+            'role': (row.role_scope or {}).get('role'), 'mode': (row.role_scope or {}).get('mode'),
+            'team_id': (row.role_scope or {}).get('team_id')}
 
 
 def next_page(page):
@@ -101,7 +107,7 @@ def invitations(request, case_id):
     actor = request.user
     team_id = positive_id(request, 'team_id')
     if team_id is None:
-        case = accessible_case(actor, case_id)
+        case = admin_case(actor, case_id)
         authority, _ = teams.invitation_authority(actor, case, 'lead')
         lead = None
     else:
@@ -135,7 +141,7 @@ def invite(request, case_id, *, body):
                                  case_id=case_id, team_id=body['team_id'], mode='lead')
         case = lead.case
     else:
-        case = accessible_case(actor, case_id)
+        case = admin_case(actor, case_id)
     row, token = staff.invite_person(actor, case.pk, body['username'], body['name'], body['email'], body['revision'],
         role=body['role'], mode=body['mode'], team_id=body['team_id'], preceding=body['preceding_id'],
         expected_authority=body['authority_id'], expected_membership=body['membership_id'])
@@ -147,7 +153,7 @@ def invite(request, case_id, *, body):
 @endpoint(response=obj({'person': PERSON, 'fingerprint': PIN, 'profile': TEXT, 'profiles': array(PROFILE, limit=30),
     'current_actions': array(TEXT, limit=250)}), summary='Read the exact technical access-profile review and active grants')
 def profile(request, case_id, person_id):
-    case = accessible_case(request.user, case_id)
+    case = admin_case(request.user, case_id)
     current = staff_profiles.review(request.user, case, person_id)
     return {'person': person_payload(current['person']), 'fingerprint': current['fingerprint'],
             'profile': staff_profiles.labels([case.pk], person_id)[case.pk], 'profiles': current['profiles'],
@@ -157,7 +163,7 @@ def profile(request, case_id, person_id):
 @endpoint(method='POST', request=obj({**REVIEW, 'profile': PROFILE_KEY}), response=obj({'person_id': ID}),
           summary='Confirm the exact reviewed technical access profile')
 def apply_profile(request, case_id, person_id, *, body):
-    case = accessible_case(request.user, case_id)
+    case = admin_case(request.user, case_id)
     staff_profiles.apply(request.user, case.pk, person_id, body['profile'], body['fingerprint'], body['reason'],
                          parse_uuid(body['operation']))
     return {'person_id': person_id}
@@ -166,6 +172,12 @@ def apply_profile(request, case_id, person_id, *, body):
 DEPARTURE_SCOPE = obj({'case_id': UUID, 'name': TEXT, 'handover_pending': BOOLEAN, 'proofs': array(NAMED, limit=50),
     'actions': array(obj({'id': ID, 'description': TEXT, 'successors': array(NAMED, limit=100),
                           'may_be_unassigned': BOOLEAN}), limit=100)})
+
+
+def admin_case(actor, case_id):
+    """4 Dec 2026: the workspace for staff administration screens, found through stored grants or the staff role (an
+    administrator works through their role). Every caller then checks the staff administration authority itself."""
+    return get_object_or_404(readable_cases(actor), pk=case_id)
 
 
 def scoped_person(actor, case, person_id):

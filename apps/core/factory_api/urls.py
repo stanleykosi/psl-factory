@@ -9,7 +9,7 @@ from django.views.decorators.http import require_safe
 from . import (
     accounting, accounting_work, accounts, agents, archive_files, assets, assistant_drafts, authority_recovery,
     bank_payments, bid_assignments, bid_delivery, bid_pricing, bid_requirements, bid_responses, bid_submission, business_units, changes,
-    client_records, client_uat, clients, closure, commands, commercial, corrections, costing,
+    client_records, client_uat, clients, closure, commands, commercial, corrections, costing, costing_setup,
     delivery, documents, emergency, engagements, escalations,
     finance_operations, financial_corrections, forecasting, go_live_replies, handoffs, hr_handoffs, hypercare,
     intake, intake_sources, invoice_recovery, issue_communications, issues, leadership_reports, ledger, meeting_records, minutes, notifications, payment_controls, payroll_identity,
@@ -280,6 +280,7 @@ ROUTES = (
     ('setup/<uuid:case_id>/delegations/options', setup.delegation_options),
     ('setup/<uuid:case_id>/delegations/drafts', setup.draft_delegation),
     ('setup/<uuid:case_id>/rules', setup.rules),
+    ('setup/<uuid:case_id>/costing-rule', costing_setup.costing_rule, costing_setup.command),
     ('setup/<uuid:case_id>/decision-proofs', setup.decision_proof),
     ('setup/<uuid:case_id>/decision-appointments', policy_reviews.appointments, policy_reviews.draft_appointments),
     ('setup/<uuid:case_id>/policy-configurations', policy_reviews.versions, visibility_settings.draft_envelope),

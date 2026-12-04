@@ -26,7 +26,7 @@ const me = JSON.parse(readFileSync(join(__dirname, '../mock/fixtures/me.admin.js
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const NOW = new Date('2026-11-23T12:00:00Z');
 
-type Call = { method: string; path: string; search: string };
+type Call = { method: string; path: string; search: string; body?: string };
 let calls: Call[];
 let scenario: string | undefined;
 let override: (call: Call) => Response | undefined;
@@ -44,7 +44,8 @@ beforeEach(() => {
       if (isRoleDashboard(request)) return roleDashboard();
       const url = new URL(request.url);
       if (url.pathname === '/api/v1/me') return json(200, me);
-      const call = { method: request.method, path: url.pathname, search: url.search };
+      const call: Call = { method: request.method, path: url.pathname, search: url.search,
+        body: request.method === 'POST' ? await request.clone().text() : undefined };
       calls.push(call);
       const [status, body] = staffLive({ method: request.method.toLowerCase(), url, scenario, persona: 'admin' });
       return override(call) ?? json(status, body);
@@ -59,6 +60,8 @@ afterEach(() => {
 const list = () => render(<AppShell><StaffPageView /></AppShell>);
 const person = (id: string) => render(<AppShell><PersonPageView personId={id} /></AppShell>);
 const rowOf = (name: string) => screen.getByRole('row', { name: new RegExp(name) });
+// The people table only (the invited people have their own table since 4 Dec 2026).
+const peopleRows = () => within(screen.getByRole('table', { name: 'Staff accounts' })).getAllByRole('row');
 const ready = () => screen.findByRole('heading', { name: 'Staff accounts' });
 
 describe('the staff list', () => {
@@ -66,7 +69,7 @@ describe('the staff list', () => {
     list();
     await ready();
     expect(screen.getByText('31 people')).toBeTruthy();
-    expect(screen.getAllByRole('row')).toHaveLength(26); // header + 25
+    expect(peopleRows()).toHaveLength(26); // header + 25
     const ada = rowOf('Ada Okafor');
     expect(within(ada).getByText('ada.okafor@psl.example')).toBeTruthy();
     expect(within(ada).getByText('Finance Lead')).toBeTruthy();
@@ -92,12 +95,15 @@ describe('the staff list', () => {
     list();
     await ready();
     const group = screen.getByRole('region', { name: /Invited, not set up/ });
-    const sola = within(group).getByText('Sola Martins').closest('li') as HTMLElement;
+    const sola = within(group).getByText('Sola Martins').closest('tr') as HTMLElement;
     expect(within(sola).getByText('Invite sent 2 days ago')).toBeTruthy();
     expect(within(sola).getByText('Expires 26 Nov 2026')).toBeTruthy();
-    const second = within(group).getByText('Invitee 02').closest('li') as HTMLElement;
+    const second = within(group).getByText('Invitee 02').closest('tr') as HTMLElement;
     expect(within(second).getByText(/^Expired/)).toBeTruthy();
     expect(within(group).getByText('Accepted')).toBeTruthy();
+    expect(within(sola).getByText('Waiting to join')).toBeTruthy();
+    expect(within(second).getByText('Link expired')).toBeTruthy();
+    expect(within(group).getByText('Joined')).toBeTruthy();
     expect(within(group).getByText('Replaced by a newer invitation')).toBeTruthy();
     expect(within(group).getAllByText(/^Expires /).length).toBeGreaterThan(0);
   });
@@ -107,7 +113,7 @@ describe('the staff list', () => {
     await ready();
     const [peopleMore] = screen.getAllByRole('button', { name: 'Show more' });
     fireEvent.click(peopleMore);
-    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(32));
+    await waitFor(() => expect(peopleRows()).toHaveLength(32));
     expect(screen.getByText('31 people')).toBeTruthy();
     expect(staffCalls().at(-1)?.search).toBe('?page=2');
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
@@ -123,20 +129,20 @@ describe('the staff list', () => {
     override = (call) => (call.search === '?page=2' ? json(503, { code: 'unavailable', message: 'x' }) : undefined);
     fireEvent.click(screen.getAllByRole('button', { name: 'Show more' })[0]);
     expect(await screen.findByText(/We couldn’t load more people/)).toBeTruthy();
-    expect(screen.getAllByRole('row')).toHaveLength(26);
+    expect(peopleRows()).toHaveLength(26);
     override = () => undefined;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(32));
+    await waitFor(() => expect(peopleRows()).toHaveLength(32));
   });
 
   it('sends the trimmed search, then the status, and starts from the first page again', async () => {
     list();
     await ready();
     fireEvent.click(screen.getAllByRole('button', { name: 'Show more' })[0]);
-    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(32));
+    await waitFor(() => expect(peopleRows()).toHaveLength(32));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search staff' }), { target: { value: '  ada  ' } });
     await waitFor(() => expect(staffCalls().at(-1)?.search).toBe('?q=ada'));
-    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(2));
+    await waitFor(() => expect(peopleRows()).toHaveLength(2));
     fireEvent.click(screen.getByRole('radio', { name: 'Inactive' }));
     await waitFor(() => expect(staffCalls().at(-1)?.search).toBe('?q=ada&status=inactive'));
     expect(await screen.findByText('No staff accounts to show.')).toBeTruthy();
@@ -150,7 +156,7 @@ describe('the staff list', () => {
     const first = list();
     expect(await screen.findByText(/The staff list is not available to you or could not be read in full right now/)).toBeTruthy();
     expect(screen.getByText(/As of 23 Nov 2026/)).toBeTruthy();
-    expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
+    expect(peopleRows().length).toBeGreaterThan(1);
     first.unmount();
     scenario = 'unavailable-empty';
     list();
@@ -271,5 +277,35 @@ describe('the words and the request builder', () => {
   it('reads a person id only when it is a positive whole number', () => {
     expect(personIdFrom('11')).toBe(11);
     for (const bad of ['abc', '0', '-1', '1.5', ' 1', '1 ', '01', '1e3', '', '../1', '%31', '99999999999999999999']) expect(personIdFrom(bad), bad).toBeNull();
+  });
+
+  it('offers a new join link for someone still waiting, sent for the same person, role and team', async () => {
+    const CASE = '11111111-1111-4111-8111-111111111111';
+    const waiting = { id: 7, case_id: CASE, name: 'Kemi Adebayo', username: 'kemi', email: 'kemi@psl.example',
+      access: 'PMO Lead · Lead · PMO', created_at: '2026-11-23T09:00:00Z', expires_at: '2026-11-30T09:00:00Z',
+      status: 'pending', role: 'pmo-lead', mode: 'lead', team_id: 2 };
+    override = (call) => {
+      if (call.method === 'GET' && call.path === '/api/v1/staff') return json(200, { people: [], invitations: [waiting], next_page: null,
+        people_total: 0, invitations_total: 1, next_invitations_page: null, observed_at: NOW.toISOString(), available: true });
+      if (call.method === 'GET' && call.path === `/api/v1/setup/${CASE}/invitations`) return json(200, { revision: 9, authority_id: 3,
+        membership_id: null, lead_role: null, teams: [], invitations: [waiting] });
+      if (call.method === 'POST' && call.path === `/api/v1/setup/${CASE}/invitations`) return json(201, { revision: 10,
+        join_url: '/staff/join#new-token', invitation: { ...waiting, id: 8, created_at: '2026-11-23T12:00:00Z', expires_at: '2026-11-30T12:00:00Z' } });
+      return undefined;
+    };
+    list();
+    await ready();
+    const group = screen.getByRole('region', { name: /Invited, not set up/ });
+    const row = within(group).getByText('Kemi Adebayo').closest('tr') as HTMLElement;
+    expect(within(row).getByText('Waiting to join')).toBeTruthy();
+    fireEvent.click(within(row).getByRole('button', { name: 'Get a new link' }));
+    expect(await screen.findByDisplayValue(/\/staff\/join#new-token$/)).toBeTruthy();
+    expect(screen.getByText(/expires in 7 days/)).toBeTruthy();
+    const sent = calls.find((c) => c.method === 'POST');
+    expect(JSON.parse(sent!.body!)).toEqual({ revision: 9, name: 'Kemi Adebayo', username: 'kemi', email: 'kemi@psl.example',
+      authority_id: 3, membership_id: null, role: 'pmo-lead', mode: 'lead', team_id: 2, preceding_id: 7 });
+    const reads = staffCalls().filter((c) => c.path === '/api/v1/staff').length;
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(staffCalls().filter((c) => c.path === '/api/v1/staff').length).toBe(reads + 1));
   });
 });

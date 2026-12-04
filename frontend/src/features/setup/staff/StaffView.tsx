@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { Button, Callout, EmptyState, formatDateTime, SearchField, Segmented, Table, Tag, useIsPhone } from '@/components';
 
 import { InviteDrawer } from '../people/InviteDrawer';
+import { RenewLink } from './RenewLink';
 import { useSetupPhoneBack, useSetupRead } from '../SetupFrame';
 import type { Invitation, StaffPerson, StatusFilter } from './api';
 import { accessLost, StaffReadState } from './StaffStates';
@@ -28,6 +29,7 @@ export function StaffPageView() {
   const [status, setStatus] = useState<StatusFilter>('all');
   const [now] = useState(() => new Date());
   const [inviting, setInviting] = useState(false);
+  const [renewing, setRenewing] = useState<Invitation | null>(null);
   const { state, retry, more } = useStaffList(q, status);
   const phone = useIsPhone();
   useSetupPhoneBack();
@@ -45,6 +47,7 @@ export function StaffPageView() {
         <Button onClick={() => setInviting(true)}>Invite someone</Button>
       </div>
       {inviting && <InviteDrawer onClose={() => setInviting(false)} onInvited={retry} />}
+      {renewing && <RenewLink row={renewing} onClose={() => setRenewing(null)} onRenewed={retry} />}
       <div role="search" className="psl-toolbar staff__toolbar">
         <SearchField label="Search staff" fieldClassName="setup-search" placeholder="Search by name or email" value={text} onChange={setText} onSearch={setQ} maxLength={120} />
         <Segmented label="Show" options={STATUSES} value={status} onChange={setStatus} phone={phone} />
@@ -66,11 +69,7 @@ export function StaffPageView() {
               <h3 id="staff-invited" className="staff__heading">
                 Invited, not set up <span className="setup-more">{list.invitations_total}</span>
               </h3>
-              <ul className="setup-cards">
-                {list.invitations.map((row) => (
-                  <InvitedRow key={row.id} row={row} now={now} />
-                ))}
-              </ul>
+              <InvitedTable rows={list.invitations} now={now} phone={phone} onRenew={setRenewing} />
               <MoreButton status={list.moreInvitations} next={list.nextInvitationsPage !== null} onMore={() => more('invitations')} noun="invitations" />
             </section>
           )}
@@ -133,15 +132,48 @@ function PeopleCards({ list, now }: { list: StaffList; now: Date }) {
   );
 }
 
-function InvitedRow({ row, now }: { row: Invitation; now: Date }) {
-  const sent = row.status === 'pending' || row.status === 'expired';
+/** Waiting to join, link expired, joined or replaced, as a tag. */
+function InviteStatus({ row }: { row: Invitation }) {
+  const [tone, label] = row.status === 'accepted' ? ['done', 'Joined'] as const : row.status === 'expired' ? ['person', 'Link expired'] as const
+    : row.status === 'superseded' ? ['neutral', 'Replaced by a newer link'] as const : ['waiting', 'Waiting to join'] as const;
+  return <Tag tone={tone}>{label}</Tag>;
+}
+
+const renewable = (row: Invitation) => (row.status === 'pending' || row.status === 'expired') && Boolean(row.role);
+
+function InvitedTable({ rows, now, phone, onRenew }: { rows: Invitation[]; now: Date; phone: boolean; onRenew: (row: Invitation) => void }) {
+  const action = (row: Invitation) => renewable(row)
+    ? <Button kind="secondary" size="sm" onClick={() => onRenew(row)}>Get a new link</Button> : null;
+  if (phone) {
+    return (
+      <ul className="setup-cards">
+        {rows.map((row) => (
+          <li key={row.id} className="setup-card">
+            <strong>{row.name}</strong>
+            <span className="setup-meta">{row.email}</span>
+            <span>{row.access}</span>
+            <span className="setup-card__line">{inviteSent(row.created_at, now)}</span>
+            <span className="setup-card__line"><InviteStatus row={row} /> {inviteState(row)}</span>
+            {action(row)}
+          </li>
+        ))}
+      </ul>
+    );
+  }
   return (
-    <li className="setup-card">
-      <strong>{row.name}</strong>
-      <span className="setup-meta">{row.email}</span>
-      <span>{row.access}</span>
-      {sent && <span className="setup-card__line">{inviteSent(row.created_at, now)}</span>}
-      <span className="setup-card__line">{inviteState(row)}</span>
-    </li>
+    <Table
+      caption="Invited people"
+      className="setup-table staff__table"
+      columns={[
+        { key: 'person', header: 'PERSON', cell: (row: Invitation) => <div className="staff__person"><strong>{row.name}</strong><span className="setup-meta">{row.email}</span></div> },
+        { key: 'role', header: 'ROLE AND TEAM', cell: (row) => row.access },
+        { key: 'sent', header: 'SENT', cell: (row) => inviteSent(row.created_at, now) },
+        { key: 'status', header: 'STATUS', cell: (row) => <span className="staff__status"><InviteStatus row={row} /><span className="setup-meta">{inviteState(row)}</span></span> },
+        { key: 'link', header: 'JOIN LINK', cell: (row) => action(row) },
+      ]}
+      rows={rows}
+      rowKey={(row) => String(row.id)}
+      empty="No invitations yet."
+    />
   );
 }

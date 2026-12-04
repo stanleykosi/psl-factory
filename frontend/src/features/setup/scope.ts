@@ -1,7 +1,9 @@
 // Which company or workspace Setup is reading (F-74). Pure choices from what GET /setup/scopes returned, and the loader that follows its pages.
 import { readScopes, type OrganisationPolicy, type Workspace } from './api';
 
-export type ScopeData = { organisations: string[]; workspaces: Workspace[]; policies: OrganisationPolicy[]; limited: boolean };
+export type ScopeData = { organisations: string[]; workspaces: Workspace[]; policies: OrganisationPolicy[]; limited: boolean;
+  /** Each organisation's home workspace, where its organisation-wide rules are kept (API 1.37). */
+  homes?: { organisation: string; case_id: string }[] };
 
 /** Workspace pages read before stopping; what was read is kept. */
 export const MAX_SCOPE_PAGES = 10;
@@ -9,7 +11,7 @@ export const MAX_SCOPE_PAGES = 10;
 /** The companies and workspaces, following `next_page`. A failure on a later page keeps what was read; only the first page may fail the read. */
 export async function loadScopes(): Promise<ScopeData> {
   const first = await readScopes();
-  const data: ScopeData = { organisations: first.organisations, workspaces: [...first.workspaces], policies: first.organisation_policies, limited: first.organisation_policies_limited };
+  const data: ScopeData = { organisations: first.organisations, workspaces: [...first.workspaces], policies: first.organisation_policies, limited: first.organisation_policies_limited, homes: first.organisation_homes ?? [] };
   let next = first.next_page;
   for (let pages = 1; next !== null && pages < MAX_SCOPE_PAGES; pages += 1) {
     try {
@@ -35,7 +37,8 @@ export type CompanyScope = {
 export function resolveCompany(data: ScopeData, asked: string | null | undefined): CompanyScope | undefined {
   const company = asked && data.organisations.includes(asked) ? asked : data.organisations[0];
   if (company === undefined) return undefined;
-  const caseId = data.policies.find((p) => p.organisation === company)?.case_id;
+  // A new organisation has no published organisation rule yet: its home workspace holds its settings.
+  const caseId = data.policies.find((p) => p.organisation === company)?.case_id ?? data.homes?.find((h) => h.organisation === company)?.case_id;
   const canConfigure = caseId !== undefined && data.workspaces.some((w) => w.case_id === caseId && w.can_configure);
   return { company, caseId, canConfigure };
 }
