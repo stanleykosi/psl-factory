@@ -99,6 +99,23 @@ class CostingSetupTests(TestCase):
         return self.send(user, {'action': 'publish', 'rule_id': rule_id, 'oracle_id': oracle_id,
                                 'evidence_id': self.proof.pk}, status)
 
+    def test_the_admin_attaches_the_signed_decision_on_the_home_workspace(self):
+        # 4 Dec 2026: the rate card's proof upload answered 404 for the admin, whose access comes through a staff role.
+        from unittest.mock import patch
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from adapters import case_uploads
+        self.enterContext(patch.object(case_uploads, 'put', return_value=None))
+        self.client.force_login(self.ada)
+        response = self.client.post(f'{BASE}/cases/{self.home.pk}/files',
+                                    {'file': SimpleUploadedFile('decision.pdf', b'%PDF-1.4 signed', 'application/pdf')})
+        self.assertIn(response.status_code, (200, 201), response.content)
+        self.assertEqual(response.json()['name'], 'decision.pdf')
+        self.assertEqual(self.client.get(f'{BASE}/cases/{self.home.pk}/files').status_code, 200)
+        self.client.force_login(self.person('nobody@acme.example'))
+        response = self.client.post(f'{BASE}/cases/{self.home.pk}/files',
+                                    {'file': SimpleUploadedFile('x.pdf', b'%PDF-1.4', 'application/pdf')})
+        self.assertEqual(response.status_code, 404)
+
     def test_rate_card_to_a_new_project_priced_the_way_the_spreadsheet_prices_it(self):
         start = self.read(self.ada)
         self.assertEqual((start['card'], start['rule'], start['is_home']), (None, None, True))
