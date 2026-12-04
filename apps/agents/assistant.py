@@ -84,8 +84,27 @@ def cases_for(actor, persona):
     return assistant_access.admitted(cases, persona)
 
 
+def open_cases(actor, persona):
+    """The projects an open conversation ("All your projects") covers: exactly the projects this person may ask this
+    assistant about through their staff role (members: their assignments; leads: their department). Never wider."""
+    from apps.core.models import Case
+
+    if persona not in PERSONAS or not role_managed(actor):
+        return Case.objects.none()
+    return assistant_cases(actor, persona)
+
+
+def open_anchor(actor, persona):
+    """Where an open conversation is stored: the organisation home when the person can read it, else their first
+    readable project. It holds the conversation's organisation; the answer still reads every project in open_cases."""
+    from apps.policy.models import OrganisationRuleSet
+
+    cases = open_cases(actor, persona).order_by('created_at', 'pk')
+    return cases.filter(pk__in=OrganisationRuleSet.objects.values('home_id')).first() or cases.first()
+
+
 def check(actor, conversation):
-    cases = department_cases(actor, PERSONA_ROLES[conversation.persona], heads_only=True) if (
+    cases = open_cases(actor, conversation.persona) if (
         conversation.scope == 'department') else cases_for(actor, conversation.persona)
     if conversation.actor_id != actor.pk or not cases.filter(pk=conversation.case_id).exists():
         raise PermissionDenied('This conversation is unavailable for your current access.')
@@ -378,8 +397,12 @@ def cached_tool_context(conversation, *, question=''):
         if feeds.exists():
             # Project and issue visibility can change at the source between two polls of this chat.
             return tool_context(conversation, question=question)
+    # The latest turn is part of the key: a context remembered while an answer was running is never used to judge the
+    # finished answer, so a just-answered question is checked against what the records say now (4 Dec 2026).
+    latest = conversation.turns.order_by('-created_at', '-pk').values_list('pk', 'status', 'finished_at').first()
     key = 'assistant-ctx:' + hashlib.sha256('|'.join([str(conversation.pk), str(conversation.actor_id),
-        conversation.updated_at.isoformat() if conversation.updated_at else '', question, repr(access)]).encode()).hexdigest()
+        conversation.updated_at.isoformat() if conversation.updated_at else '', question, repr(access),
+        repr(latest)]).encode()).hexdigest()
     hit = cache.get(key)
     if hit is None:
         hit = tool_context(conversation, question=question)
@@ -537,6 +560,10 @@ def answer_claim(turn, model):
             options['images'] = [(handle, assistant_images.image_data(uploads[item['record']['pk']]))
                                  for handle, item in handles.items()
                                  if item.get('record', {}).get('field') == assistant_images.IMAGE_SOURCE]
+        if conversation.scope == 'department':
+            from .department_context import open_project_names
+
+            options['projects'] = open_project_names(conversation)
         raw = openrouter.answer(model, PERSONAS[conversation.persona][1], turn.question, context, next_work, history, **options)
         if (not isinstance(raw, dict) or set(raw) != {'answer', 'citations', 'next_work'}
                 or not isinstance(raw['answer'], str) or not 0 < len(raw['answer'].strip()) <= 4000

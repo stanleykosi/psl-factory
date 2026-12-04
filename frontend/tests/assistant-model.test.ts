@@ -29,7 +29,7 @@ describe('messageState (one card per message)', () => {
     ['answered', { kind: 'answered', answer: 'It is done.' }, { answer: 'It is done.' }],
     ['answered', { kind: 'drafted', answer: 'It is done.' }, { answer: 'It is done.', draft_url: '/work/new/?assistant_turn=x' }],
     ['held', { kind: 'cant', text: HELD_TEXT }, { answer: 'internal reason that must not show' }],
-    ['source_changed', { kind: 'cant', text: CHANGED_TEXT }, { answer: 'stale words' }],
+    ['source_changed', { kind: 'cant', text: CHANGED_TEXT, askAgain: true }, { answer: 'stale words' }],
     ['mystery', { kind: 'cant', text: CANT_TEXT }, { answer: 'words' }],
     ['answered', { kind: 'cant', text: CANT_TEXT }, { answer: '' }],
     ['answered', { kind: 'cant', text: CANT_TEXT }, { answer: '   ' }],

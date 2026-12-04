@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.47.0",
+    "version": "1.48.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -125330,7 +125330,7 @@
         }
       },
       "post": {
-        "summary": "Open an assistant conversation for this project and user",
+        "summary": "Open an assistant conversation across all your projects, or for one project",
         "operationId": "agents_start_conversation",
         "parameters": [
           {
@@ -125493,7 +125493,6 @@
                 },
                 "required": [
                   "agent",
-                  "case_id",
                   "idempotency_key"
                 ],
                 "additionalProperties": false

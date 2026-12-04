@@ -42,7 +42,7 @@ export function SidePanel({ agent, pose, status, scope }: { agent: AgentName; po
         </p>
         <div className="as__fact">
           <span>Conversation</span>
-          <span>{scope ? SCOPE_WORDS[scope] : 'Choose a project to start'}</span>
+          <span>{SCOPE_WORDS[scope ?? 'department']}</span>
         </div>
         <div className="as__fact">
           <span>Your access</span>

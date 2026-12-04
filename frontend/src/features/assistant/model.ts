@@ -21,14 +21,14 @@ export function badgeState(lastStatus: string | null | undefined): BadgeState | 
 }
 
 export const HELD_TEXT = 'I couldn’t complete this. Try again, or check that you still have access to this project.';
-export const CHANGED_TEXT = 'The sources changed while I was working. Ask again.';
+export const CHANGED_TEXT = 'The records changed since I answered. Ask again for a current answer.';
 export const CANT_TEXT = 'I can’t answer this.';
 
 export type MessageState =
   | { kind: 'working'; phase: 'waiting' | 'running' }
   | { kind: 'answered'; answer: string }
   | { kind: 'drafted'; answer: string }
-  | { kind: 'cant'; text: string };
+  | { kind: 'cant'; text: string; askAgain?: boolean };
 
 /** One card's state from a message (A-30). `held` never shows the `answer`: the backend gives no public reason. */
 export function messageState(message: Pick<Message, 'status' | 'answer' | 'draft_url'>): MessageState {
@@ -45,7 +45,7 @@ export function messageState(message: Pick<Message, 'status' | 'answer' | 'draft
     case 'held':
       return { kind: 'cant', text: HELD_TEXT };
     case 'source_changed':
-      return { kind: 'cant', text: CHANGED_TEXT };
+      return { kind: 'cant', text: CHANGED_TEXT, askAgain: true };
     default:
       return { kind: 'cant', text: CANT_TEXT };
   }

@@ -1,8 +1,9 @@
 'use client';
 
 // /assistant: the chosen agent's home. The agent comes from `?agent=` only if E-ME lists it, else the first listed. A
-// conversation needs a project (A-29), so the home offers New conversation; `?project=<case id>` (a project's own entry
-// point) opens the sheet with that project chosen. Nothing is written until the person starts the conversation.
+// conversation needs no project (4 Dec 2026: it covers every project the person may read), so the home offers New
+// conversation; `?project=<case id>` (a project's own entry point) opens the sheet. Nothing is written until the person
+// starts the conversation.
 /* eslint-disable @next/next/no-img-element -- fixed mascot assets from public/agents */
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef } from 'react';
@@ -48,12 +49,12 @@ function HomeFor({ agent, me, project }: { agent: AgentName; me: Me; project?: s
   const router = useRouter();
   const phone = useIsPhone();
   const who = AGENTS[agent];
-  // A project's own entry point opens the sheet once, with that project chosen.
+  // A project’s own entry point opens the sheet once; the conversation covers all the person’s projects.
   const opened = useRef(false);
   useEffect(() => {
     if (project && !opened.current) {
       opened.current = true;
-      openNew({ agent, caseId: project });
+      openNew({ agent });
     }
   }, [project, agent, openNew]);
   return (
