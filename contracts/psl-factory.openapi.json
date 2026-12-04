@@ -100579,13 +100579,37 @@
                           "eligibility": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "valid_from": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "valid_until": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
                           "user_id",
                           "name",
                           "roles",
-                          "eligibility"
+                          "eligibility",
+                          "valid_from",
+                          "valid_until"
                         ],
                         "additionalProperties": false
                       }

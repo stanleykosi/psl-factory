@@ -3,12 +3,12 @@
 // /setup/who-does-what: who holds each business role on this workspace's decisions. The list is read as it stands; changes are made to a
 // working copy and sent as one draft with the signed decision it stands on. A draft changes nothing: it is reviewed and put in force in
 // Rules. The people on offer and "can draft" come from the server (real access to the workspace; policy.configure).
-import { Suspense, useId, useState } from 'react';
+import { Suspense, useId, useMemo, useState } from 'react';
 
 import { Button, Callout, DateField, EmptyState, Link, Select, Table, Tag, useToast } from '@/components';
 
 import { readAppointments, saveAppointmentDraft, type AppointmentSaved, type AppointmentsRead } from './api';
-import { addProblem, byRole, currentRows, draftBody, hasOwnerWindow, nameOf, ROLES, WINDOW_NOTE, type Role, type Row } from './appointments';
+import { addProblem, byRole, combined, COMBINED_NOTE, currentRows, currentWindows, dayText, defaultWindow, draftBody, nameOf, NOT_CURRENT, ROLES, windowProblem, type Role, type Row, type Windows } from './appointments';
 import { lagosToday } from './format';
 import { OutcomeNotice, type Notice } from './Notice';
 import { ProofFields, useProof } from './ProofFields';
@@ -40,6 +40,8 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
   const keep = useKeptQuery();
   const [rows, setRows] = useState<Row[]>(() => currentRows(read));
   const [removed, setRemoved] = useState<Row[]>([]);
+  const [windows, setWindows] = useState<Windows>(() => currentWindows(read));
+  const [windowErrors, setWindowErrors] = useState<Record<number, string>>({});
   // Names of the people already named come with the appointments, so read-only viewers see them too.
   const [people, setPeople] = useState(() => [...read.people, ...read.appointments.filter((a) => !read.people.some((p) => p.id === a.user_id)).map((a) => ({ id: a.user_id, label: a.name }))]);
   const [more, setMore] = useState(read.next_page);
@@ -54,8 +56,10 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
   const [step, setStep] = useState<'proof' | 'draft'>('draft');
   const { busy, run } = useSetupWrite();
   const proof = useProof(caseId, read.proofs.map((p) => ({ id: p, label: `Recorded decision ${p}` })));
-  const locked = hasOwnerWindow(read);
-  const changed = removed.length > 0 || rows.some((r) => r.origin === 'added');
+  const startWindows = useMemo(() => currentWindows(read), [read]);
+  const changed = removed.length > 0 || rows.some((r) => r.origin === 'added') || Object.keys(startWindows).some((u) => windows[Number(u)] && !windows[Number(u)].sent);
+  const bundles = combined(rows);
+  const notCurrent = new Set(read.appointments.filter((a) => a.eligibility === 'eligibility_window_not_current').map((a) => a.user_id));
   const groups = byRole(rows);
 
   const loadMore = async () => {
@@ -79,7 +83,9 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
       setAddError(problem);
       return;
     }
-    setRows((r) => [...r, { userId: Number(person), role, origin: 'added' }]);
+    const userId = Number(person);
+    setRows((r) => [...r, { userId, role, origin: 'added' }]);
+    if (rows.some((r) => r.userId === userId)) setWindows((w) => (w[userId] ? w : { ...w, [userId]: defaultWindow() }));
     setPerson(undefined);
     setAddError(undefined);
     setSaved(null);
@@ -97,7 +103,7 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
   };
 
   const submit = async () => {
-    if (busy || unsure || locked) return;
+    if (busy || unsure) return;
     setNotice(null);
     if (rows.length === 0) {
       setNotice({ tone: 'problem', text: 'Add at least one person before saving a draft.' });
@@ -107,6 +113,9 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
       setNotice({ tone: 'problem', text: 'Nothing has changed yet.' });
       return;
     }
+    const problems = Object.fromEntries(bundles.flatMap((b) => { const p = windowProblem(windows[b.userId]); return p ? [[b.userId, p]] : []; }));
+    setWindowErrors(problems);
+    if (Object.keys(problems).length > 0) return;
     if (!proof.check()) return;
     let held = revision;
     const result = await run(async () => {
@@ -116,7 +125,7 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
         setRevision(next);
       });
       setStep('draft');
-      return saveAppointmentDraft(caseId, draftBody(rows, { revision: held, latest: read.latest_id, evidence, effective }));
+      return saveAppointmentDraft(caseId, draftBody(rows, { revision: held, latest: read.latest_id, evidence, effective }, windows));
     });
     setStep('draft');
     if (!result) return;
@@ -152,7 +161,6 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
         Business decisions check this list. Someone can approve a decision for a role only if they are named for it here and the rules allow it. Naming a person does not give them any other access.
       </p>
       {read.active_id === null && <Callout kind="info">No one is named for any role yet. Add people below and save a draft.</Callout>}
-      {locked && <Callout kind="warning">{WINDOW_NOTE}</Callout>}
 
       {groups.length === 0 ? (
         <EmptyState title="No one is named for a role yet.">{null}</EmptyState>
@@ -169,7 +177,7 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
               cell: (g) => (
                 <span className="setup-appoint__actions">
                   {g.rows.map((r) => (
-                    <Button key={`${r.userId}-${r.role}`} kind="secondary" size="sm" disabled={!read.can_draft || locked || busy} reason={reason} onClick={() => remove(r)}>
+                    <Button key={`${r.userId}-${r.role}`} kind="secondary" size="sm" disabled={!read.can_draft || busy} reason={reason} onClick={() => remove(r)}>
                       Remove {nameOf(people, r.userId)}
                     </Button>
                   ))}
@@ -193,16 +201,44 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
         </ul>
       )}
 
+      {bundles.length > 0 && (
+        <section className="setup-appoint__combined" aria-label="Holds more than one role">
+          <h3 className="setup-subhead">Holds more than one role</h3>
+          <p className="setup-help">{COMBINED_NOTE}</p>
+          {bundles.map((b) => {
+            const w = windows[b.userId];
+            const name = nameOf(people, b.userId);
+            const edit = (patch: { from?: string; until?: string }) => {
+              setWindows((all) => ({ ...all, [b.userId]: { from: all[b.userId]?.from ?? '', until: all[b.userId]?.until ?? '', ...patch } }));
+              setWindowErrors((e) => ({ ...e, [b.userId]: '' }));
+              setSaved(null);
+            };
+            return (
+              <div key={b.userId} className="setup-appoint__window">
+                <p className="setup-plain">{name} · {b.roles.join(' and ')}{w?.until ? ` · until ${dayText(w.until)}` : ''}</p>
+                {notCurrent.has(b.userId) && w?.sent && <p className="setup-help">{NOT_CURRENT}</p>}
+                {read.can_draft && (
+                  <>
+                    <DateField id={`${id}-wf-${b.userId}`} label={`From (${name})`} value={w?.from ?? ''} today={lagosToday()} disabled={busy} error={windowErrors[b.userId] || undefined} onChange={(v) => edit({ from: v })} />
+                    <DateField id={`${id}-wu-${b.userId}`} label={`Until (${name})`} value={w?.until ?? ''} today={lagosToday()} disabled={busy} onChange={(v) => edit({ until: v })} />
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </section>
+      )}
+
       <section className="setup-appoint__add" aria-label="Add a person to a role">
         <h3 className="setup-subhead">Add a person to a role</h3>
         {!read.can_draft ? (
           <p className="setup-help">{reason}</p>
         ) : (
           <>
-            <Select id={`${id}-role`} label="Role" placeholder="Choose a role" options={ROLES.map((r) => ({ value: r, label: r }))} value={role} disabled={locked || busy} onChange={(v) => { setRole(v as Role); setAddError(undefined); }} />
-            <Select id={`${id}-person`} label="Person" placeholder="Choose a person" options={personOptions} value={person} disabled={locked || busy} error={addError} onChange={(v) => { setPerson(v); setAddError(undefined); }} />
+            <Select id={`${id}-role`} label="Role" placeholder="Choose a role" options={ROLES.map((r) => ({ value: r, label: r }))} value={role} disabled={busy} onChange={(v) => { setRole(v as Role); setAddError(undefined); }} />
+            <Select id={`${id}-person`} label="Person" placeholder="Choose a person" options={personOptions} value={person} disabled={busy} error={addError} onChange={(v) => { setPerson(v); setAddError(undefined); }} />
             {more !== null && <Button kind="secondary" size="sm" onClick={() => void loadMore()}>Show more people</Button>}
-            <Button kind="secondary" disabled={locked || busy} onClick={add}>Add to the list</Button>
+            <Button kind="secondary" disabled={busy} onClick={add}>Add to the list</Button>
           </>
         )}
       </section>
@@ -211,7 +247,7 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
         <section className="setup-appoint__save" aria-label="Save as a draft">
           <h3 className="setup-subhead">Save as a draft</h3>
           <DateField id={`${id}-from`} label="Takes effect from" value={effective} today={lagosToday()} onChange={setEffective} />
-          <ProofFields fields={proof.fields} disabled={busy || locked} />
+          <ProofFields fields={proof.fields} disabled={busy} />
           {notice && <OutcomeNotice notice={notice} />}
           {unsure && (
             <div>
@@ -219,7 +255,7 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
               <Button kind="secondary" size="sm" onClick={() => void checkAgain()}>Check again</Button>
             </div>
           )}
-          <Button size="lg" busy={busy} busyLabel={step === 'proof' ? 'Attaching proof…' : 'Saving…'} disabled={locked || unsure || !changed} onClick={() => void submit()}>
+          <Button size="lg" busy={busy} busyLabel={step === 'proof' ? 'Attaching proof…' : 'Saving…'} disabled={unsure || !changed} onClick={() => void submit()}>
             Save as draft
           </Button>
         </section>

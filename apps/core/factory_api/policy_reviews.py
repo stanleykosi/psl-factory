@@ -124,7 +124,7 @@ def appointment_head(actor, case):
 
 @endpoint(response=obj({'case_revision': REVISION, 'latest_id': nullable(ID), 'active_id': nullable(ID),
     'people': array(OPTION, limit=50), 'proofs': array(ID, limit=50), 'can_draft': BOOLEAN,
-    'appointments': array(obj({'user_id': ID, 'name': TEXT, 'roles': array(TEXT), 'eligibility': TEXT})),
+    'appointments': array(obj({'user_id': ID, 'name': TEXT, 'roles': array(TEXT), 'eligibility': TEXT, 'valid_from': nullable(DATETIME), 'valid_until': nullable(DATETIME)})),
     'next_page': nullable(PAGE)}), query={'page': PAGE}, summary='Read current business appointments and eligible project principals')
 def appointments(request, case_id):
     actor = request.user
@@ -141,7 +141,7 @@ def appointments(request, case_id):
             'people': [{'id': person.pk, 'label': person.get_full_name() or person.username} for person in page],
             'proofs': list(proofs[:50]) if can_draft else [], 'next_page': page.next_page_number() if page.has_next() and page.number < PAGE['maximum'] else None,
             # 4 Dec 2026: everyone who may read the appointments sees who is named, not only people who may edit them.
-            'appointments': [dict({key: row[key] for key in ('user_id', 'roles', 'eligibility')}, name=names.get(row['user_id'], 'Former account'))
+            'appointments': [dict({key: row[key] for key in ('user_id', 'roles', 'eligibility', 'valid_from', 'valid_until')}, name=names.get(row['user_id'], 'Former account'))
                              for row in status['assignments']]}
 
 

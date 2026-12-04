@@ -149,6 +149,14 @@ def authorize_header(actor,case,component):
     return None
 
 
+def _with_window(row,values):
+    """The owner's window for a person on explicit eligibility rows; null for everyone else."""
+    group=[v for v in values if v['user_id']==row['user_id']]
+    if group and all('eligibility' in v for v in group):
+        _,start,end=signature(group[0]);return dict(row,valid_from=start.isoformat(),valid_until=end.isoformat())
+    return dict(row,valid_from=None,valid_until=None)
+
+
 def report(actor,case_id):
     from .impact import context,configuration
     from .services import resolve,reference_values
@@ -161,5 +169,5 @@ def report(actor,case_id):
     cfg=configuration(actor,case_id,resolved.configuration.pk);values=reference_values(cfg)
     people={v['user_id'] for v in values}
     active_people=set(get_user_model().objects.filter(pk__in=people,is_active=True).values_list('pk',flat=True))
-    return {'component':COMPONENT,'configuration':cfg.pk,'status':'ACTIVE','assignments':[eligibility(case,values,pk,active=pk in active_people) for pk in sorted(people)],
+    return {'component':COMPONENT,'configuration':cfg.pk,'status':'ACTIVE','assignments':[_with_window(eligibility(case,values,pk,active=pk in active_people),values) for pk in sorted(people)],
         'effects_scheduled':False,'action_authority_granted':False,'independence_controls_waived':False}
