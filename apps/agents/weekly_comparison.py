@@ -45,6 +45,6 @@ def findings(reply, references):
             seen.add(code)
             report_id, line, excerpt = lookup[code[1:]]
             problem = 'an unsupported claim' if code[0] == 'U' else 'a conflicting interpretation'
-            result.append({'report':report_id, 'line':line,
+            result.append({'report':report_id, 'line':line, 'kind':'unsupported' if code[0] == 'U' else 'conflict',
                            'issue':f'Specialist {index}: check {problem} against this evidence: {excerpt[:180]}'})
     return {'findings':result}

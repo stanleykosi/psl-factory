@@ -187,6 +187,13 @@ class FactoryReportingTests(TestCase):
             if not invalid_comparison:
                 self.assertEqual(comparison['generation'], 'gen-test-final-comparison')
                 self.assertTrue(comparison['checked_at'])
+                flags = detail['source_checks']['details']
+                flagged = next(item for item in flags if 'does not support this reading' in item)
+                self.assertIn('Flagged record · Weekly draft #', flagged)
+                self.assertIn('Status (line 1) · Tola reviewed the recorded progress.', flagged)
+                self.assertIn('The records do not establish project health.', flagged)
+                self.assertIn('Why it matters · The client uses this update to judge how much work is complete.', flagged)
+                self.assertTrue(any('Overall delivery health is unknown.' in item for item in flags))
         params = {'expected_revision':detail['expected_revision'], 'case_revision':detail['case_revision'],
                   'kind':'document', 'version_id':version.pk, 'verdict':'approve',
                   'note':'Checked the progress against the project records and approved this version.'}
@@ -223,6 +230,8 @@ class FactoryReportingTests(TestCase):
         self.assertIn('marked complete',text)
         self.assertNotIn('TEST-9',text)
         self.assertNotIn('INTERNAL-ACTION-SECRET',text)
+        self.assertNotIn('Why it matters ·', text)
+        self.assertNotIn('The records do not establish project health.', text)
 
     @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model'})
     def test_writer_deduplicates_requests_and_provider_failure_keeps_report_unpublished(self):

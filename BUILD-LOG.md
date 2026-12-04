@@ -1,5 +1,7 @@
 # Build progress log
 
+4 December 2026. Added the flagged weekly record and its explanation to PMO review. Documented each Tola prompt and the per-call reply allowances. [Tola’s exact prompts and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
+
 4 December 2026. Gave the weekly report coordinator a short answer format, verified every returned source reference, and recorded the provider receipt. The review screen waits for completion before enabling approval. Work history now includes the lead’s decision on the exact report version. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
 4 December 2026. Fixed the weekly report review and delivery. Railway design verified the original Harbour draft, independent PMO approval, recipient receipt and browser download of version 1. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)

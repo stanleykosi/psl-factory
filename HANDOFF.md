@@ -1,6 +1,8 @@
 
 ## 4 December 2026 · Tola writes weekly client reports
 
+The PMO lead reads flagged source lines and their impact beside the weekly draft. Current specialist coverage is status, risks, timeline and next steps. Tola also writes scope and dependencies. [Tola’s exact prompts and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
+
 For new weekly reports, the lead can approve once the final comparison of source findings finishes. The review shows the result and provider receipt. Decisions in work history show who approved and when. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
 The Harbour weekly report passed the full journey on Railway design. The PMO lead reviewed version 1, the worker recorded the receipt and the test recipient downloaded the approved PowerPoint from their inbox. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)

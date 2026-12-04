@@ -1,5 +1,9 @@
 # Build decisions
 
+## 4 December 2026 · What PMO sees when a weekly reviewer flags a record
+
+PSL chose to show the PMO lead the flagged record together with a short explanation of what looks wrong and why it matters. Weekly findings stay in staff review. [Tola’s exact prompts and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
+
 ## 4 December 2026 · Weekly draft review
 
 The lead reviews the exact client copy beside its source findings. New weekly reports require the final automated comparison to finish before approval. The first Harbour rehearsal used an earlier optional check. Its recorded decision and receipt remain part of the audit history. Only the approved report is released to the recipient.
