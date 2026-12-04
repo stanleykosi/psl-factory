@@ -97,7 +97,9 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
     tokens:{expected_revision:report.expected_revision, case_revision:report.case_revision},action:null,successStatuses:[200] });
   const writing = report.writing;
   const pendingWriting = writing?.state === 'queued' || writing?.state === 'writing';
-  const awaitingReview = pendingWriting || (writing?.state === 'ready' && !report.document_version_id) || report.source_checks?.token === null;
+  const awaitingDelivery = !!report.deck_url && (ctx.state === 'waiting' || ctx.state === 'ready' || ctx.state === 'processing')
+    && (!report.recipients.length || report.recipients.some(recipient => recipient.receipt_id === null));
+  const awaitingReview = pendingWriting || awaitingDelivery || (writing?.state === 'ready' && !report.document_version_id) || report.source_checks?.token === null;
   useEffect(() => {
     if (!awaitingReview) return;
     const timer = window.setInterval(() => { void reload(); }, 8000);
@@ -169,6 +171,12 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
         <Button kind="primary" disabled={!templateId || pendingWriting || send.busy || !!send.lockedReason(prepare.id)} onClick={()=>void press(prepare,{template_id:templateId,objective,dependencies,notes:draftNotes})}>Prepare weekly report</Button>
       </section>}
       <ReportText report={report} />
+      {report.final_checks?.map((check, index) => <section key={index} className="wr-block" aria-label="Final automated check">
+        <h3>Final automated check · {check.state === 'complete' ? 'Complete' : check.state === 'failed' ? 'Needs attention' : 'In progress'}</h3>
+        <p>{check.message}</p>
+        {check.checked_at && <p>Checked <time dateTime={check.checked_at}>{new Date(check.checked_at).toLocaleString('en-GB')}</time></p>}
+        {check.generation && <details><summary>OpenRouter receipt</summary>{check.generation}</details>}
+      </section>)}
       {report.citations?.length ? <details><summary>Sources used for this report</summary><ul>{report.citations.map(c=><li key={c}>{c}</li>)}</ul></details> : null}
       {report.deck_url && <a className="psl-link" href={report.deck_url}>Download approved PowerPoint</a>}
       {report.activity_sources?.map((feed) => (

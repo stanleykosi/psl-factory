@@ -10,7 +10,7 @@ from django.utils.dateparse import parse_datetime
 from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.core.services import lock_case
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import require
 from apps.policy import impact, role_assignments
 from apps.policy.models import Configuration, PolicyState, ScopeVersion
 from apps.policy.registry import components
@@ -50,7 +50,8 @@ def versions(request, case_id):
     records = Configuration.objects.filter(case=case).only('pk', 'component', 'revision')
     if component:
         records = records.filter(component=component)
-    grants = {action for _, action in active_case_grants(actor, [case.pk])}
+    from apps.identity.factory_access import project_actions
+    grants = project_actions(actor, case)   # 4 Dec 2026: staff role included, so the admin can review and put rules in force
     page = Paginator(states(records).order_by('-pk'), 25).get_page(page_number(request))
     items = []
     with limit_queries(250):

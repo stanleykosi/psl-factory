@@ -344,6 +344,8 @@ def review(actor,work_id,expected,case_expected,version_id,verdict,note,*,scoped
     if verdict == 'approve':
         from apps.agents import weekly_draft_checks
         weekly_draft_checks.record(actor, w, v, review, source_check)
+        from .factory_progress import wake_waiting
+        wake_waiting(w.pk)
     return review
 
 def reconcile(actor,work_id,expected,adapter=None):

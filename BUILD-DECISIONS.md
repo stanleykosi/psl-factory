@@ -1,5 +1,9 @@
 # Build decisions
 
+## 4 December 2026 · Weekly draft review
+
+The lead reviews the exact client copy beside its source findings. When an optional final check on a fictional test project cannot be verified, the lead may record a decision against the saved findings. Configured project checks, access checks and separate reviewer and recipient roles still apply. The recipient receives only the approved report.
+
 ## 4 December 2026 · PMO report content and bid price revisions
 
 Engineering work stays in Jira. PSL will supply a test account later. Tola’s weekly report uses dated project evidence. A reviewer controls the text the client receives. Where PM adds objectives or dependencies from the agreed plan, the version of the plan is recorded. For formal bids the PM can request a discount and management can accept, return or counter. Changing the price creates a new response for review. Existing commercial and final document approvals still apply. [PMO meeting answers](docs/acceptance/PMO-MEETING-2026-12-02.md)
