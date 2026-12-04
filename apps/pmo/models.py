@@ -227,3 +227,6 @@ from .archive_transfer_models import ArchiveCopyPlan, ArchiveCopyFile, ArchiveCo
 from .issue_team_models import IssueTeamAssignment, IssueTeamReply
 from .issue_message_models import (IssueMessageDraft, IssueMessageReview, IssueMessageDispatch,
     IssueMessageAttempt, IssueMessageReceipt, IssueMessageCancellation, SyntheticIssueMessage, IssueMessageCursor)
+
+# 4 Dec 2026: a client discount on a commercial proposal and the CEO approval of a below-floor one.
+from .discount_models import ProposalDiscount, BelowFloorApproval
