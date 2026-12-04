@@ -102,6 +102,25 @@ class AppointmentPeopleTests(TestCase):
         refused = self.client.post(self.url, self.body((self.pmo, 'PMO Lead')), content_type='application/json')
         self.assertEqual(refused.status_code, 403, refused.content)
 
+    def test_a_reader_sees_the_names_of_the_people_named(self):
+        # 4 Dec 2026: read-only viewers see who is named, not only people who may edit.
+        from django.utils import timezone
+
+        from apps.policy.role_assignments import draft
+        from apps.policy.services import transition
+
+        config = draft(self.owner, self.case.pk, [{'role': 'PMO Lead', 'user_id': self.pmo.pk}], self.evidence.pk,
+                       timezone.now())
+        transition(self.owner, config.pk, 'validated')
+        transition(self.owner, config.pk, 'active')
+        reader = get_user_model().objects.create_user('sample-who-does-what-reader-names')
+        for action in ('case.read', 'policy.read'):
+            Grant.objects.create(user=reader, case=self.case, action=action)
+        self.client.force_login(reader)
+        rows = self.client.get(self.url).json()['appointments']
+        self.assertEqual([(r['user_id'], r['name']) for r in rows],
+                         [(self.pmo.pk, self.pmo.get_full_name() or self.pmo.username)])
+
     def test_a_team_lead_without_policy_read_cannot_open_or_draft(self):
         self.client.force_login(self.pmo)
         self.assertEqual(self.client.get(self.url).status_code, 403)

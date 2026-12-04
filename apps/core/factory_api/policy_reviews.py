@@ -124,7 +124,7 @@ def appointment_head(actor, case):
 
 @endpoint(response=obj({'case_revision': REVISION, 'latest_id': nullable(ID), 'active_id': nullable(ID),
     'people': array(OPTION, limit=50), 'proofs': array(ID, limit=50), 'can_draft': BOOLEAN,
-    'appointments': array(obj({'user_id': ID, 'roles': array(TEXT), 'eligibility': TEXT})),
+    'appointments': array(obj({'user_id': ID, 'name': TEXT, 'roles': array(TEXT), 'eligibility': TEXT})),
     'next_page': nullable(PAGE)}), query={'page': PAGE}, summary='Read current business appointments and eligible project principals')
 def appointments(request, case_id):
     actor = request.user
@@ -133,12 +133,16 @@ def appointments(request, case_id):
         status = role_assignments.report(actor, case.pk)
         latest = appointment_head(actor, case)
     can_draft = may_configure(actor, case)
+    named = get_user_model().objects.filter(pk__in=[row['user_id'] for row in status['assignments']])
+    names = {person.pk: person.get_full_name() or person.username for person in named}
     page = Paginator(workspace_people(case) if can_draft else [], 50).get_page(page_number(request))
     proofs = public_evidence(case.evidence.filter(kind='policy_decision')).order_by('-pk').values_list('pk', flat=True)
     return {'case_revision': case.revision, 'latest_id': latest, 'active_id': status.get('configuration'), 'can_draft': can_draft,
             'people': [{'id': person.pk, 'label': person.get_full_name() or person.username} for person in page],
             'proofs': list(proofs[:50]) if can_draft else [], 'next_page': page.next_page_number() if page.has_next() and page.number < PAGE['maximum'] else None,
-            'appointments': [{key: row[key] for key in ('user_id', 'roles', 'eligibility')} for row in status['assignments']]}
+            # 4 Dec 2026: everyone who may read the appointments sees who is named, not only people who may edit them.
+            'appointments': [dict({key: row[key] for key in ('user_id', 'roles', 'eligibility')}, name=names.get(row['user_id'], 'Former account'))
+                             for row in status['assignments']]}
 
 
 @endpoint(method='POST', request=obj({'case_revision': REVISION, 'latest_id': nullable(ID), 'assignments': APPOINTMENTS,

@@ -40,7 +40,8 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
   const keep = useKeptQuery();
   const [rows, setRows] = useState<Row[]>(() => currentRows(read));
   const [removed, setRemoved] = useState<Row[]>([]);
-  const [people, setPeople] = useState(read.people);
+  // Names of the people already named come with the appointments, so read-only viewers see them too.
+  const [people, setPeople] = useState(() => [...read.people, ...read.appointments.filter((a) => !read.people.some((p) => p.id === a.user_id)).map((a) => ({ id: a.user_id, label: a.name }))]);
   const [more, setMore] = useState(read.next_page);
   const [role, setRole] = useState<Role | undefined>();
   const [person, setPerson] = useState<string | undefined>();

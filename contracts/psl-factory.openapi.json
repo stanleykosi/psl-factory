@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.35.0",
+    "version": "1.36.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -99088,6 +99088,10 @@
                             "minimum": 1,
                             "maximum": 9223372036854775807
                           },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
                           "roles": {
                             "type": "array",
                             "items": {
@@ -99102,6 +99106,7 @@
                         },
                         "required": [
                           "user_id",
+                          "name",
                           "roles",
                           "eligibility"
                         ],

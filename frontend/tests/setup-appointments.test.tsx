@@ -31,7 +31,7 @@ const scopes = { organisations: ['PSL Nigeria'], workspaces: [{ case_id: CASE, o
 const read = (patch: Partial<AppointmentsRead> = {}): AppointmentsRead => ({
   case_revision: 4, latest_id: 50, active_id: 50, can_draft: true, proofs: [41], next_page: null,
   people: [{ id: 21, label: 'Kemi Lead' }, { id: 22, label: 'Chidi Finance' }, { id: 23, label: 'Ada Chief' }],
-  appointments: [{ user_id: 21, roles: ['PMO Lead'], eligibility: 'single_role' }], ...patch,
+  appointments: [{ user_id: 21, name: 'Person 21', roles: ['PMO Lead'], eligibility: 'single_role' }], ...patch,
 });
 
 type Sent = { method: string; path: string; body: unknown };
@@ -75,7 +75,7 @@ const open = () => render(<AppShell><SetupScopeProvider><AppointmentsPageView />
 
 describe('the pure rows', () => {
   it('turn appointments into one row per person and role, drop a role it does not know, and say a missing name is not listed', () => {
-    const rows = currentRows(read({ appointments: [{ user_id: 21, roles: ['PMO Lead'], eligibility: 'single_role' }, { user_id: 22, roles: ['Mystery'], eligibility: 'single_role' }] }));
+    const rows = currentRows(read({ appointments: [{ user_id: 21, name: 'Person 21', roles: ['PMO Lead'], eligibility: 'single_role' }, { user_id: 22, name: 'Person 22', roles: ['Mystery'], eligibility: 'single_role' }] }));
     expect(rows).toEqual([{ userId: 21, role: 'PMO Lead', origin: 'current' }]);
     expect(byRole(rows).map((g) => g.role)).toEqual(['PMO Lead']);
     expect(nameOf(read().people, 99)).toBe(NOT_LISTED);
@@ -86,7 +86,7 @@ describe('the pure rows', () => {
     expect(addProblem(rows, 21, 'Finance')).toBe(ONE_ROLE);
     expect(addProblem(rows, 22, 'Finance')).toBeNull();
     expect(hasOwnerWindow(read())).toBe(false);
-    expect(hasOwnerWindow(read({ appointments: [{ user_id: 21, roles: ['PMO Lead', 'Finance'], eligibility: 'explicit_current' }] }))).toBe(true);
+    expect(hasOwnerWindow(read({ appointments: [{ user_id: 21, name: 'Person 21', roles: ['PMO Lead', 'Finance'], eligibility: 'explicit_current' }] }))).toBe(true);
   });
 
   it('build the whole list as the draft, effective from the start of the day in Lagos', () => {
@@ -148,6 +148,8 @@ describe('the Who does what screen', () => {
     appointments = read({ can_draft: false, people: [], proofs: [] });
     open();
     await screen.findByText('PMO Lead');
+    expect(screen.getByText('Person 21')).toBeTruthy();   // read-only viewers still see who is named
+    expect(screen.queryByText('Person not listed')).toBeNull();
     expect(screen.getAllByText('You don’t have permission to change this setting.').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Save as draft' })).toBeNull();
     await waitFor(() => expect(posts()).toHaveLength(0));
