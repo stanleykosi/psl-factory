@@ -24,9 +24,13 @@ def digest(value):
 def context(actor,case_id):
     if not get_user_model().objects.filter(pk=actor.pk,is_active=True).exists():
         raise PermissionDenied('Current active principal required')
-    if not Grant.objects.filter(user=actor,case_id=case_id,action='case.read',active=True).exists():
-        raise PermissionDenied('Current case access required before record lookup')
-    case=Case.objects.get(pk=case_id)
+    case=Case.objects.filter(pk=case_id).first()
+    # 4 Dec 2026: the shared permission check, so a staff role counts as well as a stored grant.
+    try:
+        if case is None:raise PermissionDenied
+        require(actor,case,'case.read')
+    except PermissionDenied:
+        raise PermissionDenied('Current case access required before record lookup') from None
     authorized(actor,case,'policy.read')
     return case
 

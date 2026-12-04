@@ -52,10 +52,32 @@ class StartOrganisationTests(TestCase):
         self.assertFalse(users.get(username='acme-root').is_active)
         pmo = teams.create_team(ada, home.pk, 'pmo-lead', 'Project management')
         home.refresh_from_db(fields=['revision'])
-        invitation, _ = staff.invite_person(ada, home.pk, 'kemi@acme.example', 'Kemi Lead', 'kemi@acme.example',
+        invitation, token = staff.invite_person(ada, home.pk, 'kemi@acme.example', 'Kemi Lead', 'kemi@acme.example',
                                             home.revision, role='pmo-lead', mode='lead', team_id=pmo.pk)
         self.assertEqual(invitation.role_scope['role'], 'pmo-lead')
+        # 4 Dec 2026: the person the administrator invited can join (the admin works through their staff role).
+        staff.accept(token, 'another-throwaway-test-passphrase-27')
+        kemi = users.get(username='kemi@acme.example')
+        self.assertTrue(StaffMembership.objects.filter(user=kemi, case=home, role='pmo-lead', mode='lead', team=pmo,
+                                                       active=True).exists())
         self.assertTrue(intake.options(ada, 'create_cases'))
+
+    def test_the_confirmed_admin_opens_the_setup_screens_through_their_role(self):
+        # 4 Dec 2026: on the real PSL start the confirmed admin got "unavailable" on Teams and Invitations and was
+        # refused on Who does what, because those screens looked for stored grants only.
+        out = self.start()
+        staff.accept(re.search(r'/staff/join#(\S+)', out).group(1), 'a-throwaway-test-passphrase-91')
+        run('--tenant', 'acme', '--confirm-admin', 'ada@acme.example')
+        home = Case.objects.get(tenant='acme')
+        self.client.force_login(get_user_model().objects.get(username='ada@acme.example'))
+        for path in ('teams', 'invitations', 'decision-appointments', 'rules'):
+            response = self.client.get(f'/api/v1/setup/{home.pk}/{path}')
+            self.assertEqual(response.status_code, 200, (path, response.content[:200]))
+        self.assertTrue(self.client.get(f'/api/v1/setup/{home.pk}/decision-appointments').json()['can_draft'])
+        outsider = get_user_model().objects.create_user('acme-outsider')
+        self.client.force_login(outsider)
+        for path in ('teams', 'invitations', 'decision-appointments'):
+            self.assertIn(self.client.get(f'/api/v1/setup/{home.pk}/{path}').status_code, (403, 404), path)
 
     def test_an_organisation_with_workspaces_is_never_started_again(self):
         self.start()

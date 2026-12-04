@@ -37,6 +37,9 @@ def roster(request):
 def roster_projection(actor,search,status,people_page,invitations_page):
     cases=domain.manageable_cases(actor)
     people=get_user_model().objects.filter(Q(grant__case__in=cases)|Q(staffmembership__case__in=cases)).distinct()
+    # 4 Dec 2026: the organisation's technical set-up account is not a person; it is never listed.
+    from apps.policy.models import OrganisationRuleSet
+    people=people.exclude(pk__in=OrganisationRuleSet.objects.values('applier_id'))
     if search:people=people.filter(Q(username__icontains=search)|Q(first_name__icontains=search)|
                                     Q(last_name__icontains=search)|Q(email__icontains=search))
     if status!='all':people=people.filter(is_active=status=='active')

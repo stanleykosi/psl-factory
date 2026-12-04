@@ -27,7 +27,9 @@ from .work_proofs import owned_pdf
 }), limit=25), 'next_page': nullable(PAGE), 'organisation_policies': array(obj({
     'organisation': TEXT, 'component': TEXT, 'case_id': UUID, 'configuration_id': ID,
     'scope_id': ID, 'policy_scopes_url': TEXT,
-}), limit=25), 'organisation_policies_limited': BOOLEAN}), query={'page': PAGE},
+}), limit=25), 'organisation_policies_limited': BOOLEAN,
+    'organisation_homes': array(obj({'organisation': TEXT, 'case_id': UUID}), limit=25)},
+    optional=('organisation_homes',)), query={'page': PAGE},
           summary='Discover the organisations and workspace policy settings available in Setup')
 def scope_options(request):
     from apps.identity.intake import options
@@ -43,7 +45,14 @@ def scope_options(request):
         ref=F('configuration__case__tenant'), configuration__case__in=readable).order_by(
         'ref', 'configuration__component', '-pk').distinct('ref', 'configuration__component').values(
         'id', 'ref', 'configuration_id', 'configuration__case_id', 'configuration__component')[:26])
-    return {'organisations': sorted(organisations), 'workspaces': [
+    # 4 Dec 2026: each organisation's home workspace (where its organisation-wide rules are kept), so a new
+    # organisation's company settings open before any organisation rule is published.
+    from apps.policy.models import OrganisationRuleSet
+
+    homes = {row.tenant: row.home_id for row in OrganisationRuleSet.objects.filter(
+        tenant__in=organisations, home__in=readable).order_by('pk')}
+    return {'organisation_homes': [{'organisation': tenant, 'case_id': case_id} for tenant, case_id in sorted(homes.items())][:25],
+            'organisations': sorted(organisations), 'workspaces': [
         {'case_id': case.pk, 'organisation': case.tenant, 'name': workspace_name(case), 'revision': case.revision,
          'can_configure': case.pk in configured, 'rules_url': f'/api/v1/setup/{case.pk}/rules',
          'policy_scopes_url': f'/api/v1/setup/{case.pk}/policy-scopes'} for case in cases],

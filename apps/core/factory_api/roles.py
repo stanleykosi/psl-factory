@@ -3,7 +3,7 @@ from django.urls import reverse
 
 from apps.identity import primary_roles as domain
 from apps.identity import scope_moves, teams
-from apps.identity.services import visible_cases
+from apps.identity.factory_access import readable_cases
 from apps.identity.team_models import TEAM_ROLES, StaffMembership, StaffTeam
 
 from .http import BOOLEAN, ID, TEXT, UUID, array, choice, endpoint, nullable, obj
@@ -25,7 +25,8 @@ PREVIEW = obj({
 
 
 def workspace(actor, case_id):
-    return get_object_or_404(visible_cases(actor), pk=case_id, kind='project')
+    # 4 Dec 2026: an administrator works through their staff role; each endpoint then checks its own authority.
+    return get_object_or_404(readable_cases(actor), pk=case_id, kind='project')
 
 
 @endpoint(response=obj({'roles': array(ROLE, limit=len(domain.BUILT_INS))}), summary='Read the built-in primary roles')
