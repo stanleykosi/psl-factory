@@ -83,6 +83,39 @@
           "dependencies": "conflict:2"
         }
       }
+    },
+    {
+      "job": "detailed_handover",
+      "generation": "gen-1796417970-r7dXN2zOhIBrEmyANP4N",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 700,
+      "finish": "length",
+      "error": "IncompleteResponse",
+      "reply_allowance": 700
+    },
+    {
+      "job": "detailed_handover_1400_trial",
+      "generation": "gen-1796417998-vfuCTjJyZcb6CZXeUGh5",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 726,
+      "finish": "stop",
+      "all_cited": true,
+      "reply_characters": 3060,
+      "result": {
+        "answer": "Here is the handover summary for the eight projects. Each is described by what is done, the blocker and its delivery impact, who is following up, the agreed next action, the previous and revised follow-up dates, the reason for the date change, and what remains unconfirmed. In every case, no completion date has been agreed and a signed completion date is still missing.\n\nCedar: 1 of 10 tasks complete. Blocked waiting for client sign-off; delivery impact is that pilot entry is held. Follow-up owner is the client PM, who agreed to return the approval form. Follow-up moved from December 7 to December 8 because the owner requested a one-day extension. Unconfirmed: a signed completion date.\n\nElm: 2 of 10 tasks complete. Blocked waiting for test data; delivery impact is that integration testing is held. Follow-up owner is the data team, who agreed to publish the accepted test dataset. Follow-up moved from December 8 to December 9 because the owner requested a one-day extension. Unconfirmed: a signed completion date.\n\nBirch: 3 of 10 tasks complete. Blocked waiting for a signed design; delivery impact is that engineering handover is held. Follow-up owner is the PM, who agreed to circulate the signed drawing. Follow-up moved from December 9 to December 10 because the owner requested a one-day extension. Unconfirmed: a signed completion date.\n\nLarch: 4 of 10 tasks complete. Blocked waiting for a sandbox key; delivery impact is that the authentication test is held. Follow-up owner is the client administrator, who agreed to issue a working sandbox key. Follow-up moved from December 10 to December 11 because the owner requested a one-day extension. Unconfirmed: a signed completion date.\n\nMaple: 5 of 10 tasks complete. Blocked waiting for access from the client; delivery impact is that client acceptance testing is held. Follow-up owner is the sponsor, who agreed to add the testing group to the client network. Follow-up moved from December 11 to December 12 because the owner requested a one-day extension. Unconfirmed: a signed completion date.\n\nWillow: 6 of 10 tasks complete. Blocked waiting for a risk review; delivery impact is that the release decision is held. Follow-up owner is the QA lead, who agreed to record the QA review outcome. Follow-up moved from December 12 to December 13 because the owner requested a one-day extension. Unconfirmed: a signed completion date.\n\nAsh: 7 of 10 tasks complete. Blocked waiting for an owner; delivery impact is that the escalation has no recipient. Follow-up owner is PMO, who agreed to name the escalation owner. Follow-up moved from December 13 to December 14 because the owner requested a one-day extension. Unconfirmed: a signed completion date.\n\nAlder: 8 of 10 tasks complete. Blocked waiting for a training date; delivery impact is that the training invitation is held. Follow-up owner is the trainer, who agreed to confirm the training attendance list. Follow-up moved from December 14 to December 15 because the owner requested a one-day extension. Unconfirmed: a signed completion date.",
+        "citations": [
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "S5",
+          "S6",
+          "S7",
+          "S8"
+        ],
+        "next_work": ""
+      },
+      "reply_allowance": 1400
     }
   ]
 }

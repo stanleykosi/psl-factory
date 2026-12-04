@@ -1,6 +1,6 @@
 # PSL Operations Factory build state
 
-Weekly report approval requires six current section verdicts, including scope and dependencies checked against the confirmed plan file. [PMO report and prompt review](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
+Weekly report approval requires six current section verdicts, including scope and dependencies checked against the confirmed plan file. A change to the project records refreshes the review state in the weekly work list. [PMO report and prompt review](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 
 Weekly review flags show the PMO lead the cited draft section, the concern and its client impact. [Tola’s exact prompts and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 

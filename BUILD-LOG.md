@@ -1,6 +1,6 @@
 # Build progress log
 
-4 December 2026. Bound weekly approval to six named verdicts and the current project records and plan. Verified the provider’s supported and conflicting cases and measured two real chat replies using fictional inputs. [Prompt and allowance evidence](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
+4 December 2026. Bound weekly approval to six named verdicts and the current project records and plan. Weekly work-list rows refresh when a project record changes. Verified the provider’s supported and conflicting cases and measured two real chat replies using fictional inputs. [Prompt and allowance evidence](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 
 4 December 2026. Added the flagged weekly record and its explanation to PMO review. Documented each Tola prompt and the per-call reply allowances. [Tola’s exact prompts and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 

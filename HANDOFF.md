@@ -1,7 +1,7 @@
 
 ## 4 December 2026 · Tola writes weekly client reports
 
-The PMO lead sees a result for every weekly section. Staff can inspect the cited record, explanation and plan line for a conflict. The plan and findings stay private. A returned draft can be prepared again with corrected scope or dependencies. [Tola’s prompts and test results](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
+The PMO lead sees a result for every weekly section. Staff can inspect the cited record, explanation and plan line for a conflict. The plan and findings stay private. A returned draft can be prepared again with corrected scope or dependencies. The weekly work list refreshes after a project record changes. Previously delivered Harbour work 2 identifies its original comparison and retains its receipt. [Tola’s prompts and test results](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 
 For new weekly reports, the lead can approve once the final comparison of source findings finishes. The review shows the result and provider receipt. Decisions in work history show who approved and when. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 

@@ -282,7 +282,9 @@ def listed_presentation(actor,work):
     from apps.identity.models import Grant, StaffMembership
     access=[list(Grant.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk',flat=True)),
             list(StaffMembership.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk','mode','role'))]
-    key='work-row:'+hashlib.sha256('|'.join([str(actor.pk),str(work.pk),str(work.revision),
+    # A weekly report can need review as soon as a project record changes, even if the work itself was untouched.
+    source_revision = str(work.case.revision) if work.definition == 'pmo-weekly-report/v1' else ''
+    key='work-row:'+hashlib.sha256('|'.join([str(actor.pk),str(work.pk),str(work.revision),source_revision,
         work.updated_at.isoformat() if work.updated_at else '',repr(access)]).encode()).hexdigest()
     row=cache.get(key)
     if row is None:
