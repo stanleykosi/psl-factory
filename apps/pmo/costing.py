@@ -156,16 +156,21 @@ def run(a,case_id,plan_id,engineering_id,security_id,inputs_id,operation_key,exp
             raise PermissionDenied('Current Finance Lead approval for these exact bid inputs is required.')
         outputs = approval.data['outputs']
         pins.update(finance_approval=approval.pk, approved_outputs=outputs)
+    from .project_rates import applied
+    payload,rates=applied(c,r)
+    if rates:pins['project_rates']=rates  # 4 Dec 2026: this project's approved rates in place of the card's for those roles
     old=CostingRun.objects.filter(case=c,operation_key=operation_key).first()
     if old:
         if old.snapshot!=pins or old.actor_id!=a.pk or old.evidence_id!=e.pk:raise ValidationError('Calculation key conflicts; never overwrite a prior calculation')
         return old
-    result=calculate(r.payload,inputs,approved_outputs=outputs);result['oracle_results']=oracle_results(r,o,True)
+    result=calculate(payload,inputs,approved_outputs=outputs);result['oracle_results']=oracle_results(r,o,True)
     row=CostingRun.objects.create(case=c,rule=r,operation_key=operation_key,snapshot=pins,inputs=inputs,result=result,evidence=e,actor=a);event(a,c,'costing.calculated',run=row.pk,status=result['status']);bump(c);return row
 
 def current_run(row,require_known=True):
     readable(row.actor,row.case,True);require(row.actor,row.case,'costing.calculate');p,r,o,v=configured(row.case,row.actor)
     if row.rule_id!=r.pk or row.snapshot['policy']!=p.pk or row.snapshot['contract']!=v:raise ValidationError('Costing policy/rule/oracle changed; calculate a new exact version')
+    from .project_rates import applied
+    if row.snapshot.get('project_rates',[])!=applied(row.case,r)[1]:raise ValidationError('A project rate changed; calculate the costing again.')
     if require_known and row.result['status']!='known':raise ValidationError('Unknown costing cannot become commercial costing evidence')
     return r,o
 

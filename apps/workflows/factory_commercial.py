@@ -66,7 +66,11 @@ def snapshot(work,value,reader=None):
     latest={head.kind:head};latest.update({e.kind:e for e in records})
     missing=[k for k in value['required_evidence_kinds'] if k not in latest]
     stale=[k for k in value['required_evidence_kinds'] if k in latest and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
-    try:policy,rule,oracle=rules(work,data,actor);model={'status':'configured','policy':policy.pk,'rule':rule.pk,'oracle':oracle.pk}
+    try:
+        from apps.pmo.project_rates import pins as rate_pins
+        policy,rule,oracle=rules(work,data,actor);model={'status':'configured','policy':policy.pk,'rule':rule.pk,'oracle':oracle.pk}
+        rates=rate_pins(work.case,rule)
+        if rates:model['project_rates']=rates
     except (ValidationError,PermissionDenied) as exc:model={'status':'unconfigured','finding':'; '.join(exc.messages) if isinstance(exc,ValidationError) else str(exc)}
     revision=proposal(work);version=document(work)
     publications=Publication.objects.filter(version=version) if version else Publication.objects.none()
@@ -149,8 +153,11 @@ def act(work,choice,value,latest,missing,tasks,jobs):
         except (ValidationError,PermissionDenied) as exc:raise ValidationError('owner_needed: Current independent costing rule/oracle confirmation and human policy activation are required') from exc
         return {'head':head.pk,'native_rule_contract_current':True}
     if kind=='ACT08':
-        policy,_,_=rules(work,data)
-        row=costing.run(work.execution_actor,case.pk,data['plan'],data['engineering_estimate'],data['security_estimate'],data['inputs'],f'factory:{work.pk}:head:{head.pk}:policy:{policy.pk}')
+        policy,rule,_=rules(work,data)
+        from apps.pmo.project_rates import pins as rate_pins
+        rates=rate_pins(case,rule)  # 4 Dec 2026: a project rate change is a new calculation, never a conflict
+        key=f'factory:{work.pk}:head:{head.pk}:policy:{policy.pk}'+(':rates:'+digest(rates)[:16] if rates else '')
+        row=costing.run(work.execution_actor,case.pk,data['plan'],data['engineering_estimate'],data['security_estimate'],data['inputs'],key)
         return {'head':head.pk,'costing_run':row.pk,'cost_policy':policy.pk,'recorded_status':row.result['status'],'native_workbook_verified':False}
     row=calculation(work);revision=proposal(work);version=document(work)
     publication=Publication.objects.filter(version=version).first() if version else None

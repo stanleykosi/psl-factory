@@ -405,7 +405,7 @@ FOCUS_ROUTES = {
 STATION_PANELS = {
     'engagement/v1': ('engagement',),
     'planning/v1': ('planning-owner-requests',),
-    'commercial/v1': ('proposal-discount', 'commercial-decisions'),
+    'commercial/v1': ('project-rates', 'proposal-discount', 'commercial-decisions'),
     'delivery-release/v1': ('release-register', 'planning-exit'),
     'delivery-handover/v1': ('support-receipt', 'support-replies', 'support-publication'),
     'delivery-go-live/v1': ('go-live-signoff', 'go-live-replies', 'go-live-milestone'),
