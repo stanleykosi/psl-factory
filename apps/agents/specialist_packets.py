@@ -20,7 +20,7 @@ from .specialists import routes
 INDEPENDENT = {"ACT04", "ACT05", "ACT12"}
 
 
-def schedule(work, child, process, sources, profile):
+def schedule(work, child, process, sources, profile, *, weekly_content_only=False):
     """Called with the work lock held. Reserve the complete group or none of it."""
     model = os.environ.get("OPENROUTER_MODEL")
     if not FactoryProgress.objects.filter(work=work, status__in=("running", "queued", "waiting")).exists():
@@ -44,6 +44,8 @@ def schedule(work, child, process, sources, profile):
     # configured inputs and the source attached to this native intake.
     assignments = []
     for source, purpose, lines in memory.inputs_for(work, sources, profile, work.execution_actor, process):
+        if weekly_content_only and purpose != 'weekly_client_sections':
+            continue
         for responsibility in routes()[process]["specialist_roles"]:
             role = responsibility["id"]
             try:

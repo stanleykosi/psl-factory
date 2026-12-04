@@ -1,5 +1,9 @@
 # Build decisions
 
+## 4 December 2026 · Six weekly sections before PMO approval
+
+PSL requires all six weekly sections checked against current project records, including scope and dependencies against the agreed plan. The weekly model check can recognise an explicitly documented unknown. Missing or contradictory evidence for a positive claim requires a correction before approval.
+
 ## 4 December 2026 · What PMO sees when a weekly reviewer flags a record
 
 PSL chose to show the PMO lead the flagged record together with a short explanation of what looks wrong and why it matters. Weekly findings stay in staff review. [Tola’s exact prompts and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)

@@ -98,7 +98,12 @@ def context(job, *, read_reports=True):
                                    for line in member.citation_lines},
             }
         payload = {"process": packet.process, "roles": role_tasks, "reports": reports}
-    if pin != job.input_sha256 or len(json.dumps(payload, ensure_ascii=False).encode()) > 90000:
+        if packet.process == 'P41' and work.definition == 'pmo-weekly-report/v1':
+            from apps.pmo import weekly_record_check
+            # The plan is a separately authorised source, kept out of the outward report.
+            memory.permission(work, 'A06', 'P41', 'plan', model)
+            payload['record_check'] = weekly_record_check.material(work, work.execution_actor, with_file=True)
+    if pin != job.input_sha256 or len(json.dumps(payload, ensure_ascii=False).encode()) > (900000 if 'record_check' in payload else 90000):
         raise ValidationError("The coordinator evidence changed or exceeds its reading limit.")
     return payload, members
 
@@ -156,6 +161,8 @@ def settle(job, status, result=None, finding="", members=()):
 
 
 def run_once():
+    from apps.pmo.weekly_record_check import PlanFileError
+
     if not os.getenv("OPENROUTER_API_KEY"):
         return False
     job = claim()
@@ -180,6 +187,9 @@ def run_once():
         elif weekly:
             instruction = weekly_comparison.INSTRUCTION
             model_input, references = weekly_comparison.request(payload['reports'])
+            if 'record_check' in payload:
+                instruction += weekly_comparison.SECTION_INSTRUCTION
+                model_input.update(sections=payload['record_check']['sections'], agreed_plan=payload['record_check']['agreed_plan'])
         else:
             instruction = ('Check the specialists’ interpretations against their cited evidence for unsupported claims '
                            'or inconsistent readings. Return only {"findings":[{"report":"report key",'
@@ -196,7 +206,7 @@ def run_once():
         stage = 'validate'
         if weekly:
             answer, generation, model = output
-            result = weekly_comparison.findings(answer, references)
+            result = weekly_comparison.findings(answer, references, payload.get('record_check'))
             result.update(generation=generation, model=model, checked_reports=len(references))
         else:
             result = validated(job.phase, output, payload)
@@ -209,6 +219,8 @@ def run_once():
         settle(job, "ready", result, members=members)
     except openrouter.IncompleteResponse:
         settle(job, "held", finding="OpenRouter reached the output limit before finishing the check.")
+    except PlanFileError as exc:
+        settle(job, "held", finding=exc.messages[0])
     except (ValidationError, PermissionDenied, ObjectDoesNotExist):
         reasons = {'source':'The current source records or permission could not be verified.',
                    'validate':'The response did not match the required answers and evidence references.',

@@ -1,0 +1,88 @@
+{
+  "classification": "Fictional PMO examples, real Railway design model. No live project records.",
+  "jobs": [
+    {
+      "job": "short",
+      "generation": "gen-1796416473-8dIMlUGYoJcfSALnSiHs",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 48,
+      "finish": "stop",
+      "as_expected": true,
+      "result": {
+        "answer": "Cedar is blocked by a wait for client sign-off; the client PM is the follow-up owner. No agreed completion date is recorded.",
+        "citations": [
+          "S1"
+        ],
+        "next_work": ""
+      }
+    },
+    {
+      "job": "portfolio",
+      "generation": "gen-1796416473-2m4auFCbbRuAs0jP8wi1",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 267,
+      "finish": "stop",
+      "as_expected": true,
+      "result": {
+        "answer": "Cedar: 1 of 10 tasks complete; blocker is waiting for client sign-off; follow-up owner is the client PM. Elm: 2 of 10 tasks complete; blocker is waiting for test data; follow-up owner is the data team. Birch: 3 of 10 tasks complete; blocker is waiting for a signed design; follow-up owner is the PM. Larch: 4 of 10 tasks complete; blocker is waiting for a sandbox key; follow-up owner is the client administrator. Maple: 5 of 10 tasks complete; blocker is waiting for access from the client; follow-up owner is the sponsor. Willow: 6 of 10 tasks complete; blocker is waiting for a risk review; follow-up owner is the QA lead. Ash: 7 of 10 tasks complete; blocker is waiting for an owner; follow-up owner is PMO. Alder: 8 of 10 tasks complete; blocker is waiting for a training date; follow-up owner is the trainer. Missing deadlines: all eight projects have no agreed completion date.",
+        "citations": [
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "S5",
+          "S6",
+          "S7",
+          "S8"
+        ],
+        "next_work": ""
+      }
+    },
+    {
+      "job": "weekly_ok",
+      "generation": "gen-1796416597-w2DxfkVSnKOe7nABddNb",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 46,
+      "finish": "stop",
+      "as_expected": true,
+      "result": {
+        "checks": [
+          [],
+          [],
+          []
+        ],
+        "sections": {
+          "status": "ok",
+          "risks": "ok",
+          "timeline": "ok",
+          "next_steps": "ok",
+          "scope": "ok:1",
+          "dependencies": "ok:2"
+        }
+      }
+    },
+    {
+      "job": "weekly_conflict",
+      "generation": "gen-1796416597-SKNBCvnMQNUnnQ4TjWVf",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 47,
+      "finish": "stop",
+      "as_expected": true,
+      "result": {
+        "checks": [
+          [],
+          [],
+          []
+        ],
+        "sections": {
+          "status": "ok",
+          "risks": "ok",
+          "timeline": "ok",
+          "next_steps": "ok",
+          "scope": "ok:1",
+          "dependencies": "conflict:2"
+        }
+      }
+    }
+  ]
+}

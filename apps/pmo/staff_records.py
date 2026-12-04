@@ -431,6 +431,10 @@ def record_leadership_review(actor, case_id, version_id, verdict, reported_by, r
     case = lock_case(actor, case_id, 'document.review_controlled', expected)
     lock_report_scope(actor, case, version_id)
     version = current_version(case, version_id)
+    from .models import MinutesReportBinding
+    if verdict == 'approve' and version.audience == 'client' and MinutesReportBinding.objects.filter(
+            version=version, report__kind='weekly_client').exists():
+        raise ValidationError('Review the six section checks on the weekly report work item before approving.')
     binding_access(actor, version)
     task = HumanTask.objects.select_for_update().filter(case=case, version=version, status='open').first()
     if not task:

@@ -13,7 +13,7 @@ from .models import Baseline, BaselineAdoption
 PROTOCOL = 'pmo-weekly-client-content/v2'
 SOURCE = 'psl:weekly-client-draft/v2'
 TOPICS = ('status', 'risks', 'timeline', 'next_steps', 'scope', 'dependencies')
-REVIEW_TOPICS = ('status', 'risks', 'timeline', 'next_steps')
+REVIEW_TOPICS = TOPICS
 
 
 def signed_scope(case):
