@@ -574,6 +574,18 @@ def _presentation(actor,work,*,focus=None,include_progress=False):
         if row['handover']['readiness_changed']:
             row.update(state='Prior handover needs review',next_action='Review changed documents, audience, authority or recipient gaps',readiness_changed=True,
                 can_reassess=row['handover']['can_correct'] or own_ack,needs_me=row['handover']['can_correct'] or own_ack)
+        contract_state = row['handover']['contract_state']
+        if contract_state and work.status not in ('cancelled', 'followup_needed') and not any(
+                j.status in ('unknown','leased','held','pending') for j in row['jobs']):
+            from apps.pmo.support_handover import can_manage
+            pending = contract_state in ('undecided','review_contract','awaiting_receipt')
+            action = {'undecided':'Choose the handover route in the signed contract.', 'review_contract':'Check the updated contract.',
+                      'awaiting_receipt':'Confirm when Support receives the handover.', 'direct':'View the direct-to-client contract decision.',
+                      'received':'View the PM confirmation of Support receipt.'}[contract_state]
+            if contract_state == 'direct' and work.status == 'waiting' and work.finding:
+                action = work.finding
+            row.update(next_action=action, blocker=action if pending or (contract_state == 'direct' and work.status == 'waiting') else '', needs_me=pending and can_manage(actor, work.case),
+                       owner='Project manager' if pending else row['owner'])
     if work.definition=='delivery-closure/v1':
         from .factory_closure import projection
         row['closure']=projection(actor,work,include_execution=focus!='decision');panel=row['closure'];row['can_advance']&=bool(panel['next_options']) and panel['intake_current']

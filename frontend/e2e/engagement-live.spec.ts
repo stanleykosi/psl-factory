@@ -35,13 +35,13 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await main.getByRole('button', { name: 'Confirm the project manager' }).click();
       await expect(main.getByRole('button', { name: 'Record the details' })).toBeVisible();
       await choose(page, 'Source you checked', /^Product input/);
-      await choose(page, 'Plan', /^RFP outcome/);
+      await choose(page, 'Plan', /^Plan/);
+      await main.getByLabel('Project description').fill('Track the fleet');
+      await main.getByLabel('Planned start').fill('2026-12-01');
       await main.getByRole('checkbox').check();
       await main.getByRole('button', { name: 'Record the details' }).click();
       await expect(main.getByRole('button', { name: 'Register the engagement' })).toBeVisible();
-      await main.getByLabel(/Official project identifier/).fill('PSL-2026-014');
       await choose(page, 'Role', /^Head of PMO/);
-      await choose(page, 'Source for the registration', /^Engagement source/);
       await main.getByRole('button', { name: 'Register the engagement' }).click();
       await expect(main.getByText('Receipt recorded')).toBeVisible();
       await expect(main.getByRole('link', { name: 'Project planning' })).toHaveAttribute('href', '/work/4655');

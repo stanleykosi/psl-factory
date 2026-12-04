@@ -12,7 +12,7 @@ import { useState } from 'react';
 
 import { Button, Callout, TextArea, useToastWhen } from '@/components';
 
-import type { CommandDescriptor, LineActionsProps } from './adapter';
+import { makeCommand, type CommandDescriptor, type LineActionsProps } from './adapter';
 import { openReviews } from './bidPack';
 import { VERDICTS, type BidSubmissionReadback } from './bidSubmissionAdapter';
 import { useWorkCommand } from './useWorkCommand';
@@ -38,6 +38,9 @@ export function BidSubmissionActions({ readback, ctx, commands, reload, onAccess
   const reviews = VERDICTS.map(([verdict]) => byId(`bid-submission.${verdict}`)).filter((c): c is CommandDescriptor => !!c);
   const sendCommand = byId('bid-submission.send');
   const queue = byId('bid-submission.queue');
+  const [proof,setProof] = useState('');
+  const [attestation,setAttestation] = useState('');
+  const portal = readback.portal;
   const anyLocked = commands.some((c) => send.lockedReason(c.id) !== null);
   // the PM's send is drawn only while the pack is undecided and not already with a reviewer; its own reason says why it can't be pressed
   const showSend = !!sendCommand && !!pack && !pack.decision && openReviews(readback.context.tasks).length === 0;
@@ -48,8 +51,7 @@ export function BidSubmissionActions({ readback, ctx, commands, reload, onAccess
     await send.run(command, inputs);
   };
   const decide = (command: CommandDescriptor) => {
-    const verdict = command.id.slice(command.id.indexOf('.') + 1);
-    if (verdict !== 'approve' && note.trim() === '') {
+    if (note.trim() === '') {
       setNoteError('Write a note first.');
       return;
     }
@@ -82,10 +84,18 @@ export function BidSubmissionActions({ readback, ctx, commands, reload, onAccess
         <section className="wr-block" aria-label="Your review">
           <h3 className="wr-head">Your review of pack version {pack.number}</h3>
           <p className="wr-line">Approving records that this exact pack may go to the client. It does not send it.</p>
-          <TextArea label="Note" hint="Needed to return or refuse" limit={NOTE_LIMIT} value={note} error={noteError ?? undefined} onChange={(e) => setNote(e.target.value)} />
+          <TextArea label="Note" hint="Give a short reason for your decision" limit={NOTE_LIMIT} value={note} error={noteError ?? undefined} onChange={(e) => setNote(e.target.value)} />
           <div className="wr-buttons">{reviews.map((c) => button(c, c.id.endsWith('.approve') ? 'primary' : c.id.endsWith('.reject') ? 'reject' : 'secondary', () => decide(c)))}</div>
         </section>
       )}
+      {portal?.hold && <p>{portal.hold}</p>}
+      {portal?.ready && !portal.receipt && <section aria-label="Client portal receipt"><h3>Record the client portal receipt</h3>
+        <label>Receipt evidence <select value={proof} onChange={e=>setProof(e.target.value)}><option value="">Choose a record</option>{portal.proofs.map(p=><option key={p.id} value={p.id}>Record {p.id} · version {p.version}</option>)}</select></label>
+        <TextArea label="What the portal confirmed" value={attestation} onChange={e=>setAttestation(e.target.value)} />
+        <Button kind="primary" disabled={!proof || !attestation.trim() || send.busy} onClick={()=>void press(makeCommand({id:'bid-submission.portal',label:'Record portal receipt',
+          url:'/api/v1/work/'+ctx.workId+'/bid-pack/portal-receipt',action:null,tokens:{case_revision:portal.case_revision},successStatuses:[201]}),
+          {version_id:portal.version_id,evidence_id:Number(proof),attestation})}>Record portal receipt</Button></section>}
+      {portal?.receipt && <p>Portal receipt · {portal.receipt.reference}</p>}
       {(showSend || queue) && (
         <div className="wr-buttons">
           {showSend && sendCommand && button(sendCommand, 'primary', () => void press(sendCommand))}

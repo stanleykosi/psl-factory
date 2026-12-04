@@ -30,6 +30,7 @@ class EngagementDetails(AppendOnly):
     case=models.ForeignKey('core.Case',on_delete=models.PROTECT)
     capture=models.ForeignKey(EngagementRecord,on_delete=models.PROTECT)
     reference=models.CharField(max_length=120)
+    brief=models.CharField(max_length=2000, blank=True, default='')
     plan=models.ForeignKey('core.Evidence',on_delete=models.PROTECT,related_name='+')
     evidence=models.ForeignKey('core.Evidence',on_delete=models.PROTECT,related_name='+')
     planned_start=models.DateField(null=True,blank=True)

@@ -2,6 +2,11 @@
 
 // 3 Dec 2026: the planning page's one write: the PM records a department owner's decision, as it was reported (the owners have no
 // sign-in). Who may record, and why a step is held, are the staff-records read's answers.
+import { useState } from 'react';
+import { call, csrfHeader, liveApi } from '@/api/client';
+import { Button } from '@/components';
+import { EvidencePicker } from '@/features/workspace/EvidencePicker';
+import type { UploadedFile } from '@/features/workspace/evidence';
 import { StaffRecordsSteps } from '@/features/staff-records/StaffRecordsSteps';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
@@ -10,5 +15,31 @@ import type { PlanningReadback } from './planningModel';
 
 export function PlanningActions({ readback, ctx, commands, reload, onAccessLost }: LineActionsProps<PlanningReadback>) {
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
-  return <StaffRecordsSteps staff={readback.staff} commands={commands} send={send} />;
+  const [file, setFile] = useState<UploadedFile | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const plan = 'error' in readback.planning ? null : readback.planning;
+  const save = async () => {
+    if (!plan?.packet_id || !file || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await call(liveApi.POST('/api/v1/projects/{case_id}/planning', {
+        params: { path: { case_id: ctx.caseId }, ...csrfHeader },
+        body: { action: 'attach_agreed_plan', packet_id: plan.packet_id, revision: plan.revision, upload_id: file.upload_id },
+      }));
+      setFile(null);
+      await reload();
+    } catch (problem) { setError(problem instanceof Error ? problem.message : 'Check the current plan.'); }
+    finally { setBusy(false); }
+  };
+  return <>
+    {plan?.agreed_plan_id && <p>Agreed project plan recorded · reference {plan.agreed_plan_id}</p>}
+    {plan?.can_attach_plan && <section className="wr-block">
+      <EvidencePicker caseId={ctx.caseId} value={file} onChange={setFile} label="Agreed project plan" accept={['.xlsx','.pdf','.docx']} />
+      <Button kind="secondary" disabled={!file || busy} onClick={() => void save()}>Confirm this is the agreed plan</Button>
+      {error && <p role="alert">{error}</p>}
+    </section>}
+    <StaffRecordsSteps staff={readback.staff} commands={commands} send={send} />
+  </>;
 }

@@ -33,10 +33,16 @@ CRITERIA={'clock':'elapsed_hours_since_release','minimum_hours':0,'confirmation_
 
 
 class DeliveryFixture:
-    def setup_delivery(self,context=None):
+    def setup_delivery(self,context=None, *, contract_handover=False):
         self.actor,self.case=context or setup_case();self.e=signed(self.actor,self.case)
         self.candidate=register_candidate(self.actor,self.case.pk,'delivery-build',self.e['requirements'].pk,rev(self.case))
-        self.d=open_dossier(self.actor,self.case.pk,self.candidate.pk,self.e['plan'].pk,'PM scope attestation for this requirements/plan',rev(self.case))
+        # Most fixtures here exercise the published handovers retained from before the contract workflow.
+        from unittest.mock import patch
+        from contextlib import nullcontext
+        from apps.pmo.models import DeliveryDossier
+        legacy = patch.object(DeliveryDossier._meta.get_field('contract_handover'), 'get_default', return_value=False)
+        with nullcontext() if contract_handover else legacy:
+            self.d=open_dossier(self.actor,self.case.pk,self.candidate.pk,self.e['plan'].pk,'PM scope attestation for this requirements/plan',rev(self.case))
         self.t=register_template(self.actor,self.case.pk,'Delivery artifact',{'document_type':'project_artifact','required_fields':['executive_summary','status'],
             'internal_review_required':False,'audience_fields':{a:['executive_summary','scope','risks','status','next_steps','timeline','dependencies'] for a in ['client','internal']}},self.e['policy_decision'].pk,rev(self.case))
         refs=[]
@@ -118,6 +124,9 @@ class DeliveryFixture:
         data={k:self.evidence(k).pk for k in ['support_document','escalation_document']}
         v=draft_delivery_document(self.actor,self.case.pk,self.d.pk,'handover',self.t.pk,data,rev(self.case));receipt=self.publish(v)
         acknowledge_handover(self.actor,self.case.pk,self.d.pk,receipt.pk,'received',self.e['requirements'].pk,'Support received exact documents',rev(self.case))
+        return self.closure_sources()
+
+    def closure_sources(self):
         milestone=complete_milestone(self.actor,self.case.pk,'Final delivery',self.e['completion'].pk,rev(self.case));assert run_once()
         confirm_finance(self.actor,self.case.pk,self.d.pk,[milestone.pk],True,self.e['completion'].pk,'Finance confirms full inventory and actual receipts',rev(self.case))
         meeting=record_meeting(self.actor,self.case.pk,'RETRO','retrospective',timezone.now(),'Lessons learned','Grounded delivery retrospective',[self.actor.pk],[],self.e['requirements'].pk,rev(self.case))

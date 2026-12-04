@@ -202,6 +202,9 @@ def records(conversation, question=''):
     definitions = work_definitions(persona)
     result.extend(outcome_sources(conversation.actor,cases.values("pk"),definitions))
     result.extend(sources_for(conversation.actor,cases.values("pk"),definitions))
+    if persona == 'tola':
+        from apps.pmo.jira_projects import assistant_sources
+        result.extend(assistant_sources(conversation.actor, cases, question))
     groups = registers(persona, cases, conversation.actor)
     counts = []
     for group in groups:

@@ -45,6 +45,47 @@ class EngagementDetailsTests(TransactionTestCase):
             cursor.execute('SELECT psl_engagement_registration_details_current(%s)',[registration.pk])
             return cursor.fetchone()[0]
 
+
+    def test_operational_registration_uses_original_request_before_planning(self):
+        from apps.policy.models import RegisteredReference
+        from apps.documents.contracts import digest
+        from tests.helpers import activate as activate_roles
+        from apps.policy.engagement_validators import ASSIGN
+        a,c=setup_case(synthetic=False)
+        source=add_evidence(a,c.pk,'engagement_source','Project request for testing','test:client-request')
+        decision=add_evidence(a,c.pk,'policy_decision','Authority for this isolated test','test:decision')
+        values=json.loads(Path('fixtures/engagement-intake.json').read_text())
+        pm = get_user_model().objects.create_user('assigned-pm')
+        Grant.objects.create(case=c, user=pm, action='engagement.read')
+        Grant.objects.create(case=c, user=pm, action='case.read')
+        refs = []
+        for role, owner in [('PMO Lead', a), ('PM', pm)]:
+            value = {'role':role, 'user_id':owner.pk}
+            ref = f'role:{owner.pk}'
+            RegisteredReference.objects.create(case=c, ref=ref, schema_ref='schema:psl/role-assignment/v1',
+                content=value, sha256=digest(value), evidence=decision)
+            refs.append(ref)
+        activate_roles(a,c,'D05.role_principal_assignments',refs,decision)
+        d.capture(a,c.pk,'B',source.pk,'direct-client','capture')
+        activate(a,c,ASSIGN,{**values['assignment'],'allow_synthetic':False},decision)
+        d.assign(a,c.pk,pm.pk,'PMO Lead',source.pk,'assign')
+        activate(a,c,REGISTER,{**values['registration'],'allow_synthetic':False},decision)
+        contact=self.contact(a,c,source)
+        def draft(key, brief='', start='2027-01-15', primary=None):
+            return details.save(a,c.pk,'REQ-101',source.pk,source.pk,key,start,primary,True,brief=brief)
+        def issue(saved):
+            return d.register(a,c.pk,'REQ-101','PMO Lead',source.pk,source.pk,'number',saved.pk)
+        for saved in [draft('no-brief',primary=contact.pk),draft('no-start','Project request',None,contact.pk),
+                      draft('no-contact','Project request')]:
+            with self.assertRaises(ValidationError):
+                issue(saved)
+        saved=draft('complete','Project request',primary=contact.pk)
+        registration=issue(saved)
+        self.assertTrue(self.sql_current(registration))
+        self.assertEqual(issue(saved).pk,registration.pk)
+        self.assertEqual(d.current_registration(c).pk,registration.pk)
+        self.assertFalse(c.evidence.filter(kind='plan').exists())
+
     def test_saved_facts_unknown_requirements_hold_only_registration(self):
         a,c,e,p,proof,rules=self.ready({'planned_start':None,'client_contact':None})
         saved=self.save(a,c,e,p,start=None)

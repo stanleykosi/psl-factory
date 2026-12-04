@@ -426,7 +426,7 @@ STATION_PANELS = {
     'finance-ledger/v1': ('incumbent-reference',),
     FINANCE_INVOICE: ('invoice-milestone-proof', 'invoice-draft-stop', 'invoice-preparation'),
     ACCOUNTING: ('accounting',),
-    'rfp-response/v1': ('bid-answers', 'bid-pricing', 'bid-submission', 'bid-outcomes', 'security-estimate'),
+    'rfp-response/v1': ('bid-review', 'bid-answers', 'bid-pricing', 'bid-submission', 'bid-outcomes', 'security-estimate'),
 }
 OUTPUT_PANEL = {
     'delivery-go-live/v1': 'go-live-milestone',
@@ -454,6 +454,13 @@ def panels_for(work, row):
     panels = [{'key': key, 'url': f'{root}/{key}'} for key in STATION_PANELS.get(work.definition, ())]
     output_key = OUTPUT_PANEL.get(work.definition)
     output = f'{root}/{output_key}' if output_key else panels[0]['url'] if panels else None
+    if work.definition == 'delivery-handover/v1' and type(work.request.get('dossier')) is int:
+        from apps.pmo.models import DeliveryDossier
+        from apps.pmo.support_handover import selected
+        d = DeliveryDossier.objects.filter(case=work.case, pk=work.request['dossier']).first()
+        if d and (d.contract_handover or selected(d)):
+            output = f'{case}/delivery/{d.pk}/support-contract'
+            panels = [{'key':'support-contract', 'url':output}]
     if work.definition == 'commercial/v1':
         panels.append({'key': 'commercial-response', 'url': f'{case}/commercial-response'})
         output = panels[-1]['url']

@@ -4,10 +4,12 @@ from apps.core.models import AppendOnly
 
 RECORD_KINDS=['planning_decision','kickoff','progress','glpi_request','release_ready','release_outcome',
     'go_live','hypercare','archive','handover','finance_confirmation','closure_decision','closure','go_live_reaffirmation']
+RECORD_KINDS += ['support_terms', 'pm_support_receipt']
 GO_LIVE_KINDS=['go_live','go_live_reaffirmation']
 
 
 class DeliveryDossier(AppendOnly):
+    contract_handover = models.BooleanField(default=True)
     declined_reply=models.ForeignKey('pmo.GoLiveClientReply',null=True,on_delete=models.PROTECT,related_name='successor_candidates')
     case=models.ForeignKey('core.Case',on_delete=models.PROTECT)
     candidate=models.OneToOneField('pmo.DeliveryCandidate',on_delete=models.PROTECT)

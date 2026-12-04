@@ -70,6 +70,9 @@ def record_reply(actor, case_id, dossier_id, receipt_id, status, evidence_id, no
     case = lock_case(actor, case_id, ACTION, expected)
     dossier = delivery.dossier_for(case, dossier_id)
     delivery.ensure_open(dossier)
+    from .support_handover import selected
+    if dossier.contract_handover or selected(dossier):
+        raise ValidationError('The PM confirms receipt on the project Delivery page.')
     list(Grant.objects.select_for_update().filter(case=case, user=actor).order_by('pk'))
     configuration, value, auth = authority(actor, case, role)
     if status not in ['received', 'gaps'] or channel not in value['channels']:

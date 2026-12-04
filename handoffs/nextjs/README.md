@@ -1,12 +1,15 @@
 # PSL Operations Factory · Next.js handoff
 
-Start from the existing [Next.js app](../../frontend/). This handoff uses the API-only OpenAPI 1.26.0 contract with 401 operations across 284 paths. Django owns sessions, work, approvals, uploads and background work. The [archived Django pages](../../legacy_ui/README.md) are available for local comparison. Use the Railway API through Next.js when that app is connected. [Production OpenAPI](https://psl-web-production.up.railway.app/api/v1/openapi.json) · [Acceptance OpenAPI](https://psl-design-web-design-acceptance.up.railway.app/api/v1/openapi.json)
+The current local API contract is 1.43.0. Project registration, the agreed plan upload, Jira linking, reviewed weekly PowerPoint downloads, formal bid counteroffers and the PMO Lead’s bid review through submission are described in the [December PMO meeting handoff](../../docs/acceptance/PMO-MEETING-2026-12-02.md). Check the deployed API version before using these additions on Railway.
+
+Start from the existing [Next.js app](../../frontend/). Django owns sessions, work, approvals, uploads and background work. The [archived Django pages](../../legacy_ui/README.md) are available for local comparison. Use the Railway API through Next.js when that app is connected. [Production OpenAPI](https://psl-web-production.up.railway.app/api/v1/openapi.json) · [Acceptance OpenAPI](https://psl-design-web-design-acceptance.up.railway.app/api/v1/openapi.json)
 
 ## Files to use
 
 | File | Use it for |
 | --- | --- |
-| [OpenAPI 1.26.0 snapshot](psl-factory.openapi.json) | Inspect request fields, status codes and response shapes. The snapshot matches the [canonical contract](../../contracts/psl-factory.openapi.json) at the handoff revision. |
+| [Current OpenAPI snapshot](psl-factory.openapi.json) | Inspect request fields, status codes and response shapes. The snapshot matches the [canonical contract](../../contracts/psl-factory.openapi.json) at the handoff revision. |
+| [Contract and Support handover](../../docs/acceptance/PMO-MEETING-2026-12-02.md) | On project Delivery or the handover work item, use the support-contract GET and POST operations. The PM saves the contract route and confirms receipt when Support takes over. The closure checklist reads the same record. |
 | [Generated TypeScript types](live-schema.d.ts) | Type the first connected pages. Regenerate from the canonical contract when it changes. |
 | [Screen-to-API map](factory-api-screen-map.json) | Find the mounted operations and Django reference routes for each of the 59 screen groups. |
 | [262-state crosswalk](screen-state-crosswalk.csv) | Filter by state ID or journey to find the design board, shared OpenAPI operations and exact responses tested for that state. |

@@ -92,6 +92,41 @@ class FactoryReportingTests(TestCase):
                        'end_at': now.isoformat(),
                        'template_id': self.template.pk, 'content_id': self.content.pk}
 
+    def test_dated_tracker_to_reviewed_powerpoint_and_recipient(self):
+        from io import BytesIO
+        from pptx import Presentation
+        from apps.pmo.activity_feeds import ProjectActivityFeed, record
+        self.start_work(inputs=dict(self.inputs, content_id=None))
+        feed = ProjectActivityFeed.objects.create(case=self.case, kind='jira', source_key='sample/101')
+        Grant.objects.get_or_create(case=self.case,user=self.actor,action='delivery.progress.read')
+        observed = timezone.now() - timedelta(minutes=2)
+        record(feed.pk, observed, [{'reference':'TEST-9','description':'Private support root cause',
+            'status':'Released','category':'done'}])
+        self.client.force_login(self.actor)
+        path = f'/api/v1/work/{self.work.pk}/weekly-report'
+        reply = self.client.post(path+'/prepare', {'expected_revision':self.work.revision, 'case_revision':rev(self.case),
+            'template_id':self.template.pk, 'objective':'','dependencies':''},content_type='application/json')
+        self.assertEqual(reply.status_code,200,reply.content)
+        self.advance()
+        version = reporting.document(self.work)
+        self.assertIsNotNone(version,self.work.finding)
+        self.assertIn('including 1 marked complete',version.fields['status']['text'])
+        self.assertNotIn('Private support root cause',str(version.payload))
+        url = f'{path}/deck/{version.pk}'
+        self.assertNotEqual(self.client.get(url).status_code,200)
+        self.review()
+        self.advance()
+        self.assertEqual(self.work.status,'verified',self.work.finding)
+        self.client.force_login(self.recipient)
+        reply = self.client.get(url)
+        self.assertEqual(reply.status_code,200)
+        deck = Presentation(BytesIO(reply.content))
+        self.assertEqual(len(deck.slides),11)
+        text = ' '.join(shape.text for slide in deck.slides for shape in slide.shapes if shape.has_text_frame)
+        self.assertIn('marked complete',text)
+        self.assertNotIn('TEST-9',text)
+        self.assertNotIn('INTERNAL-ACTION-SECRET',text)
+
     def configure(self, **overrides):
         value = json.loads(Path('fixtures/factory-reporting.json').read_text())
         value.pop('classification')

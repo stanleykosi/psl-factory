@@ -10,7 +10,7 @@ import { useState } from 'react';
 import type { LiveWeeklyReport } from '@/api/types';
 import { Button, Callout, TextArea, TextField, useToastWhen } from '@/components';
 
-import type { CommandDescriptor, LineActionsProps } from './adapter';
+import { makeCommand, type CommandDescriptor, type LineActionsProps } from './adapter';
 import { useWorkCommand } from './useWorkCommand';
 
 const SECTION_NAMES: Record<string, string> = {
@@ -87,6 +87,14 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
   const reviews = IDS.slice(1).map(byId).filter((c): c is CommandDescriptor => !!c);
   const approveHeld = report.review_verdicts.includes('approve') && report.document_version_id !== null && !byId('weekly-report.approve');
   const locked = IDS.some((id) => send.lockedReason(id) !== null);
+  const [template, setTemplate] = useState('');
+  const [objective, setObjective] = useState('');
+  const [dependencies, setDependencies] = useState('');
+  const [draftNotes,setDraftNotes] = useState<Record<string,string>>({});
+  const templates = report.template_options ?? [];
+  const templateId = Number(template || (templates.length === 1 ? templates[0].id : 0));
+  const prepare = makeCommand({ id:'weekly-report.prepare', label:'Prepare weekly report', url:'/api/v1/work/'+ctx.workId+'/weekly-report/prepare',
+    tokens:{expected_revision:report.expected_revision, case_revision:report.case_revision},action:null,successStatuses:[200] });
   const editable = report.editable_parts;
   const canEdit = !!correct && !correct.disabledReason && !!editable;
   const editBlocked = report.can_correct && correct?.disabledReason && (!editable || ctx.revision === null) ? correct.disabledReason : null;
@@ -104,7 +112,7 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
     await send.run(command, inputs);
   };
   const review = (command: CommandDescriptor) => {
-    if (command.id !== 'weekly-report.approve' && note.trim() === '') {
+    if (note.trim() === '') {
       setNoteError('Write a note first.');
       return;
     }
@@ -115,7 +123,7 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
     if (!correct || !editable || formError) return;
     void press(correct, {
       draft_id: report.draft?.id ?? null,
-      selection: report.selection,
+      selection: {...report.selection, content_id:null},
       parts: Object.fromEntries(PARTS.map(([key]) => [key, { text: text(key), evidence_ids: editable[key].evidence_ids }])),
       reason,
     });
@@ -138,12 +146,31 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
 
   return (
     <div className="wr-actions">
+      {templates.length > 0 && <section aria-label="Prepare weekly report">
+        <label>Client report template <select value={templateId || ''} onChange={e=>setTemplate(e.target.value)}><option value="">Choose a template</option>{templates.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+        <TextArea label="Client-facing objectives from the agreed plan (optional)" value={objective} onChange={e=>setObjective(e.target.value)} />
+        <TextArea label="Dependencies from the agreed plan (optional)" value={dependencies} onChange={e=>setDependencies(e.target.value)} />
+        <details><summary>Add client-facing detail to the draft</summary>
+          {PARTS.map(([key,label])=><TextArea key={key} label={label} value={draftNotes[key]??''} onChange={e=>setDraftNotes({...draftNotes,[key]:e.target.value})} />)}
+          <p>Include the action owner and target date when known. Blank sections use the project records.</p>
+        </details>
+        <Button kind="primary" disabled={!templateId || send.busy || !!send.lockedReason(prepare.id)} onClick={()=>void press(prepare,{template_id:templateId,objective,dependencies,notes:draftNotes})}>Prepare weekly report</Button>
+      </section>}
       <ReportText report={report} />
+      {report.citations?.length ? <details><summary>Sources used for this report</summary><ul>{report.citations.map(c=><li key={c}>{c}</li>)}</ul></details> : null}
+      {report.deck_url && <a className="psl-link" href={report.deck_url}>Download approved PowerPoint</a>}
+      {report.activity_sources?.map((feed) => (
+        <details key={feed.id} className="wr-block">
+          <summary>{feed.label} · {feed.state} · {feed.count ?? 'Unknown'} items</summary>
+          <p>Latest project information for staff review. Last successful check {feed.last_success ? new Date(feed.last_success).toLocaleString('en-GB') : 'pending'}.</p>
+          <ul>{feed.items.map((item) => <li key={item.reference}>{item.reference} · {item.description} · {item.status}</li>)}</ul>
+        </details>
+      ))}
       {reviews.length > 0 && (
         <section className="wr-block" aria-label="Your review">
           <h3 className="wr-head">Your review</h3>
           <p className="wr-line">Approving sends this exact version to the client.</p>
-          <TextArea label="Note" hint="Needed to return or refuse" limit={NOTE_LIMIT} value={note} error={noteError ?? undefined} onChange={(e) => setNote(e.target.value)} />
+          <TextArea label="Note" hint="Give a short reason for your decision" limit={NOTE_LIMIT} value={note} error={noteError ?? undefined} onChange={(e) => setNote(e.target.value)} />
           <div className="wr-buttons">{reviews.map((c) => button(c, c.id === 'weekly-report.approve' ? 'primary' : c.id === 'weekly-report.reject' ? 'reject' : 'secondary', () => review(c)))}</div>
         </section>
       )}

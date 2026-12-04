@@ -28,7 +28,7 @@ const ROLES = ['PM', 'PMO Lead', 'Head of PMO'];
 const PROOFS = [
   { id: 50, version: 2, kind: 'engagement_source' },
   { id: 47, version: 1, kind: 'product_input' },
-  { id: 44, version: 1, kind: 'rfp_outcome' },
+  { id: 44, version: 1, kind: 'plan' },
 ];
 const MANAGERS = [
   { id: 31, name: 'Tunde Bello' },
@@ -57,10 +57,10 @@ const engagement = (id, patch) => ({
     { key: 'price', label: 'Agreed price', evidence_id: null, url: null },
   ],
   details: null,
-  project_contact_id: null,
+  project_contact_id: 12,
   ...patch,
 });
-const DETAILS = { id: 9, reference: 'PSL-DEMO-KORA', plan_id: 47, evidence_id: 50, planned_start: '2026-12-01', contact_id: null };
+const DETAILS = { id: 9, reference: 'PSL-DEMO-KORA', brief: 'Fleet tracking', plan_id: 44, evidence_id: 50, planned_start: '2026-12-01', contact_id: 12 };
 const START = {
   4650: engagement(4650, { actions: ['assign'] }),
   4651: engagement(4651, { assignment_id: 2, actions: ['details', 'reassess'] }),
@@ -175,7 +175,7 @@ function problem(body) {
   const keys = BODY_KEYS[body.action];
   if (!keys) return 'action';
   const names = Object.keys(body);
-  const odd = names.find((k) => !keys.includes(k)) ?? keys.find((k) => !(k in body));
+  const odd = names.find((k) => !keys.includes(k) && !(body.action === 'details' && k === 'brief')) ?? keys.find((k) => !(k in body));
   if (odd) return odd;
   if (!int(body.expected_revision)) return 'expected_revision';
   if (!int(body.case_revision)) return 'case_revision';
@@ -184,6 +184,7 @@ function problem(body) {
   if ('role' in body && !ROLES.includes(body.role)) return 'role';
   if (body.action === 'assign' && !int(body.pm_id)) return 'pm_id';
   if (body.action === 'details') {
+    if ('brief' in body && (typeof body.brief !== 'string' || body.brief.length > 2000)) return 'brief';
     if (!int(body.capture_id)) return 'capture_id';
     if (typeof body.reference !== 'string' || body.reference.trim() === '' || body.reference.length > 120) return 'reference';
     if (!int(body.plan_id)) return 'plan_id';
@@ -222,7 +223,7 @@ function write(id, scenario, csrfOk, rawBytes) {
   }
   const next = { ...e, expected_revision: e.expected_revision + 1, case_revision: e.case_revision + 1 };
   if (body.action === 'assign') Object.assign(next, { assignment_id: 2, actions: ['details', 'reassess'] });
-  if (body.action === 'details') Object.assign(next, { details: { ...DETAILS, reference: body.reference, plan_id: body.plan_id, evidence_id: body.evidence_id, planned_start: body.planned_start, contact_id: body.contact_id }, actions: ['register', 'reassess'] });
+  if (body.action === 'details') Object.assign(next, { details: { ...DETAILS, reference: body.reference, brief: body.brief ?? '', plan_id: body.plan_id, evidence_id: body.evidence_id, planned_start: body.planned_start, contact_id: body.contact_id }, actions: ['register', 'reassess'] });
   if (body.action === 'register') Object.assign(next, { registration_id: 3, planning_work_id: 4655, planning_receipt_id: 495, planning_packet_id: 55, actions: [] });
   if (body.action === 'reassess') Object.assign(next, { finding: 'Checked again; nothing changed.' });
   live[id] = next;

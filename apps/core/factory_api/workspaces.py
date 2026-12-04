@@ -123,7 +123,8 @@ JOURNEY_FACTS = obj({'total': COUNTS, 'waiting': COUNTS, 'stopped': COUNTS,
     'items': array(obj(JOURNEY_ROW['properties'] | {'api_url': TEXT})), 'page': ID,
     'next_page': nullable(ID), 'as_of': DATETIME, 'facts': JOURNEY_FACTS,
     'assistant': array(obj({'agent': choice(*PERSONAS), 'scope': {'const': 'project'}, 'api_url': TEXT})),
-}), query={'page': PAGE}, summary='Read project journey facts, typed work links and exact Assistant launch choices')
+    'engineering_access': BOOLEAN,
+}, optional=('engineering_access',)), query={'page': PAGE}, summary='Read project journey facts, typed work links and exact Assistant launch choices')
 def project(request, case_id):
     case = get_object_or_404(project_cases(request.user), pk=case_id)
     grants = project_actions(request.user, case)
@@ -133,7 +134,8 @@ def project(request, case_id):
     finance = (project_journey.finance_facts(request.user, case) if 'finance.read' in grants
                else project_journey.finance_facts(request.user, case, milestones_only=True) if 'milestone.complete' in grants else None)
     engagement = project_journey.engagement_facts(request.user, case) if 'engagement.read' in grants else None
-    return {**workspace(case), 'tabs': [
+    from apps.pmo.jira_projects import can_link
+    return {**workspace(case), 'engineering_access': 'delivery.progress.read' in grants or can_link(request.user, case), 'tabs': [
         {'key': tab['key'], 'title': tab['title'], 'django_url': tab['url'],
          'api_url': prefix if tab['key'] == 'journey' else f"{prefix}/{tab['key']}"} for tab in project_journey.tabs(case, grants)
     ], 'items': [{**row, 'django_url': reverse('factory_detail', args=[row['id']]), 'api_url': f"/api/v1/work/{row['id']}"}

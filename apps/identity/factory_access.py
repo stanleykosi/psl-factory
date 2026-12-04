@@ -20,7 +20,7 @@ LEAD_ACTIONS = {
         'document.read', 'document.review_controlled', 'rfp.assign', 'engagement.assign',
         # 1 Dec 2026: the PMO Lead logs received bids. A bid opens a new workspace whose grants a staff member does not
         # hold through grants alone, so the lead holds the intake action through the role.
-        'rfp.intake',
+        'rfp.intake', 'rfp.review', 'rfp.submit',
         # 3 Dec 2026: the PMO Lead is PSL's Head of PMO and decides project closure on the report the PMO reviewed. A
         # project still names its Head of PMO in its role assignments (D05) before anyone can decide.
         'delivery.closure_decide',

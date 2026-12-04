@@ -40,7 +40,8 @@ RECORDED = obj({'revision': REVISION, 'record_id': ID})
     'departments': array(obj({'department': DEPARTMENT, 'input': nullable(FACT)})),
     'readiness': nullable(obj({'evidence_id': ID, 'delivery_dossiers': array(obj({'id': ID, 'label': TEXT}), limit=25),
         'source_ids': array(ID, limit=25)})),
-}), summary='Read the current Planning packet, received department input, readiness and exact Delivery handoff')
+    'can_attach_plan': BOOLEAN, 'agreed_plan_id': nullable(ID),
+}, optional=('can_attach_plan','agreed_plan_id')), summary='Read the current Planning packet, received department input, readiness and exact Delivery handoff')
 @read_observation
 def detail(request, case_id):
     actor = request.user
@@ -91,7 +92,11 @@ def detail(request, case_id):
                     readiness = {'evidence_id': ready.pk, 'delivery_dossiers': [
                         {'id': pk, 'label': label} for pk, label in dossiers.order_by('-pk').values_list('pk', 'candidate__reference')[:25]],
                         'source_ids': list(handoffs.order_by('-pk').values_list('pk', flat=True)[:25])}
-    return {'revision': case.revision, 'packet_id': head.pk if head else None, 'packet': packet_value,
+    from apps.pmo import planning_agreement
+    agreed = planning_agreement.latest(case, head) if head and packet_value is not None else None
+    return {'can_attach_plan': bool(head and packet_value is not None and planning_agreement.may_attach(actor, case)),
+            'agreed_plan_id': agreed.pk if agreed else None,
+            'revision': case.revision, 'packet_id': head.pk if head else None, 'packet': packet_value,
             'finding': finding or collection.get('finding') or '', 'review_roles': review_roles,
             'can_record_input': bool(collection) and 'planning.coordinate' in grants,
             'effort_reviewed': collection.get('effort_reviewed', False),
@@ -103,6 +108,7 @@ COMMAND = {'oneOf': [
     obj({'action': {'const': 'capture'}, 'revision': REVISION, 'previous_id': nullable(ID), 'packet': INPUT}),
     obj({'action': {'const': 'align'}, 'revision': REVISION, 'packet_id': ID,
          'purpose': choice(*PURPOSES), 'meeting_version_id': ID}),
+    obj({'action': {'const': 'attach_agreed_plan'}, 'revision': REVISION, 'packet_id': ID, 'upload_id': ID}),
     obj({'action': {'const': 'prepare_readiness'}, 'revision': REVISION, 'packet_id': ID}),
     obj({'action': {'const': 'handoff'}, 'revision': REVISION, 'readiness_id': ID, 'dossier_id': ID}),
 ]}
@@ -114,13 +120,16 @@ COMMAND = {'oneOf': [
 def command(request, case_id, *, body):
     actor = request.user
     action = body['action']
-    case = lock_case(actor, case_id, 'planning.coordinate' if action in ('capture', 'align') else 'planning.prepare',
+    case = lock_case(actor, case_id, 'planning.coordinate' if action in ('capture', 'align','attach_agreed_plan') else 'planning.prepare',
                      body['revision'])
     domain.readable(actor, case)
     if action == 'capture':
         saved = domain.capture(actor, case.pk, body['packet'], body['previous_id'])
     elif action == 'align':
         saved = domain.align(actor, case.pk, body['packet_id'], body['purpose'], body['meeting_version_id'])
+    elif action == 'attach_agreed_plan':
+        from apps.pmo.planning_agreement import attach
+        saved = attach(actor, case, body['packet_id'], body['upload_id'])
     elif action == 'prepare_readiness':
         saved = domain.prepare(actor, case.pk, body['packet_id'])
     else:

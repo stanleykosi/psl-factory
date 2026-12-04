@@ -1,5 +1,7 @@
 # AI agent operations factory topology
 
+Explore the [interactive backend architecture atlas](../docs/design/operations-factory-atlas.html) for the 21 November 2026 build. Select a component to trace its inputs and outputs, or play a business journey and switch to a return, policy hold or receipt-recovery route. The atlas includes the source and evidence behind each process.
+
 Status: proposed implementation topology, grounded in the retained modular architecture and process contracts. One application/codebase with logical boundaries, not a claim that each box is a separate service.
 
 ## Nodes (left-to-right visual layers)

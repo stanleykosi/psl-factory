@@ -17,7 +17,9 @@ import { makeCommand, readPanel, type CommandDescriptor, type LineAdapter } from
 import { NO_PACK, PACK_UNREAD, myReview, openReviews, readPackContext, sendForReviewCommand, type PackContext } from './bidPack';
 import type { Section } from './labels';
 
-export type BidSubmissionReadback = LiveBidSubmission & { context: PackContext };
+import type { paths } from '@/api/live-schema';
+type Portal = paths['/api/v1/work/{work_id}/bid-pack/portal-receipt']['get']['responses'][200]['content']['application/json'];
+export type BidSubmissionReadback = LiveBidSubmission & { context: PackContext; portal?: Portal | null };
 
 export const NO_TOKEN = 'We don’t have this pack’s current version yet. Reload and try again.';
 export const VERDICTS = [
@@ -125,7 +127,7 @@ function commands(readback: BidSubmissionReadback, ctx: { workId: number }): Com
       );
     }
   }
-  if (readback.approval_recorded && !readback.submission) {
+  if (readback.route !== 'manual_client_portal' && readback.approval_recorded && !readback.submission) {
     const held = queueHeld(readback) ?? (missing ? NO_TOKEN : null);
     out.push(
       makeCommand({
@@ -148,7 +150,12 @@ export const bidSubmissionAdapter: LineAdapter<BidSubmissionReadback> = {
   read: async (ref, ctx) => {
     const submission = await readPanel<LiveBidSubmission>(ref);
     const workId = ctx?.workId ?? parseInt(/\/work\/(\d+)\//.exec(ref.url)?.[1] ?? '', 10);
-    return { ...submission, context: await readPackContext(workId) };
+    let portal: Portal | null = null;
+    if (submission.route === 'manual_client_portal') {
+      try { portal = await readPanel<Portal>({...ref,url:'/api/v1/work/'+workId+'/bid-pack/portal-receipt'}); }
+      catch (error) { if (!error || typeof error !== 'object' || !('status' in error) || ![403,404].includes(Number(error.status))) throw error; }
+    }
+    return { ...submission, portal, context: await readPackContext(workId) };
   },
   sections: (readback) => sections(readback),
   commands: (readback, ctx) => commands(readback, ctx),

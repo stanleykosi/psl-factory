@@ -1,0 +1,10 @@
+.contract-handover, .contract-handover form, .contract-handover fieldset { display: grid; gap: var(--space-3); }
+.contract-handover { padding: var(--space-4); max-width: 55rem; }
+.contract-handover p, .contract-handover h3, .contract-handover dl { margin: 0; }
+.contract-handover fieldset { border: 0; margin: 0; padding: 0; }
+.contract-handover legend, .contract-handover dt { font-weight: 600; }
+.contract-handover legend { margin-bottom: var(--space-2); }
+.contract-handover fieldset label { display: flex; gap: var(--space-2); align-items: center; cursor: pointer; }
+.contract-handover dd { margin: 0 0 var(--space-2); overflow-wrap: anywhere; }
+.contract-handover__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; }
+.contract-handover__actions p { margin-bottom: var(--space-2); }

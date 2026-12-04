@@ -11,8 +11,8 @@ from pypdf import PdfReader
 
 from adapters.rfp_pdf import render, verify_pdf
 from apps.core.models import Case
-from apps.documents.controlled import current_version, reserve_publication, review_version
-from apps.documents.models import Publication
+from apps.documents.controlled import current_version, review_version
+from apps.documents.models import Publication, PublicationReceipt
 from apps.identity.models import Grant
 from apps.pmo import rfp, rfp_documents, rfp_submission_pack as packs
 from apps.pmo.models import RFPDocumentBinding, RFPSubmission, RFPSubmissionArtifact, RFPSubmissionPack
@@ -232,13 +232,20 @@ class RFPSubmissionPackTests(TestCase):
         self.assertEqual(b''.join(download.streaming_content), bytes(successor_pdf.content))
         self.client.force_login(maker)
         page = self.client.get(api_submission).json()
-        blocked = self.client.post(api_submission, {key: page[key] for key in ('expected_revision', 'case_revision', 'version_id')},
-                                   content_type='application/json')
-        self.assertNotEqual(blocked.status_code, 202)
-        with self.assertRaisesMessage(ValidationError, 'submission route does not carry the verified PDF'):
-            reserve_publication(maker, case.pk, exact.pk, rev(case))
-        self.assertFalse(Publication.objects.exists())
-        self.assertFalse(RFPSubmission.objects.exists())
+        queued = self.client.post(api_submission, {key: page[key] for key in ('expected_revision', 'case_revision', 'version_id')},
+                                  content_type='application/json')
+        self.assertEqual(queued.status_code, 202, queued.content)
+        factory.run_until_wait(work.pk)
+        sent = RFPSubmission.objects.get(version=exact)
+        received = PublicationReceipt.objects.get(pk=sent.receipt_ids[0])
+        url = f'/api/v1/receipts/{received.pk}/bid-pdf'
+        self.client.force_login(received.recipient)
+        downloaded = self.client.get(url)
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertEqual(b''.join(downloaded.streaming_content), bytes(successor_pdf.content))
+        other = get_user_model().objects.create_user(username='other-inbox-reader')
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(url).status_code, 404)
 
 
 class RFPSubmissionPdfTests(SimpleTestCase):

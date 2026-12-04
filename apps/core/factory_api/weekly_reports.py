@@ -14,6 +14,8 @@ from apps.documents.template_access import visible_templates
 from apps.identity.services import require
 from apps.workflows.models import FactoryAttempt
 from apps.pmo.reporting import client_citation_ids, client_content, client_section_findings
+from apps.pmo.activity_feeds import review_sources
+from apps.pmo import weekly_client_sources as weekly_sources
 from apps.workflows import factory_reporting as reporting, factory_reporting_drafts as drafts
 
 from .commands import require_line
@@ -41,6 +43,12 @@ REPORT_PREVIEW = obj({'id': ID, 'title': TEXT, 'number': REVISION, 'sections': a
     obj({'key': choice(*sorted(reporting.SECTIONS)), 'text': {'type': 'string'}}))})
 RECORD_GROUPS = ('meetings', 'actions', 'milestones', 'issues', 'changes')
 SOURCE_RECORD = obj({'id': ID, 'label': TEXT, 'at': nullable(DATETIME), 'evidence_id': nullable(ID)})
+TRACKERS = array(obj({
+    'id': ID, 'kind': choice('jira', 'workbook'), 'label': TEXT, 'state': choice('current', 'unavailable', 'stale'),
+    'last_checked': nullable(DATETIME), 'last_success': nullable(DATETIME), 'snapshot_id': nullable(ID),
+    'count': nullable({'type': 'integer', 'minimum': 0}),
+    'items': array(obj({'reference': TEXT, 'description': TEXT, 'status': TEXT}), limit=25),
+}))
 INVENTORY = obj(dict.fromkeys(RECORD_GROUPS, obj({
     'count': {'type': 'integer', 'minimum': 0}, 'items': array(SOURCE_RECORD, limit=25),
 })))
@@ -120,12 +128,12 @@ def sources(actor, case, window, before):
             proofs = proof_rows(ordered[:50])
             next_before = ordered[49].pk if len(ordered) > 50 else None
         return {'templates': templates, 'narratives': proof_rows(narratives), 'evidence': proofs,
-                'next_before': next_before, 'inventory': inventory}
+                'next_before': next_before, 'inventory': inventory, 'activity_sources': review_sources(actor, case)}
 
 
 @endpoint(response=obj({'case_revision': REVISION, 'draft': nullable(DRAFT), 'templates': array(TEMPLATE, limit=25),
     'narratives': array(PROOF, limit=25), 'evidence': array(PROOF, limit=50), 'next_before': nullable(ID),
-    'inventory': nullable(INVENTORY)}),
+    'inventory': nullable(INVENTORY), 'activity_sources': TRACKERS}, optional=('activity_sources',)),
     query={**WINDOW, 'before': ID},
     summary='Read the private weekly draft and exact source choices for an elapsed period')
 def intake_options(request, case_id):
@@ -167,7 +175,7 @@ def review_context(actor, work, panel, return_id):
     require(actor, work.case, 'document.read')
     returned = panel['return_review']
     can_inspect = (actor.pk == version.created_by_id or panel['can_correct'] or panel['review_verdicts']
-                   or returned is not None and actor.pk == returned.actor_id)
+                   or returned is not None and actor.pk == returned.actor_id or version.reviews.filter(actor=actor).exists())
     if not can_inspect:
         return None, None, []
     preview = {'id': version.pk, 'title': version.document.title, 'number': version.number,
@@ -202,7 +210,9 @@ def review_context(actor, work, panel, return_id):
     'return_review_id': nullable(ID), 'can_correct': BOOLEAN, 'document_version_id': nullable(ID),
     'return_note': nullable({'type': 'string'}), 'preview': nullable(REPORT_PREVIEW), 'review_notes': array(REVIEW_NOTE),
     'review_verdicts': array(VERDICT), 'recipients': array(RECIPIENT), 'next_action': TEXT,
-    'evidence': array(PROOF, limit=50)}), summary='Read sources, returned drafts, review and exact weekly report receipts')
+    'evidence': array(PROOF, limit=50), 'activity_sources': TRACKERS, 'citations': array(TEXT),
+    'template_options': array(TEMPLATE), 'deck_url': nullable(TEXT)}, optional=('activity_sources','citations','template_options','deck_url')),
+    summary='Read sources, returned drafts, review and exact weekly report receipts')
 def detail(request, work_id):
     actor = request.user
     work = require_line(actor, work_id, reporting.DEFINITION)
@@ -218,7 +228,8 @@ def detail(request, work_id):
                 selected = work.case.evidence.filter(pk__in=client_citation_ids(work.case, snapshot)).only('id', 'kind', 'version')
                 proofs = proof_rows(selected.order_by('-pk')[:50])
                 if inputs['content_id']:
-                    _, sections = client_content(work.case, snapshot, inputs['content_id'])
+                    _, current_sections = client_content(work.case, snapshot, inputs['content_id'])
+                    sections = {key:current_sections[key] for key in drafts.THEMES}
             except (PermissionDenied, ValidationError):
                 pass
             draft = drafts.current(actor, work.case, work, return_id)
@@ -226,10 +237,15 @@ def detail(request, work_id):
             preview, return_note, notes = review_context(actor, work, panel, return_id)
         except PermissionDenied:
             preview, return_note, notes = None, None, []
+    content = work.case.evidence.filter(pk=inputs['content_id']).first() if preview or can_correct else None
+    templates = sources(actor, work.case, None, None)['templates'] if can_correct and not panel['document'] else []
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'selection': inputs,
+            'citations': weekly_sources.citations(actor, work.case, content), 'template_options': templates,
+            'deck_url': approved_deck_url(work, panel['document']) if preview else None,
             'editable_parts': sections, 'draft': draft_payload(draft), 'return_review_id': return_id,
             'can_correct': can_correct, 'document_version_id': panel['document'].pk if panel['document'] else None,
             'preview': preview, 'return_note': return_note, 'review_notes': notes,
+            'activity_sources': review_sources(actor, work.case) if preview or can_correct else [],
             'review_verdicts': panel['review_verdicts'], 'next_action': panel['next_action'], 'evidence': proofs,
             'recipients': [{'name': item['recipient'], 'status': item['status'], 'recorded_at': item['at'],
                             'receipt_id': item['receipt'].pk if item['receipt'] else None} for item in panel['delivery']]}
@@ -249,8 +265,77 @@ def correction(request, work_id, *, body):
         saved = drafts.record(actor, case, {'selection': selection, 'parts': parts, 'reason': body['reason']}, draft,
                               work=work, return_id=returned)
         return {'draft_id': saved.pk, 'case_revision': case.revision}
-    inputs = complete(actor, case, selection, parts)
+    former = case.evidence.filter(pk=reporting.source(work,actor,False)['inputs']['content_id'], source=weekly_sources.SOURCE).first()
+    if former and selection['content_id'] in (None,former.pk) and all(part['evidence_ids'] == [former.pk] for part in parts.values()):
+        old = json.loads(former.body)
+        weekly_sources.verified(case, former, old)
+        sections = {**old['sections'], **{key:part['text'].strip() for key,part in parts.items()}}
+        inputs = dict(selection, content_id=weekly_sources.save(actor, case, old['sources'], sections).pk)
+    else:
+        inputs = complete(actor, case, selection, parts)
     case.refresh_from_db(fields=['revision'])
     corrected = reporting.correct(actor, work.pk, revision, case.revision, inputs, body['reason'])
     drafts.mark_submitted(draft, corrected)
     return result(corrected)
+
+
+@endpoint(method='POST', request=obj({**VERSIONS, 'template_id': ID, 'objective': {'type':'string','maxLength':2000},
+    'dependencies': {'type':'string','maxLength':2000}, 'notes':obj({k:{'type':'string','maxLength':4000} for k in drafts.THEMES}, optional=drafts.THEMES)}, optional=('notes',)), response=WORK_RESULT,
+    summary='Prepare the weekly client report from dated project facts for independent review')
+@transaction.atomic
+def prepare(request, work_id, *, body):
+    from apps.core.services import lock_case
+    from apps.workflows.models import FactoryWork
+    actor = request.user
+    require_line(actor, work_id, reporting.DEFINITION)
+    work = FactoryWork.objects.select_for_update(of=('self',)).select_related('case','source_head').get(pk=work_id)
+    case = lock_case(actor, work.case_id, 'factory.manage', body['case_revision'])
+    reporting.require_correctable(work, body['expected_revision'])
+    if work.status == 'verified' or work.cancel_requested or reporting.document(work) and not drafts.return_review_id(work):
+        raise ValidationError('Use the current review or request a correction first.')
+    if body['template_id'] not in [t['id'] for t in sources(actor, case, None, None)['templates']]:
+        raise ValidationError('Choose an available client weekly report template.')
+    inputs = dict(reporting.source(work, actor, False)['inputs'], template_id=body['template_id'], content_id=None)
+    snapshot = reporting.inventory(actor, case, inputs)
+    pins, sections = weekly_sources.facts(actor, case, inputs, snapshot, body['objective'].strip(), body['dependencies'].strip())
+    for topic, wording in body.get('notes', {}).items():
+        if wording.strip():
+            sections[topic] = wording.strip()
+    inputs['content_id'] = weekly_sources.save(actor, case, pins, sections).pk
+    case.refresh_from_db()
+    revised = reporting.correct(actor, work.pk, work.revision, case.revision, inputs, 'Prepare the client report from project records.')
+    return result(revised)
+
+
+def approved_deck_url(work, version):
+    from apps.documents.controlled import validate_review
+    if not version or version.document.current_id != version.pk:
+        return None
+    try:
+        if validate_review(work.case, version):
+            return f'/api/v1/work/{work.pk}/weekly-report/deck/{version.pk}'
+    except (PermissionDenied, ValidationError):
+        pass
+    return None
+
+
+@endpoint(response={'type':'string','format':'binary'},
+    media_type='application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    summary='Download the exact approved weekly report as a client PowerPoint')
+def deck(request, work_id, version_id):
+    from django.http import Http404, HttpResponse
+    from apps.documents.models import PublicationReceipt
+    from apps.pmo.models import MinutesReportBinding
+    from apps.pmo.weekly_deck import MIME, render
+    receipt = PublicationReceipt.objects.filter(publication__factory_work_id=work_id, publication__version_id=version_id,
+        publication__factory_work__definition=reporting.DEFINITION, recipient=request.user).first()
+    if not receipt:
+        work = require_line(request.user, work_id, reporting.DEFINITION)
+        require(request.user, work.case,'document.read')
+        _, version, _ = reporting.bound_document(work, request.user)
+        if version.pk != version_id or not approved_deck_url(work, version):
+            raise Http404
+    binding = get_object_or_404(MinutesReportBinding.objects.select_related('version','report'),
+        version_id=version_id, report__kind='weekly_client', version__audience='client')
+    return HttpResponse(render(binding.version, binding.report), content_type=MIME,
+        headers={'Content-Disposition': f'attachment; filename="weekly-report-{version_id}.pptx"', 'Cache-Control':'private, no-store'})

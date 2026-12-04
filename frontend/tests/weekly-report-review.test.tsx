@@ -114,8 +114,12 @@ describe('the review block', () => {
   it('Approve sends one exact body, re-reads, says Recorded and the buttons go', async () => {
     await open(4130);
     fireEvent.click(btn('Approve and send')!);
+    expect(await screen.findByText('Write a note first.')).toBeTruthy();
+    expect(posts).toEqual([]);
+    fireEvent.change(screen.getByLabelText(/Note/), { target: { value: 'Checked against the project records.' } });
+    fireEvent.click(btn('Approve and send')!);
     await screen.findByText(/Recorded\. This item is now:/);
-    expect(posts).toEqual([{ path: '/api/v1/work/4130/reviews', body: { kind: 'document', expected_revision: 6, case_revision: 12, version_id: 9101, verdict: 'approve', note: '' } }]);
+    expect(posts).toEqual([{ path: '/api/v1/work/4130/reviews', body: { kind: 'document', expected_revision: 6, case_revision: 12, version_id: 9101, verdict: 'approve', note: 'Checked against the project records.' } }]);
     await waitFor(() => expect(btn('Approve and send')).toBeNull());
     expect(screen.queryByText(/Sent|Delivered/)).toBeNull();
     expect(screen.getByText('No receipt yet')).toBeTruthy();
@@ -134,6 +138,7 @@ describe('the review block', () => {
   });
   it('a double press sends once', async () => {
     await open(4130);
+    fireEvent.change(screen.getByLabelText(/Note/), { target: { value: 'Checked the project records.' } });
     const b = btn('Approve and send')!;
     fireEvent.click(b);
     fireEvent.click(b);
@@ -159,6 +164,7 @@ describe('the review block', () => {
   it('a dropped connection locks all the buttons until the report moves', async () => {
     scenario = 'wdrop0';
     await open(4130);
+    fireEvent.change(screen.getByLabelText(/Note/), { target: { value: 'Checked the project records.' } });
     fireEvent.click(btn('Approve and send')!);
     await screen.findByText(/We couldn’t confirm that this happened/);
     for (const n of ['Approve and send', 'Return with a note', 'Refuse']) expect((btn(n) as HTMLButtonElement).disabled).toBe(true);
@@ -185,7 +191,7 @@ describe('correct after a return', () => {
       expected_revision: 6,
       case_revision: 12,
       draft_id: null,
-      selection: report(4132).selection,
+      selection: { ...report(4132).selection, content_id: null },
       parts: {
         status: { text: 'Build is on track.', evidence_ids: [301] },
         risks: { text: 'One supplier is late.', evidence_ids: [302, 303] },

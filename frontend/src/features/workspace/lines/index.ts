@@ -3,6 +3,8 @@
 import { registerLineAdapter, type LineAdapter } from '../adapter';
 import { bidAnswersAdapter } from '../bidAnswersAdapter';
 import { bidSubmissionAdapter } from '../bidSubmissionAdapter';
+import { contractAdapter } from '@/features/projects/SupportContract';
+import { bidReviewAdapter } from '../BidReviewActions';
 import { weeklyReportAdapter } from '../weeklyReportAdapter';
 import '@/features/issue-followup/issueFollowupAdapter'; // F-111 (lane D): self-registers on import
 import '@/features/forecast/forecastAdapter'; // F-103 (lane D): self-registers on import
@@ -34,3 +36,5 @@ import '@/features/ledger-source-resolution/ledgerResolutionAdapter'; // F-104B:
 registerLineAdapter(weeklyReportAdapter as LineAdapter);
 registerLineAdapter(bidAnswersAdapter as LineAdapter);
 registerLineAdapter(bidSubmissionAdapter as LineAdapter);
+registerLineAdapter(bidReviewAdapter as LineAdapter);
+registerLineAdapter(contractAdapter as LineAdapter);

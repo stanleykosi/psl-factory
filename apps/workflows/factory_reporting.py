@@ -52,6 +52,10 @@ def inventory(actor,case,inputs):
     snapshot=LocalPMOReportingAdapter().read_client_facts(case,start,end,timezone.now())
     report_source_access(actor,case,snapshot['manifest'])
     content=Evidence.objects.filter(case=case,pk=inputs['content_id'],kind='agent_private_report_content').first()
+    if content and content.source == 'psl:weekly-client-draft/v2':
+        pins = json.loads(content.body)['sources']
+        if (pins['start'], pins['end']) != (start.isoformat(), end.isoformat()):
+            raise ValidationError('This weekly draft belongs to another reporting period.')
     snapshot['manifest']=client_manifest(snapshot,content)
     return snapshot
 
@@ -129,7 +133,8 @@ def _bound_document(work, data, v, current_inventory):
     projection=Evidence.objects.filter(case=work.case,pk__in=[x['id'] for x in v.source_manifest],kind='ops_client_report_projection',source='psl:weekly-client-projection:'+str(b.report_id),created_by_id=v.created_by_id).first()
     if not projection or len(v.source_manifest)!=1 or any(x['evidence_ids']!=[projection.pk] for x in v.fields.values()) or any(v.fields.get(k,{}).get('text')!=x['text'] for k,x in sections.items()):raise ValidationError('Exact substantive narrative, private native citations and generated-only outward projection required')
     from apps.pmo.reporting import CLIENT_SCOPE_COVERAGE, CLIENT_DEPENDENCY_COVERAGE
-    for key, text in [('scope', CLIENT_SCOPE_COVERAGE), ('dependencies', CLIENT_DEPENDENCY_COVERAGE)]:
+    for key, fallback in [('scope', CLIENT_SCOPE_COVERAGE), ('dependencies', CLIENT_DEPENDENCY_COVERAGE)]:
+        text = sections.get(key, {}).get('text', fallback)
         if v.fields.get(key, {}).get('text') != text or not any(s['heading'] == key and s['text'] == text for s in v.payload['sections']):
             raise ValidationError('Exact generated client scope and dependency coverage statements required')
     current_version(work.case,v.pk);return data,v,b

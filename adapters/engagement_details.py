@@ -18,7 +18,7 @@ def planned_date(value):
 def payload(details,contact):
     return {'format':'psl.engagement-planning-details/v1','details':details.pk,
             'capture':details.capture_id,'plan':details.plan_id,'reference':details.reference,
-            'planned_start':details.planned_start.isoformat() if details.planned_start else None,
+            'brief':details.brief,'planned_start':details.planned_start.isoformat() if details.planned_start else None,
             'client_contact':None if contact is None else {
                 'revision':contact.pk,'client_name':contact.client_name,'name':contact.name,
                 'role':contact.role,'email':contact.email},

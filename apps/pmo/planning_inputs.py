@@ -110,13 +110,13 @@ def commercial_context(case, rows, disposition):
     return {'proposal': proposal.pk, 'costing': binding.costing_id, 'run': binding.run_id, 'approvals': approvals}
 
 
-def required(case, packet, reader):
+def required(case, packet, reader, *, meeting_checklist=False):
     planning.readable(reader, case)
     _, value = planning.packet(case, packet.pk)
-    return _required(case, packet, value['payload'])
+    return _required(case, packet, value['payload'], meeting_checklist=meeting_checklist)
 
 
-def _required(case, packet, payload, rows=None):
+def _required(case, packet, payload, rows=None, *, meeting_checklist=False):
     if not payload.get('collect_department_inputs'):
         return None
     configuration, criteria = planning.criteria(case)
@@ -126,7 +126,8 @@ def _required(case, packet, payload, rows=None):
     if rows is None:
         rows = heads(case, packet)
     names = {row.department for row in rows}
-    missing = set(rules['required_departments']) - names
+    required_names = DEPARTMENTS if meeting_checklist else rules['required_departments']
+    missing = set(required_names) - names
     if missing:
         raise ValidationError('Department inputs still needed: ' + ', '.join(sorted(missing)))
     if any(row.department in rules['effort_required_for'] and row.effort_state != 'known' for row in rows):
