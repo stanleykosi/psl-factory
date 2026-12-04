@@ -68,7 +68,10 @@ LEAD_ACTIONS = {
     # 3 Dec 2026: the Administration lead writes, reviews and switches on the organisation's rules on the home workspace
     # (their team's workspace only; admin is not a department lead, so this never reaches a project). New projects copy
     # the active organisation rules (apps/policy/organisation_rules.py).
-    'admin': frozenset({'case.read', 'evidence.add', 'policy.read', 'policy.configure', 'policy.activate'}),
+    # They also enter the rate card of the organisation's costing rule (Setup, costing rule): `costing.capture` and the
+    # costing reads that the capture needs. Confirming the rule and its price check stays with the named owners.
+    'admin': frozenset({'case.read', 'evidence.add', 'policy.read', 'policy.configure', 'policy.activate',
+                        'costing.read', 'costing.source.read', 'costing.capture'}),
 }
 
 # The CEO's standalone role may start and run every line on every project in the organisation. It carries the lines' intake

@@ -20,7 +20,8 @@ from apps.core.services import add_evidence, event
 from .models import OrganisationRuleSet, ScopeVersion
 from . import scopes
 
-APPLIER_ACTIONS = ('case.read', 'evidence.add', 'policy.read', 'policy.configure', 'policy.activate')
+# `costing.read` lets the costing rule's studio link be drafted on the project (read only).
+APPLIER_ACTIONS = ('case.read', 'evidence.add', 'policy.read', 'policy.configure', 'policy.activate', 'costing.read')
 
 
 def current_set(tenant, synthetic):
