@@ -108,7 +108,8 @@ def administered_projects(actor):
         if ('project' in delegation.value['kinds']
                 and delegation.value.get('staff_lifecycle', {}).get('allow_profile_edit') is True):
             scope |= Q(tenant=delegation.tenant, synthetic=delegation.value['classification']=='synthetic')
-    return visible_cases(actor).filter(scope,kind='project')
+    from .factory_access import readable_cases
+    return readable_cases(actor).filter(scope,kind='project')
 
 
 def actions(functions):

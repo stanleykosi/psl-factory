@@ -5958,6 +5958,9 @@ export interface operations {
                             expires_at: string;
                             /** @enum {string} */
                             status: "pending" | "expired" | "accepted" | "superseded";
+                            role?: string | null;
+                            mode?: string | null;
+                            team_id?: number | null;
                         }[];
                         people_total: number;
                         invitations_total: number;
@@ -6507,6 +6510,9 @@ export interface operations {
                             expires_at: string;
                             /** @enum {string} */
                             status: "pending" | "expired" | "accepted" | "superseded";
+                            role?: string | null;
+                            mode?: string | null;
+                            team_id?: number | null;
                         }[];
                     };
                 };
@@ -6583,6 +6589,9 @@ export interface operations {
                             expires_at: string;
                             /** @enum {string} */
                             status: "pending" | "expired" | "accepted" | "superseded";
+                            role?: string | null;
+                            mode?: string | null;
+                            team_id?: number | null;
                         };
                         join_url: string;
                         revision: number;

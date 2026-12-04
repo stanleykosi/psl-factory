@@ -10,7 +10,7 @@ import { OutcomeNotice, type Notice } from '../Notice';
 import { asApiError, useRead } from '../read';
 import { loadScopes } from '../scope';
 import { failureNotice, useSetupWrite } from '../writes';
-import { joinLink, minutesValid, readInviteOptions, readTeams, sendInvitation, STANDALONE, type Invited } from './api';
+import { joinLink, readInviteOptions, readTeams, sendInvitation, STANDALONE, validFor, type Invited } from './api';
 import { readPrimaryRoles } from '../api';
 
 import './people.css';
@@ -107,7 +107,7 @@ function InviteForm({ caseId, invited, onInvited, onClose }: { caseId: string; i
   );
 }
 
-function JoinLink({ invited, onClose }: { invited: Invited; onClose: () => void }) {
+export function JoinLink({ invited, onClose }: { invited: Invited; onClose: () => void }) {
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
   const link = joinLink(invited.join_url, window.location.origin);
   const copy = async () => {
@@ -121,7 +121,7 @@ function JoinLink({ invited, onClose }: { invited: Invited; onClose: () => void 
   return (
     <div className="people-form">
       <Callout kind="info">{invited.invitation.name} is invited. They are not set up until they open the link.</Callout>
-      <p className="setup-plain">No email is sent. Send this link to the person; it expires in {minutesValid(invited.invitation)} minutes.</p>
+      <p className="setup-plain">No email is sent. Send this link to the person; it works once and expires in {validFor(invited.invitation)}.</p>
       <TextField label="Join link" value={link} readOnly onFocus={(e) => e.currentTarget.select()} />
       <div className="people-actions">
         <Button onClick={() => void copy()}>Copy link</Button>

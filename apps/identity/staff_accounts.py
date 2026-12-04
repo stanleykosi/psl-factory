@@ -45,7 +45,9 @@ def manageable_cases(actor):
     for cfg in intake.options(actor,'manage_access'):
         if cfg.value.get('staff_lifecycle',{}).get('allow_roster') is True:
             scope |= Q(tenant=cfg.tenant,synthetic=cfg.value['classification']=='synthetic',kind__in=cfg.value['kinds'])
-    return visible_cases(actor).filter(scope)
+    # 4 Dec 2026: an administrator works through their staff role, so role workspaces count (readable_cases).
+    from .factory_access import readable_cases
+    return readable_cases(actor).filter(scope)
 
 
 def account(actor,person_id):
