@@ -1,6 +1,8 @@
 
 ## 4 December 2026 · Tola writes weekly client reports
 
+Railway design work 1 reproduces a hold between Tola's saved draft and the PMO lead's review. Keep that work and its original generation receipt when investigating. [Browser findings](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
+
 **Prepare weekly report** queues Tola on the Railway worker. The worker sends the project’s client-facing facts to OpenRouter, records the generation receipt and attaches the returned text to the report for independent review. The reviewer can return it or approve the exact client version. A failed call leaves the report available to retry.
 
 ## 4 December 2026 · Weekly client updates and bids through submission

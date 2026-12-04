@@ -1,5 +1,7 @@
 # Build progress log
 
+4 December 2026. Created a fictional Harbour project and three project-only test sign-ins in Railway design. Confirmed Tola's hosted OpenRouter draft using the in-app browser. Recorded the outstanding handoff to PMO review and restored the standard design API release.
+
 ## 4 December 2026 · Tola weekly writing
 
 Connected the report form and weekly-report worker to Tola’s OpenRouter writer. API version 1.45.0 exposes drafting status. Project rates and handover migrations share a merged database history.

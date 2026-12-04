@@ -1,5 +1,7 @@
 # Actual test execution ledger
 
+4 December 2026. Railway design, Harbour weekly report, work 1. The project manager signed in, selected the template and requested a draft. The worker received a real OpenRouter generation and cited two completed tasks out of three. A separate PMO lead signed in and could open the work. The review document was missing and the test recipient had zero alerts. The hosted journey stops before approval. [Browser screenshot](docs/acceptance/evidence/pmo-dec-2026/railway-harbour-weekly.jpg)
+
 ## 4 December 2026 · Tola’s weekly report
 
 The local PostgreSQL walkthrough used a simulated OpenRouter response and the actual worker, dated project facts, review, publication, recipient download and eleven-slide PowerPoint. It checked that private tracker descriptions stayed out of the provider input and delivered file.
