@@ -13,9 +13,9 @@ import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 
 const STANDARD: Figures = {
   currency: 'NGN', price_before: '20790000.00', discount_amount: '0.00', price_after: '20790000.00', project_cost: '17325000.00',
-  margin_percent: '16.67', label: 'healthy', bands: { standard: '20.00', baseline: '15.00', floor: '10.00' },
+  price_baseline: '19923750.00', price_floor: '19057500.00', margin_percent: '20.00', label: 'healthy', bands: { standard: '20.00', baseline: '15.00', floor: '10.00' },
 };
-const TEN: Figures = { ...STANDARD, discount_amount: '2079000.00', price_after: '18711000.00', margin_percent: '7.41', label: 'below_floor' };
+const TEN: Figures = { ...STANDARD, discount_amount: '2079000.00', price_after: '18711000.00', margin_percent: '8.00', label: 'below_floor' };
 
 function read(patch: Partial<DiscountRead> = {}): DiscountRead {
   return {
@@ -41,15 +41,17 @@ describe('the discount panel says the figures in PSL’s words', () => {
     const s = text(discountSections(read()));
     expect(s).toContain('₦20,790,000.00');
     expect(s).toContain('₦17,325,000.00');
-    expect(s).toContain('16.67% · Healthy');
+    expect(s).toContain('20.00% over cost · Healthy');
+    expect(s).toContain('₦19,057,500.00');
+    expect(s).toContain('Baseline 15% · floor 10% over cost');
     expect(s).toContain('No discount recorded');
   });
   it('shows the price after a below-floor discount, the warning hold and the CEO step', () => {
-    const d = read({ discount: recorded(), below_floor: { status: 'waiting', by: null, at: null, note: null, can_approve: false }, hold: 'Below floor (7.41% margin after the client discount): the proposal cannot go to the client until the CEO approves the below-floor discount.' });
+    const d = read({ discount: recorded(), below_floor: { status: 'waiting', by: null, at: null, note: null, can_approve: false }, hold: 'Below floor (8.00% over cost after the client discount, under the floor price): the proposal cannot go to the client until the CEO approves the below-floor discount.' });
     const s = text(discountSections(d));
     expect(s).toContain('₦18,711,000.00');
     expect(s).toContain('₦2,079,000.00');
-    expect(s).toContain('7.41% · Below floor');
+    expect(s).toContain('8.00% over cost · Below floor');
     expect(s).toContain('10% off, recorded by Tunde Bello');
     expect(s).toContain('client-request.pdf');
     expect(s).toContain('waiting for the CEO');
@@ -57,7 +59,7 @@ describe('the discount panel says the figures in PSL’s words', () => {
   });
   it('keeps an unknown margin unknown, never 0', () => {
     expect(healthText({ margin_percent: null, label: 'unknown' })).toBe('Unknown');
-    const s = text(discountSections(read({ standard: { ...STANDARD, project_cost: null, margin_percent: null, label: 'unknown', bands: null } })));
+    const s = text(discountSections(read({ standard: { ...STANDARD, project_cost: null, price_floor: null, margin_percent: null, label: 'unknown', bands: null } })));
     expect(s).toContain('"value":"Unknown"');
     expect(s).not.toContain('0%');
   });
@@ -104,7 +106,7 @@ describe('the forms', () => {
         <ProposalDiscountActions readback={d} ctx={ctx} commands={discountCommands(d, ctx)} reload={async () => null} onAccessLost={() => undefined} />
       </ToastProvider>,
     );
-    expect(screen.getByText(/the margin after this discount is 7.41%/)).toBeTruthy();
+    expect(screen.getByText(/the price is 8.00% over cost; PSL’s floor is 10% over cost/)).toBeTruthy();
     const button = screen.getByRole('button', { name: /Approve the below-floor discount/ });
     expect(button.hasAttribute('disabled') || button.getAttribute('aria-disabled') === 'true').toBe(true);
     fireEvent.change(screen.getByLabelText(/Note/), { target: { value: 'Strategic client' } });

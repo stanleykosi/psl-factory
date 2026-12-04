@@ -5,15 +5,16 @@ reason and the client's request as proof. The price drops and the costs stay the
 margin shrinks:
 
 * the price before the discount is the standard price of the costing calculation the proposal is bound to;
-* margin = (price - project cost) / price, as the SOW health check in PSL's costing spreadsheet works it out;
-* the health label comes from the margin bands of the organisation's costing rule (the rate card's standard, baseline and
-  floor margins, read from the rule the calculation used): Healthy at or above the baseline, Below baseline under the
-  baseline and at or above the floor, Below floor under the floor.
+* the health label compares the discounted price with the calculation's own prices (4 Dec 2026, decided under the
+  user's overnight authority): Healthy at or above its baseline price, Below baseline under the baseline price and at
+  or above its floor price, Below floor under the floor price;
+* the margin is shown as markup on cost, (price - project cost) / project cost, the way the rate card states its
+  margins ("8.00% over cost; PSL's floor is 10% over cost").
 
 Within the floor the discount goes through the normal approvals (PM, then PMO Lead, then CEO); approvals given before
 the discount do not cover its price. Below the floor the proposal cannot go to the client until the CEO named by the
 project's role assignment separately approves the below-floor discount, and never the person who recorded it. Unknown
-is never zero: without a known cost, price or margin bands nothing is worked out, nothing is recorded and a below-floor
+is never zero: without a known cost, price, baseline price or floor price nothing is worked out, nothing is recorded and a below-floor
 check cannot pass. The discounted total is the price the SOW states and the one billing must add up to.
 """
 import json
@@ -63,16 +64,19 @@ def bands_of(rule):
     return result
 
 
-def health(price, cost, bands):
-    """(margin, label): the margin on the price and its band. Any unknown input gives an unknown margin or label."""
-    margin = None if price is None or cost is None or price <= 0 else (price - cost) / price
-    if margin is None or bands is None:
-        return margin, 'unknown'
-    if margin >= bands['baseline']:
-        return margin, 'healthy'
-    if margin >= bands['floor']:
-        return margin, 'below_baseline'
-    return margin, 'below_floor'
+def health(price, cost, thresholds):
+    """(markup, label): the markup on cost and the label from the calculation's baseline and floor prices.
+
+    Any unknown input gives an unknown markup or label, never zero.
+    """
+    markup = None if price is None or cost is None or cost <= 0 else (price - cost) / cost
+    if price is None or markup is None or thresholds is None or thresholds.get('baseline') is None or thresholds.get('floor') is None:
+        return markup, 'unknown'
+    if price >= thresholds['baseline']:
+        return markup, 'healthy'
+    if price >= thresholds['floor']:
+        return markup, 'below_baseline'
+    return markup, 'below_floor'
 
 
 def percent(fraction, places='0.01'):
@@ -113,16 +117,18 @@ def figures(revision, kind=None, value=None):
     cost = _number(outputs.get('project_cost')) if known else None
     before = _number(outputs.get('price:standard')) if known else None
     bands = bands_of(run.rule) if run else None
+    thresholds = {key: _number(outputs.get('price:' + key)) if known else None for key in ('baseline', 'floor')}
     after = before
     if kind is not None and before is not None:
         after, _ = discounted(before, kind, value)
     elif kind is not None:
         after = None
-    margin, label = health(after, cost, bands)
+    margin, label = health(after, cost, thresholds)
     return {
         'run': run.pk if run else None, 'currency': run.rule.payload.get('currency') if run else None,
         'price_before': _text(before), 'discount_amount': _text(before - after) if before is not None and after is not None else None,
         'price_after': _text(after), 'project_cost': _text(cost),
+        'price_baseline': _text(thresholds['baseline']), 'price_floor': _text(thresholds['floor']),
         'margin': _text(margin.quantize(Decimal('0.000001'), rounding=ROUND_HALF_UP)) if margin is not None else None,
         'margin_percent': percent(margin), 'label': label,
         'bands': {key: percent(bands[key]) for key in BANDS} if bands else None,
@@ -181,8 +187,8 @@ def hold(revision):
                 'Check the costing the proposal uses.')
     status = below_floor_status(discount)
     if status == 'waiting':
-        return (f'Below floor ({now["margin_percent"]}% margin after the client discount): the proposal cannot go to '
-                'the client until the CEO approves the below-floor discount.')
+        return (f'Below floor ({now["margin_percent"]}% over cost after the client discount, under the floor price): '
+                'the proposal cannot go to the client until the CEO approves the below-floor discount.')
     return None
 
 
@@ -270,9 +276,9 @@ def record(actor, case_id, revision_id, kind, value, reason, upload_ids, operati
     if result['project_cost'] is None or result['price_before'] is None:
         raise ValidationError('The project cost or price is not known, so the margin cannot be worked out. '
                               'Complete the costing first.')
-    if result['bands'] is None:
-        raise ValidationError('The costing rule does not name PSL’s margins (standard, baseline and floor), so the '
-                              'margin cannot be checked. Set the rate card margins in Setup.')
+    if result['price_baseline'] is None or result['price_floor'] is None:
+        raise ValidationError('The costing has no baseline and floor price, so the discounted price cannot be checked. '
+                              'Use the costing rule from PSL’s rate card in Setup.')
     _, amount = discounted(_number(result['price_before']), kind, value)
     proof = _proof(actor, case, upload_ids, revision, reason.strip())
     after = revision.decisions.aggregate(last=Max('pk'))['last'] or 0

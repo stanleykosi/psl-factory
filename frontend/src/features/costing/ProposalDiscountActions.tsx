@@ -11,7 +11,7 @@ import { EvidencePicker } from '@/features/workspace/EvidencePicker';
 import type { UploadedFile } from '@/features/workspace/evidence';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
-import { IDS, noteHeld, percentText, REASON_LIMIT, recordHeld, type DiscountRead, type Kind } from './proposalDiscount';
+import { IDS, noteHeld, overCostText, REASON_LIMIT, recordHeld, type DiscountRead, type Kind } from './proposalDiscount';
 
 const KINDS: { value: Kind; label: string }[] = [
   { value: 'percent', label: 'Percentage' },
@@ -31,7 +31,7 @@ export function ProposalDiscountActions({ readback: d, ctx, commands, reload, on
   if (!record && !approve) return null;
   const problem = send.notice?.kind === 'error' ? send.notice : null;
   const held = recordHeld({ kind, value, reason, uploadId: file?.upload_id ?? null });
-  const margin = d.discount?.figures?.margin_percent ?? null;
+  const after = d.discount?.figures ?? null;
 
   const sendRecord = async () => {
     if (!record || held !== null) return;
@@ -53,7 +53,7 @@ export function ProposalDiscountActions({ readback: d, ctx, commands, reload, on
         <section className="wr-block" aria-label="CEO approval of the below-floor discount">
           <h3 className="wr-head">CEO approval of the below-floor discount</h3>
           <Callout kind="warning">
-            {`Below floor: the margin after this discount is ${percentText(margin)}. The proposal cannot go to the client until you approve this discount. This is separate from your commercial approval.`}
+            {`Below floor: after this discount the price is ${after ? overCostText(after) : 'not shown to you'}. The proposal cannot go to the client until you approve this discount. This is separate from your commercial approval.`}
           </Callout>
           <TextArea label="Note" limit={REASON_LIMIT} value={note} onChange={(e) => setNote(e.target.value)} />
           <div className="wr-buttons">

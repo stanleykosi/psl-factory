@@ -35602,6 +35602,28 @@
                                 }
                               ]
                             },
+                            "price_baseline": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "price_floor": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "margin_percent": {
                               "anyOf": [
                                 {
@@ -35659,6 +35681,8 @@
                             "discount_amount",
                             "price_after",
                             "project_cost",
+                            "price_baseline",
+                            "price_floor",
                             "margin_percent",
                             "label",
                             "bands"
@@ -35763,6 +35787,28 @@
                                         }
                                       ]
                                     },
+                                    "price_baseline": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "price_floor": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
                                     "margin_percent": {
                                       "anyOf": [
                                         {
@@ -35820,6 +35866,8 @@
                                     "discount_amount",
                                     "price_after",
                                     "project_cost",
+                                    "price_baseline",
+                                    "price_floor",
                                     "margin_percent",
                                     "label",
                                     "bands"

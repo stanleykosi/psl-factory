@@ -15359,6 +15359,8 @@ export interface operations {
                             discount_amount: string | null;
                             price_after: string | null;
                             project_cost: string | null;
+                            price_baseline: string | null;
+                            price_floor: string | null;
                             margin_percent: string | null;
                             /** @enum {string} */
                             label: "healthy" | "below_baseline" | "below_floor" | "unknown";
@@ -15383,6 +15385,8 @@ export interface operations {
                                 discount_amount: string | null;
                                 price_after: string | null;
                                 project_cost: string | null;
+                                price_baseline: string | null;
+                                price_floor: string | null;
                                 margin_percent: string | null;
                                 /** @enum {string} */
                                 label: "healthy" | "below_baseline" | "below_floor" | "unknown";

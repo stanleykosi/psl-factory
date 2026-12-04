@@ -1,9 +1,10 @@
 """4 Dec 2026: a discount agreed with the client on a commercial proposal, on real services and PostgreSQL.
 
-PSL's worked example from its costing spreadsheet (used as test data only): project cost NGN 17,325,000 and standard price
-NGN 20,790,000 with margins of 20%, 15% and 10%. A 10% discount gives NGN 18,711,000, a margin of 7.41%: below the floor,
-so the proposal cannot go to the client until the CEO separately approves the below-floor discount. A 3% discount gives
-a 14.09% margin: below the baseline, through the normal approvals only.
+PSL's worked example from its costing spreadsheet (used as test data only): project cost NGN 17,325,000, standard price
+NGN 20,790,000, baseline price NGN 19,923,750 and floor price NGN 19,057,500 (20%, 15% and 10% over cost). The discounted
+price is judged against those prices and the margin is shown over cost. A 10% discount gives NGN 18,711,000, 8.00% over
+cost: below the floor price, so the proposal cannot go to the client until the CEO separately approves the below-floor
+discount. 6% gives NGN 19,542,600, 12.80%: below baseline. 3% gives NGN 20,166,300, 16.40%: healthy.
 """
 import uuid
 from decimal import Decimal
@@ -73,13 +74,14 @@ class ProposalDiscountTests(TestCase):
         standard = discount.figures(f['revision'])
         self.assertEqual((standard['project_cost'], standard['price_before'], standard['price_after']),
                          ('17325000.00', '20790000.00', '20790000.00'))
-        self.assertEqual((standard['margin_percent'], standard['label']), ('16.67', 'healthy'))
+        self.assertEqual((standard['margin_percent'], standard['label']), ('20.00', 'healthy'))
+        self.assertEqual((standard['price_baseline'], standard['price_floor']), ('19923750.00', '19057500.00'))
         self.assertEqual(standard['bands'], {'standard': '20.00', 'baseline': '15.00', 'floor': '10.00'})
 
         row = self.record(f, 'percent', '10')
         self.assertEqual((row.figures['price_after'], row.figures['discount_amount']), ('18711000.00', '2079000.00'))
         self.assertEqual((row.figures['project_cost'], row.figures['margin_percent'], row.figures['label']),
-                         ('17325000.00', '7.41', 'below_floor'))
+                         ('17325000.00', '8.00', 'below_floor'))
         self.assertEqual(row.evidence.kind, discount.EVIDENCE_KIND)
         self.assertEqual(discount.below_floor_status(row), 'waiting')
 
@@ -88,7 +90,7 @@ class ProposalDiscountTests(TestCase):
         factory.run_until_wait(w.pk)
         w.refresh_from_db()
         self.assertIsNone(factory_commercial.document(w))
-        self.assertIn('Below floor (7.41% margin', w.finding)
+        self.assertIn('Below floor (8.00% over cost', w.finding)
         with self.assertRaisesMessage(ValidationError, 'until the CEO approves the below-floor discount'):
             commercial.draft_submission(f['actor'], f['case'].pk, f['revision'].pk, f['template'].pk, rev(f['case']))
         with self.assertRaisesMessage(PermissionDenied, 'You recorded this discount'):
@@ -101,7 +103,7 @@ class ProposalDiscountTests(TestCase):
 
         approval = discount.approve_below_floor(f['ceo'], f['case'].pk, row.pk, 'Strategic client; accepted.',
                                                 rev(f['case']))
-        self.assertEqual(approval.figures['margin_percent'], '7.41')
+        self.assertEqual(approval.figures['margin_percent'], '8.00')
         self.assertEqual(discount.below_floor_status(row), 'approved')
         self.assertIsNone(discount.hold(f['revision']))
         with self.assertRaisesMessage(ValidationError, 'already approved'):
@@ -118,11 +120,14 @@ class ProposalDiscountTests(TestCase):
         with self.assertRaisesMessage(ValidationError, 'already drafted'):
             self.record(f, 'percent', '5', predecessor=row.pk)
 
-    def test_three_percent_is_below_baseline_and_goes_through_the_normal_approvals_only(self):
+    def test_three_percent_is_healthy_and_six_percent_below_baseline_both_through_the_normal_approvals_only(self):
         f = self.make()
-        row = self.record(f, 'percent', '3')
+        three = discount.figures(f['revision'], 'percent', '3')
+        self.assertEqual((three['price_after'], three['margin_percent'], three['label']),
+                         ('20166300.00', '16.40', 'healthy'))
+        row = self.record(f, 'percent', '6')
         self.assertEqual((row.figures['price_after'], row.figures['margin_percent'], row.figures['label']),
-                         ('20166300.00', '14.09', 'below_baseline'))
+                         ('19542600.00', '12.80', 'below_baseline'))
         self.assertEqual(discount.below_floor_status(row), 'not_needed')
         with self.assertRaisesMessage(ValidationError, 'within the floor'):
             discount.approve_below_floor(f['ceo'], f['case'].pk, row.pk, 'Approved', rev(f['case']))
@@ -136,7 +141,7 @@ class ProposalDiscountTests(TestCase):
         w = f['work']
         factory_commercial.decide(f['actor'], w.pk, w.revision, 'commercial', 'PM', 'approve', 0, 'Before the discount')
         row = self.record(f, 'amount', '623700')
-        self.assertEqual((row.figures['price_after'], row.figures['label']), ('20166300.00', 'below_baseline'))
+        self.assertEqual((row.figures['price_after'], row.figures['label']), ('20166300.00', 'healthy'))
         w.refresh_from_db()
         with self.assertRaises((ValidationError, PermissionDenied)):
             factory_commercial.decide(f['actor'], w.pk, w.revision, 'commercial', 'PMO Lead', 'approve', 0, 'Next')
@@ -170,9 +175,13 @@ class ProposalDiscountTests(TestCase):
         self.assertFalse(ProposalDiscount.objects.exists())
 
     def test_unknown_cost_or_margins_are_never_zero(self):
-        self.assertEqual(discount.health(Decimal('100'), None, {'baseline': Decimal('0.15'), 'floor': Decimal('0.1')}),
-                         (None, 'unknown'))
+        self.assertEqual(discount.health(Decimal('100'), None, {'baseline': Decimal('115'), 'floor': Decimal('110')}),
+                         (None, 'unknown'))   # an unknown cost leaves the label unknown too
         self.assertEqual(discount.health(Decimal('100'), Decimal('95'), None)[1], 'unknown')
+        self.assertEqual(discount.health(Decimal('100'), Decimal('95'), {'baseline': None, 'floor': Decimal('90')})[1],
+                         'unknown')
+        self.assertEqual(discount.health(None, Decimal('95'), {'baseline': Decimal('115'), 'floor': Decimal('110')}),
+                         (None, 'unknown'))
         # The synthetic calculator names no project cost and no margins: nothing is worked out or recorded.
         f = setup()
         factory.run_until_wait(f['work'].pk)
@@ -228,7 +237,7 @@ class ProposalDiscountApiTests(TestCase):
         read = self.client.get(url).json()
         self.assertEqual(read['discount']['figures']['price_after'], '18711000.00')
         self.assertEqual((read['discount']['figures']['margin_percent'], read['discount']['figures']['label']),
-                         ('7.41', 'below_floor'))
+                         ('8.00', 'below_floor'))
         self.assertEqual(read['discount']['files'], [{'name': 'client-request.pdf'}])
         self.assertEqual(read['below_floor']['status'], 'waiting')
         self.assertFalse(read['below_floor']['can_approve'])   # the recorder

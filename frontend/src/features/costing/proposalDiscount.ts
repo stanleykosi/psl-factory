@@ -1,6 +1,6 @@
 // 4 Dec 2026: the discount agreed with the client on the costing work's proposal (GET /work/{id}/proposal-discount). The PM
 // records a percentage or an amount with a reason and the client's request; the panel shows the price before and after, the
-// cost, the margin and its health in PSL's words. Below the floor, the CEO's own approval of the below-floor discount is a
+// cost, the margin over cost and its health in PSL's words (the price judged against the calculation's baseline and floor prices). Below the floor, the CEO's own approval of the below-floor discount is a
 // separate step. Presentation only: every figure, label, hold and who may act comes from the read; unknown stays unknown.
 import type { paths } from '@/api/live-schema';
 import { formatAmount, formatDayTime, UNKNOWN } from '@/components';
@@ -25,16 +25,25 @@ export const LABEL_WORDS: Record<Label, string> = {
   unknown: 'Unknown',
 };
 
-/** "7.41%", or "Unknown" when the margin is not known (never 0). */
+/** "8.00%", or "Unknown" when the margin is not known (never 0). */
 export const percentText = (value: string | null | undefined) => (value === null || value === undefined || value === '' ? UNKNOWN : `${value}%`);
+
+/** "10.00" → "10", "12.50" → "12.5": a band as the rate card says it. */
+const bandText = (value: string) => value.replace(/\.?0+$/, '');
+
+/** "8.00% over cost; PSL’s floor is 10% over cost", or "Unknown". */
+export function overCostText(f: Pick<Figures, 'margin_percent' | 'bands'>): string {
+  if (f.margin_percent === null) return UNKNOWN;
+  return `${f.margin_percent}% over cost${f.bands ? `; PSL’s floor is ${bandText(f.bands.floor)}% over cost` : ''}`;
+}
 
 /** "10% off" or "₦623,700.00 off". */
 export const discountText = (kind: string, value: string) => (kind === 'percent' ? `${value}% off` : `${formatAmount(value)} off`);
 
-/** "7.41% · Below floor", "Unknown". */
+/** "8.00% over cost · Below floor", "Unknown". */
 export function healthText(f: Pick<Figures, 'margin_percent' | 'label'>): string {
   if (f.margin_percent === null) return LABEL_WORDS[f.label] ?? UNKNOWN;
-  return `${percentText(f.margin_percent)} · ${LABEL_WORDS[f.label] ?? f.label}`;
+  return `${percentText(f.margin_percent)} over cost · ${LABEL_WORDS[f.label] ?? f.label}`;
 }
 
 const fact = (id: string, label: string, value: string) => ({ id, label, value });
@@ -46,8 +55,13 @@ function priceFacts(standard: Figures | null, after: Figures | null) {
   if (after) {
     items.push(fact('off', 'Discount', formatAmount(after.discount_amount)), fact('after', 'Price after the discount', formatAmount(after.price_after)));
   }
-  items.push(fact('cost', 'Project cost (unchanged)', formatAmount(base.project_cost)), fact('margin', 'Margin', healthText(base)));
-  if (base.bands) items.push(fact('bands', 'PSL’s margins', `Baseline ${base.bands.baseline}% · floor ${base.bands.floor}%`));
+  items.push(
+    fact('cost', 'Project cost (unchanged)', formatAmount(base.project_cost)),
+    fact('margin', 'Margin', healthText(base)),
+    fact('baseline', 'Baseline price', formatAmount(base.price_baseline)),
+    fact('floor', 'Floor price', formatAmount(base.price_floor)),
+  );
+  if (base.bands) items.push(fact('bands', 'PSL’s margins', `Baseline ${bandText(base.bands.baseline)}% · floor ${bandText(base.bands.floor)}% over cost`));
   return items;
 }
 
