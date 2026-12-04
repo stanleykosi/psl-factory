@@ -98,10 +98,14 @@ class FactoryReportingTests(TestCase):
         self.check_weekly_report_download(coordinate=False)
 
     @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model', 'PSL_OPENROUTER_COORDINATION':'1'})
-    def test_lead_reviews_verified_source_findings_when_optional_final_model_call_fails(self):
+    def test_verified_comparison_precedes_lead_approval_and_recipient_download(self):
         self.check_weekly_report_download(coordinate=True)
 
-    def check_weekly_report_download(self, *, coordinate):
+    @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model', 'PSL_OPENROUTER_COORDINATION':'1'})
+    def test_incomplete_comparison_cannot_approve_or_send(self):
+        self.check_weekly_report_download(coordinate=True, invalid_comparison=True)
+
+    def check_weekly_report_download(self, *, coordinate, invalid_comparison=False):
         from io import BytesIO
         from pptx import Presentation
         from apps.pmo.activity_feeds import ProjectActivityFeed, record
@@ -157,6 +161,11 @@ class FactoryReportingTests(TestCase):
         external.enter_context(patch('adapters.case_uploads.read', side_effect=lambda reading: objects[reading.key]))
         def check_source(model, instructions, payload, **kwargs):
             source = json.loads(payload)
+            if 'specialists' in source:
+                self.assertTrue(kwargs['with_receipt'])
+                self.assertEqual(len(source['specialists']), 3)
+                codes = [['U999'], [], []] if invalid_comparison else [['U1'], [], []]
+                return {'checks':codes}, 'gen-test-final-comparison', model
             if 'roles' in source:
                 return {'order': list(source['roles'])}
             if coordinate and 'reports' not in source:
@@ -173,7 +182,11 @@ class FactoryReportingTests(TestCase):
                 self.assertTrue(specialist_coordination.run_once())
         detail = self.client.get(path).json()
         if coordinate:
-            self.assertIn('final automated cross-check', ' '.join(detail['source_checks']['details']))
+            comparison, = detail['final_checks']
+            self.assertEqual(comparison['state'], 'failed' if invalid_comparison else 'complete')
+            if not invalid_comparison:
+                self.assertEqual(comparison['generation'], 'gen-test-final-comparison')
+                self.assertTrue(comparison['checked_at'])
         params = {'expected_revision':detail['expected_revision'], 'case_revision':detail['case_revision'],
                   'kind':'document', 'version_id':version.pk, 'verdict':'approve',
                   'note':'Checked the progress against the project records and approved this version.'}
@@ -181,6 +194,10 @@ class FactoryReportingTests(TestCase):
         self.assertGreaterEqual(self.client.post(review_url, dict(params, source_check='0'*64), content_type='application/json').status_code, 400)
         self.assertFalse(version.reviews.filter(verdict='approve').exists())
         token = detail['source_checks']['token']
+        if invalid_comparison:
+            self.assertIsNone(token)
+            self.assertEqual(self.client.get(url).status_code, 404)
+            return
         self.assertTrue(token)
         response = self.client.post(review_url, dict(params, source_check=token), content_type='application/json')
         self.assertEqual(response.status_code, 200, response.content)

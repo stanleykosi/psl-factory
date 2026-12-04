@@ -22857,6 +22857,13 @@ export interface operations {
                             token: string | null;
                             details: string[];
                         } | null;
+                        final_checks?: {
+                            /** @enum {string} */
+                            state: "pending" | "failed" | "complete";
+                            message: string;
+                            checked_at: string | null;
+                            generation: string | null;
+                        }[];
                         template_options?: {
                             id: number;
                             name: string;

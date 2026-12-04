@@ -92,10 +92,8 @@ def for_review(work, version):
         if result['state'] == 'waiting':
             details.append('Automated checks of the draft are still running.')
         if result['state'] == 'unavailable' and packet.coordinator_model:
-            if can_decide(packet, result):
-                details.append('The final automated cross-check could not be verified. Compare the findings below with the project records before deciding.')
-            else:
-                details.append('The final automated cross-check is unavailable. A current check of the same project records is required.')
+            blocked = True
+            details.append('Approval is waiting for the final automated cross-check of this draft.')
         for index, entry in enumerate(result['contributions'], 1):
             if entry['status'] == 'ready' and entry['assessment'] == 'supported':
                 continue
@@ -118,6 +116,32 @@ def for_review(work, version):
         return None
     return {'token': None if blocked else digest([work.pk, work.source_head_id, version.pk, fingerprints]),
             'details': list(dict.fromkeys(details)), 'fingerprints': fingerprints}
+
+
+def final_checks(work, source_id):
+    """Expose the recorded outcome to staff who can read this draft, even after delivery."""
+    if not source_id:
+        return []
+    checks = []
+    packets = SpecialistPacket.objects.filter(work=work, process='P41', superseded_by=None,
+        members__source_id=source_id).exclude(coordinator_model='').distinct().order_by('pk')
+    for packet in packets:
+        if not matches(packet, source_id):
+            continue
+        phases = {row.phase: row for row in packet.coordination.all()}
+        final = phases.get('review')
+        failed = next((row for row in phases.values() if row.status in ('held', 'uncertain')), None)
+        data = final.result if final and final.status == 'ready' else {}
+        if failed:
+            state, message = 'failed', failed.finding or 'The worker could not confirm the original model call.'
+        elif final and final.status == 'ready':
+            count = len(data['findings'])
+            state, message = 'complete', f'Compared the specialist findings with their cited project records. Findings for PMO: {count}.'
+        else:
+            state, message = 'pending', 'Waiting for the specialist findings and their final comparison.'
+        checks.append({'state':state, 'message':message, 'checked_at':data.get('checked_at'),
+                       'generation':data.get('generation')})
+    return checks
 
 
 def record(actor, work, version, review, token):
