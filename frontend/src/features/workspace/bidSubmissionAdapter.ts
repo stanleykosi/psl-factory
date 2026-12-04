@@ -153,7 +153,7 @@ export const bidSubmissionAdapter: LineAdapter<BidSubmissionReadback> = {
     let portal: Portal | null = null;
     if (submission.route === 'manual_client_portal') {
       try { portal = await readPanel<Portal>({...ref,url:'/api/v1/work/'+workId+'/bid-pack/portal-receipt'}); }
-      catch (error) { if (!error || typeof error !== 'object' || !('status' in error) || ![403,404].includes(Number(error.status))) throw error; }
+      catch (error) { if (!error || typeof error !== 'object' || !('status' in error) || ![403,404].includes((error as { status: unknown }).status as number)) throw error; }
     }
     return { ...submission, portal, context: await readPackContext(workId) };
   },

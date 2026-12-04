@@ -47,7 +47,7 @@ function BidReviewActions({ readback: bid, ctx, commands, reload, onAccessLost }
         options={[{ value: 'at_most', label: 'At most' }, { value: 'less_than', label: 'Less than' }]} onChange={setSizeRule} />}
       <Button kind="secondary" disabled={send.busy} onClick={()=>void send.run(makeCommand({id:'bid-pack.save',label:'Save submission pack',url:'/api/v1/work/'+ctx.workId+'/bid-pack',
         tokens:{expected_revision:bid.expected_revision,case_revision:bid.case_revision},action:null,successStatuses:[200]}),{response_id:bid.pack_response_id,base_pack_id:bid.pack_id,
-        cover_note:coverText,file_extension:ext,file_count:fileCount ? Number(fileCount) : null,file_size_rule:bytes ? rule : '',file_size_bytes:bytes ? Number(bytes) : null})}>Save submission pack</Button>
+        cover_note:coverText,file_extension:ext,file_count:fileCount ? parseInt(fileCount, 10) : null,file_size_rule:bytes ? rule : '',file_size_bytes:bytes ? parseInt(bytes, 10) : null})}>Save submission pack</Button>
     </details>}
     {commands.length > 0 && <TextArea label="Reason for your decision" value={reason} onChange={e=>setReason(e.target.value)} />}
     {pricing.includes('set_quote') && <><TextField label="Opening quotation in naira" value={amount} onChange={e=>setAmount(e.target.value)} /><TextField label="What the amount covers" value={basis} onChange={e=>setBasis(e.target.value)} /></>}
@@ -64,7 +64,7 @@ function BidReviewActions({ readback: bid, ctx, commands, reload, onAccessLost }
       const offer = action === 'request' || action === 'counter';
       const invalid = !reason.trim() || (offer && !amount.trim()) || (action === 'request' && !proof) || (action === 'apply' && !terms.trim());
       const review = c.id.startsWith('bid-decision.');
-      const inputs = review ? { note:reason } : { reason, ...(offer ? {mode,value:amount} : {}), ...(action === 'request' ? {proof_id:Number(proof)} : {}), ...(action === 'apply' ? {terms} : {}), ...(action === 'set_quote' ? {terms, value:amount, basis:basis.trim().toLowerCase().replace(/ +/g,'_')} : {}) };
+      const inputs = review ? { note:reason } : { reason, ...(offer ? {mode,value:amount} : {}), ...(action === 'request' ? {proof_id:parseInt(proof, 10)} : {}), ...(action === 'apply' ? {terms} : {}), ...(action === 'set_quote' ? {terms, value:amount, basis:basis.trim().toLowerCase().replace(/ +/g,'_')} : {}) };
       return <Button key={c.id} kind="secondary" disabled={invalid || send.busy || !!send.lockedReason(c.id)} onClick={()=>void send.run(c, inputs)}>{c.label}</Button>;
     })}</div>
     {send.notice?.kind==='error' && <Callout kind="problem">{send.notice.text} {send.notice.detail}</Callout>}

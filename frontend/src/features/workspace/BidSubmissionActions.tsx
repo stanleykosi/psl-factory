@@ -95,7 +95,7 @@ export function BidSubmissionActions({ readback, ctx, commands, reload, onAccess
         <TextArea label="What the portal confirmed" value={attestation} onChange={e=>setAttestation(e.target.value)} />
         <Button kind="primary" disabled={!proof || !attestation.trim() || send.busy} onClick={()=>void press(makeCommand({id:'bid-submission.portal',label:'Record portal receipt',
           url:'/api/v1/work/'+ctx.workId+'/bid-pack/portal-receipt',action:null,tokens:{case_revision:portal.case_revision},successStatuses:[201]}),
-          {version_id:portal.version_id,evidence_id:Number(proof),attestation})}>Record portal receipt</Button></section>}
+          {version_id:portal.version_id,evidence_id:parseInt(proof, 10),attestation})}>Record portal receipt</Button></section>}
       {portal?.receipt && <p>Portal receipt · {portal.receipt.reference}</p>}
       {(showSend || queue) && (
         <div className="wr-buttons">

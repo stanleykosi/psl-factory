@@ -92,7 +92,7 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
   const [dependencies, setDependencies] = useState('');
   const [draftNotes,setDraftNotes] = useState<Record<string,string>>({});
   const templates = report.template_options ?? [];
-  const templateId = Number(template || (templates.length === 1 ? templates[0].id : 0));
+  const templateId = template ? parseInt(template, 10) : templates.length === 1 ? templates[0].id : 0;
   const prepare = makeCommand({ id:'weekly-report.prepare', label:'Prepare weekly report', url:'/api/v1/work/'+ctx.workId+'/weekly-report/prepare',
     tokens:{expected_revision:report.expected_revision, case_revision:report.case_revision},action:null,successStatuses:[200] });
   const writing = report.writing;
