@@ -34245,6 +34245,12 @@ export interface operations {
                             valid_from: string | null;
                             valid_until: string | null;
                         }[];
+                        from_staff: {
+                            user_id: number;
+                            name: string;
+                            role: string;
+                            staff_role: string;
+                        }[];
                         next_page: number | null;
                     };
                 };

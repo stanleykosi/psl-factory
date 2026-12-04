@@ -111,7 +111,9 @@ def may_configure(actor, case):
     return True
 
 
-APPOINTMENTS = {'type': 'array', 'minItems': 1, 'maxItems': 100,
+# 4 Dec 2026: the list sent is the exceptions only (rows a staff role does not give); the server adds the automatic
+# rows from staff roles back (apps/policy/role_sync.py), so an empty list is valid when staff roles name someone.
+APPOINTMENTS = {'type': 'array', 'minItems': 0, 'maxItems': 100,
                 'items': {'oneOf': list(role_assignments.SCHEMAS.values())}}
 
 
@@ -125,6 +127,7 @@ def appointment_head(actor, case):
 @endpoint(response=obj({'case_revision': REVISION, 'latest_id': nullable(ID), 'active_id': nullable(ID),
     'people': array(OPTION, limit=50), 'proofs': array(ID, limit=50), 'can_draft': BOOLEAN,
     'appointments': array(obj({'user_id': ID, 'name': TEXT, 'roles': array(TEXT), 'eligibility': TEXT, 'valid_from': nullable(DATETIME), 'valid_until': nullable(DATETIME)})),
+    'from_staff': array(obj({'user_id': ID, 'name': TEXT, 'role': TEXT, 'staff_role': TEXT}), limit=100),
     'next_page': nullable(PAGE)}), query={'page': PAGE}, summary='Read current business appointments and eligible project principals')
 def appointments(request, case_id):
     actor = request.user
@@ -132,6 +135,7 @@ def appointments(request, case_id):
     with limit_queries(600):
         status = role_assignments.report(actor, case.pk)
         latest = appointment_head(actor, case)
+        staff = from_staff(actor, case, status)
     can_draft = may_configure(actor, case)
     named = get_user_model().objects.filter(pk__in=[row['user_id'] for row in status['assignments']])
     names = {person.pk: person.get_full_name() or person.username for person in named}
@@ -142,7 +146,18 @@ def appointments(request, case_id):
             'proofs': list(proofs[:50]) if can_draft else [], 'next_page': page.next_page_number() if page.has_next() and page.number < PAGE['maximum'] else None,
             # 4 Dec 2026: everyone who may read the appointments sees who is named, not only people who may edit them.
             'appointments': [dict({key: row[key] for key in ('user_id', 'roles', 'eligibility', 'valid_from', 'valid_until')}, name=names.get(row['user_id'], 'Former account'))
-                             for row in status['assignments']]}
+                             for row in status['assignments']],
+            # 4 Dec 2026: the rows in force that come from a staff role (read-only on screen; the rest are exceptions).
+            'from_staff': staff}
+
+
+def from_staff(actor, case, status):
+    from apps.policy.role_sync import staff_rows
+    from apps.policy.services import reference_values
+
+    if status.get('configuration') is None:
+        return []
+    return staff_rows(case, reference_values(impact.configuration(actor, case.pk, status['configuration'])))[:100]
 
 
 @endpoint(method='POST', request=obj({'case_revision': REVISION, 'latest_id': nullable(ID), 'assignments': APPOINTMENTS,
@@ -162,5 +177,10 @@ def draft_appointments(request, case_id, *, body):
     eligible = {person.pk for person in workspace_people(case, assignment_ids)}
     if eligible != assignment_ids:
         raise Problem(422, 'invalid_input', 'Choose active people with current access to this project.')
-    draft = role_assignments.draft(actor, case.pk, body['assignments'], body['evidence_id'], parse_datetime(body['effective_from']))
+    # 4 Dec 2026: the automatic rows from staff roles are kept whatever the screen sends (apps/policy/role_sync.py).
+    from apps.policy.role_sync import with_staff_rows
+    assignments = with_staff_rows(case, body['assignments'])
+    if not assignments:
+        raise Problem(422, 'invalid_input', 'Add at least one person before saving a draft.')
+    draft = role_assignments.draft(actor, case.pk, assignments, body['evidence_id'], parse_datetime(body['effective_from']))
     return config_payload(states(Configuration.objects.only('component', 'revision')).get(pk=draft.pk))
