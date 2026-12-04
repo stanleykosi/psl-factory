@@ -34643,6 +34643,11 @@ export interface operations {
                             policy_scopes_url: string;
                         }[];
                         organisation_policies_limited: boolean;
+                        organisation_homes?: {
+                            organisation: string;
+                            /** Format: uuid */
+                            case_id: string;
+                        }[];
                     };
                 };
             };

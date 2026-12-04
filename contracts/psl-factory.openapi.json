@@ -115623,6 +115623,28 @@
                     },
                     "organisation_policies_limited": {
                       "type": "boolean"
+                    },
+                    "organisation_homes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "organisation": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "case_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          }
+                        },
+                        "required": [
+                          "organisation",
+                          "case_id"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 25
                     }
                   },
                   "required": [
