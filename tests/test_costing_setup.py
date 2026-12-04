@@ -116,6 +116,20 @@ class CostingSetupTests(TestCase):
                                     {'file': SimpleUploadedFile('x.pdf', b'%PDF-1.4', 'application/pdf')})
         self.assertEqual(response.status_code, 404)
 
+    def test_the_admin_reads_every_rule_and_reviews_who_does_what(self):
+        # 4 Dec 2026: the Rules page said "Can't be read" for the admin, whose access comes through a staff role, and the
+        # review buttons of a saved Who does what draft were missing.
+        self.client.force_login(self.ada)
+        items = self.client.get(f'{BASE}/setup/{self.home.pk}/rules').json()['items']
+        # The costing rule is the admin's to read; Finance and Delivery rules stay with those departments.
+        costing_row = next(row for row in items if row['component'].startswith('P14'))
+        self.assertNotEqual(costing_row['status'], 'UNAVAILABLE', items)
+        versions = self.client.get(f'{BASE}/setup/{self.home.pk}/policy-configurations',
+                                   {'component': 'D05.role_principal_assignments'})
+        self.assertEqual(versions.status_code, 200, versions.content)
+        active = [row for row in versions.json()['items'] if row['state'] == 'active']
+        self.assertTrue(active and active[0]['actions'] == ['revoked'], versions.json())
+
     def test_rate_card_to_a_new_project_priced_the_way_the_spreadsheet_prices_it(self):
         start = self.read(self.ada)
         self.assertEqual((start['card'], start['rule'], start['is_home']), (None, None, True))

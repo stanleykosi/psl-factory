@@ -11,7 +11,7 @@ from apps.core import setup_rules
 from apps.core.workbench import granted
 from apps.core.presentation import workspace_name
 from apps.core.services import add_evidence
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import require
 from apps.policy import delegation_views
 from apps.policy.models import ScopeVersion
 from apps.policy.role_assignments import eligibility, invoice_delegation_source
@@ -71,7 +71,9 @@ def scope_options(request):
 }), summary='Read versioned rule summaries with original-owner access checks')
 def rules(http, case_id):
     case = get_object_or_404(granted(http.user, ['policy.read']), pk=case_id)
-    permissions = {action for _, action in active_case_grants(http.user, [case.pk])}
+    # 4 Dec 2026: what this person may do here, staff role included (an admin reads the rules through their role).
+    from apps.identity.factory_access import project_actions
+    permissions = project_actions(http.user, case)
     at = timezone.now()
     return {'revision': case.revision, 'as_of': at, 'items': setup_rules.rows(http.user, case, permissions, at)}
 

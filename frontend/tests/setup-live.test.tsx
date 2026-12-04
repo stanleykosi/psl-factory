@@ -26,7 +26,7 @@ describe('the rule rows', () => {
     expect(statusText('MISSING')).toBe('Not set');
     expect(statusText('INVALID')).toBe('Not valid');
     expect(statusText('UNKNOWN')).toBe('Can’t be read');
-    expect(statusText('UNAVAILABLE')).toBe('Can’t be read');
+    expect(statusText('UNAVAILABLE')).toBe('Only its department reads it');
     expect(statusText('SOMETHING_NEW')).toBe('Can’t be read');
   });
 

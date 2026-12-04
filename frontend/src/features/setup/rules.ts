@@ -10,6 +10,8 @@ export function statusText(status: string): string {
       return 'Not set';
     case 'INVALID':
       return 'Not valid';
+    case 'UNAVAILABLE':
+      return 'Only its department reads it';
     default:
       return 'Can’t be read';
   }

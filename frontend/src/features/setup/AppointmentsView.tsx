@@ -5,7 +5,9 @@
 // Rules. The people on offer and "can draft" come from the server (real access to the workspace; policy.configure).
 import { Suspense, useId, useMemo, useState } from 'react';
 
-import { Button, Callout, DateField, EmptyState, Link, Select, Table, Tag, useToast } from '@/components';
+import { Button, Callout, DateField, EmptyState, Select, Table, Tag, useToast } from '@/components';
+
+import { VersionList } from './VersionList';
 
 import { readAppointments, saveAppointmentDraft, type AppointmentSaved, type AppointmentsRead } from './api';
 import { addProblem, byRole, combined, COMBINED_NOTE, currentRows, currentWindows, dayText, defaultWindow, draftBody, nameOf, NOT_CURRENT, ROLES, windowProblem, type Role, type Row, type Windows } from './appointments';
@@ -15,7 +17,7 @@ import { ProofFields, useProof } from './ProofFields';
 import { useRead } from './read';
 import { SetupReadState } from './ReadStates';
 import { ScopedPage } from './SetupScope';
-import { useKeptQuery, useSetupPhoneBack, useSetupRead } from './SetupFrame';
+import { useSetupPhoneBack, useSetupRead } from './SetupFrame';
 import { CHANGED, failureNotice, isUncertain, LOST, useSetupWrite } from './writes';
 
 export function AppointmentsPageView() {
@@ -37,7 +39,6 @@ function AppointmentsBody({ caseId }: { caseId: string }) {
 function Appointments({ caseId, read, reload }: { caseId: string; read: AppointmentsRead; reload: () => Promise<unknown> }) {
   const id = useId();
   const toast = useToast();
-  const keep = useKeptQuery();
   const [rows, setRows] = useState<Row[]>(() => currentRows(read));
   const [removed, setRemoved] = useState<Row[]>([]);
   const [windows, setWindows] = useState<Windows>(() => currentWindows(read));
@@ -131,7 +132,7 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
     if (!result) return;
     if (result.ok) {
       setSaved(result.value);
-      toast.show('Saved as a draft. Review it in Rules to put it in force.');
+      toast.show('Saved as a draft. Review it below to put it in force.');
       void reload();
       return;
     }
@@ -264,10 +265,15 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
       {saved && (
         <section className="setup-waiting" aria-label="Waiting for review">
           <h3 className="setup-subhead">Waiting for review</h3>
-          <p className="setup-plain">Draft version {saved.version} is saved. It changes nothing until it has been reviewed and put in force.</p>
-          <Link href={`/setup/rules${keep}`}>Review it in Rules</Link>
+          <p className="setup-plain">Draft version {saved.version} is saved. It changes nothing until it has been reviewed and put in force below.</p>
         </section>
       )}
+      {/* 4 Dec 2026: review and put Who does what in force here, not under an unrelated row of the Rules page. */}
+      <section className="setup-versions" aria-label="Versions of Who does what">
+        <h3 className="setup-subhead">Review and put in force</h3>
+        <p className="setup-help">Each saved version shows here. Press Mark reviewed, then Put in force. Only the version in force counts.</p>
+        <VersionList key={saved?.id ?? 0} caseId={caseId} label="Who does what" component="D05.role_principal_assignments" />
+      </section>
     </div>
   );
 }
