@@ -32608,6 +32608,7 @@ export interface operations {
                         can_draft: boolean;
                         appointments: {
                             user_id: number;
+                            name: string;
                             roles: string[];
                             eligibility: string;
                         }[];

@@ -1,6 +1,6 @@
 'use client';
 
-// The Setup frame (SCR-13-desktop-rules): SETUP eyebrow, title and the seven-tab bar, plus the pieces every Setup
+// The Setup frame (SCR-13-desktop-rules): SETUP eyebrow, title and the eight-tab bar, plus the pieces every Setup
 // view shares (the destination gate, the read states, the phone bar's back link). Tabs are route links with
 // aria-current (Assumption A-7); badges show only the counts the API sends.
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -13,13 +13,14 @@ import { NotOpenState } from '@/shell/FrameStates';
 
 import './setup.css';
 
-export type SetupTab = 'roles' | 'rules' | 'costing-rule' | 'delegation' | 'payroll-visibility' | 'staff' | 'templates';
+export type SetupTab = 'roles' | 'rules' | 'costing-rule' | 'delegation' | 'who-does-what' | 'payroll-visibility' | 'staff' | 'templates';
 
 export const SETUP_TABS: readonly { key: SetupTab; label: string; href: string }[] = [
   { key: 'roles', label: 'Roles', href: '/setup/roles' },
   { key: 'rules', label: 'Rules', href: '/setup/rules' },
   { key: 'costing-rule', label: 'Costing rule', href: '/setup/costing-rule' },
   { key: 'delegation', label: 'Delegation', href: '/setup/delegation' },
+  { key: 'who-does-what', label: 'Who does what', href: '/setup/who-does-what' },
   { key: 'payroll-visibility', label: 'Payroll visibility', href: '/setup/payroll-visibility' },
   { key: 'staff', label: 'Staff accounts', href: '/setup/staff' },
   { key: 'templates', label: 'Templates', href: '/setup/templates' },

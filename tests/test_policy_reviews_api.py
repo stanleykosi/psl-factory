@@ -8,7 +8,7 @@ from apps.core.services import add_evidence
 from apps.identity.models import Grant
 from apps.policy.role_assignments import COMPONENT
 from apps.policy.services import decision_authority, resolve
-from tests.helpers import rev, setup_case
+from tests.helpers import admit_department, rev, setup_case
 
 
 class PolicyReviewApiTests(TestCase):
@@ -60,3 +60,69 @@ class PolicyReviewApiTests(TestCase):
         self.assertEqual(self.client.get(url + '/decision-appointments').json()['active_id'], version['id'])
         self.assertEqual(review(active.json(), 'revoked').status_code, 200)
         self.assertEqual(resolve(COMPONENT, case).status, 'REVOKED')
+
+
+class AppointmentPeopleTests(TestCase):
+    def setUp(self):
+        self.owner, self.case = setup_case(username='sample-who-does-what-owner')
+        self.pmo, _ = admit_department(self.owner, self.case, 'pmo-lead')
+        self.finance, _ = admit_department(self.owner, self.case, 'finance-lead')
+        for person in (self.pmo, self.finance):
+            Grant.objects.filter(user=person, case=self.case).delete()
+        self.outsider = get_user_model().objects.create_user('sample-who-does-what-outsider')
+        self.evidence = add_evidence(self.owner, self.case.pk, 'policy_decision', 'Synthetic named appointment', 'synthetic:who-does-what')
+        self.url = f'/api/v1/setup/{self.case.pk}/decision-appointments'
+
+    def body(self, *people):
+        return {'case_revision': rev(self.case), 'latest_id': None, 'evidence_id': self.evidence.pk,
+                'effective_from': (timezone.now() - timedelta(seconds=1)).isoformat(),
+                'assignments': [{'user_id': user.pk, 'role': role} for user, role in people]}
+
+    def test_role_managed_leads_are_offered_and_can_be_appointed_but_an_outsider_cannot(self):
+        self.client.force_login(self.owner)
+        opened = self.client.get(self.url).json()
+        offered = {row['id'] for row in opened['people']}
+        self.assertTrue(opened['can_draft'])
+        self.assertLessEqual({self.pmo.pk, self.finance.pk}, offered)
+        self.assertNotIn(self.outsider.pk, offered)
+        refused = self.client.post(self.url, self.body((self.outsider, 'PMO Lead')), content_type='application/json')
+        self.assertEqual(refused.status_code, 422, refused.content)
+        done = self.client.post(self.url, self.body((self.pmo, 'PMO Lead'), (self.finance, 'Finance')), content_type='application/json')
+        self.assertEqual(done.status_code, 201, done.content)
+
+    def test_someone_without_policy_configure_sees_no_people_and_cannot_draft(self):
+        reader = get_user_model().objects.create_user('sample-who-does-what-reader')
+        for action in ('case.read', 'policy.read'):
+            Grant.objects.create(user=reader, case=self.case, action=action)
+        self.client.force_login(reader)
+        opened = self.client.get(self.url)
+        self.assertEqual(opened.status_code, 200, opened.content)
+        self.assertFalse(opened.json()['can_draft'])
+        self.assertEqual(opened.json()['people'], [])
+        refused = self.client.post(self.url, self.body((self.pmo, 'PMO Lead')), content_type='application/json')
+        self.assertEqual(refused.status_code, 403, refused.content)
+
+    def test_a_reader_sees_the_names_of_the_people_named(self):
+        # 4 Dec 2026: read-only viewers see who is named, not only people who may edit.
+        from django.utils import timezone
+
+        from apps.policy.role_assignments import draft
+        from apps.policy.services import transition
+
+        config = draft(self.owner, self.case.pk, [{'role': 'PMO Lead', 'user_id': self.pmo.pk}], self.evidence.pk,
+                       timezone.now())
+        transition(self.owner, config.pk, 'validated')
+        transition(self.owner, config.pk, 'active')
+        reader = get_user_model().objects.create_user('sample-who-does-what-reader-names')
+        for action in ('case.read', 'policy.read'):
+            Grant.objects.create(user=reader, case=self.case, action=action)
+        self.client.force_login(reader)
+        rows = self.client.get(self.url).json()['appointments']
+        self.assertEqual([(r['user_id'], r['name']) for r in rows],
+                         [(self.pmo.pk, self.pmo.get_full_name() or self.pmo.username)])
+
+    def test_a_team_lead_without_policy_read_cannot_open_or_draft(self):
+        self.client.force_login(self.pmo)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        refused = self.client.post(self.url, self.body((self.pmo, 'PMO Lead')), content_type='application/json')
+        self.assertEqual(refused.status_code, 403, refused.content)
