@@ -29,12 +29,15 @@ export const SETUP_TABS: readonly { key: SetupTab; label: string; href: string }
   { key: 'your-team', label: 'Your team', href: '/setup/your-team' },
 ];
 
-/** The tabs for this person: an administrator sees the eight; a team lead without that role sees only their own team. */
+/** Tabs a team lead who is not an administrator may open: the server still refuses any edit the lead has no authority for. */
+const LEAD_TABS: readonly SetupTab[] = ['your-team', 'rules', 'who-does-what', 'costing-rule'];
+
+/** The tabs for this person: an administrator sees the eight; a team lead without that role sees their own team and the read tabs. */
 export function tabsFor(me: Pick<Me, 'positions'>): readonly (typeof SETUP_TABS)[number][] {
   const admin = me.positions.some((p) => p.role === 'admin');
   const lead = me.positions.some((p) => p.mode === 'lead');
   if (admin || !lead) return SETUP_TABS.filter((t) => t.key !== 'your-team');
-  return SETUP_TABS.filter((t) => t.key === 'your-team');
+  return SETUP_TABS.filter((t) => LEAD_TABS.includes(t.key));
 }
 
 /** "?company=…" or "?workspace=…" as the address holds them, so a tab link keeps the choice (F-74); empty when neither is there. */
