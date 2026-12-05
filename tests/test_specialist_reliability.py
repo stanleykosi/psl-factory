@@ -14,6 +14,34 @@ from apps.agents.specialists import routes
 
 
 class SpecialistEvidenceTests(SimpleTestCase):
+    def test_finance_readers_constrain_scale_and_cite_the_missing_rate(self):
+        from adapters import finance_documents
+
+        source = {'5': 'Draft claim: EUR 200 converted to NGN 300,000.',
+                  '8': 'The agreed exchange rate has not been supplied.'}
+        props = specialist_memory.source_reply_options('F29', source)['response_schema']['schema']['properties']
+        self.assertEqual(props['quotes']['items']['enum'], ['5', '8'])
+        self.assertEqual(props['quotes']['minItems'], 1)
+        controls = specialist_memory.source_reply_options('P52', {'9': 'The audience copy is pending.'}, {'R1': object()})
+        self.assertEqual(controls['response_schema']['schema']['properties']['quotes']['minItems'], 1)
+        with self.assertRaises(ValidationError):
+            specialist_memory.checked_reading(dict(assessment='insufficient', summary='Approval pending.',
+                                                   gaps=['Review the draft.'], quotes=[]), source, 'A08')
+        with self.assertRaises(ValidationError):
+            specialist_memory.checked_reading(dict(assessment='insufficient', summary='Rate missing.',
+                                                   gaps=['Provide the rate.'], quotes=['7']), source, 'A05')
+
+        heading = finance_documents.extraction_format()['schema']['properties']
+        row = heading['rows']['items']['properties']
+        self.assertEqual(set(heading['unit']['enum']), {'units', 'thousands', 'millions', 'unknown'})
+        self.assertEqual(set(row['unit']['enum']), set(heading['unit']['enum']) | {'file'})
+        scan = finance_documents.extraction_format(page_count=2)['schema']['properties']['rows']['items']
+        self.assertEqual(scan['properties']['citation']['enum'], ['Page 1', 'Page 2'])
+        draft = dict(entity='Unit', period='2026-11', currency='NGN', unit='mixed', unit_evidence='heading',
+                     control_total='', issues=[], rows=[])
+        with self.assertRaisesMessage(ValidationError, 'main table scale'):
+            finance_documents.validate_draft(draft)
+
     def test_register_proof_uses_all_fields_and_leaves_other_claims_open(self):
         from adapters.record_comparison import verified_record
         held = dict(assessment='insufficient', summary='Missing proof.', quotes=['1','2'], gaps=['Get another decision.'])

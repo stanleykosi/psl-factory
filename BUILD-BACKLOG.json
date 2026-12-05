@@ -1,6 +1,7 @@
 {
   "factory_specialist_reliability": {
     "scope": "O01 and A01–A08 across current PMO and Finance work",
+    "promotion_checks": "For this release, run the full Railway design model replay, independent Finance cases and native workflows before pushing main and deploying the production API and worker.",
     "implementation": "docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md",
     "regression_cases": "fixtures/specialist-reliability.json",
     "separate_finance_cases": "fixtures/finance-reliability-holdout.json",

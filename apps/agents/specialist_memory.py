@@ -27,7 +27,7 @@ from .specialists import routes
 
 
 COMPONENT = "OPS.specialist_source_reading"
-PROTOCOL = "specialist-claim-review/v10"
+PROTOCOL = "specialist-claim-review/v11"
 LEASE = timedelta(minutes=3)
 
 
@@ -259,7 +259,7 @@ def validate_output(answer, lines, *, fact_handles=None):
         or not isinstance(answer["quotes"], list)
         or len(answer["quotes"]) > 12
         or (not answer["quotes"] and not (fact_handles is not None and answer.get("facts"))
-            and (answer["assessment"] != "insufficient" or not answer["gaps"]))
+            and (lines or answer["assessment"] != "insufficient" or not answer["gaps"]))
         or any(type(n) not in (str, int) or str(n) not in lines for n in answer["quotes"])
     ):
         raise ValidationError("The reading needs exact source line citations.")
@@ -389,9 +389,8 @@ def reading_request(task, lines, handles=None):
 
 
 def source_reply_options(process, lines, handles=None):
-    from adapters.claim_review import comparison_claim, reply_options
-    kind = comparison_claim(lines) if len(lines) <= 100 else None
-    if not lines or (process != 'P41' and not kind):
+    from adapters.claim_review import reply_options
+    if not lines or (process != 'P41' and len(lines) > 100):
         return {}
     name = 'weekly_source_finding' if process == 'P41' else 'specialist_source_finding'
     return reply_options(name, lines, facts=handles or ())

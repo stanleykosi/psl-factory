@@ -15,6 +15,8 @@ Setup → Costing rule now asks for PSL's contingency percentage and whether it 
 Setup → Pre-sale decisions sets who assigns bids and who records outcomes for the organisation. On the fresh PSL: draft, mark reviewed, put in force, then **Use for every project** (or `manage.py apply_organisation_rules --tenant psl`) to give Bvndle App the rule. For a PMO Lead to take a bid as PM, Who does what must name them PM and PMO Lead with one eligibility window.
 ## 5 December 2026 · Factory agents
 
+The combined release uses API 1.56.0. Finance records the printed total, the main scale and row exceptions. Specialist reports cite the source even when the required evidence is missing. The [test ledger](BUILD-TESTS.md#5-december-2026--full-release-check) records the release checks.
+
 For the three earlier false alarms, see the [correct-record follow-up](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md#follow-up-on-three-correct-records). Staff can inspect the filing details, approval version or signed amounts behind each reading.
 
 The eight specialists and the coordinator now check claims against their evidence. Finance retains the amount as printed, the calculated amount and any disagreement for staff review. Older chat answers are rechecked against current access and sources. The repeatable examples include clean records, deliberate mistakes and genuinely unknown figures. [What changed and what Railway design caught](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md)

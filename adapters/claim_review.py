@@ -26,7 +26,7 @@ def comparison_claim(lines):
 def reply_options(name, lines, *, facts=None):
     properties = {
         'summary': {'type': 'string', 'minLength': 1, 'maxLength': 4000, 'description': 'A short statement of what the records establish and why it matters.'},
-        'quotes': {'type': 'array', 'items': {'type': 'string', 'enum': list(lines)}, 'maxItems': 12},
+        'quotes': {'type': 'array', 'items': {'type': 'string', 'enum': list(lines)}, 'minItems': 1, 'maxItems': 12},
         'gaps': {'type': 'array', 'items': {'type': 'string', 'minLength': 1, 'maxLength': 500}, 'maxItems': 12},
         'assessment': {'type': 'string', 'enum': ['supported', 'conflicting', 'insufficient']},
     }
@@ -34,8 +34,6 @@ def reply_options(name, lines, *, facts=None):
         ids = list(facts)
         items = {'type': 'string', 'enum': ids} if ids else {'type': 'string'}
         properties['facts'] = {'type': 'array', 'items': items, 'maxItems': min(8, len(ids))}
-    if not facts:
-        properties['quotes']['minItems'] = 1
     return {'response_schema': {'name': name, 'strict': True, 'schema': {
         'type': 'object', 'properties': properties, 'required': list(properties), 'additionalProperties': False}}}
 

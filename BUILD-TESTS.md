@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 5 December 2026 · Full release check
+
+The first replay of the combined commercial and specialist changes on Railway design matched 127/128 main examples and 11/12 independent Finance examples. A mixed-scale file returned an invalid reading and a missing-exchange-rate case returned an unusable citation. A publication workflow also found a specialist reading without a source line. The two Finance fixes each passed five focused OpenRouter replays. A separate synthetic scan retained its printed total, its row in millions and its requirement for Finance review. The merged API retained all operations from both branches and the local commercial and Finance integration checks passed 38/38.
+
 ## 5 December 2026 · Three correct specialist records
 
 Railway design matched 100/100 outcomes across 20 targeted checks repeated five times using OpenRouter. All three original false alarms cleared on each repetition. Thirteen local evidence tests passed after the final missing-amount change. A 16-test local PostgreSQL run also verified that a conflict still reaches a person, a foreign citation is rejected and a coordinator cannot invent a citation. [Case results and earlier failures](docs/acceptance/evidence/specialist-false-alarms-design-2026-12-05.json)
