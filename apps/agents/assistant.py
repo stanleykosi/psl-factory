@@ -566,7 +566,7 @@ def answer_claim(turn, model):
             options['projects'] = open_project_names(conversation)
         raw = openrouter.answer(model, PERSONAS[conversation.persona][1], turn.question, context, next_work, history, **options)
         if (not isinstance(raw, dict) or set(raw) != {'answer', 'citations', 'next_work'}
-                or not isinstance(raw['answer'], str) or not 0 < len(raw['answer'].strip()) <= 4000
+                or not isinstance(raw['answer'], str) or not raw['answer'].strip()
                 or not isinstance(raw['citations'], list) or len(raw['citations']) > len(handles)
                 or not all(isinstance(handle, str) and handle in handles for handle in raw['citations'])
                 or raw['next_work'] not in ['', *next_work]):

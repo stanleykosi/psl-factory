@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
+import { figureWords } from '@/features/costing/model';
 import { ProposalDiscountActions } from '@/features/costing/ProposalDiscountActions';
 import { discountCommands, discountSections, healthText, IDS, recordHeld, valueProblem, type DiscountRead, type Figures } from '@/features/costing/proposalDiscount';
 import type { LineContext } from '@/features/workspace/adapter';
@@ -14,6 +15,7 @@ import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 const STANDARD: Figures = {
   currency: 'NGN', price_before: '20790000.00', discount_amount: '0.00', price_after: '20790000.00', project_cost: '17325000.00',
   price_baseline: '19923750.00', price_floor: '19057500.00', margin_percent: '20.00', label: 'healthy', bands: { standard: '20.00', baseline: '15.00', floor: '10.00' },
+  breakdown: null,
 };
 const TEN: Figures = { ...STANDARD, discount_amount: '2079000.00', price_after: '18711000.00', margin_percent: '8.00', label: 'below_floor' };
 
@@ -62,6 +64,23 @@ describe('the discount panel says the figures in PSL’s words', () => {
     const s = text(discountSections(read({ standard: { ...STANDARD, project_cost: null, price_floor: null, margin_percent: null, label: 'unknown', bands: null } })));
     expect(s).toContain('"value":"Unknown"');
     expect(s).not.toContain('0%');
+  });
+  it('shows the cost breakdown with contingency as its own line (5 Dec 2026; 10% is test data only)', () => {
+    const breakdown = { resource_cost: '17325000.00', operational_cost: '693000.00', contingency: '1732500.00', contingency_percent: '10.00', contingency_base: 'resource_cost' as const };
+    const s = text(discountSections(read({ standard: { ...STANDARD, project_cost: '19750500.00', breakdown } })));
+    expect(s).toContain('"label":"Resource cost","value":"₦17,325,000.00"');
+    expect(s).toContain('"label":"Operational and third-party costs","value":"₦693,000.00"');
+    expect(s).toContain('"label":"Contingency (10.00% of resource cost)","value":"₦1,732,500.00"');
+    expect(s).toContain('"label":"Total cost (unchanged)","value":"₦19,750,500.00"');
+  });
+  it('names the calculated figures of the costing sheet in PSL’s words', () => {
+    expect(['resource_cost', 'operational_cost', 'contingency', 'project_cost', 'price:floor'].map(figureWords)).toEqual(['Resource cost', 'Operational and third-party costs', 'Contingency', 'Total cost', 'Floor price']);
+    expect(figureWords('project_management')).toBe('Project management');
+  });
+  it('never shows a contingency of 0 for a rule version without one', () => {
+    const s = text(discountSections(read()));
+    expect(s).toContain('"label":"Contingency","value":"Not part of this costing rule version"');
+    expect(s).not.toContain('Resource cost');
   });
   it('shows no figures to a reader without costing access', () => {
     const s = text(discountSections(read({ figures_visible: false, standard: null })));

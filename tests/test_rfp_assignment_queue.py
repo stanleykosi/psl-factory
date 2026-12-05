@@ -54,7 +54,7 @@ class RFPAssignmentQueueTests(TestCase):
 
     def post_data(self, candidate, **fields):
         return {'intake': self.intake.pk, 'revision': rev(self.case), 'candidate': candidate.pk, 'role': 'CEO',
-                'evidence': self.intake.evidence_id, 'reason': 'Reviewed the fictional appointment.', **fields}
+                'reason': 'Reviewed the fictional appointment.', **fields}
 
     def test_api_assigns_current_bid_to_named_manager_and_prevents_repeat(self):
         url = f'/api/v1/received-bids/{self.case.pk}/assignment'

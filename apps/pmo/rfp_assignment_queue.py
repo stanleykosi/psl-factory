@@ -5,11 +5,13 @@ from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
-from apps.core.evidence_access import public_evidence
-from apps.core.services import lock_case
+from apps.core.services import event, lock_case
 from apps.core.workbench import active, granted
 from apps.identity.models import Grant
+from apps.identity.pm_projects import PM_PROJECT_ACTIONS
 from apps.identity.services import require
+from apps.identity.team_models import StaffMembership
+from apps.policy import role_sync
 from apps.policy.role_assignments import COMPONENT, eligibility
 from apps.policy.services import active_component, reference_values
 
@@ -45,9 +47,7 @@ def assignment_state(bid):
         assignment = rfp.current_assignment(bid, metadata_only=True)
     except (ValidationError, PermissionDenied):
         return None, False
-    reads = set(Grant.objects.filter(case=bid.case, user_id=assignment.pm_id, active=True,
-                                    action__in=BID_READ_ACTIONS).values_list('action', flat=True))
-    if reads != set(BID_READ_ACTIONS):
+    if not may_all(assignment.pm, bid.case, BID_READ_ACTIONS):
         return None, True
     return assignment, False
 
@@ -90,23 +90,79 @@ def page(actor, cursor=None, *, page_size=PAGE_SIZE):
     return {'rows': rows, 'next_cursor': next_cursor, 'checked': min(len(window), page_size)}
 
 
+def may_all(person, case, actions):
+    """The shared permission check (stored grants and staff roles alike), as the assignment itself checks it."""
+    try:
+        for action in actions:
+            require(person, case, action)
+    except PermissionDenied:
+        return False
+    return True
+
+
+def pmo_staff(case):
+    """The organisation's current PMO staff (members and the PMO Lead), active accounts only: who may be PM."""
+    return StaffMembership.objects.filter(role='pmo-lead', mode__in=('member', 'lead'), active=True,
+                                          user__is_active=True, case__kind='project', case__tenant=case.tenant,
+                                          case__synthetic=case.synthetic)
+
+
 def nominees(case, records):
-    ids = {record['user_id'] for record in records if record['role'] == 'PM'}
-    people = get_user_model().objects.filter(pk__in=ids, is_active=True).only('username', 'first_name', 'last_name', 'is_active')
-    for action in NOMINEE_ACTIONS:
-        people = people.filter(pk__in=Grant.objects.filter(case=case, action=action, active=True).values('user_id'))
+    """The people the PMO Lead may assign this bid to (5 Dec 2026): the organisation's PMO staff, and anyone Who does
+    what already names PM here who may work on it. The assignment names a PMO staff member PM and gives them the
+    project's PM access (`give_pm_access`). Independence checks are unchanged."""
+    named = {record['user_id'] for record in records if record['role'] == 'PM'}
+    staff = set(pmo_staff(case).values_list('user_id', flat=True))
+    people = get_user_model().objects.filter(pk__in=named | staff, is_active=True).only(
+        'username', 'first_name', 'last_name', 'is_active')
     return [person for person in people.order_by('first_name', 'last_name', 'username')
-            if eligibility(case, records, person.pk, active=True)['eligible_role_bundle']]
+            if (person.pk not in named or eligibility(case, records, person.pk, active=True)['eligible_role_bundle'])
+            and (person.pk in staff or may_all(person, case, NOMINEE_ACTIONS))]
 
 
-def source_choices(bid):
-    sources = public_evidence(bid.case.evidence.all()).only('id', 'kind', 'version')
-    recent = list(sources.order_by('-pk').values_list('pk', flat=True)[:25])
-    return sources.filter(pk__in={*recent, bid.current_intake.evidence_id}).order_by('-pk')
+def give_pm_access(actor, case, person, intake_id):
+    """Store the PM's project grants (`pm_projects.PM_PROJECT_ACTIONS`) because the PMO Lead assigned them this bid."""
+    held = dict(Grant.objects.select_for_update().filter(case=case, user=person, action__in=PM_PROJECT_ACTIONS)
+                .values_list('action', 'active'))
+    missing = sorted(PM_PROJECT_ACTIONS - set(held))
+    restored = sorted(action for action, on in held.items() if not on)
+    Grant.objects.bulk_create([Grant(case=case, user=person, action=action) for action in missing])
+    Grant.objects.filter(case=case, user=person, action__in=restored).update(active=True)
+    if missing or restored:
+        event(actor, case, 'rfp.pm_access_given', pm=person.pk, intake=intake_id, actions=sorted([*missing, *restored]),
+              reason='The PMO Lead assigned this received bid to them as project manager.')
+    person.__dict__.pop('_pm_projects', None)
+
+
+def start_bid_work(assigner, pm, case, bid):
+    """5 Dec 2026: assigning the bid starts its first pre-sale line (costing, commercial/v1) as its PM, so it is in their
+    My work (Needs me); the assigner is recorded as who caused it. With no commercial inputs yet the line starts into its
+    first waiting station. A line already on the project is kept, never started twice. If the PM may not start it, the
+    assignment stands and the refusal is recorded, so the work can be started later (`start_assigned_bid_work`)."""
+    from adapters.commercial_intake import FIELDS
+    from apps.pmo import commercial_intake
+    from apps.workflows import factory_commercial
+    from apps.workflows.models import FactoryWork
+
+    line = factory_commercial.DEFINITION
+    if FactoryWork.objects.filter(case=case, definition=line).exists():
+        return None
+    try:
+        with transaction.atomic():
+            head = commercial_intake.latest(case) or commercial_intake.capture(pm, case.pk, dict.fromkeys(FIELDS), None)
+            case.refresh_from_db(fields=['revision'])
+            work = factory_commercial.start(pm, case.pk, f'bid-work:{bid.pk}', head.pk, bid.reference)
+    except (PermissionDenied, ValidationError) as exc:
+        event(assigner, case, 'rfp.bid_work_not_started', pm=pm.pk, intake=bid.current_intake_id,
+              reason='; '.join(getattr(exc, 'messages', None) or [str(exc)])[:300])
+        return None
+    event(assigner, case, 'rfp.bid_work_started', work=work.pk, pm=pm.pk, intake=bid.current_intake_id,
+          reason='The PMO Lead assigned this received bid, which starts its scope, estimates and costing work for the PM.')
+    return work
 
 
 @transaction.atomic
-def assign(actor, case_id, intake_id, candidate, role, evidence_id, reason, expected):
+def assign(actor, case_id, intake_id, candidate, role, reason, expected):
     if type(expected) is not int or expected < 1 or type(intake_id) is not int or intake_id < 1:
         raise ValidationError('Choose the current received bid.')
     case = lock_case(actor, case_id, 'rfp.assign')
@@ -114,8 +170,18 @@ def assign(actor, case_id, intake_id, candidate, role, evidence_id, reason, expe
     bid = bids().filter(case=case, current_intake_id=intake_id).first()
     if case.revision != expected or bid is None or assignment_state(bid)[0] is not None:
         raise StaleAssignment('The received bid or its current assignment changed. Open it again.')
+    # The assignment's evidence is the bid's own received document.
+    evidence_id = bid.current_intake.evidence_id
+    candidate = get_user_model().objects.select_for_update().filter(pk=candidate.pk, is_active=True).first()
+    if candidate is None:
+        raise PermissionDenied('Choose a project manager with an active account.')
+    # Only this assignment, by the appointed PMO Lead, of current PMO staff names them PM and gives them access.
+    if pmo_staff(case).filter(user=candidate).exists():
+        role_sync.name_pm(actor, case, candidate, {'intake': intake_id, 'assignment_evidence': evidence_id})
+        give_pm_access(actor, case, candidate, intake_id)
+        case.refresh_from_db(fields=['revision'])
     for action in NOMINEE_ACTIONS:
         require(candidate, case, action)
-    if not public_evidence(case.evidence.filter(pk=evidence_id)).exists():
-        raise ValidationError('Choose exact available assignment evidence from this workspace.')
-    return rfp.assign(actor, case.pk, candidate, role, evidence_id, reason, expected)
+    result = rfp.assign(actor, case.pk, candidate, role, evidence_id, reason, case.revision)
+    start_bid_work(actor, candidate, case, bid)
+    return result

@@ -1,0 +1,12 @@
+/* Setup, pre-sale decisions: three step panels and two role pickers. Tokens only. */
+.presale-page { max-width: 880px; }
+.presale-step .psl-panel__body { display: flex; flex-direction: column; gap: var(--space-3); }
+.presale-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.presale-facts { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; }
+.presale-facts div { display: flex; flex-direction: column; gap: var(--space-1); }
+.presale-facts dt { font-size: var(--text-hint-size); color: var(--ink-muted); }
+.presale-facts dd { margin: 0; font-size: var(--text-body-size); }
+.presale-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.presale-roles { margin: 0; padding: 0; border: none; min-width: 0; display: flex; flex-direction: column; gap: var(--space-6px); }
+.presale-roles legend { padding: 0; margin-bottom: var(--space-6px); font-weight: 600; font-size: var(--text-body-size); }
+.presale-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--space-6px) var(--space-3); }

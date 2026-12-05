@@ -1,7 +1,8 @@
 """3 Dec 2026: PSL's costing rule from its rate card reproduces the PMO's own costing spreadsheet to the naira.
 
 The numbers are the worked examples in "PMO - Costing Template.xlsx" (June 2026 rate card, 20 working days, margins of
-20%, 15% and 10%), used here as test data only; the platform's rate card is entered by PSL in Setup.
+20%, 15% and 10%), used here as test data only; the platform's rate card is entered by PSL in Setup. The workbook has no
+contingency, so this card records contingency as an explicit 0 (5 Dec 2026): the spreadsheet's figures stand unchanged.
 """
 from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase
@@ -15,8 +16,10 @@ ROLES = [('pm_ba', 'PM / BA', 1200000), ('senior_developer', 'Senior Developer',
          ('qa', 'QA Tester', 1000000), ('security', 'Security Engineer', 1600000),
          ('infrastructure', 'Infrastructure Engineer', 1500000), ('sharepoint', 'SharePoint Engineer', 4375000)]
 CARD = {'roles': [{'key': k, 'name': n, 'monthly_rate': r} for k, n, r in ROLES], 'working_days': 20,
-        'margins': {'standard': '0.2', 'baseline': '0.15', 'floor': '0.1'}, 'currency': 'NGN'}
-PROOFS = {**{f'rate:{k}': 1 for k, _, _ in ROLES}, **{f'margin:{m}': 1 for m in ('standard', 'baseline', 'floor')}}
+        'margins': {'standard': '0.2', 'baseline': '0.15', 'floor': '0.1'}, 'currency': 'NGN',
+        'contingency': {'rate': '0', 'base': 'resource_cost'}}
+PROOFS = {**{f'rate:{k}': 1 for k, _, _ in ROLES}, **{f'margin:{m}': 1 for m in ('standard', 'baseline', 'floor')},
+          'contingency:rate': 1}
 
 
 def rule(card=CARD):
@@ -32,11 +35,13 @@ def priced(days, running):
 class RateCardTests(SimpleTestCase):
     def test_people_days_match_the_spreadsheet(self):
         self.assertEqual(priced({'pm_ba': 100, 'developer': 82, 'uiux': 25, 'qa': 30, 'infrastructure': 5}, {}), ('known', {
+            'resource_cost': '17325000.00', 'operational_cost': '0.00', 'contingency': '0.00',
             'project_cost': '17325000.00', 'price:standard': '20790000.00', 'price:baseline': '19923750.00',
             'price:floor': '19057500.00'}))
 
     def test_running_costs_match_the_spreadsheet(self):
         self.assertEqual(priced({}, {'qa_operations': 420000, 'ai': 273000}), ('known', {
+            'resource_cost': '0.00', 'operational_cost': '693000.00', 'contingency': '0.00',
             'project_cost': '693000.00', 'price:standard': '831600.00', 'price:baseline': '796950.00',
             'price:floor': '762300.00'}))
 

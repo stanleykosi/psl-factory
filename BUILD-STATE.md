@@ -3,6 +3,7 @@
 ## 5 December 2026 · Finance approves costing before the CEO
 
 Commercial costing approval runs PM → PMO Lead → Finance → CEO on project costing and bids, from one chain. The Finance Lead reads the proposal and decides in her turn; a Finance return sends the revision back for rework. Proposals the CEO approved before the change stay approved. API 1.50.0; workflows 0116.
+Production agents use a shared 5,000-token reply allowance. Long cited chat answers reach staff in full. [Factory agent roles and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 
 Weekly report approval requires six current section verdicts, including scope and dependencies checked against the confirmed plan file. A change to the project records refreshes the review state in the weekly work list. [PMO report and prompt review](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 
@@ -11,6 +12,18 @@ Weekly review flags show the PMO lead the cited draft section, the concern and i
 Harbour work 2 completed the final comparison of three source reviews before the PMO lead could approve. The approved report reached the test inbox. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
 On Railway design, the PMO lead approved Tola’s Harbour weekly report. Factory recorded delivery and the recipient downloaded the approved eleven-slide PowerPoint. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
+
+## 5 December 2026 · Assigning a bid starts its costing work (API 1.54.0)
+Works: the Assign PM drawer asks for the person and a reason only; the bid's own received document is the assignment's evidence (`proofs` is no longer served; a request carrying `evidence` or an upload is refused). Assigning also starts the bid's costing line (`commercial/v1`, "Costing and commercial submission") as the new PM, so it is in their My work → Needs me and Started by me; the PMO Lead who assigned it is recorded in the case audit (`rfp.bid_work_started`) and sees it in Active work. A line already on the project is never started twice; if the PM may not start it the assignment stands and `rfp.bid_work_not_started` records why. `manage.py start_assigned_bid_work --tenant psl [--apply]` starts it for bids assigned earlier (lists only without `--apply`). Not built: a Waiting on others entry for the assigner (that tab holds only work whose status is waiting).
+
+## 5 December 2026 · Assign PM offers the PMO team
+Works: on My work → Unassigned the PMO Lead's **Assign PM** drawer offers the organisation's active PMO staff (members and the PMO Lead), plus anyone Who does what already names PM on the bid. Assigning a PMO staff member names them PM in the project's Who does what (a manual row, drafted and put in force by the set-up account on a recorded decision naming the assignment; automatic and exception rows kept; one eligibility window when they hold 2+ roles) and stores their PM project grants, both audited with the PMO Lead as actor, then records the assignment as before. Rows and the drawer header show the bid's name with its reference beneath (API 1.52.0 `title`). Closes "a plain PM still needs stored permissions to work a new bid as its PM".
+
+## 5 December 2026 · Contingency in the costing rule
+
+Costing is broken down into resource cost, operational and third-party costs, contingency and total cost before the 20/15/10% prices. The contingency percentage is a required part of the organisation's costing rule and waits on PSL; a rule without it cannot be confirmed, and the rule already confirmed keeps working. The breakdown stays internal. [Decision](BUILD-DECISIONS.md#5-december-2026--contingency-in-the-costing-rule)
+## 4 December 2026 · Pre-sale decisions
+Works: Setup's Pre-sale decisions tab drafts the bid assignment and bid outcome roles (PSL's decisions: PMO Lead assigns; PM and PMO Lead record outcomes) on the home workspace, keeping the matrix's other sections. Mark reviewed and Put in force use the usual version list. **Use for every project** makes it the organisation rule and gives it to existing projects that never had one; `manage.py apply_organisation_rules --tenant <key>` does the same for every organisation rule. The PMO Lead holds `rfp.prepare` and `rfp.outcome` through the role and appears as a PM nominee when Who does what also names them PM. Depends on Who does what naming the PMO Lead as PM with an eligibility window (auto-fill is a separate change).
 
 ## 4 December 2026 · Weekly report writing
 

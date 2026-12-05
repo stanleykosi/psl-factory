@@ -29,10 +29,10 @@ def outputs(run):
 
 
 class ProjectRateTests(TestCase):
-    def make(self):
+    def make(self, card=CARD):
         self.assertEqual(connection.vendor, 'postgresql')
-        f = setup(costing={'values': rate_card_values(), 'extra': (('ceo', 'CEO'), ('pm2', 'PM'))})
-        add_evidence(f['actor'], f['case'].pk, 'p14_rate_card', json.dumps(checked(CARD), sort_keys=True), 'rate-card/v1')
+        f = setup(costing={'values': rate_card_values(card), 'extra': (('ceo', 'CEO'), ('pm2', 'PM'))})
+        add_evidence(f['actor'], f['case'].pk, 'p14_rate_card', json.dumps(checked(card), sort_keys=True), 'rate-card/v1')
         factory.run_until_wait(f['work'].pk)
         f['work'].refresh_from_db()
         f['run'] = factory_commercial.calculation(f['work'])
@@ -86,6 +86,21 @@ class ProjectRateTests(TestCase):
         self.assertEqual(run.rule_id, f['run'].rule_id)   # the card rule itself is unchanged
         with self.assertRaisesMessage(ValidationError, 'already at this rate'):
             self.ask(f, monthly='2500000')
+
+    def test_contingency_follows_the_projects_own_rate(self):
+        # 5 Dec 2026: 10% contingency on the resource cost (test data only; PSL has not given its percentage).
+        f = self.make({**CARD, 'contingency': {'rate': '0.1', 'base': 'resource_cost'}})
+        before = outputs(f['run'])
+        self.assertEqual((before['resource_cost'], before['contingency'], before['project_cost']),
+                         ('17325000.00', '1732500.00', '19057500.00'))
+        row = self.ask(f)
+        rates.decide(f['ceo'], f['case'].pk, row.pk, 'approve', 'Agreed with the contractor.', rev(f['case']))
+        w = f['work']
+        factory.run_until_wait(w.pk)
+        w.refresh_from_db()
+        after = outputs(factory_commercial.calculation(w))
+        self.assertEqual((after['resource_cost'], after['contingency'], after['project_cost'], after['price:standard']),
+                         ('19375000.00', '1937500.00', '21312500.00', '25575000.00'))
 
     def test_return_withdraw_and_a_signed_sow_fixes_the_rates(self):
         f = self.make()

@@ -8,6 +8,17 @@ PSL prices a project the way its costing spreadsheet does:
 * the price is the project cost plus a margin: standard (20%), baseline (15%, if the client pushes back) and floor (10%,
   never go below).
 
+5 Dec 2026 (PSL's PMO operations document: "resource cost, contingency cost and profit margins"): the cost is broken down
+into the resource cost, the operational and third-party costs (cloud infrastructure and hosting, QA, AI, third-party API
+integrations, security assessments and penetration testing, maintenance and post-deployment support), and a contingency;
+the total cost is their sum and the margins apply to it. The contingency is PSL's own percentage, entered in Setup; PSL has
+not given it, so nothing here supplies one. The workbook has no contingency line, so where it applies is part of the rule:
+the resource cost by default, or the resource and operational costs (engineering proposal; BUILD-DECISIONS.md, "5 December 2026 · Contingency").
+
+A rate card entered before 5 Dec has no contingency. Its rule is rebuilt exactly as it was (three running costs, no
+breakdown), so a version already confirmed keeps working and priced projects keep their figures, but such a version can no
+longer be confirmed: unknown is never zero, and a contingency of 0 counts only when it is recorded as 0.
+
 `rule_from_rate_card` turns that rate card into the platform's declared costing calculation (adapters/costing.py): the
 daily rates and margin factors are fixed parameters, the days and running costs are the project's inputs, and the
 outputs are the project cost and the three prices. The rates and margins are PSL's own values, entered by PSL in Setup;
@@ -17,9 +28,17 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 
-RUNNING_COSTS = (('infrastructure', 'Infrastructure running cost'), ('qa_operations', 'QA running cost'),
-                 ('ai', 'AI cost'))
+# The running costs of a card entered before 5 Dec 2026 (PSL's workbook lines), kept so its rule rebuilds unchanged.
+LEGACY_RUNNING_COSTS = (('infrastructure', 'Infrastructure running cost'), ('qa_operations', 'QA running cost'),
+                        ('ai', 'AI cost'))
+RUNNING_COSTS = (('infrastructure', 'Cloud infrastructure and hosting'), ('qa_operations', 'QA running cost'),
+                 ('ai', 'AI cost'), ('third_party_apis', 'Third-party API integrations'),
+                 ('security_testing', 'Security assessments and penetration testing'),
+                 ('maintenance', 'Maintenance and post-deployment support'))
 MARGINS = (('standard', 'Standard margin'), ('baseline', 'Baseline margin'), ('floor', 'Minimum margin (floor)'))
+CONTINGENCY_BASES = (('resource_cost', 'Resource cost'), ('resource_and_operational_cost', 'Resource and operational costs'))
+DEFAULT_CONTINGENCY_BASE = 'resource_cost'
+BREAKDOWN = ('resource_cost', 'operational_cost', 'contingency')
 
 
 def _money(value, label):
@@ -36,8 +55,42 @@ def _text(number):
     return format(number.normalize(), 'f') if number == number.to_integral() else format(number, 'f')
 
 
-def checked(card):
-    """The rate card in canonical form, or a ValidationError naming what to fix."""
+def running_lines(card):
+    """The card's running cost lines: today's six, or the three of a card entered before contingency existed."""
+    return RUNNING_COSTS if 'contingency' in card else LEGACY_RUNNING_COSTS
+
+
+def has_contingency(rule):
+    """Whether a rate-card rule (its payload) carries a contingency line."""
+    return 'contingency' in rule.get('outputs', [])
+
+
+def require_contingency(rule):
+    """A rate-card rule without a contingency cannot be confirmed; other declared calculators are not affected."""
+    if rule.get('calculator_ref') == 'psl-rate-card' and not has_contingency(rule):
+        raise ValidationError('This rate card has no contingency, so it cannot be confirmed. Change the rate card and '
+                              'enter PSL’s contingency percentage (0 only if PSL decided on none).')
+
+
+def _contingency(value):
+    if not isinstance(value, dict) or value.get('rate') in (None, ''):
+        raise ValidationError('Contingency: enter PSL’s contingency percentage (0 only if PSL decided on none).')
+    rate = _money(value['rate'], 'Contingency')
+    if rate >= 1:
+        raise ValidationError('Contingency: enter it as a fraction, e.g. 0.1 for 10%.')
+    base = value.get('base') or DEFAULT_CONTINGENCY_BASE
+    if base not in dict(CONTINGENCY_BASES):
+        raise ValidationError('Contingency: choose whether it applies to the resource cost or to resource and '
+                              'operational costs.')
+    return {'rate': format(rate.normalize(), 'f'), 'base': base}   # '0.10' and '0.1' are the same rate
+
+
+def checked(card, *, require_contingency=False):
+    """The rate card in canonical form, or a ValidationError naming what to fix.
+
+    A card entered from 5 Dec 2026 must carry its contingency (`require_contingency`); a stored card from before keeps
+    its own form (no contingency key), so its hash and rule stay the same.
+    """
     if not isinstance(card, dict):
         raise ValidationError('Enter the rate card.')
     roles = card.get('roles') or []
@@ -69,14 +122,17 @@ def checked(card):
     currency = card.get('currency', 'NGN')
     if not (isinstance(currency, str) and len(currency) == 3 and currency.isalpha() and currency.isupper()):
         raise ValidationError('Currency: a three-letter code such as NGN.')
-    return {'roles': out_roles, 'working_days': days, 'margins': out_margins, 'currency': currency}
+    out = {'roles': out_roles, 'working_days': days, 'margins': out_margins, 'currency': currency}
+    if require_contingency or 'contingency' in card:
+        out['contingency'] = _contingency(card.get('contingency'))
+    return out
 
 
 def rule_from_rate_card(card, *, parameter_evidence, calculator_version, source_locator, owner_id, oracle_owner_id,
                         owner_role='pmo-lead', oracle_role='finance-lead'):
     """The declared costing calculation for this rate card.
 
-    `parameter_evidence` maps each parameter key (`rate:<role>`, `margin:<name>`) to the evidence id of its decision proof.
+    `parameter_evidence` maps each parameter key (`rate:<role>`, `margin:<name>`, `contingency:rate`) to the evidence id of its decision proof.
     """
     card = checked(card)
     currency, days = card['currency'], Decimal(card['working_days'])
@@ -101,12 +157,15 @@ def rule_from_rate_card(card, *, parameter_evidence, calculator_version, source_
         cost = node(f'cost:{role["key"]}', 'multiply', f'input:days:{role["key"]}', rate)
         total = cost if total is None else node(f'subtotal:{role["key"]}', 'add', total, cost)
     resources = total
-    for key, _ in RUNNING_COSTS:
-        inputs.append({'key': f'running:{key}', 'unit': currency})
-        total = node(f'with:{key}', 'add', total, f'input:running:{key}')
-    nodes[-1]['key'] = 'project_cost'
+    if 'contingency' in card:
+        outputs = breakdown(card, inputs, nodes, node, parameter)
+    else:   # a card from before 5 Dec 2026: its rule exactly as it was built then
+        for key, _ in LEGACY_RUNNING_COSTS:
+            inputs.append({'key': f'running:{key}', 'unit': currency})
+            total = node(f'with:{key}', 'add', total, f'input:running:{key}')
+        nodes[-1]['key'] = 'project_cost'
+        outputs = ['project_cost']
     project_cost = 'node:project_cost'
-    outputs = ['project_cost']
     for key, _ in MARGINS:
         factor = parameter(f'margin:{key}', _text(Decimal(1) + Decimal(card['margins'][key])), 'factor')
         node(f'price:{key}', 'multiply', project_cost, factor)
@@ -130,13 +189,37 @@ def rule_from_rate_card(card, *, parameter_evidence, calculator_version, source_
     return rule
 
 
+def breakdown(card, inputs, nodes, node, parameter):
+    """The cost breakdown after the role costs: resource cost, operational costs, contingency, total cost.
+
+    The last role node becomes `resource_cost`; the running costs add up to `operational_cost`; the contingency is the
+    card's percentage of its base; the total cost (`project_cost`) is the three together. Returns the cost outputs.
+    """
+    currency = card['currency']
+    nodes[-1]['key'] = 'resource_cost'   # nothing refers to the last role node yet
+    operational = None
+    for key, _ in RUNNING_COSTS:
+        inputs.append({'key': f'running:{key}', 'unit': currency})
+        ref = f'input:running:{key}'
+        operational = ref if operational is None else node(f'operational:{key}', 'add', operational, ref)
+    nodes[-1]['key'] = 'operational_cost'
+    base = 'node:resource_cost'
+    if card['contingency']['base'] == 'resource_and_operational_cost':
+        base = node('contingency_base', 'add', 'node:resource_cost', 'node:operational_cost')
+    rate = parameter('contingency:rate', card['contingency']['rate'], 'fraction')
+    node('contingency', 'multiply', base, rate)
+    node('direct_cost', 'add', 'node:resource_cost', 'node:operational_cost')
+    node('project_cost', 'add', 'node:direct_cost', 'node:contingency')
+    return ['resource_cost', 'operational_cost', 'contingency', 'project_cost']
+
+
 def inputs_for(card, days_by_role, running_costs):
     """The project inputs for a costing: days per role (0 when unused) and the running costs (0 when none)."""
     card = checked(card)
     rows = [{'key': f'days:{r["key"]}', 'unit': 'days', 'value': _text(_money(days_by_role.get(r['key'], 0), r['name']))}
             for r in card['roles']]
     rows += [{'key': f'running:{key}', 'unit': card['currency'], 'value': _text(_money(running_costs.get(key, 0), label))}
-             for key, label in RUNNING_COSTS]
+             for key, label in running_lines(card)]
     return rows
 
 

@@ -34,6 +34,17 @@ export const keyWords = (key: string) => {
   const text = key.replaceAll(/[_-]+/g, ' ').trim();
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Figure';
 };
+/** A calculated figure in PSL's words: the cost breakdown (5 Dec 2026), then the prices; other keys in plain words. */
+const FIGURE_WORDS: Record<string, string> = {
+  resource_cost: 'Resource cost',
+  operational_cost: 'Operational and third-party costs',
+  contingency: 'Contingency',
+  project_cost: 'Total cost',
+  'price:standard': 'Standard price',
+  'price:baseline': 'Baseline price',
+  'price:floor': 'Floor price',
+};
+export const figureWords = (key: string) => FIGURE_WORDS[key] ?? keyWords(key);
 /** An amount as given with its unit; null is unknown, never 0. */
 export const amountText = (value: string | null, unit: string) => (value === null ? UNKNOWN : unit ? `${value} ${unit}` : value);
 
@@ -75,7 +86,7 @@ export function costingSections({ pricing: p, costing }: Readback): Section[] {
             { key: 'figure', label: 'Figure', kind: 'text' },
             { key: 'amount', label: 'Amount', kind: 'text' },
           ],
-          items: p.amounts.map((a): Item => ({ id: a.key, cells: [{ column: 'figure', text: keyWords(a.key) }, { column: 'amount', text: amountText(a.value, a.unit) }] })),
+          items: p.amounts.map((a): Item => ({ id: a.key, cells: [{ column: 'figure', text: figureWords(a.key) }, { column: 'amount', text: amountText(a.value, a.unit) }] })),
         }
       : { key: 'amounts', kind: 'text', title: 'Calculated figures', items: [{ id: 'none', text: 'No calculated amounts are available yet.' }] },
   );

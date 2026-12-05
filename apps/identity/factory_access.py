@@ -21,6 +21,10 @@ LEAD_ACTIONS = {
         # 1 Dec 2026: the PMO Lead logs received bids. A bid opens a new workspace whose grants a staff member does not
         # hold through grants alone, so the lead holds the intake action through the role.
         'rfp.intake', 'rfp.review', 'rfp.submit',
+        # 4 Dec 2026 (PSL): the PMO Lead may stand in as PM on any bid and records a bid's outcome as well as the PM.
+        # Preparing still needs the bid's current assignment naming them and a Who does what PM entry; recording an
+        # outcome still needs the matrix's outcome role and their Who does what entry. Independence checks are unchanged.
+        'rfp.prepare', 'rfp.outcome',
         # 3 Dec 2026: the PMO Lead is PSL's Head of PMO and decides project closure on the report the PMO reviewed. A
         # project still names its Head of PMO in its role assignments (D05) before anyone can decide.
         'delivery.closure_decide',

@@ -59,7 +59,7 @@ function Steps({ caseId, read, refresh }: { caseId: string; read: CostingRuleRea
   return (
     <div className="setup-page costing-page">
       <h2 className="people-title">Costing rule</h2>
-      <p className="setup-help">Projects are priced from the roles, days and running costs below. Each step shows who it waits on.</p>
+      <p className="setup-help">Projects are priced from the roles, days, operational costs and contingency below, then the margins. Each step shows who it waits on.</p>
       {!read.is_home && (
         <Callout kind="warning">
           The organisation’s costing rule is set on its home workspace. You are looking at another workspace, so nothing here is used for the organisation.
@@ -67,7 +67,14 @@ function Steps({ caseId, read, refresh }: { caseId: string; read: CostingRuleRea
       )}
 
       <Step n={1} title="Rate card" state={states[0]}>
-        {card ? <CardTable card={card} /> : <p className="setup-plain">No rate card has been entered yet.</p>}
+        {card ? <CardTable card={card} bases={read.contingency_bases} /> : <p className="setup-plain">No rate card has been entered yet.</p>}
+        {rule && !rule.has_contingency && (
+          <Callout kind="warning">
+            {rule.status === 'confirmed'
+              ? 'This rate card was confirmed before contingency was added, so its costings have no contingency line. A changed rate card needs PSL’s contingency percentage.'
+              : 'This rate card has no contingency, so it can’t be confirmed. Change the rate card and enter PSL’s contingency percentage.'}
+          </Callout>
+        )}
         {rule && (
           <ul className="costing-people">
             <li>Rule owner: <strong>{rule.owner.name}</strong> as {rule.owner.role}{!rule.owner.appointed && <> · <Tag tone="waiting">Not named for this role yet</Tag></>}</li>
@@ -114,7 +121,13 @@ function Steps({ caseId, read, refresh }: { caseId: string; read: CostingRuleRea
 
 const wordFor = (status: 'waiting' | 'confirmed' | 'disputed' | 'withdrawn') => ({ waiting: 'Waiting', confirmed: 'Confirmed', disputed: 'Disputed', withdrawn: 'Withdrawn' })[status];
 
-function CardTable({ card }: { card: NonNullable<CostingRuleRead['card']> }) {
+function contingencyText(card: NonNullable<CostingRuleRead['card']>, bases: CostingRuleRead['contingency_bases']): string {
+  if (!card.contingency) return 'Not set in this version';
+  const base = bases.find((b) => b.key === card.contingency!.base)?.label ?? 'Resource cost';
+  return `${fractionToPercent(card.contingency.rate)}% of ${base.toLowerCase()}`;
+}
+
+function CardTable({ card, bases }: { card: NonNullable<CostingRuleRead['card']>; bases: CostingRuleRead['contingency_bases'] }) {
   return (
     <>
       <Table
@@ -132,6 +145,7 @@ function CardTable({ card }: { card: NonNullable<CostingRuleRead['card']> }) {
         <div><dt>Standard margin</dt><dd>{fractionToPercent(card.margins.standard)}%</dd></div>
         <div><dt>Baseline margin</dt><dd>{fractionToPercent(card.margins.baseline)}%</dd></div>
         <div><dt>Minimum margin (floor)</dt><dd>{fractionToPercent(card.margins.floor)}%</dd></div>
+        <div><dt>Contingency</dt><dd>{contingencyText(card, bases)}</dd></div>
         <div><dt>Currency</dt><dd>{card.currency}</dd></div>
       </dl>
     </>

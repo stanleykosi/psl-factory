@@ -19,7 +19,7 @@ import { CHANGED, failureNotice, isUncertain, LOST, useSetupWrite } from './writ
 /** Pages read for one list; what was read is kept. */
 const MAX_PAGES = 3;
 
-type Loaded = { caseRevision: number; items: Version[] };
+export type Loaded = { caseRevision: number; items: Version[] };
 
 /** The versions of a component (all components when none), or just the one saved draft, following `next_page`. */
 export async function loadVersions(caseId: string, component?: string, only?: number): Promise<Loaded> {
@@ -38,12 +38,17 @@ export async function loadVersions(caseId: string, component?: string, only?: nu
   return { caseRevision: first.case_revision, items: only === undefined ? items : items.filter((v) => v.id === only) };
 }
 
-type Props = { caseId: string; label: string; component?: string; only?: number };
+type ReviewBody = { case_revision: number; state_id: number; transition: Transition };
+/** Where a page that reads its own versions loads them and sends a review (4 Dec 2026: Setup's pre-sale decisions). */
+export type VersionSource = { load: () => Promise<Loaded>; review: (configurationId: number, body: ReviewBody) => Promise<unknown> };
+
+/** `onChanged` lets the page around the list read again after a version changed state. */
+type Props = { caseId: string; label: string; component?: string; only?: number; onChanged?: () => void; source?: VersionSource };
 type Asked = { version: Version; transition: Transition };
 
-export function VersionList({ caseId, label, component, only }: Props) {
+export function VersionList({ caseId, label, component, only, onChanged, source }: Props) {
   const pathname = usePathname() ?? '/setup/rules';
-  const { state, retry, refresh } = useRead(() => loadVersions(caseId, component, only));
+  const { state, retry, refresh } = useRead(() => (source ? source.load() : loadVersions(caseId, component, only)));
   const { busy, run } = useSetupWrite();
   const [asked, setAsked] = useState<Asked | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -68,7 +73,8 @@ export function VersionList({ caseId, label, component, only }: Props) {
   const confirm = async () => {
     if (!asked) return;
     const { version, transition } = asked;
-    const result = await run(() => reviewVersion(caseId, version.id, { case_revision: caseRevision, state_id: version.state_id, transition }));
+    const body = { case_revision: caseRevision, state_id: version.state_id, transition };
+    const result = await run(() => (source ? source.review(version.id, body) : reviewVersion(caseId, version.id, body)));
     setAsked(null);
     if (!result) return;
     if (!result.ok) {
@@ -89,6 +95,7 @@ export function VersionList({ caseId, label, component, only }: Props) {
       setNotice({ tone: 'warning', text: 'Sent. We couldn’t reload the versions. Check again before pressing anything else.' });
       return;
     }
+    onChanged?.();
     const now = fresh.items.find((v) => v.id === version.id);
     setNotice({ tone: 'success', text: now ? `Version ${now.version} of ${label} is now ${stateWord(now.state).toLowerCase()}.` : `Sent. Version ${version.version} of ${label} is not listed any more.` });
   };

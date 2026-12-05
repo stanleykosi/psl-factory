@@ -16,6 +16,10 @@ the discount do not cover its price. Below the floor the proposal cannot go to t
 project's role assignment separately approves the below-floor discount, and never the person who recorded it. Unknown
 is never zero: without a known cost, price, baseline price or floor price nothing is worked out, nothing is recorded and a below-floor
 check cannot pass. The discounted total is the price the SOW states and the one billing must add up to.
+
+5 Dec 2026: the figures also carry the cost breakdown of the bound calculation (resource cost, operational and
+third-party costs, contingency) for PSL's own screens. It is internal: the client document states the price only. A
+calculation from a rule version without contingency has no breakdown (None), never a contingency of 0.
 """
 import json
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -106,6 +110,19 @@ def discounted(price, kind, value):
     return price - value, value
 
 
+def breakdown(run, outputs, known):
+    """The internal cost breakdown of the bound calculation, or None when its rule version has no contingency."""
+    from .rate_card import BREAKDOWN, has_contingency
+    if run is None or not has_contingency(run.rule.payload):
+        return None
+    rate = next((row['value'] for row in run.rule.payload['parameters'] if row['key'] == 'contingency:rate'), None)
+    base = next((n for n in run.rule.payload['nodes'] if n['key'] == 'contingency'), None)
+    return {**{key: _text(_number(outputs.get(key))) if known else None for key in BREAKDOWN},
+            'contingency_percent': percent(_number(rate)),
+            'contingency_base': 'resource_and_operational_cost' if base and base['operands'][0] == 'node:contingency_base'
+            else 'resource_cost'}
+
+
 def figures(revision, kind=None, value=None):
     """The price, cost, margin and label of the proposal, with the discount applied when one is given.
 
@@ -132,6 +149,7 @@ def figures(revision, kind=None, value=None):
         'margin': _text(margin.quantize(Decimal('0.000001'), rounding=ROUND_HALF_UP)) if margin is not None else None,
         'margin_percent': percent(margin), 'label': label,
         'bands': {key: percent(bands[key]) for key in BANDS} if bands else None,
+        'breakdown': breakdown(run, outputs, known),
     }
 
 

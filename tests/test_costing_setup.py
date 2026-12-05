@@ -81,14 +81,15 @@ class CostingSetupTests(TestCase):
         self.assertEqual(response.status_code, status, response.content)
         return response.json()
 
-    def rate_card(self):
+    def rate_card(self, card=CARD, status=201):
         return self.send(self.ada, {
-            'action': 'rate_card', 'card': CARD, 'predecessor_id': None, 'evidence_id': self.proof.pk,
+            'action': 'rate_card', 'card': card, 'predecessor_id': None, 'evidence_id': self.proof.pk,
             'owner_id': self.pat.pk, 'owner_role': 'PMO', 'price_check_owner_id': self.fin.pk,
-            'price_check_role': 'Finance'})
+            'price_check_role': 'Finance'}, status)
 
     def examples(self, rule_id, user=None, expected=None, status=201):
-        expected = expected or {'project_cost': '17325000.00', 'price:standard': '20790000.00',
+        expected = expected or {'resource_cost': '17325000.00', 'operational_cost': '0.00', 'contingency': '0.00',
+                                'project_cost': '17325000.00', 'price:standard': '20790000.00',
                                 'price:baseline': '19923750.00', 'price:floor': '19057500.00'}
         return self.send(user or self.fin, {
             'action': 'examples', 'rule_id': rule_id, 'predecessor_id': None,
@@ -203,11 +204,52 @@ class CostingSetupTests(TestCase):
     def test_wrong_expected_prices_and_the_wrong_person_are_refused(self):
         rule_id = self.rate_card()['id']
         self.examples(rule_id, user=self.pat, status=403)
-        wrong = {'project_cost': '1', 'price:standard': '2', 'price:baseline': '3', 'price:floor': '4'}
+        wrong = {'resource_cost': '17325000.00', 'operational_cost': '0', 'contingency': '0', 'project_cost': '1',
+                 'price:standard': '2', 'price:baseline': '3', 'price:floor': '4'}
         oracle_id = self.examples(rule_id, expected=wrong)['id']
         self.assertFalse(self.read(self.fin)['examples']['items'][0]['matches'])
         self.confirm(self.pat, 'rule_review', rule_id)
         self.confirm(self.fin, 'oracle_review', rule_id, oracle_id, status=422)  # examples must match the rule
+
+    def test_contingency_is_required_and_its_examples_prove_it(self):
+        # 5 Dec 2026: PSL has not given its contingency percentage; 10% is test data only.
+        self.rate_card({k: v for k, v in CARD.items() if k != 'contingency'}, 422)      # no contingency: not saved
+        self.rate_card({**CARD, 'contingency': {'rate': '', 'base': 'resource_cost'}}, 422)
+        self.assertIsNone(self.read(self.ada)['rule'])
+        card = {**CARD, 'contingency': {'rate': '0.1', 'base': 'resource_cost'}}
+        rule_id = self.rate_card(card)['id']
+        read = self.read(self.fin)
+        self.assertEqual(read['card']['contingency'], {'rate': '0.1', 'base': 'resource_cost'})
+        self.assertTrue(read['rule']['has_contingency'])
+        self.assertIn({'key': 'contingency', 'label': 'Contingency'}, read['outputs'])
+        self.assertIn('third_party_apis', [row['key'] for row in read['running']])
+        expected = {'resource_cost': '17325000.00', 'operational_cost': '0.00', 'contingency': '1732500.00',
+                    'project_cost': '19057500.00', 'price:standard': '22869000.00', 'price:baseline': '21916125.00',
+                    'price:floor': '20963250.00'}
+        without = {k: v for k, v in expected.items() if k != 'contingency'}
+        self.examples(rule_id, expected=without, status=422)                            # the check must prove contingency
+        oracle_id = self.examples(rule_id, expected=expected)['id']
+        normal = self.read(self.fin)['examples']['items'][0]
+        self.assertTrue(normal['matches'])
+        self.assertIn({'key': 'contingency', 'label': 'Contingency', 'value': '1732500.00'}, normal['actual'])
+        self.confirm(self.pat, 'rule_review', rule_id)
+        self.confirm(self.fin, 'oracle_review', rule_id, oracle_id)
+        self.assertEqual(self.read(self.ada)['examples']['status'], 'confirmed')
+
+    def test_a_waiting_version_without_contingency_cannot_be_confirmed(self):
+        from unittest.mock import patch
+
+        from apps.core.factory_api import costing_setup
+
+        legacy = {k: v for k, v in CARD.items() if k != 'contingency'}
+        with patch.object(costing_setup, 'checked', side_effect=lambda card, **_: legacy):   # saved before 5 Dec
+            rule_id = self.rate_card()['id']
+        read = self.read(self.pat)
+        self.assertIsNone(read['card'].get('contingency'))
+        self.assertFalse(read['rule']['has_contingency'])
+        self.assertFalse(read['can']['rule_review'])
+        problem = self.confirm(self.pat, 'rule_review', rule_id, status=422)
+        self.assertIn('contingency', str(problem).lower())
 
     def test_a_bad_card_and_a_missing_owner_are_refused(self):
         body = {'action': 'rate_card', 'card': {**CARD, 'working_days': 0}, 'predecessor_id': None,
@@ -250,11 +292,11 @@ class CostingSetupThroughTeamRolesTests(CostingSetupTests):
         staff.accept(token, PASSWORD)
         return get_user_model().objects.get(username=username)
 
-    def rate_card(self):
+    def rate_card(self, card=CARD, status=201):
         return self.send(self.ada, {
-            'action': 'rate_card', 'card': CARD, 'predecessor_id': None, 'evidence_id': self.proof.pk,
+            'action': 'rate_card', 'card': card, 'predecessor_id': None, 'evidence_id': self.proof.pk,
             'owner_id': self.pat.pk, 'owner_role': 'PMO Lead', 'price_check_owner_id': self.fin.pk,
-            'price_check_role': 'Finance'})
+            'price_check_role': 'Finance'}, status)
 
     def test_department_leads_read_the_organisation_rules_but_never_change_them(self):
         from django.core.exceptions import PermissionDenied
