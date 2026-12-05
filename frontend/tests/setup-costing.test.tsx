@@ -29,11 +29,11 @@ const scopes = { organisations: ['PSL Nigeria'], workspaces: [{ case_id: CASE, o
   organisation_policies: [], organisation_policies_limited: false, next_page: null };
 const person = (id: number, name: string, role: string, appointed = true) => ({ id, name, role, appointed });
 const line = (key: string, label: string, value: string | null) => ({ key, label, value });
-const card = { roles: [{ key: 'pm_ba', name: 'PM / BA', monthly_rate: '1200000' }, { key: 'qa', name: 'QA Tester', monthly_rate: '1000000' }], working_days: 20, margins: { standard: '0.2', baseline: '0.15', floor: '0.1' }, currency: 'NGN' };
-const outputs = [['project_cost', 'Project cost'], ['price:standard', 'Standard price'], ['price:baseline', 'Baseline price'], ['price:floor', 'Floor price']];
+const card = { roles: [{ key: 'pm_ba', name: 'PM / BA', monthly_rate: '1200000' }, { key: 'qa', name: 'QA Tester', monthly_rate: '1000000' }], working_days: 20, margins: { standard: '0.2', baseline: '0.15', floor: '0.1' }, currency: 'NGN', contingency: { rate: '0.1', base: 'resource_cost' } };
+const outputs = [['resource_cost', 'Resource cost'], ['operational_cost', 'Operational and third-party costs'], ['contingency', 'Contingency'], ['project_cost', 'Total cost'], ['price:standard', 'Standard price'], ['price:baseline', 'Baseline price'], ['price:floor', 'Floor price']];
 const read = {
   revision: 4, organisation: 'PSL Nigeria', is_home: true, home_case_id: CASE, card,
-  rule: { id: 7, version: 1, owner: person(21, 'Kemi Lead', 'PMO'), price_check_owner: person(22, 'Chidi Finance', 'Finance', false), status: 'waiting' },
+  rule: { id: 7, version: 1, owner: person(21, 'Kemi Lead', 'PMO'), price_check_owner: person(22, 'Chidi Finance', 'Finance', false), status: 'waiting', has_contingency: true },
   examples: { id: 8, version: 1, status: 'waiting', items: [
     { key: 'normal', inputs: [line('days:pm_ba', 'PM / BA (days)', '100')], expected: outputs.map(([k, l]) => line(k, l, '6000000.00')), actual: outputs.map(([k, l]) => line(k, l, '6000000.00')), expected_status: 'known', actual_status: 'known', findings: [], matches: true },
     { key: 'exception', inputs: [line('days:qa', 'QA Tester (days)', null)], expected: outputs.map(([k, l]) => line(k, l, null)), actual: outputs.map(([k, l]) => line(k, l, null)), expected_status: 'held', actual_status: 'held', findings: ['QA Tester (days) is unknown'], matches: true },
@@ -42,7 +42,9 @@ const read = {
   can: { rate_card: true, examples: false, rule_review: true, oracle_review: false, publish: false },
   people: [{ id: 21, name: 'Kemi Lead' }, { id: 22, name: 'Chidi Finance' }], roles: ['PMO', 'Finance'], proofs: [{ id: 5, version: 1 }],
   outputs: outputs.map(([key, label]) => ({ key, label })), running: [{ key: 'ai', label: 'AI cost' }],
+  contingency_bases: [{ key: 'resource_cost', label: 'Resource cost' }, { key: 'resource_and_operational_cost', label: 'Resource and operational costs' }],
 };
+const legacyCard = { roles: card.roles, working_days: 20, margins: card.margins, currency: 'NGN' };
 
 type Sent = { method: string; path: string; body: unknown };
 let sent: Sent[];
@@ -99,6 +101,42 @@ describe('the costing rule steps', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Save the rate card' }));
     expect(await screen.findByText('Give every role a name and a monthly rate.')).toBeTruthy();
     expect(screen.getByText('Choose the rule owner.')).toBeTruthy();
+    expect(screen.getByText('Enter PSL’s contingency percentage, such as 10. Enter 0 only if PSL decided on none.')).toBeTruthy();
+    expect(sent.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+});
+
+describe('contingency (5 Dec 2026; 10% is test data only)', () => {
+  it('shows the contingency on the card and as its own line in the examples', async () => {
+    open();
+    expect(await screen.findByText('10% of resource cost')).toBeTruthy();
+    expect(screen.getAllByText('Contingency').length).toBeGreaterThan(1);
+  });
+
+  it('holds a waiting rate card without contingency and says how to fix it', async () => {
+    current = { ...read, card: legacyCard, rule: { ...read.rule, has_contingency: false }, can: { ...read.can, rule_review: false } };
+    open();
+    expect(await screen.findByText(/has no contingency, so it can’t be confirmed/)).toBeTruthy();
+    expect(screen.getByText('Needs contingency')).toBeTruthy();
+    expect(screen.getByText('Not set in this version')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirm the rule' })).toBeNull();
+  });
+
+  it('keeps a rate card confirmed before contingency in use, without showing a contingency of 0', async () => {
+    current = { ...read, card: legacyCard, rule: { ...read.rule, status: 'confirmed', has_contingency: false }, can: { ...read.can, rule_review: false } };
+    open();
+    expect(await screen.findByText(/confirmed before contingency was added/)).toBeTruthy();
+    expect(screen.queryByText('0% of resource cost')).toBeNull();
+  });
+
+  it('sends the contingency typed as a percentage with what it applies to', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change the rate card' }));
+    const field = await screen.findByLabelText('Contingency (%)');
+    expect((field as HTMLInputElement).value).toBe('10');
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save the rate card' }));
+    expect(await screen.findByText(/Enter PSL’s contingency percentage/)).toBeTruthy();
     expect(sent.filter((c) => c.method === 'POST')).toHaveLength(0);
   });
 });

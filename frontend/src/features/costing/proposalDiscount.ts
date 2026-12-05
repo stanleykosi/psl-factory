@@ -55,8 +55,20 @@ function priceFacts(standard: Figures | null, after: Figures | null) {
   if (after) {
     items.push(fact('off', 'Discount', formatAmount(after.discount_amount)), fact('after', 'Price after the discount', formatAmount(after.price_after)));
   }
+  // 5 Dec 2026: the cost breakdown, internal to PSL (the client document states the price only). A calculation from a rule
+  // version without contingency has no breakdown; it is never shown as a contingency of 0.
+  const b = base.breakdown;
+  if (b) {
+    items.push(
+      fact('resources', 'Resource cost', formatAmount(b.resource_cost)),
+      fact('operational', 'Operational and third-party costs', formatAmount(b.operational_cost)),
+      fact('contingency', `Contingency (${percentText(b.contingency_percent)} of ${b.contingency_base === 'resource_cost' ? 'resource cost' : 'resource and operational costs'})`, formatAmount(b.contingency)),
+    );
+  } else {
+    items.push(fact('contingency', 'Contingency', 'Not part of this costing rule version'));
+  }
   items.push(
-    fact('cost', 'Project cost (unchanged)', formatAmount(base.project_cost)),
+    fact('cost', 'Total cost (unchanged)', formatAmount(base.project_cost)),
     fact('margin', 'Margin', healthText(base)),
     fact('baseline', 'Baseline price', formatAmount(base.price_baseline)),
     fact('floor', 'Floor price', formatAmount(base.price_floor)),

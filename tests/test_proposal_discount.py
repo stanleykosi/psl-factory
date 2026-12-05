@@ -32,10 +32,10 @@ def expected(result):
     return {key: result[key] for key in ('status', 'values', 'findings')}
 
 
-def rate_card_values():
-    rule = rule_from_rate_card(CARD, parameter_evidence=PROOFS, calculator_version='2026-06', source_locator='test',
+def rate_card_values(card=CARD):
+    rule = rule_from_rate_card(card, parameter_evidence=PROOFS, calculator_version='2026-06', source_locator='test',
                                owner_id=None, oracle_owner_id=None, owner_role='PMO', oracle_role='Finance')
-    normal = inputs_for(CARD, DAYS, {})
+    normal = inputs_for(card, DAYS, {})
     held = [dict(row, value=None) if row['key'] == 'days:qa' else row for row in normal]
     return {'rule': rule, 'scenarios': [
         {'key': 'normal', 'scenario': 'normal', 'inputs': normal, 'expected': expected(calculate(rule, normal))},

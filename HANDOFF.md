@@ -3,6 +3,10 @@
 
 Costing work → **Scope, estimates and SOW (PSL layout)** panel, path shown as "Answering a client RFP" or "Direct proposal": 1 scope (Ask Tola, check, save), 2 estimates with proof and milestones (Ask Tola to plan), then the costing runs, 4 billing split before the approvals, 7 SOW overview (Ask Tola, check, save). The factory then drafts the controlled SOW; **Download the SOW (PDF)**. Before using it on psl_fresh: office address on the organisation home (Setup → Templates), `manage.py apply_organisation_rules --tenant <tenant>` (or `load_psl_sow_template`) for existing projects, choose the PSL template in the commercial inputs, list it in the project's D11 storage rule. RFP projects: after the approvals press **Prepare the bid price from the approved proposal** and select it on the RFP response line; after a win the line continues to the SOW. Follow-up: planning reads the milestones.
 
+
+## 5 December 2026 · Contingency in the costing rule
+
+Setup → Costing rule now asks for PSL's contingency percentage and whether it applies to the resource cost (default) or to resource and operational costs. Costings show resource cost, operational and third-party costs, contingency and total cost, then the three prices. Three operational lines were added: third-party API integrations, security assessments and penetration testing, maintenance and post-deployment support. **PSL must supply the contingency percentage**; until then a new rate card cannot be confirmed, and the rule already in use keeps pricing without a contingency line. The client statement shows the price only. [Decision](BUILD-DECISIONS.md#5-december-2026--contingency-in-the-costing-rule)
 ## 4 December 2026 · Pre-sale decisions
 Setup → Pre-sale decisions sets who assigns bids and who records outcomes for the organisation. On the fresh PSL: draft, mark reviewed, put in force, then **Use for every project** (or `manage.py apply_organisation_rules --tenant psl`) to give Bvndle App the rule. For a PMO Lead to take a bid as PM, Who does what must name them PM and PMO Lead with one eligibility window.
 ## 5 December 2026 · Factory agents

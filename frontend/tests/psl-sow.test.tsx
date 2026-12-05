@@ -40,7 +40,7 @@ const SCOPE: ScopeRecord = { id: 3, ...AT, design_deliverables: [T('UX')], devel
 const ESTIMATES: EstimatesRecord = {
   id: 5, ...AT, for_current_scope: true, milestones_drafted_by_agent: true,
   roles: [{ role_key: 'pm_ba', role: 'PM / BA', days: '100', proof_evidence_id: 8, rfp_contribution_id: null, source_party: 'Engineering lead' }],
-  running_costs: { infrastructure: '0', qa_operations: '0', ai: '0' },
+  running_costs: { infrastructure: '0', qa_operations: '0', ai: '0', third_party_apis: '0', security_testing: '0', maintenance: '0' },
   milestones: [{ name: 'Design', start_week: 1, end_week: 3 }, { name: 'Build', start_week: 3, end_week: 12 }],
 };
 
