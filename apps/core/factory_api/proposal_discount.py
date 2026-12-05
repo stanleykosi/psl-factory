@@ -1,6 +1,7 @@
 """A discount agreed with the client on the costing work's proposal, and the CEO's approval of a below-floor one (4 Dec 2026).
 
-The read shows the price before and after the discount, the project cost, the baseline and floor prices, the markup on
+The read shows the price before and after the discount, the project cost and its breakdown (resource, operational and
+third-party costs, contingency; 5 Dec 2026), the baseline and floor prices, the markup on
 cost and the health label (Healthy, Below baseline, Below floor, or unknown), and whether the proposal is held. Prices, cost and margin are shown only to people
 who may read the costing source. The writes are the PM's record of the discount (with the client's request as proof) and
 the CEO's separate approval of a below-floor discount; every rule is the service's (apps/pmo/proposal_discount.py).
@@ -26,9 +27,13 @@ from .reviews import VERSIONS
 
 LABEL = choice(*native.LABELS)
 MONEY = nullable(TEXT)
+# 5 Dec 2026: the internal cost breakdown, null for a calculation from a rule version without contingency.
+BREAKDOWN = obj({'resource_cost': MONEY, 'operational_cost': MONEY, 'contingency': MONEY, 'contingency_percent': MONEY,
+                 'contingency_base': choice('resource_cost', 'resource_and_operational_cost')})
 FIGURES = obj({'currency': nullable(TEXT), 'price_before': MONEY, 'discount_amount': MONEY, 'price_after': MONEY,
                'project_cost': MONEY, 'price_baseline': MONEY, 'price_floor': MONEY, 'margin_percent': MONEY, 'label': LABEL,
-               'bands': nullable(obj({'standard': TEXT, 'baseline': TEXT, 'floor': TEXT}))})
+               'bands': nullable(obj({'standard': TEXT, 'baseline': TEXT, 'floor': TEXT})),
+               'breakdown': nullable(BREAKDOWN)})
 DISCOUNT = obj({'id': ID, 'kind': choice(*native.KINDS), 'value': TEXT, 'reason': TEXT, 'recorded_by': TEXT,
                 'recorded_at': DATETIME, 'figures': nullable(FIGURES), 'files': array(obj({'name': TEXT}), limit=10)})
 BELOW_FLOOR = obj({'status': choice('not_needed', 'waiting', 'approved', 'unknown'), 'by': nullable(TEXT),
