@@ -2,14 +2,17 @@
   "psl_sow_layout_20261205": {
     "status": "implemented_tests_ran",
     "implemented": [
+      "Costing line stations: scope, estimates with proof and milestones, billing split, bid outcome wait, SOW overview",
+      "costing reads days per role from the estimates; a changed scope re-prices",
+      "Tola drafts of scope, milestones and SOW overview (cited, PM confirms)",
       "PSL Scope of Work layout template v1 and landscape PDF",
-      "PM SOW details with billing stages (100%), milestones and out of scope",
-      "Tola narrative draft from carried-forward bid records",
+      "paths: answering a client RFP / direct proposal, with recorded decline or loss reason",
       "organisation office address in Setup",
       "template on new projects and load_psl_sow_template command",
       "Finance read of signed SOW billing stages"
     ],
     "needs_psl": ["office address on the organisation home", "D11 storage rule listing the PSL template per project"],
+    "follow_ups": ["RFP response reads price and scope from the Costing line", "planning reads the milestones from the estimates"],
     "tests": "tests/test_psl_sow.py, frontend/tests/psl-sow.test.tsx"
   },
   "pmo_meeting_20261202": {

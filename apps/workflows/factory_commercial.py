@@ -11,7 +11,7 @@ from apps.documents.contracts import digest
 from apps.identity.services import require
 from apps.identity.models import Grant
 from apps.policy.services import decision_authority
-from apps.pmo import commercial,costing,commercial_intake as intake
+from apps.pmo import commercial,costing,commercial_intake as intake,commercial_stations as stations
 from apps.pmo.models import CommercialCase,CommercialRevision,CommercialDecision,CommercialDocumentBinding
 from apps.pmo.costing_models import CostingRun,CostingBinding,CostingRule,CostingOracle
 from apps.documents.models import Publication,PublicationJob,PublicationReceipt,ControlledReview,Template
@@ -93,6 +93,8 @@ def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     if not Activity.objects.filter(work=work,key=key,status='succeeded').exists():return ['ACT04'],'Investigate commercial sources and independent costing evidence'
     if stale:return [],'Required source evidence is stale: '+', '.join(stale)
     data=observed_state['intake']
+    held=stations.before_costing(work,data)  # 5 Dec 2026: scope and estimates (PSL's line)
+    if held:return [],held
     needed=[k for k in CALC if data[k] is None]
     if needed:return [],'Costing awaits source information: '+', '.join(needed)
     if observed_state['model']['status']!='configured':return ['ACT10'],'Resolve native rule/oracle confirmation and configuration'
@@ -116,6 +118,8 @@ def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     if not CostingBinding.objects.filter(run=row,costing_id=revision.sources['costing']).exists():return ['ACT11'],'Prepare a genuinely revised proposal from the changed native costing contract'
     commercial.current_revision(work.case,revision.pk)
     if commercial.terminal(revision):return [],'Commercial proposal was returned, rejected or withdrawn; record revised intake sources'
+    held=stations.before_approval(work,data,revision)  # 5 Dec 2026: the billing split (PSL's line)
+    if held:return [],held
     try:commercial.valid_approvals(revision,discount_hold=False)
     except (ValidationError,PermissionDenied):return [],'Waiting for the commercial approvals: PM, then PMO Lead, then CEO'
     # 4 Dec 2026: a below-floor client discount holds the proposal until the CEO's separate approval of it.
@@ -125,12 +129,8 @@ def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     if data['template_id'] is None:return [],'Select a controlled SOW template before preparing the client version'
     version=document(work)
     if not version:
-        # 5 Dec 2026: PSL's Scope of Work layout waits, in words, for whatever the SOW still needs.
-        from apps.pmo import sow_document
-        template=Template.objects.filter(case=work.case,pk=data['template_id']).first()
-        if template and sow_document.is_psl_layout(template):
-            found=sow_document.blockers(work.case,revision,sow_document.current(revision))
-            if found:return [],'SOW details needed: '+' '.join(found)
+        held=stations.before_sow(work,data,revision)  # 5 Dec 2026: bid outcome and SOW overview (PSL's line)
+        if held:return [],held
         return ['ACT09'],'Prepare the exact controlled client SOW and its native review task'
     from apps.documents.controlled import validate_review
     try:validate_review(work.case,version)

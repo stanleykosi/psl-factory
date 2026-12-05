@@ -1,26 +1,43 @@
 'use client';
 
-// 5 Dec 2026: the PM's SOW details for PSL's Scope of Work layout. Tola can draft the narrative, milestones and out-of-scope
-// list from the records carried forward from the won bid; the PM checks and edits them, enters the billing stages and saves.
-// Nothing Tola drafts is saved until the PM saves. Only what the read offers is drawn; the rules are the server's. What a
-// press did is a toast; only a problem stays on the page.
+// 5 Dec 2026: the PM's records on the Costing line in PSL's way of working: the scope, the team leads' estimates and
+// milestones, the billing split on the proposal and the SOW overview. Tola drafts the scope, the milestones and the
+// overview; nothing she drafts is saved until the PM saves it. Only what the read offers is drawn; the rules are the
+// server's. What a press did is a toast; only a problem stays on the page.
 import { useState } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
-import { Button, Callout, TextArea, TextField, useToast, useToastWhen } from '@/components';
-import type { LineActionsProps } from '@/features/workspace/adapter';
+import { Button, Callout, Segmented, Select, TextArea, TextField, useToast, useToastWhen } from '@/components';
+import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
+import { EvidencePicker } from '@/features/workspace/EvidencePicker';
+import type { UploadedFile } from '@/features/workspace/evidence';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
-import { EMPTY_FORM, formFrom, formHeld, IDS, payload, stagesTotal, type SowForm, type SowRead, type Titled } from './sow';
-
-type ListKey = 'objectives' | 'design_deliverables' | 'development_deliverables' | 'modules';
-const LISTS: { key: ListKey; title: string; one: string }[] = [
-  { key: 'objectives', title: 'Project objectives', one: 'objective' },
-  { key: 'design_deliverables', title: 'Design deliverables', one: 'design deliverable' },
-  { key: 'development_deliverables', title: 'Development deliverables', one: 'development deliverable' },
-  { key: 'modules', title: 'Core functional modules', one: 'module' },
-];
+import {
+  estimatesBody,
+  estimatesForm,
+  estimatesHeld,
+  IDS,
+  overviewBody,
+  overviewForm,
+  overviewHeld,
+  scopeBody,
+  scopeForm,
+  scopeHeld,
+  splitBody,
+  splitHeld,
+  stagesTotal,
+  withMilestones,
+  type DraftKind,
+  type DraftResult,
+  type EstimatesForm,
+  type MilestoneRow,
+  type RoleRow,
+  type SowRead,
+  type Stage,
+  type Titled,
+} from './sow';
 
 function TitledList({ title, one, rows, onChange }: { title: string; one: string; rows: Titled[]; onChange: (rows: Titled[]) => void }) {
   const set = (n: number, change: Partial<Titled>) => onChange(rows.map((row, i) => (i === n ? { ...row, ...change } : row)));
@@ -32,9 +49,7 @@ function TitledList({ title, one, rows, onChange }: { title: string; one: string
           <TextField label={`${n + 1}. Title`} value={row.title} maxLength={120} onChange={(e) => set(n, { title: e.target.value })} />
           <TextArea label={`${n + 1}. Description`} limit={400} value={row.description} onChange={(e) => set(n, { description: e.target.value })} />
           <div className="wr-buttons">
-            <Button kind="text" onClick={() => onChange(rows.filter((_, i) => i !== n))}>
-              {`Remove ${one} ${n + 1}`}
-            </Button>
+            <Button kind="text" onClick={() => onChange(rows.filter((_, i) => i !== n))}>{`Remove ${one} ${n + 1}`}</Button>
           </div>
         </div>
       ))}
@@ -45,140 +60,214 @@ function TitledList({ title, one, rows, onChange }: { title: string; one: string
   );
 }
 
+function Milestones({ rows, onChange }: { rows: MilestoneRow[]; onChange: (rows: MilestoneRow[]) => void }) {
+  const set = (n: number, change: Partial<MilestoneRow>) => onChange(rows.map((row, i) => (i === n ? { ...row, ...change } : row)));
+  return (
+    <fieldset className="wr-block">
+      <legend className="wr-head">Milestones by week</legend>
+      {rows.map((m, n) => (
+        <div key={n} className="wr-block">
+          <TextField label={`Milestone ${n + 1}`} value={m.name} maxLength={160} onChange={(e) => set(n, { name: e.target.value })} />
+          <TextField label="Start week" inputMode="numeric" value={m.start_week} onChange={(e) => set(n, { start_week: e.target.value })} />
+          <TextField label="End week" inputMode="numeric" value={m.end_week} onChange={(e) => set(n, { end_week: e.target.value })} />
+          <div className="wr-buttons">
+            <Button kind="text" onClick={() => onChange(rows.filter((_, i) => i !== n))}>{`Remove milestone ${n + 1}`}</Button>
+          </div>
+        </div>
+      ))}
+      <div className="wr-buttons">
+        <Button kind="secondary" onClick={() => onChange([...rows, { name: '', start_week: '', end_week: '' }])}>
+          Add milestone
+        </Button>
+      </div>
+    </fieldset>
+  );
+}
+
+const NEW_ROLE: RoleRow = { role_key: '', days: '', proof: 'upload', upload_id: null, team_input: '', source_party: '', kept_evidence_id: null };
+
 export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }: LineActionsProps<SowRead>) {
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
   const toast = useToast();
-  const [form, setForm] = useState<SowForm>(() => (d.inputs ? formFrom(d.inputs) : EMPTY_FORM));
-  const [drafting, setDrafting] = useState(false);
+  const [scope, setScope] = useState(() => scopeForm(d.scope));
+  const [estimates, setEstimates] = useState<EstimatesForm>(() => estimatesForm(d.estimates, d.running_cost_labels.map((r) => r.key)));
+  const [files, setFiles] = useState<Record<number, UploadedFile | null>>({});
+  const [stages, setStages] = useState<Stage[]>(() => d.split?.billing_stages ?? []);
+  const [overview, setOverview] = useState(() => overviewForm(d.overview));
+  const [drafting, setDrafting] = useState<DraftKind | null>(null);
   const [draftProblem, setDraftProblem] = useState<string | null>(null);
   useToastWhen(send.notice?.kind === 'success' ? send.notice.text : null);
-  const save = commands.find((c) => c.id === IDS.save);
+  const find = (id: string) => commands.find((c) => c.id === id);
   const pdf = d.pdf_url && d.pdf_url.startsWith('/api/v1/') ? d.pdf_url : null;
-  if (!save) {
-    return pdf ? (
-      <div className="wr-actions">
-        <a className="psl-link" href={pdf} download>
-          Download the SOW (PDF)
-        </a>
-      </div>
-    ) : null;
-  }
+  const pdfLink = pdf && (
+    <a className="psl-link" href={pdf} download>
+      Download the SOW (PDF)
+    </a>
+  );
+  if (commands.length === 0) return pdfLink ? <div className="wr-actions">{pdfLink}</div> : null;
   const problem = send.notice?.kind === 'error' ? send.notice : null;
-  const held = formHeld(form);
-  const total = stagesTotal(form.billing_stages);
-  const update = (change: Partial<SowForm>) => setForm((f) => ({ ...f, ...change }));
-  const locked = d.stages_locked;
 
-  const askTola = async () => {
-    setDrafting(true);
+  const askTola = async (kind: DraftKind) => {
+    setDrafting(kind);
     setDraftProblem(null);
     try {
-      const result = await call(
+      const result: DraftResult = await call(
         liveApi.POST('/api/v1/work/{work_id}/sow/draft', {
           params: { path: { work_id: ctx.workId }, header: csrfHeader.header },
-          body: { expected_revision: d.expected_revision, case_revision: d.case_revision },
+          body: { expected_revision: d.expected_revision, case_revision: d.case_revision, kind },
         }),
       );
-      setForm((f) => formFrom(result.draft, f.billing_stages));
-      toast.show('Tola drafted the SOW. Check every section before you save.');
+      const draft = result.draft;
+      if ('modules' in draft) setScope(scopeForm({ ...draft, drafted_by_agent: true }));
+      else if ('milestones' in draft) setEstimates((f) => withMilestones(f, draft.milestones));
+      else if ('overview' in draft) setOverview(overviewForm({ ...draft, drafted_by_agent: true }));
+      toast.show('Tola drafted it. Check every part before you save.');
     } catch (error) {
-      const failure = error instanceof ApiError ? error : networkError();
-      setDraftProblem(failure.message || 'Tola could not draft the SOW just now.');
+      setDraftProblem((error instanceof ApiError ? error : networkError()).message || 'Tola could not draft this just now.');
     } finally {
-      setDrafting(false);
+      setDrafting(null);
     }
   };
 
-  const sendSave = async () => {
-    if (held !== null) return;
-    await send.run(save, payload(form));
-  };
-
-  return (
-    <div className="wr-actions">
-      <section className="wr-block" aria-label="SOW details">
-        <h3 className="wr-head">SOW details (PSL layout)</h3>
-        <p className="wr-hint">Tola drafts from the won bid, the requirements and your scope. Check and edit every part; nothing is saved until you save.</p>
-        <div className="wr-buttons">
-          <Button kind="secondary" busy={drafting} busyLabel="Tola is drafting…" disabled={drafting || send.busy} onClick={() => void askTola()}>
-            Ask Tola to draft
-          </Button>
-          {pdf && (
-            <a className="psl-link" href={pdf} download>
-              Download the SOW (PDF)
-            </a>
-          )}
-        </div>
-        {draftProblem && <Callout kind="problem">{draftProblem}</Callout>}
-        <TextField label="One-line brief (cover)" value={form.brief} maxLength={300} onChange={(e) => update({ brief: e.target.value })} />
-        <TextArea label="Project overview" limit={3000} value={form.overview} onChange={(e) => update({ overview: e.target.value })} />
-      </section>
-      {LISTS.map((list) => (
-        <TitledList key={list.key} title={list.title} one={list.one} rows={form[list.key]} onChange={(rows) => update({ [list.key]: rows } as Partial<SowForm>)} />
-      ))}
-      <fieldset className="wr-block">
-        <legend className="wr-head">Timeline: milestones by week</legend>
-        {form.milestones.map((m, n) => {
-          const set = (change: Partial<typeof m>) => update({ milestones: form.milestones.map((row, i) => (i === n ? { ...row, ...change } : row)) });
-          return (
-            <div key={n} className="wr-block">
-              <TextField label={`Milestone ${n + 1}`} value={m.name} maxLength={160} onChange={(e) => set({ name: e.target.value })} />
-              <TextField label="Start week" inputMode="numeric" value={m.start_week} onChange={(e) => set({ start_week: e.target.value })} />
-              <TextField label="End week" inputMode="numeric" value={m.end_week} onChange={(e) => set({ end_week: e.target.value })} />
-              <div className="wr-buttons">
-                <Button kind="text" onClick={() => update({ milestones: form.milestones.filter((_, i) => i !== n) })}>{`Remove milestone ${n + 1}`}</Button>
-              </div>
-            </div>
-          );
-        })}
-        <div className="wr-buttons">
-          <Button kind="secondary" onClick={() => update({ milestones: [...form.milestones, { name: '', start_week: '', end_week: '' }] })}>
-            Add milestone
-          </Button>
-        </div>
-      </fieldset>
-      <fieldset className="wr-block" disabled={locked}>
-        <legend className="wr-head">Billing structure</legend>
-        {locked && <p className="wr-hint">Approvals have started, so the billing stages are fixed. A revised proposal can carry new ones.</p>}
-        {form.billing_stages.map((s, n) => {
-          const set = (change: Partial<typeof s>) => update({ billing_stages: form.billing_stages.map((row, i) => (i === n ? { ...row, ...change } : row)) });
-          return (
-            <div key={n} className="wr-block">
-              <TextField label={`Stage ${n + 1}`} value={s.name} maxLength={160} hint="For example Upfront" onChange={(e) => set({ name: e.target.value })} />
-              <TextField label="Percentage" inputMode="decimal" value={s.percent} hint="For example 30" onChange={(e) => set({ percent: e.target.value })} />
-              <TextField label="When it is billed" value={s.trigger} maxLength={160} hint="For example Before User Acceptance Testing (UAT)" onChange={(e) => set({ trigger: e.target.value })} />
-              {!locked && (
-                <div className="wr-buttons">
-                  <Button kind="text" onClick={() => update({ billing_stages: form.billing_stages.filter((_, i) => i !== n) })}>{`Remove stage ${n + 1}`}</Button>
-                </div>
-              )}
-            </div>
-          );
-        })}
-        {total && <p className="wr-hint">{total.text}</p>}
-        {!locked && (
-          <div className="wr-buttons">
-            <Button kind="secondary" onClick={() => update({ billing_stages: [...form.billing_stages, { name: '', percent: '', trigger: '' }] })}>
-              Add billing stage
-            </Button>
-          </div>
-        )}
-      </fieldset>
-      <section className="wr-block" aria-label="Out of scope">
-        <TextArea label="Out of scope (one item per line)" limit={2400} value={form.out_of_scope} onChange={(e) => update({ out_of_scope: e.target.value })} />
-      </section>
+  const saveButton = (command: CommandDescriptor | undefined, held: string | null, body: () => Record<string, unknown>) =>
+    command && (
       <div className="wr-buttons">
         <Button
           kind="primary"
-          disabled={send.busy || (save.disabledReason ?? send.lockedReason(save.id) ?? held) !== null}
-          busy={send.pending === save.id}
+          disabled={send.busy || (command.disabledReason ?? send.lockedReason(command.id) ?? held) !== null}
+          busy={send.pending === command.id}
           busyLabel="Saving…"
-          reason={save.disabledReason ?? send.lockedReason(save.id) ?? held}
-          onClick={() => void sendSave()}
+          reason={command.disabledReason ?? send.lockedReason(command.id) ?? held}
+          onClick={() => void send.run(command, body())}
         >
-          {save.label}
+          {command.label}
         </Button>
       </div>
+    );
+  const tolaButton = (kind: DraftKind, label: string) => (
+    <Button kind="secondary" busy={drafting === kind} busyLabel="Tola is drafting…" disabled={drafting !== null || send.busy} onClick={() => void askTola(kind)}>
+      {label}
+    </Button>
+  );
+
+  const roleOptions = d.roles.map((r) => ({ value: r.key, label: r.name }));
+  const teamOptions = d.team_inputs.map((t) => ({ value: String(t.id), label: t.label }));
+  const proofOptions = [{ value: 'upload' as const, label: 'Team lead’s file' }, ...(teamOptions.length > 0 ? [{ value: 'team' as const, label: 'Bid team input' }] : [])];
+  const setRole = (n: number, change: Partial<RoleRow>) => setEstimates((f) => ({ ...f, roles: f.roles.map((r, i) => (i === n ? { ...r, ...change } : r)) }));
+  const total = stagesTotal(stages);
+  const setStage = (n: number, change: Partial<Stage>) => setStages((rows) => rows.map((row, i) => (i === n ? { ...row, ...change } : row)));
+  const splitCommand = find(IDS.split);
+
+  return (
+    <div className="wr-actions">
+      <p className="wr-hint">{d.path_label}</p>
+      {draftProblem && <Callout kind="problem">{draftProblem}</Callout>}
+
+      <section className="wr-block" aria-label="Scope">
+        <h3 className="wr-head">1 · Scope</h3>
+        <div className="wr-buttons">{tolaButton('scope', 'Ask Tola to propose the scope')}</div>
+        <TitledList title="Design deliverables" one="design deliverable" rows={scope.design_deliverables} onChange={(rows) => setScope({ ...scope, design_deliverables: rows })} />
+        <TitledList title="Development deliverables" one="development deliverable" rows={scope.development_deliverables} onChange={(rows) => setScope({ ...scope, development_deliverables: rows })} />
+        <TitledList title="Core functional modules" one="module" rows={scope.modules} onChange={(rows) => setScope({ ...scope, modules: rows })} />
+        <TextArea label="Out of scope: assumptions and exclusions (one per line)" limit={2400} value={scope.out_of_scope} onChange={(e) => setScope({ ...scope, out_of_scope: e.target.value })} />
+        {saveButton(find(IDS.scope), scopeHeld(scope), () => scopeBody(scope))}
+      </section>
+
+      {find(IDS.estimates) && (
+        <section className="wr-block" aria-label="Estimates">
+          <h3 className="wr-head">2 · Estimates and milestones</h3>
+          {d.roles_problem && <Callout kind="warning">{d.roles_problem}</Callout>}
+          {estimates.roles.map((r, n) => (
+            <div key={n} className="wr-block">
+              <Select label={`Role ${n + 1}`} options={roleOptions} value={r.role_key || undefined} placeholder="Choose a role" onChange={(v) => setRole(n, { role_key: v })} />
+              <TextField label="Days" inputMode="decimal" value={r.days} hint="From the team lead’s estimate" onChange={(e) => setRole(n, { days: e.target.value })} />
+              {r.proof === 'kept' ? (
+                <p className="wr-hint">{`Proof on record from ${r.source_party}`}</p>
+              ) : (
+                <>
+                  <Segmented label="Proof" options={proofOptions} value={r.proof} onChange={(v) => setRole(n, { proof: v })} />
+                  {r.proof === 'team' ? (
+                    <Select label="Bid team input" options={teamOptions} value={r.team_input || undefined} placeholder="Choose the team input" onChange={(v) => setRole(n, { team_input: v })} />
+                  ) : (
+                    <>
+                      <EvidencePicker
+                        caseId={ctx.caseId}
+                        value={files[n] ?? null}
+                        label="Team lead’s estimate (proof)"
+                        onChange={(file) => {
+                          setFiles((all) => ({ ...all, [n]: file }));
+                          setRole(n, { upload_id: file ? file.upload_id : null });
+                        }}
+                      />
+                      <TextField label="Who gave the estimate" value={r.source_party} maxLength={160} onChange={(e) => setRole(n, { source_party: e.target.value })} />
+                    </>
+                  )}
+                </>
+              )}
+              <div className="wr-buttons">
+                <Button kind="text" onClick={() => setEstimates((f) => ({ ...f, roles: f.roles.filter((_, i) => i !== n) }))}>{`Remove role ${n + 1}`}</Button>
+              </div>
+            </div>
+          ))}
+          <div className="wr-buttons">
+            <Button kind="secondary" onClick={() => setEstimates((f) => ({ ...f, roles: [...f.roles, NEW_ROLE] }))}>
+              Add a role
+            </Button>
+          </div>
+          {d.running_cost_labels.map((c) => (
+            <TextField
+              key={c.key}
+              label={`${c.label} (₦)`}
+              inputMode="decimal"
+              value={estimates.running_costs[c.key] ?? '0'}
+              onChange={(e) => setEstimates((f) => ({ ...f, running_costs: { ...f.running_costs, [c.key]: e.target.value } }))}
+            />
+          ))}
+          {d.estimates && <div className="wr-buttons">{tolaButton('milestones', 'Ask Tola to plan the milestones')}</div>}
+          <Milestones rows={estimates.milestones} onChange={(rows) => setEstimates((f) => ({ ...f, milestones: rows }))} />
+          {saveButton(find(IDS.estimates), estimatesHeld(estimates), () => estimatesBody(estimates))}
+        </section>
+      )}
+
+      {d.proposal_id !== null && (
+        <section className="wr-block" aria-label="Billing split">
+          <h3 className="wr-head">4 · Billing split on the proposal</h3>
+          {!splitCommand && d.split && <p className="wr-hint">Decisions have started, so the billing split is fixed. A revised proposal can carry a new one.</p>}
+          {splitCommand && (
+            <>
+              {stages.map((s, n) => (
+                <div key={n} className="wr-block">
+                  <TextField label={`Stage ${n + 1}`} value={s.name} maxLength={160} hint="For example Upfront" onChange={(e) => setStage(n, { name: e.target.value })} />
+                  <TextField label="Percentage" inputMode="decimal" value={s.percent} hint="For example 30" onChange={(e) => setStage(n, { percent: e.target.value })} />
+                  <TextField label="When it is billed" value={s.trigger} maxLength={160} hint="For example Before User Acceptance Testing (UAT)" onChange={(e) => setStage(n, { trigger: e.target.value })} />
+                  <div className="wr-buttons">
+                    <Button kind="text" onClick={() => setStages((rows) => rows.filter((_, i) => i !== n))}>{`Remove stage ${n + 1}`}</Button>
+                  </div>
+                </div>
+              ))}
+              {total && <p className="wr-hint">{total.text}</p>}
+              <div className="wr-buttons">
+                <Button kind="secondary" onClick={() => setStages((rows) => [...rows, { name: '', percent: '', trigger: '' }])}>
+                  Add billing stage
+                </Button>
+              </div>
+              {saveButton(splitCommand, splitHeld(stages), () => splitBody(stages))}
+            </>
+          )}
+        </section>
+      )}
+
+      {find(IDS.overview) && (
+        <section className="wr-block" aria-label="SOW overview">
+          <h3 className="wr-head">7 · SOW overview</h3>
+          <div className="wr-buttons">{tolaButton('overview', 'Ask Tola to draft the overview')}</div>
+          <TextField label="One-line brief (cover)" value={overview.brief} maxLength={300} onChange={(e) => setOverview({ ...overview, brief: e.target.value })} />
+          <TextArea label="Project overview" limit={3000} value={overview.overview} onChange={(e) => setOverview({ ...overview, overview: e.target.value })} />
+          <TitledList title="Project objectives" one="objective" rows={overview.objectives} onChange={(rows) => setOverview({ ...overview, objectives: rows })} />
+          {saveButton(find(IDS.overview), overviewHeld(overview), () => overviewBody(overview))}
+        </section>
+      )}
+      {pdfLink}
       {problem && (
         <Callout kind="problem">
           {problem.text}

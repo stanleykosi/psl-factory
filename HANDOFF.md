@@ -1,7 +1,7 @@
 
-## 5 December 2026 · Client SOW in PSL's layout
+## 5 December 2026 · Costing line stations and the client SOW in PSL's layout
 
-Costing work → **Scope of Work (PSL layout)** panel: the PM asks Tola to draft, checks the narrative, enters billing stages, milestones and out of scope, and saves before approving. After the approvals the factory drafts the controlled SOW in PSL's layout; **Download the SOW (PDF)** gives the client file. Before using it on psl_fresh: set the office address on the organisation home (Setup → Templates), run `manage.py load_psl_sow_template --tenant <tenant> --apply` for existing projects, pick the PSL template in the commercial inputs and list it in the project's D11 storage rule. Finance reads `GET /api/v1/projects/{case_id}/sow-billing-stages` after signature; nothing makes invoices.
+Costing work → **Scope, estimates and SOW (PSL layout)** panel, path shown as "Answering a client RFP" or "Direct proposal": 1 scope (Ask Tola, check, save), 2 estimates with proof and milestones (Ask Tola to plan), then the costing runs, 4 billing split before the approvals, 7 SOW overview (Ask Tola, check, save). The factory then drafts the controlled SOW; **Download the SOW (PDF)**. Before using it on psl_fresh: office address on the organisation home (Setup → Templates), `manage.py load_psl_sow_template --tenant <tenant> --apply` for existing projects, choose the PSL template in the commercial inputs, list it in the project's D11 storage rule. Follow-ups: RFP response reads price and scope from this line; planning reads the milestones.
 
 ## 4 December 2026 · Tola writes weekly client reports
 

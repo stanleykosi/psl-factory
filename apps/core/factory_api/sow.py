@@ -1,10 +1,11 @@
-"""The client SOW in PSL's own Scope of Work layout on the costing work (5 Dec 2026).
+"""The Costing line's stations in PSL's way of working and the client SOW in PSL's layout (5 Dec 2026).
 
-The panel shows the PM's SOW details on the current proposal (billing stages, milestones, out of scope and the narrative),
-what still stops the SOW, and the PDF. The PM saves the details; Tola drafts the narrative from the records carried
-forward from the won bid for the PM to check. Setup records the organisation's office address and loads PSL's SOW
-template on a project; Finance reads the signed SOW's billing stages. Every rule is the service's
-(apps/pmo/sow_document.py); the PDF is adapters/sow_pdf.py.
+The panel shows the line's path ("Answering a client RFP" or "Direct proposal") and its records: the scope (station 1),
+the estimates and milestones (station 2), the billing split on the proposal (station 4) and the SOW overview (station 7),
+with what still stops the SOW, how the line closed if it did, and the PDF. The PM saves each record; Tola drafts the
+scope, the milestones and the overview for the PM to check. Setup records the organisation's office address and loads
+PSL's SOW template; Finance reads the signed SOW's billing split. Every rule is the service's
+(apps/pmo/commercial_stations.py, apps/pmo/sow_document.py); the PDF is adapters/sow_pdf.py.
 """
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -12,100 +13,145 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 
 from apps.core.services import event
-from apps.identity.services import require, visible_cases
-from apps.policy.services import decision_authority
-from apps.pmo import commercial, commercial_intake, sow_document as native
-from apps.pmo.commercial_models import CommercialDocumentBinding
 from apps.documents.models import Template
+from apps.identity.services import require, visible_cases
+from apps.pmo import commercial, commercial_intake, commercial_stations as stations, sow_document as native
+from apps.pmo.commercial_models import CommercialDocumentBinding
+from apps.pmo.rate_card import RUNNING_COSTS
+from apps.policy.services import decision_authority
 from apps.workflows import factory_commercial
 from apps.workflows.factory_progress import wake_waiting
 from apps.workflows.models import FactoryWork
 
 from .commands import require_line
 from .delivery import RESPONSE, recorded
-from .http import BOOLEAN, DATETIME, ID, TEXT, UUID, Problem, array, endpoint, nullable, obj
+from .http import BOOLEAN, DATETIME, ID, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 from .proposal_discount import allowed, current_proposal, person
 from .reviews import VERSIONS
 
 SHORT = {**TEXT, 'maxLength': 400}
+ITEM = {**TEXT, 'maxLength': 160}
 TITLED = obj({'title': {**TEXT, 'maxLength': 120}, 'description': SHORT})
-MILESTONE = obj({'name': {**TEXT, 'maxLength': 160}, 'start_week': {'type': 'integer', 'minimum': 1, 'maximum': native.MAX_WEEKS},
-                 'end_week': {'type': 'integer', 'minimum': 1, 'maximum': native.MAX_WEEKS}})
-STAGE = obj({'name': {**TEXT, 'maxLength': 160}, 'percent': {'type': 'string', 'pattern': r'^\d{1,3}(\.\d{1,2})?$'},
-             'trigger': {**TEXT, 'maxLength': 160}})
-FIELDS = {'brief': {**TEXT, 'maxLength': 300}, 'overview': {**TEXT, 'maxLength': 3000},
-          'objectives': array(TITLED, limit=6), 'design_deliverables': array(TITLED, limit=6),
-          'development_deliverables': array(TITLED, limit=6), 'modules': array(TITLED, limit=8),
-          'milestones': array(MILESTONE, limit=14), 'billing_stages': array(STAGE, limit=6),
-          'out_of_scope': array({**TEXT, 'maxLength': 160}, limit=14), 'source_ids': array(ID, limit=20),
-          'drafted_by_agent': BOOLEAN}
-DRAFT_FIELDS = {**FIELDS, 'brief': {'type': 'string', 'maxLength': 300}, 'overview': {'type': 'string', 'maxLength': 3000}}
-INPUTS = obj({'id': ID, 'recorded_by': TEXT, 'recorded_at': DATETIME, **FIELDS})
+WEEK = {'type': 'integer', 'minimum': 1, 'maximum': stations.MAX_WEEKS}
+MILESTONE = obj({'name': ITEM, 'start_week': WEEK, 'end_week': WEEK})
+STAGE = obj({'name': ITEM, 'percent': {'type': 'string', 'pattern': r'^\d{1,3}(\.\d{1,2})?$'}, 'trigger': ITEM})
+DAYS = {'type': 'string', 'pattern': r'^\d{1,4}(\.\d{1,3})?$'}
+AMOUNT = {'type': 'string', 'pattern': r'^\d{1,15}(\.\d{1,2})?$'}
+SOURCES = {'source_ids': array(ID, limit=20), 'drafted_by_agent': BOOLEAN}
+SCOPE = {'design_deliverables': array(TITLED, limit=6), 'development_deliverables': array(TITLED, limit=6),
+         'modules': array(TITLED, limit=8), 'out_of_scope': array(ITEM, limit=14), **SOURCES}
+ROLE_IN = obj({'role_key': TEXT, 'days': DAYS, 'proof_evidence_id': nullable(ID), 'proof_upload_id': nullable(ID),
+               'rfp_contribution_id': nullable(ID), 'source_party': nullable(ITEM)}, optional=('proof_upload_id',))
+ROLE_OUT = obj({'role_key': TEXT, 'role': TEXT, 'days': TEXT, 'proof_evidence_id': ID, 'rfp_contribution_id': nullable(ID),
+                'source_party': TEXT})
+RUNNING = obj({key: AMOUNT for key, _ in RUNNING_COSTS})
+ESTIMATES = {'roles': array(ROLE_IN, limit=20), 'running_costs': RUNNING, 'milestones': array(MILESTONE, limit=14),
+             'milestones_drafted_by_agent': BOOLEAN}
+SPLIT = {'billing_stages': array(STAGE, limit=6)}
+OVERVIEW = {'brief': {**TEXT, 'maxLength': 300}, 'overview': {**TEXT, 'maxLength': 3000}, 'objectives': array(TITLED, limit=6), **SOURCES}
+RECORDED = {'id': ID, 'recorded_by': TEXT, 'recorded_at': DATETIME}
 SOURCE = obj({'key': TEXT, 'label': TEXT, 'evidence_id': nullable(ID)})
+OPTION = obj({'id': ID, 'label': TEXT})
 
 
-def _inputs(row):
-    return {'id': row.pk, 'recorded_by': person(row.actor), 'recorded_at': row.created_at, **row.payload}
+def _row(row, **more):
+    return {'id': row.pk, 'recorded_by': person(row.actor), 'recorded_at': row.created_at, **row.payload, **more} if row else None
 
 
-def record_blocker(actor, case, revision):
-    if revision is None:
-        return 'No proposal is ready yet.'
+def record_blocker(actor, case):
     if not (allowed(require, actor, case, 'commercial.prepare') and allowed(require, actor, case, 'evidence.add')
             and allowed(decision_authority, actor, case, 'PM')):
-        return 'Only the project’s PM enters the SOW details.'
+        return 'Only the project’s PM records the scope, estimates, billing split and SOW overview.'
+    return None
+
+
+def proposal_blocker(revision):
+    if revision is None:
+        return 'No proposal is ready yet.'
     if commercial.terminal(revision):
-        return 'This proposal is closed; a revised proposal carries new SOW details.'
+        return 'This proposal is closed; a revised proposal carries its own billing split and SOW.'
     if CommercialDocumentBinding.objects.filter(revision=revision).exists():
         return 'The SOW is already drafted from this proposal.'
     return None
 
 
-def layout_selected(actor, work):
+def intake_data(actor, work):
     try:
-        data = commercial_intake.read(actor, work.case, work.source_head)
+        return commercial_intake.read(actor, work.case, commercial_intake.latest(work.case))
     except (ValidationError, PermissionDenied):
         return None
-    template = Template.objects.filter(case=work.case, pk=data['template_id']).first() if data['template_id'] else None
-    return bool(template and native.is_psl_layout(template))
 
 
-@endpoint(response=obj({**VERSIONS, 'proposal_id': nullable(ID), 'proposal_number': nullable(ID), 'inputs': nullable(INPUTS),
-                        'can_record': BOOLEAN, 'record_reason': nullable(TEXT), 'stages_locked': BOOLEAN,
-                        'blockers': array(TEXT), 'total': nullable(TEXT), 'psl_layout': nullable(BOOLEAN),
-                        'sources': array(SOURCE, limit=20), 'document_version_id': nullable(ID), 'pdf_url': nullable(TEXT)}),
-          summary="Read the SOW details for PSL's Scope of Work layout, what still stops the SOW, and its PDF")
+@endpoint(response=obj({
+    **VERSIONS, 'path': choice('rfp', 'direct'), 'path_label': TEXT, 'psl_layout': nullable(BOOLEAN), 'waiting': nullable(TEXT),
+    'can_record': BOOLEAN, 'record_reason': nullable(TEXT),
+    'scope': nullable(obj({**RECORDED, **SCOPE})),
+    'estimates': nullable(obj({**RECORDED, 'roles': array(ROLE_OUT, limit=20), 'running_costs': RUNNING,
+                               'milestones': array(MILESTONE, limit=14), 'milestones_drafted_by_agent': BOOLEAN, 'for_current_scope': BOOLEAN})),
+    'roles': array(obj({'key': TEXT, 'name': TEXT}), limit=20), 'roles_problem': nullable(TEXT),
+    'running_cost_labels': array(obj({'key': TEXT, 'label': TEXT})), 'team_inputs': array(OPTION, limit=20),
+    'proposal_id': nullable(ID), 'proposal_number': nullable(ID), 'total': nullable(TEXT), 'proposal_reason': nullable(TEXT),
+    'split': nullable(obj({**RECORDED, **SPLIT})), 'split_locked': BOOLEAN,
+    'overview': nullable(obj({**RECORDED, **OVERVIEW})),
+    'blockers': array(TEXT), 'closure': nullable(obj({'kind': choice('bid_lost', 'client_declined'), 'reason': TEXT, 'at': DATETIME})),
+    'sources': array(SOURCE, limit=20), 'document_version_id': nullable(ID), 'pdf_url': nullable(TEXT)}),
+    summary="Read the Costing line's scope, estimates, billing split and SOW overview, what still stops the SOW, and its PDF")
 def detail(request, work_id):
+    from apps.pmo.rfp_models import RFPContribution
+
     actor = request.user
     work = require_line(actor, work_id, factory_commercial.DEFINITION)
     case = work.case
     revision = current_proposal(work)
-    inputs = native.current(revision)
-    blocker = record_blocker(actor, case, revision)
-    sources = []
-    if revision is not None and blocker is None:
-        sources = [{'key': row['key'], 'label': row['label'], 'evidence_id': row['evidence_id']}
-                   for row in native.carried_forward(actor, case, revision)][:20]
+    blocker = record_blocker(actor, case)
+    data = intake_data(actor, work)
+    scope, estimates = stations.current_scope(case), stations.current_estimates(case)
+    try:
+        roles, problem = [{'key': k, 'name': n} for k, n in stations.card(case, actor)[0]], None
+    except ValidationError as exc:
+        roles, problem = [], exc.messages[0]
     total = None
     if revision is not None and allowed(require, actor, case, 'commercial.prepare'):
         price = native.price(revision)
         total = native.money(*price) if price else None
     version = factory_commercial.document(work)
     pinned = native.for_version(version)
-    previewable = blocker is None and revision is not None and not native.blockers(case, revision, inputs)
-    return {'expected_revision': work.revision, 'case_revision': case.revision,
-            'proposal_id': revision.pk if revision else None, 'proposal_number': revision.number if revision else None,
-            'inputs': _inputs(inputs) if inputs else None, 'can_record': blocker is None, 'record_reason': blocker,
-            'stages_locked': bool(revision and native.stages_locked(revision)),
-            'blockers': native.blockers(case, revision, inputs) if not pinned else [], 'total': total,
-            'psl_layout': layout_selected(actor, work), 'sources': sources,
-            'document_version_id': version.pk if pinned else None,
-            'pdf_url': f'/api/v1/work/{work.pk}/sow/pdf' if pinned or previewable else None}
+    found = native.blockers(case, revision) if not pinned else []
+    key, label = stations.path(case)
+    team = RFPContribution.objects.filter(intake__rfp__case=case, person_days__isnull=False).order_by('-pk')[:20]
+    return {
+        'expected_revision': work.revision, 'case_revision': case.revision, 'path': key, 'path_label': label,
+        'psl_layout': stations.psl_line(case, data) if data is not None else None,
+        'waiting': work.finding or None if work.status == 'waiting' else None,
+        'can_record': blocker is None, 'record_reason': blocker,
+        'scope': _row(scope),
+        'estimates': _row(estimates, for_current_scope=bool(scope and estimates.scope_id == scope.pk)) if estimates else None,
+        'roles': roles, 'roles_problem': problem,
+        'running_cost_labels': [{'key': k, 'label': v} for k, v in RUNNING_COSTS],
+        'team_inputs': [{'id': row.pk, 'label': f'{row.team}: {row.person_days.normalize():f} days'
+                         + (f' from {row.source_party}' if row.source_party else '')} for row in team],
+        'proposal_id': revision.pk if revision else None, 'proposal_number': revision.number if revision else None,
+        'total': total, 'proposal_reason': proposal_blocker(revision),
+        'split': _row(stations.current_split(revision)), 'split_locked': bool(revision and revision.decisions.exists()),
+        'overview': _row(stations.current_narrative(revision)),
+        'blockers': found, 'closure': stations.closure(case, revision),
+        'sources': [{'key': r['key'], 'label': r['label'], 'evidence_id': r['evidence_id']}
+                    for r in native.carried_forward(actor, case, revision)][:20] if blocker is None else [],
+        'document_version_id': version.pk if pinned else None,
+        'pdf_url': f'/api/v1/work/{work.pk}/sow/pdf' if pinned or (blocker is None and revision is not None and not found) else None,
+    }
 
 
-@endpoint(method='POST', request=obj({**VERSIONS, 'proposal_id': ID, 'operation_key': UUID, 'predecessor_id': nullable(ID),
-                                      **FIELDS}), response=RESPONSE, status=201,
-          summary="Save the PM's SOW details (billing stages, milestones, out of scope, narrative) on the current proposal")
+KEYED = {'operation_key': UUID, 'predecessor_id': nullable(ID)}
+
+
+@endpoint(method='POST', request={'oneOf': [
+    obj({'action': {'const': 'scope'}, **VERSIONS, **KEYED, **SCOPE}),
+    obj({'action': {'const': 'estimates'}, **VERSIONS, **KEYED, **ESTIMATES}),
+    obj({'action': {'const': 'billing_split'}, **VERSIONS, **KEYED, 'proposal_id': ID, **SPLIT}),
+    obj({'action': {'const': 'overview'}, **VERSIONS, **KEYED, 'proposal_id': ID, **OVERVIEW}),
+]}, response=RESPONSE, status=201,
+    summary="The PM saves the scope, the estimates and milestones, the billing split or the SOW overview on the Costing line")
 @transaction.atomic
 def save(request, work_id, *, body):
     actor = request.user
@@ -113,35 +159,45 @@ def save(request, work_id, *, body):
     work = FactoryWork.objects.select_for_update().select_related('case').get(pk=bound.pk)
     if work.revision != body['expected_revision'] or work.cancel_requested:
         raise ValidationError('STALE_VERSION: refresh the exact commercial work')
-    revision = current_proposal(work)
-    if revision is None or revision.pk != body['proposal_id']:
-        raise ValidationError('STALE_VERSION: choose this work’s current proposal')
-    value = {key: body[key] for key in FIELDS}
-    row = native.record(actor, work.case_id, revision.pk, value, body['operation_key'], body['case_revision'],
-                        body['predecessor_id'])
+    action = body['action']
+    fields = {'scope': SCOPE, 'estimates': ESTIMATES, 'billing_split': SPLIT, 'overview': OVERVIEW}[action]
+    value = {key: body[key] for key in fields}
+    args = (body['operation_key'], body['case_revision'], body['predecessor_id'])
+    if action in ('billing_split', 'overview'):
+        revision = current_proposal(work)
+        if revision is None or revision.pk != body['proposal_id']:
+            raise ValidationError('STALE_VERSION: choose this work’s current proposal')
+        record = stations.record_split if action == 'billing_split' else stations.record_narrative
+        row = record(actor, work.case_id, revision.pk, value, *args)
+    else:
+        record = stations.record_scope if action == 'scope' else stations.record_estimates
+        row = record(actor, work.case_id, value, *args)
     work.revision += 1
     if work.status == 'waiting':
         work.status = 'ready'
         work.finding = ''
     work.save()
-    event(actor, work.case, 'factory.commercial_sow_inputs', work=work.pk, record=row.pk)
+    event(actor, work.case, 'factory.commercial_station', work=work.pk, record=row.pk, command=action)
     wake_waiting(work.pk)
     return recorded(work, row)
 
 
-@endpoint(method='POST', request=obj(VERSIONS), response=obj({'draft': obj(DRAFT_FIELDS), 'sources': array(SOURCE, limit=20)}),
-          summary="Ask Tola to draft the SOW narrative from the records carried forward from the won bid (nothing is saved)")
+DRAFTS = {'anyOf': [obj(SCOPE), obj({'milestones': array(MILESTONE, limit=14), **SOURCES}), obj(OVERVIEW)]}
+
+
+@endpoint(method='POST', request=obj({**VERSIONS, 'kind': choice('scope', 'milestones', 'overview')}),
+          response=obj({'kind': choice('scope', 'milestones', 'overview'), 'draft': DRAFTS, 'sources': array(SOURCE, limit=24)}),
+          summary="Ask Tola to draft the scope, the milestones or the SOW overview for the PM to check (nothing is saved)")
 def draft(request, work_id, *, body):
     actor = request.user
     work = require_line(actor, work_id, factory_commercial.DEFINITION)
-    revision = current_proposal(work)
-    blocker = record_blocker(actor, work.case, revision)
+    blocker = record_blocker(actor, work.case)
     if blocker:
         raise PermissionDenied(blocker)
     from apps.agents.sow_writer import propose
-    proposal, records = propose(actor, work.case, revision)
-    return {'draft': proposal, 'sources': [{'key': row['key'], 'label': row['label'], 'evidence_id': row['evidence_id']}
-                                           for row in records][:20]}
+    proposal, records = propose(actor, work.case, current_proposal(work), body['kind'])
+    return {'kind': body['kind'], 'draft': proposal,
+            'sources': [{'key': r['key'], 'label': r['label'], 'evidence_id': r['evidence_id']} for r in records][:24]}
 
 
 @endpoint(response={'type': 'string', 'format': 'binary'}, media_type='application/pdf',
@@ -158,9 +214,9 @@ def pdf(request, work_id):
         document, preview = pinned.payload, False
     else:
         revision = current_proposal(work)
-        if record_blocker(actor, case, revision):
+        if record_blocker(actor, case) or revision is None:
             raise PermissionDenied
-        document, preview = native.build(case, revision, native.current(revision)), True
+        document, preview = native.build(case, revision), True
     response = HttpResponse(sow_pdf.render(document, preview=preview), content_type='application/pdf')
     name = 'scope-of-work-preview.pdf' if preview else f'scope-of-work-v{pinned.version.number}.pdf'
     response['Content-Disposition'] = f'attachment; filename="{name}"'
@@ -210,7 +266,7 @@ def change_organisation(request, case_id, *, body):
 
 @endpoint(response=obj({'stages': nullable(obj({'currency': TEXT, 'total': TEXT, 'version_id': ID, 'proposal_number': ID,
                                                  'stages': array(obj({'name': TEXT, 'percent': TEXT, 'trigger': TEXT, 'amount': TEXT}))}))}),
-          summary="Finance reads the signed SOW's billing stages as the source for setting up billing (no invoice is made)")
+          summary="Finance reads the signed SOW's billing split as the source for setting up billing (no invoice is made)")
 def signed_stages(request, case_id):
     actor = request.user
     case = get_object_or_404(visible_cases(actor), pk=case_id, kind='project')

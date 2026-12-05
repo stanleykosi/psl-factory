@@ -1,10 +1,14 @@
-"""The client statement of work in PSL's own layout (5 Dec 2026).
+"""The Costing line's records in PSL's way of working, and the client SOW in PSL's layout (5 Dec 2026).
 
-All append-only. `SowInputs` are the PM's entries on one commercial proposal version (billing stages, milestones, out of
-scope and the narrative the agent drafted for the PM to check); a change is a new row naming the one it replaces.
-`OrganisationDetails` holds the organisation's office address printed on every SOW; a change is a new row.
-`SowDocument` pins the exact PSL-layout document a controlled SOW version was drafted from, so the PDF a client receives
-is always rebuilt from the same values.
+All append-only; a change is a new row naming the one it replaces.
+
+* `ProjectScope` (station 1): the deliverables, core modules and what is out of scope, versioned on the project.
+* `ProjectEstimates` (station 2): days per role from the team leads' estimates (each with its proof), running costs and
+  the milestones by week, for one scope version; it names the costing inputs record it produced.
+* `BillingSplit` (station 4): the billing stages on one commercial proposal version.
+* `SowNarrative` (station 7): the SOW's cover brief, overview and objectives, drafted by Tola and checked by the PM.
+* `OrganisationDetails`: the organisation's office address printed on every SOW.
+* `SowDocument`: the exact PSL-layout document a controlled SOW version was drafted from.
 """
 from django.conf import settings
 from django.db import models
@@ -12,19 +16,41 @@ from django.db import models
 from apps.core.models import AppendOnly
 
 
-class SowInputs(AppendOnly):
-    revision = models.ForeignKey('pmo.CommercialRevision', on_delete=models.PROTECT, related_name='sow_inputs')
+class _Versioned(AppendOnly):
     payload = models.JSONField()
     sha256 = models.CharField(max_length=64)
-    evidence = models.ForeignKey('core.Evidence', on_delete=models.PROTECT, related_name='+')
-    predecessor = models.OneToOneField('self', null=True, on_delete=models.PROTECT, related_name='successor')
     operation_key = models.UUIDField(unique=True)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['revision'], condition=models.Q(predecessor__isnull=True),
-                                               name='sow_inputs_first_once')]
+        abstract = True
+
+
+class ProjectScope(_Versioned):
+    case = models.ForeignKey('core.Case', on_delete=models.PROTECT, related_name='+')
+    evidence = models.ForeignKey('core.Evidence', on_delete=models.PROTECT, related_name='+')
+    predecessor = models.OneToOneField('self', null=True, on_delete=models.PROTECT, related_name='successor')
+
+
+class ProjectEstimates(_Versioned):
+    case = models.ForeignKey('core.Case', on_delete=models.PROTECT, related_name='+')
+    scope = models.ForeignKey(ProjectScope, on_delete=models.PROTECT, related_name='estimates')
+    evidence = models.ForeignKey('core.Evidence', on_delete=models.PROTECT, related_name='+')
+    # The declared costing inputs (p14_inputs) these estimates produced; the costing calculation reads them.
+    inputs = models.ForeignKey('core.Evidence', on_delete=models.PROTECT, related_name='+')
+    predecessor = models.OneToOneField('self', null=True, on_delete=models.PROTECT, related_name='successor')
+
+
+class BillingSplit(_Versioned):
+    revision = models.ForeignKey('pmo.CommercialRevision', on_delete=models.PROTECT, related_name='billing_splits')
+    predecessor = models.OneToOneField('self', null=True, on_delete=models.PROTECT, related_name='successor')
+
+
+class SowNarrative(_Versioned):
+    revision = models.ForeignKey('pmo.CommercialRevision', on_delete=models.PROTECT, related_name='sow_narratives')
+    evidence = models.ForeignKey('core.Evidence', on_delete=models.PROTECT, related_name='+')
+    predecessor = models.OneToOneField('self', null=True, on_delete=models.PROTECT, related_name='successor')
 
 
 class OrganisationDetails(AppendOnly):
@@ -37,7 +63,10 @@ class OrganisationDetails(AppendOnly):
 
 class SowDocument(AppendOnly):
     version = models.OneToOneField('documents.Version', on_delete=models.PROTECT, related_name='psl_sow')
-    inputs = models.ForeignKey(SowInputs, on_delete=models.PROTECT, related_name='documents')
+    scope = models.ForeignKey(ProjectScope, on_delete=models.PROTECT, related_name='+')
+    estimates = models.ForeignKey(ProjectEstimates, on_delete=models.PROTECT, related_name='+')
+    split = models.ForeignKey(BillingSplit, on_delete=models.PROTECT, related_name='+')
+    narrative = models.ForeignKey(SowNarrative, on_delete=models.PROTECT, related_name='+')
     payload = models.JSONField()
     sha256 = models.CharField(max_length=64)
     created_at = models.DateTimeField(auto_now_add=True)

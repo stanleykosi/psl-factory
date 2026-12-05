@@ -1684,10 +1684,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the SOW details for PSL's Scope of Work layout, what still stops the SOW, and its PDF */
+        /** Read the Costing line's scope, estimates, billing split and SOW overview, what still stops the SOW, and its PDF */
         get: operations["sow_detail"];
         put?: never;
-        /** Save the PM's SOW details (billing stages, milestones, out of scope, narrative) on the current proposal */
+        /** The PM saves the scope, the estimates and milestones, the billing split or the SOW overview on the Costing line */
         post: operations["sow_save"];
         delete?: never;
         options?: never;
@@ -1704,7 +1704,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ask Tola to draft the SOW narrative from the records carried forward from the won bid (nothing is saved) */
+        /** Ask Tola to draft the scope, the milestones or the SOW overview for the PM to check (nothing is saved) */
         post: operations["sow_draft"];
         delete?: never;
         options?: never;
@@ -1754,7 +1754,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Finance reads the signed SOW's billing stages as the source for setting up billing (no invoice is made) */
+        /** Finance reads the signed SOW's billing split as the source for setting up billing (no invoice is made) */
         get: operations["sow_signed_stages"];
         put?: never;
         post?: never;
@@ -15950,19 +15950,18 @@ export interface operations {
                     "application/json": {
                         expected_revision: number;
                         case_revision: number;
-                        proposal_id: number | null;
-                        proposal_number: number | null;
-                        inputs: {
+                        /** @enum {string} */
+                        path: "rfp" | "direct";
+                        path_label: string;
+                        psl_layout: boolean | null;
+                        waiting: string | null;
+                        can_record: boolean;
+                        record_reason: string | null;
+                        scope: {
                             id: number;
                             recorded_by: string;
                             /** Format: date-time */
                             recorded_at: string;
-                            brief: string;
-                            overview: string;
-                            objectives: {
-                                title: string;
-                                description: string;
-                            }[];
                             design_deliverables: {
                                 title: string;
                                 description: string;
@@ -15975,26 +15974,87 @@ export interface operations {
                                 title: string;
                                 description: string;
                             }[];
+                            out_of_scope: string[];
+                            source_ids: number[];
+                            drafted_by_agent: boolean;
+                        } | null;
+                        estimates: {
+                            id: number;
+                            recorded_by: string;
+                            /** Format: date-time */
+                            recorded_at: string;
+                            roles: {
+                                role_key: string;
+                                role: string;
+                                days: string;
+                                proof_evidence_id: number;
+                                rfp_contribution_id: number | null;
+                                source_party: string;
+                            }[];
+                            running_costs: {
+                                infrastructure: string;
+                                qa_operations: string;
+                                ai: string;
+                            };
                             milestones: {
                                 name: string;
                                 start_week: number;
                                 end_week: number;
                             }[];
+                            milestones_drafted_by_agent: boolean;
+                            for_current_scope: boolean;
+                        } | null;
+                        roles: {
+                            key: string;
+                            name: string;
+                        }[];
+                        roles_problem: string | null;
+                        running_cost_labels: {
+                            key: string;
+                            label: string;
+                        }[];
+                        team_inputs: {
+                            id: number;
+                            label: string;
+                        }[];
+                        proposal_id: number | null;
+                        proposal_number: number | null;
+                        total: string | null;
+                        proposal_reason: string | null;
+                        split: {
+                            id: number;
+                            recorded_by: string;
+                            /** Format: date-time */
+                            recorded_at: string;
                             billing_stages: {
                                 name: string;
                                 percent: string;
                                 trigger: string;
                             }[];
-                            out_of_scope: string[];
+                        } | null;
+                        split_locked: boolean;
+                        overview: {
+                            id: number;
+                            recorded_by: string;
+                            /** Format: date-time */
+                            recorded_at: string;
+                            brief: string;
+                            overview: string;
+                            objectives: {
+                                title: string;
+                                description: string;
+                            }[];
                             source_ids: number[];
                             drafted_by_agent: boolean;
                         } | null;
-                        can_record: boolean;
-                        record_reason: string | null;
-                        stages_locked: boolean;
                         blockers: string[];
-                        total: string | null;
-                        psl_layout: boolean | null;
+                        closure: {
+                            /** @enum {string} */
+                            kind: "bid_lost" | "client_declined";
+                            reason: string;
+                            /** Format: date-time */
+                            at: string;
+                        } | null;
                         sources: {
                             key: string;
                             label: string;
@@ -16039,18 +16099,13 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @constant */
+                    action: "scope";
                     expected_revision: number;
                     case_revision: number;
-                    proposal_id: number;
                     /** Format: uuid */
                     operation_key: string;
                     predecessor_id: number | null;
-                    brief: string;
-                    overview: string;
-                    objectives: {
-                        title: string;
-                        description: string;
-                    }[];
                     design_deliverables: {
                         title: string;
                         description: string;
@@ -16063,17 +16118,65 @@ export interface operations {
                         title: string;
                         description: string;
                     }[];
+                    out_of_scope: string[];
+                    source_ids: number[];
+                    drafted_by_agent: boolean;
+                } | {
+                    /** @constant */
+                    action: "estimates";
+                    expected_revision: number;
+                    case_revision: number;
+                    /** Format: uuid */
+                    operation_key: string;
+                    predecessor_id: number | null;
+                    roles: {
+                        role_key: string;
+                        days: string;
+                        proof_evidence_id: number | null;
+                        proof_upload_id?: number | null;
+                        rfp_contribution_id: number | null;
+                        source_party: string | null;
+                    }[];
+                    running_costs: {
+                        infrastructure: string;
+                        qa_operations: string;
+                        ai: string;
+                    };
                     milestones: {
                         name: string;
                         start_week: number;
                         end_week: number;
                     }[];
+                    milestones_drafted_by_agent: boolean;
+                } | {
+                    /** @constant */
+                    action: "billing_split";
+                    expected_revision: number;
+                    case_revision: number;
+                    /** Format: uuid */
+                    operation_key: string;
+                    predecessor_id: number | null;
+                    proposal_id: number;
                     billing_stages: {
                         name: string;
                         percent: string;
                         trigger: string;
                     }[];
-                    out_of_scope: string[];
+                } | {
+                    /** @constant */
+                    action: "overview";
+                    expected_revision: number;
+                    case_revision: number;
+                    /** Format: uuid */
+                    operation_key: string;
+                    predecessor_id: number | null;
+                    proposal_id: number;
+                    brief: string;
+                    overview: string;
+                    objectives: {
+                        title: string;
+                        description: string;
+                    }[];
                     source_ids: number[];
                     drafted_by_agent: boolean;
                 };
@@ -16134,6 +16237,8 @@ export interface operations {
                 "application/json": {
                     expected_revision: number;
                     case_revision: number;
+                    /** @enum {string} */
+                    kind: "scope" | "milestones" | "overview";
                 };
             };
         };
@@ -16145,13 +16250,9 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @enum {string} */
+                        kind: "scope" | "milestones" | "overview";
                         draft: {
-                            brief: string;
-                            overview: string;
-                            objectives: {
-                                title: string;
-                                description: string;
-                            }[];
                             design_deliverables: {
                                 title: string;
                                 description: string;
@@ -16164,17 +16265,24 @@ export interface operations {
                                 title: string;
                                 description: string;
                             }[];
+                            out_of_scope: string[];
+                            source_ids: number[];
+                            drafted_by_agent: boolean;
+                        } | {
                             milestones: {
                                 name: string;
                                 start_week: number;
                                 end_week: number;
                             }[];
-                            billing_stages: {
-                                name: string;
-                                percent: string;
-                                trigger: string;
+                            source_ids: number[];
+                            drafted_by_agent: boolean;
+                        } | {
+                            brief: string;
+                            overview: string;
+                            objectives: {
+                                title: string;
+                                description: string;
                             }[];
-                            out_of_scope: string[];
                             source_ids: number[];
                             drafted_by_agent: boolean;
                         };

@@ -1,5 +1,5 @@
-// 5 Dec 2026: the client SOW in PSL's layout (key 'sow', GET /work/{id}/sow) on a costing work, between the client
-// discount and the commercial approvals. Sections and the save are described in sow.ts; the form is SowActions.
+// 5 Dec 2026: the Costing line's stations in PSL's way of working and the client SOW (key 'sow', GET /work/{id}/sow), between
+// the client discount and the commercial approvals. Sections and saves are described in sow.ts; the forms are SowActions.
 import { readPanel, registerLineAdapter, type LineAdapter } from '@/features/workspace/adapter';
 
 import { sowCommands, sowSections, type SowRead } from './sow';
