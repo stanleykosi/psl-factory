@@ -162,6 +162,8 @@ class FactoryReportingTests(TestCase):
         self.assertEqual(reply.status_code,200,reply.content)
         from apps.agents import weekly_writer
         def write(model, instructions, content, **settings):
+            from adapters.openrouter import REPLY_TOKENS
+            self.assertEqual(settings.get('max_tokens', REPLY_TOKENS), 5_000)
             self.assertNotIn('Private support root cause', content)
             self.assertTrue(settings['with_receipt'])
             sections = json.loads(content)['project_facts']

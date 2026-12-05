@@ -14,12 +14,14 @@ import { NotOpenState } from '@/shell/FrameStates';
 
 import './setup.css';
 
-export type SetupTab = 'roles' | 'rules' | 'costing-rule' | 'delegation' | 'who-does-what' | 'payroll-visibility' | 'staff' | 'templates' | 'your-team';
+export type SetupTab = 'roles' | 'rules' | 'costing-rule' | 'pre-sale' | 'delegation' | 'who-does-what' | 'payroll-visibility' | 'staff' | 'templates' | 'your-team';
 
 export const SETUP_TABS: readonly { key: SetupTab; label: string; href: string }[] = [
   { key: 'roles', label: 'Roles', href: '/setup/roles' },
   { key: 'rules', label: 'Rules', href: '/setup/rules' },
   { key: 'costing-rule', label: 'Costing rule', href: '/setup/costing-rule' },
+  // 4 Dec 2026: who assigns received bids and who records bid outcomes, set once for the organisation.
+  { key: 'pre-sale', label: 'Pre-sale decisions', href: '/setup/pre-sale' },
   { key: 'delegation', label: 'Delegation', href: '/setup/delegation' },
   { key: 'who-does-what', label: 'Who does what', href: '/setup/who-does-what' },
   { key: 'payroll-visibility', label: 'Payroll visibility', href: '/setup/payroll-visibility' },
@@ -30,7 +32,7 @@ export const SETUP_TABS: readonly { key: SetupTab; label: string; href: string }
 ];
 
 /** Tabs a team lead who is not an administrator may open: the server still refuses any edit the lead has no authority for. */
-const LEAD_TABS: readonly SetupTab[] = ['your-team', 'rules', 'who-does-what', 'costing-rule'];
+const LEAD_TABS: readonly SetupTab[] = ['your-team', 'rules', 'who-does-what', 'costing-rule', 'pre-sale'];
 
 /** The tabs for this person: an administrator sees the eight; a team lead without that role sees their own team and the read tabs. */
 export function tabsFor(me: Pick<Me, 'positions'>): readonly (typeof SETUP_TABS)[number][] {
@@ -68,7 +70,7 @@ type SetupRead = { status: 'loading' | 'ready' | 'error'; counts?: { rolesMissin
 const SetupReadContext = createContext<(read: SetupRead) => void>(() => {});
 
 /** Tabs without a screen yet draw the frame on a phone too, as their page does; the other tabs draw it on desktop only. */
-const PHONE_FRAME: SetupTab[] = ['roles', 'costing-rule', 'payroll-visibility', 'staff', 'your-team'];
+const PHONE_FRAME: SetupTab[] = ['roles', 'costing-rule', 'pre-sale', 'payroll-visibility', 'staff', 'your-team'];
 
 /**
  * The layout of the Setup tabs: the frame stays across a tab change and only the tab's body loads. The frame shows only

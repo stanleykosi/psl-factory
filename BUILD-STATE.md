@@ -1,5 +1,7 @@
 # PSL Operations Factory build state
 
+Production agents use a shared 5,000-token reply allowance. Long cited chat answers reach staff in full. [Factory agent roles and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
+
 Weekly report approval requires six current section verdicts, including scope and dependencies checked against the confirmed plan file. A change to the project records refreshes the review state in the weekly work list. [PMO report and prompt review](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 
 Weekly review flags show the PMO lead the cited draft section, the concern and its client impact. [Tola’s exact prompts and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
@@ -11,6 +13,8 @@ On Railway design, the PMO lead approved Tola’s Harbour weekly report. Factory
 ## 5 December 2026 · Contingency in the costing rule
 
 Costing is broken down into resource cost, operational and third-party costs, contingency and total cost before the 20/15/10% prices. The contingency percentage is a required part of the organisation's costing rule and waits on PSL; a rule without it cannot be confirmed, and the rule already confirmed keeps working. The breakdown stays internal. [Decision](BUILD-DECISIONS.md#5-december-2026--contingency-in-the-costing-rule)
+## 4 December 2026 · Pre-sale decisions
+Works: Setup's Pre-sale decisions tab drafts the bid assignment and bid outcome roles (PSL's decisions: PMO Lead assigns; PM and PMO Lead record outcomes) on the home workspace, keeping the matrix's other sections. Mark reviewed and Put in force use the usual version list. **Use for every project** makes it the organisation rule and gives it to existing projects that never had one; `manage.py apply_organisation_rules --tenant <key>` does the same for every organisation rule. The PMO Lead holds `rfp.prepare` and `rfp.outcome` through the role and appears as a PM nominee when Who does what also names them PM. Depends on Who does what naming the PMO Lead as PM with an eligibility window (auto-fill is a separate change).
 
 ## 4 December 2026 · Weekly report writing
 

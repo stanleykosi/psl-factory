@@ -21,6 +21,7 @@ from apps.workflows import factory
 from apps.workflows.factory_progress import wake_waiting
 from apps.workflows.models import FactoryAttempt
 from .specialist_models import SpecialistReading
+from . import reply_allowance
 from .specialists import routes
 
 
@@ -415,7 +416,7 @@ def run_once():
             "Use assessment supported, conflicting or insufficient. " + fact_instruction +
             "Use a short summary and short gaps. Never infer a decision or claim execution. Task: " + task,
             json.dumps(source_data, ensure_ascii=False),
-            max_tokens=min(job.token_limit, 700),
+            max_tokens=reply_allowance.for_claim(job.work, job.token_limit),
         )
         citations, anchors, report = validate_output(answer, lines, fact_handles=handles)
         job.work.refresh_from_db()
