@@ -38,7 +38,7 @@ export const ASSIGN_PM_TEXT = {
   reason: 'Reason for choosing this PM',
   nextHead: 'What happens next:',
   setup: 'Nobody is set up to assign yet. Ask a PSL admin to finish setup.',
-  noNominees: 'No one in the PMO team can be chosen yet. Ask a PSL admin to add PMO staff.',
+  noNominees: 'No one in the PMO team can be chosen yet. Ask a PSL admin to add people to the PMO team.',
   loadFailed: 'We couldn’t load this RFP. Nothing was changed.',
   stale: 'This changed while you were working.',
   unconfirmedHead: 'Not confirmed',

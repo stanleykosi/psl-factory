@@ -159,7 +159,7 @@ describe('reading the assignment (AC10, AC14, AC15)', () => {
     a.unmount();
     scenario = 'rb_no_nominees';
     const b = await drawer();
-    expect(await screen.findByText('No one in the PMO team can be chosen yet. Ask a PSL admin to add PMO staff.')).toBeTruthy();
+    expect(await screen.findByText('No one in the PMO team can be chosen yet. Ask a PSL admin to add people to the PMO team.')).toBeTruthy();
     b.unmount();
     scenario = 'rb_assigned';
     await drawer();
