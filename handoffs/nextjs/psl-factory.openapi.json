@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.54.0",
+    "version": "1.55.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -35981,7 +35981,7 @@
     },
     "/api/v1/work/{work_id}/commercial-decisions": {
       "get": {
-        "summary": "Read the commercial approvals (PM, then PMO Lead, then CEO), who gave each and what the reader may decide",
+        "summary": "Read the commercial approvals (PM, then PMO Lead, then Finance, then CEO), who gave each and what the reader may decide",
         "operationId": "commercial_decisions_detail",
         "parameters": [
           {
@@ -36035,6 +36035,7 @@
                             "enum": [
                               "PM",
                               "PMO Lead",
+                              "Finance",
                               "CEO"
                             ]
                           },
@@ -36082,7 +36083,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "maxItems": 3
+                      "maxItems": 4
                     },
                     "verdicts": {
                       "type": "array",
@@ -36314,6 +36315,7 @@
                         "enum": [
                           "PM",
                           "PMO Lead",
+                          "Finance",
                           "CEO"
                         ]
                       },

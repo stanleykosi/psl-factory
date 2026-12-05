@@ -13,15 +13,21 @@ from .models import (Baseline, CommercialCase, CommercialRevision, CommercialDec
 from .services import subject
 
 SOURCE_KINDS = ['requirements', 'engineering_estimate', 'security_estimate', 'plan', 'costing', 'sow']
-# 3 Dec 2026 (design engineer, PSL's confirmed order): the project commercial decision is three approvals, PM, then PMO
-# Lead, then CEO last. Head of PMO and PMO Lead are one role (13 Nov), so the earlier fourth approval is gone.
-ROLES = ['PM', 'PMO Lead', 'CEO']
-# A bid's costing chain keeps its own three roles: the PMO Lead reviews the bid itself, and the database guard of the
-# bid line (workflows 0062/0079) pins these names.
-RFP_ROLES = ['PM', 'Head of PMO', 'CEO']
+# 5 Dec 2026 (design engineer): the commercial costing approval is four approvals in this order: PM, then PMO Lead, then
+# Finance, then CEO last. It supersedes the three-approval chain of 3 Dec. Head of PMO and PMO Lead are one role (13 Nov);
+# Finance is the D05 decision role the Finance Lead holds through her staff role. This is the one chain both the project
+# costing line and a bid's commercial check use.
+ROLES = ['PM', 'PMO Lead', 'Finance', 'CEO']
+# A bid names the PMO step "Head of PMO" (the PMO Lead reviews the bid itself, under its own review role, and the bid
+# line's database guard pins the names); otherwise it is the same chain.
+RFP_ROLES = ['Head of PMO' if role == 'PMO Lead' else role for role in ROLES]
+# Approvals given before Finance joined the chain (see `required_roles`).
+LEGACY_ROLES = {tuple(ROLES): ['PM', 'PMO Lead', 'CEO'], tuple(RFP_ROLES): ['PM', 'Head of PMO', 'CEO']}
+# The migration that put the four-approval chain in force on this database; its applied time is the cut-over.
+CUTOVER = ('workflows', '0116_commercial_finance_approval')
 # Separation of duties: the approvals after the PM's need someone who neither prepared the proposal or its costing nor
 # already approved it in another role.
-INDEPENDENT_ROLES = ('PMO Lead', 'CEO')
+INDEPENDENT_ROLES = ('PMO Lead', 'Finance', 'CEO')
 
 
 def note_required(note):
@@ -60,18 +66,59 @@ def check_decision(decision):
             raise ValidationError('Decision reuse policy changed; obtain a new direct decision')
 
 
-def valid_approvals(revision, roles=ROLES, *, check_authority=True, discount_hold=True):
+_cutover = None
+
+
+def cutover():
+    """When the four-approval chain took effect here (the applied time of its migration), or None if unknown."""
+    global _cutover
+    if _cutover is None:
+        from django.db.migrations.recorder import MigrationRecorder
+        _cutover = MigrationRecorder.Migration.objects.filter(app=CUTOVER[0], name=CUTOVER[1]).values_list(
+            'applied', flat=True).first()
+    return _cutover
+
+
+def _origin(decision):
+    while decision.inherited_id:
+        decision = decision.inherited
+    return decision
+
+
+def required_roles(revision, roles=ROLES, decisions=None):
+    """The roles whose approval this revision needs, of the asked chain.
+
+    5 Dec 2026: a revision the CEO approved under the earlier three-approval chain (PM, PMO Lead, CEO), before the
+    Finance step took effect on this database, stays approved: it needs no Finance approval as long as that CEO approval
+    stays current (not given before a later client discount) and no Finance decision was recorded on it. Every other
+    revision, including one only partly approved before the change, needs Finance before the CEO. No approval is
+    invented: the earlier chain is simply what that revision needed.
+    """
+    legacy = LEGACY_ROLES.get(tuple(roles))
+    if not legacy:
+        return list(roles)
+    decisions = latest_decisions(revision) if decisions is None else decisions
+    ceo, when = decisions.get('CEO'), cutover()
+    if ('Finance' in decisions or not ceo or ceo.verdict != 'approve' or when is None
+            or _origin(ceo).created_at >= when or stale_approval(revision, ceo)):
+        return list(roles)
+    return legacy
+
+
+def valid_approvals(revision, roles=ROLES, *, check_authority=True, discount_hold=True, legacy=True):
     """The current approvals of these roles, in order; a ValidationError names what is missing.
 
     4 Dec 2026: an approval given before the client discount in force does not cover its price, and once the whole chain
     has approved, a below-floor discount still holds the proposal until the CEO's separate approval of it.
+    5 Dec 2026: `legacy` accepts a revision fully approved under the earlier three-approval chain (`required_roles`);
+    a new decision's turn is checked without it, so a CEO approval always follows Finance's.
     """
     from .proposal_discount import require_clear, stale_roles
-    ids = _valid_approvals(revision.dossier, revision.pk, roles, check_authority=check_authority)
+    ids = _valid_approvals(revision.dossier, revision.pk, roles, check_authority=check_authority, legacy=legacy)
     stale = stale_roles(revision, ids)
     if stale:
         raise ValidationError('Current commercial approvals missing: ' + stale[0] + ' (given before the client discount)')
-    if discount_hold and set(ROLES) <= set(roles):
+    if discount_hold and set(required_roles(revision)) <= set(roles):
         require_clear(revision)
     return ids
 
@@ -84,7 +131,7 @@ def bound_approvals(binding):
     roles = dict(CommercialDecision.objects.filter(pk__in=binding.decision_ids, revision_id=binding.revision_id)
                  .values_list('pk', 'role'))
     recorded = [roles.get(pk) for pk in binding.decision_ids]
-    if None in recorded or not set(ROLES) <= set(recorded):
+    if None in recorded or not set(required_roles(binding.revision)) <= set(recorded):
         return None
     return valid_approvals(binding.revision, recorded)
 
@@ -109,11 +156,13 @@ def independence(actor, revision, role):
 
 
 @observed_fact
-def _valid_approvals(dossier, revision_id, roles, *, check_authority=True):
+def _valid_approvals(dossier, revision_id, roles, *, check_authority=True, legacy=True):
     revision = CommercialRevision.objects.select_related('dossier__case').get(pk=revision_id, dossier=dossier)
     from .costing import verify_costing
     verify_costing(subject(revision.dossier.case,revision.sources['costing'],'costing'),revision.sources['plan'])
     decisions = latest_decisions(revision)
+    if legacy:
+        roles = required_roles(revision, roles, decisions)
     for role in roles:
         d = decisions.get(role)
         if not d or d.verdict != 'approve':
@@ -216,7 +265,8 @@ def decide_proposal(actor, case_id, revision_id, role, verdict, note, expected, 
     authority = decision_authority(actor, case, role, verdict, delegated)
     if verdict == 'approve':
         independence(actor, revision, role)
-        valid_approvals(revision, roles[:roles.index(role)])
+        # The approvals before this one, in order, on this revision (5 Dec 2026: Finance after PM and PMO Lead, CEO last).
+        valid_approvals(revision, roles[:roles.index(role)], legacy=False)
         last = latest_decisions(revision).get(role)
         if last and last.verdict == verdict and last.authority == authority and not stale_approval(revision, last):
             raise ValidationError('This exact approval is already current')

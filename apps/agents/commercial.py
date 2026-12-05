@@ -1,7 +1,7 @@
 from django.db import transaction
 from apps.core.services import lock_case, event
 from apps.documents.controlled import baseline_manifest
-from apps.pmo.commercial import current_revision, latest_decisions
+from apps.pmo.commercial import current_revision, latest_decisions, required_roles
 from apps.pmo.models import ChangeAuthorization
 from apps.pmo.models import CommercialRevision
 from django.core.exceptions import ValidationError
@@ -25,7 +25,7 @@ def investigate_proposal(actor,case_id,revision_id,expected):
     result={'document_signature_status': signature_state, 'signature_packet_id': signature_packet.pk if signature_packet else None, 'capability':'A02/A06/A08 commercial revision and authority investigation','revision_id':revision.pk,
         'changed_sources':changes,'source_evidence_ids':list(revision.sources.values()),
         'decision_status':{role:d.verdict for role,d in latest.items()},
-        'missing_decision_roles':[r for r in ['PM','Head of PMO','CEO','PMO Lead'] if r not in latest or latest[r].verdict!='approve'],
+        'missing_decision_roles':[r for r in required_roles(revision,decisions=latest) if r not in latest or latest[r].verdict!='approve'],
         'signed_baseline_change':bool(baseline_manifest(case).get('signed_id')),
         'linked_change_authorization':ChangeAuthorization.objects.filter(commercial=revision).values_list('pk',flat=True).first(),
         'cost_calculated':False,'approval_granted':False,'signature_authenticity_verified':False,

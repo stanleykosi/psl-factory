@@ -54,7 +54,7 @@ def response_review(data,work):
 
 
 def costing_review(data,response):
-    for role in ['PM','Head of PMO','CEO']:
+    for role in commercial.RFP_ROLES:
         commercial.decide_proposal(data['actor'],data['case'].pk,response.commercial_id,role,'approve',
             'Actual synthetic ordered costing review',rev(data['case']))
 
@@ -84,7 +84,7 @@ def final_costing_wait(reference='SAMPLE-FINAL-COSTING', *, context=None, adjust
     work = start(data, key='SAMPLE-FINAL-COSTING')
     factory.run_until_wait(work.pk)
     response = response_review(data, work)
-    for role in ('PM', 'Head of PMO'):
+    for role in ('PM', 'Head of PMO', 'Finance'):
         commercial.decide_proposal(actor, case.pk, response.commercial_id, role, 'approve',
                                    'Reviewed the exact synthetic proposal and calculation.', rev(case))
     work.refresh_from_db()

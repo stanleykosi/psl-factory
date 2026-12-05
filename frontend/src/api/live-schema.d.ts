@@ -1648,7 +1648,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the commercial approvals (PM, then PMO Lead, then CEO), who gave each and what the reader may decide */
+        /** Read the commercial approvals (PM, then PMO Lead, then Finance, then CEO), who gave each and what the reader may decide */
         get: operations["commercial_decisions_detail"];
         put?: never;
         /** Record your commercial approval in its turn, or the PMO Lead review of the exact SOW */
@@ -15562,7 +15562,7 @@ export interface operations {
                         proposal_number: number | null;
                         approvals: {
                             /** @enum {string} */
-                            role: "PM" | "PMO Lead" | "CEO";
+                            role: "PM" | "PMO Lead" | "Finance" | "CEO";
                             /** @enum {string} */
                             status: "approved" | "waiting" | "not_yet" | "closed";
                             by: string | null;
@@ -15614,7 +15614,7 @@ export interface operations {
                     expected_revision: number;
                     case_revision: number;
                     /** @enum {string} */
-                    role: "PM" | "PMO Lead" | "CEO";
+                    role: "PM" | "PMO Lead" | "Finance" | "CEO";
                     /** @enum {string} */
                     verdict: "approve" | "return" | "reject" | "withdraw";
                     note: string;

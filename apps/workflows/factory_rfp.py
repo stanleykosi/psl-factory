@@ -291,7 +291,7 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
     if needs_preparation(work,row):return ['ACT09'],'Prepare the source-referenced native RFP response'
     try:rfp.current_response(work.case,row.pk)
     except (ValidationError,PermissionDenied):return [],'Response inputs or authority changed; record a corrected instruction'
-    try:rfp.reviewed(row);commercial.valid_approvals(row.commercial,['PM','Head of PMO','CEO'])
+    try:rfp.reviewed(row);commercial.valid_approvals(row.commercial,commercial.RFP_ROLES)
     except (ValidationError,PermissionDenied):return [],'Waiting for the prescribed response and commercial decisions'
     if value['template_id'] is None or value['route_key'] is None:return [],'Select the reviewed client response template and submission destination'
     version=document_for(work,value)

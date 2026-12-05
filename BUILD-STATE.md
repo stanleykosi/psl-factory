@@ -1,5 +1,8 @@
 # PSL Operations Factory build state
 
+## 5 December 2026 · Finance approves costing before the CEO
+
+Commercial costing approval runs PM → PMO Lead → Finance → CEO on project costing and bids, from one chain. The Finance Lead reads the proposal and decides in her turn; a Finance return sends the revision back for rework. Proposals the CEO approved before the change stay approved. API 1.50.0; workflows 0116.
 Production agents use a shared 5,000-token reply allowance. Long cited chat answers reach staff in full. [Factory agent roles and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 
 Weekly report approval requires six current section verdicts, including scope and dependencies checked against the confirmed plan file. A change to the project records refreshes the review state in the weekly work list. [PMO report and prompt review](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)

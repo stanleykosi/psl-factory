@@ -205,17 +205,17 @@ def decision_options(actor,work,current,document,submission):
                 except (ValidationError,PermissionDenied):pass
             if choices:result.append({'kind':'response','target':current.pk,'role':role,'verdicts':choices,'title':role+' response review'})
         if reviewed:
-            commercial_roles = ['PM','Head of PMO','CEO']
+            commercial_roles = list(commercial.RFP_ROLES)
             try:
                 commercial.valid_approvals(current.commercial, commercial_roles)
                 commercial_roles = []
             except (ValidationError,PermissionDenied):pass
             for index,role in enumerate(commercial_roles):
-                try:commercial.valid_approvals(current.commercial,['PM','Head of PMO','CEO'][:index+1]);continue
+                try:commercial.valid_approvals(current.commercial,commercial.RFP_ROLES[:index+1],legacy=False);continue
                 except (ValidationError,PermissionDenied):pass
                 choices=verdicts('commercial.decide',role)
                 if 'approve' in choices:
-                    try:commercial.valid_approvals(current.commercial,['PM','Head of PMO','CEO'][:index])
+                    try:commercial.valid_approvals(current.commercial,commercial.RFP_ROLES[:index],legacy=False)
                     except (ValidationError,PermissionDenied):choices.remove('approve')
                 if choices:result.append({'kind':'commercial','target':current.commercial_id,'role':role,'verdicts':choices,'title':role+' commercial decision'})
         if document and allowed(actor,case,'document.review_controlled'):

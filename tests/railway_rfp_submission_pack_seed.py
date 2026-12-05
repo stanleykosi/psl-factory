@@ -130,7 +130,7 @@ def prepare(invitation_id, user_id, *, hosted=False):
             raise RuntimeError('Preserve the exact original case-local preparer and reviewer permissions.')
     decision_authority(reviewer, case, ROLE, 'return')
     rfp.reviewed(response)
-    commercial.valid_approvals(response.commercial, ['PM', 'Head of PMO', 'CEO'])
+    commercial.valid_approvals(response.commercial, commercial.RFP_ROLES)
     if RFPSubmission.objects.filter(response__rfp__case=case).exists() or Publication.objects.filter(
             version__document__case=case).exists():
         raise RuntimeError('No submission or publication is part of this draft and review sample.')

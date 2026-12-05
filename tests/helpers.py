@@ -94,7 +94,7 @@ def activate(actor,case,component,value,evidence):
 
 def roles(actor,case,evidence):
     refs=[]
-    for i,role in enumerate(['PM','Head of PMO','CEO','PMO Lead']):
+    for i,role in enumerate(['PM','Head of PMO','CEO','PMO Lead','Finance']):
         content={'role':role,'user_id':actor.pk}
         ref=f'role:{i}'
         RegisteredReference.objects.create(case=case,ref=ref,schema_ref='schema:psl/role-assignment/v1',

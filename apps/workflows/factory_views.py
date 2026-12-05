@@ -182,6 +182,8 @@ def work_grant_scope(actor, *, include_native=False):
         definition__in=['finance-bu/v1', 'finance-payroll/v1'])
     # 3 Dec 2026: the CEO gives the last commercial approval, so she finds the costing work of her organisation's projects.
     scope |= Q(definition='commercial/v1', case_id__in=ceo_cases(actor).values('pk'))
+    # 5 Dec 2026: Finance approves before the CEO, so the Finance Lead finds the costing work of her department's projects.
+    scope |= Q(definition='commercial/v1', case_id__in=department_cases(actor, 'finance-lead', heads_only=True).values('pk'))
     # 3 Dec 2026: the CEO decides closure where a project names her Head of PMO, so she finds its closure work.
     scope |= Q(definition='delivery-closure/v1', case_id__in=ceo_cases(actor).values('pk'))
 
