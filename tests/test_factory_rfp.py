@@ -357,7 +357,16 @@ class FactoryRFPTests(TestCase):
                 self.assertLessEqual(work.lease_until, timezone.now(), f'{work.status}: {work.finding}')
         self.assertIsNotNone(publication,work.finding)
         self.assertEqual(publication.job.status,'pending')
-        self.assertTrue(factory.run_once(work.pk,adapter=PublicationTimeoutAfterAccept()))
+        from unittest.mock import Mock
+        transport = PublicationTimeoutAfterAccept()
+        adapter = Mock(wraps=transport)
+        def lookup(original):
+            if PublicationReceipt.objects.filter(publication=original).exists():
+                raise TimeoutError('Receipt lookup is temporarily unavailable after delivery.')
+            return transport.lookup(original)
+        adapter.lookup.side_effect = lookup
+        factory.run_until_wait(work.pk, adapter=adapter)
+        adapter.deliver.assert_called_once()
         publication.job.refresh_from_db();work.refresh_from_db()
         self.assertEqual(publication.job.status,'unknown')
         receipts=list(PublicationReceipt.objects.filter(publication=publication).values_list('pk',flat=True))
