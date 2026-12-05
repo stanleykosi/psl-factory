@@ -139,7 +139,9 @@ def propose(actor, case_id, sources, context_id, reason, expected, reuse=False, 
         raise ValidationError('A project and all six versioned commercial sources are required')
     from .models import RFPCase,RFPDisposition,RFPResponse
     rfp=RFPCase.objects.filter(case=case).first()
-    if rfp and not _rfp and not RFPDisposition.objects.filter(rfp=rfp,kind='route_a').exists():
+    # 5 Dec 2026: on the Costing line in PSL's way of working the price is approved before the bid goes out.
+    from .commercial_stations import uses_psl_line
+    if rfp and not _rfp and not RFPDisposition.objects.filter(rfp=rfp,kind='route_a').exists() and not uses_psl_line(case):
         raise ValidationError('Prepare this pre-engagement proposal through the RFP response workflow')
     if _rfp and not rfp:raise ValidationError('RFP workspace required')
     if _rfp:
@@ -199,7 +201,8 @@ def decide_proposal(actor, case_id, revision_id, role, verdict, note, expected, 
     rfp=RFPResponse.objects.filter(commercial=revision).first()
     from .models import RFPCase,RFPDisposition
     workspace=RFPCase.objects.filter(case=case).first()
-    if workspace and not rfp and not RFPDisposition.objects.filter(rfp=workspace,kind='route_a').exists():
+    from .commercial_stations import uses_psl_line
+    if workspace and not rfp and not RFPDisposition.objects.filter(rfp=workspace,kind='route_a').exists() and not uses_psl_line(case):
         raise ValidationError('Prepare a bound RFP response before commercial decisions')
     roles = RFP_ROLES if rfp else ROLES
     if rfp:

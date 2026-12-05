@@ -17,7 +17,7 @@ export type Stage = NonNullable<SowRead['split']>['billing_stages'][number];
 export type DraftResult = paths['/api/v1/work/{work_id}/sow/draft']['post']['responses'][200]['content']['application/json'];
 export type DraftKind = DraftResult['kind'];
 
-export const IDS = { scope: 'sow.scope', estimates: 'sow.estimates', split: 'sow.billing_split', overview: 'sow.overview' } as const;
+export const IDS = { scope: 'sow.scope', estimates: 'sow.estimates', split: 'sow.billing_split', overview: 'sow.overview', bidPrice: 'sow.bid_price' } as const;
 const NO_TOKEN = 'We don’t have this item’s current version yet. Reload and try again.';
 
 // Form values: weeks, days and percentages stay as typed until sent.
@@ -163,6 +163,16 @@ export function sowSections(d: SowRead): Section[] {
   ];
   const text = [
     ...(d.waiting ? [{ id: 'waiting', text: d.waiting }] : []),
+    ...(d.bid
+      ? [
+          {
+            id: 'bid',
+            text: d.bid.differs
+              ? `The price changed after the bid response was sent: ${d.bid.sent} sent, ${d.bid.approved ?? 'no approved price'} now. The new price needs its approvals and a revised bid response.`
+              : `Bid response sent with the approved price, ${d.bid.sent}.`,
+          },
+        ]
+      : []),
     ...(d.closure ? [{ id: 'closure', text: `${d.closure.kind === 'bid_lost' ? 'The bid was lost' : 'The client declined the proposal'} · ${formatDayTime(d.closure.at)}: ${d.closure.reason}` }] : []),
     ...(d.psl_layout === false ? [{ id: 'layout', text: 'This line’s commercial inputs use another SOW template, so these stations and PSL’s layout do not apply.' }] : []),
     ...(d.split_locked && d.split ? [{ id: 'locked', text: 'Decisions have started: the billing split is fixed for this proposal.' }] : []),
@@ -181,6 +191,9 @@ export function sowCommands(d: SowRead, ctx: { workId: number }): CommandDescrip
   const url = `/api/v1/work/${ctx.workId}/sow`;
   const make = (id: string, label: string, fixed: Record<string, unknown>) => makeCommand({ id, label, url, tokens, keyField: 'operation_key', fixed, successStatuses: [201] });
   const out = [make(IDS.scope, 'Save the scope', { predecessor_id: d.scope?.id ?? null })];
+  if (d.can_prepare_bid_price) {
+    out.push(makeCommand({ id: IDS.bidPrice, label: 'Prepare the bid price from the approved proposal', url, tokens, fixed: {}, successStatuses: [201] }));
+  }
   if (d.scope) out.push(make(IDS.estimates, 'Save the estimates', { predecessor_id: d.estimates?.id ?? null }));
   if (d.proposal_id !== null && d.proposal_reason === null) {
     if (!d.split_locked) out.push(make(IDS.split, 'Save the billing split', { proposal_id: d.proposal_id, predecessor_id: d.split?.id ?? null }));

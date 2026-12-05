@@ -1687,7 +1687,7 @@ export interface paths {
         /** Read the Costing line's scope, estimates, billing split and SOW overview, what still stops the SOW, and its PDF */
         get: operations["sow_detail"];
         put?: never;
-        /** The PM saves the scope, the estimates and milestones, the billing split or the SOW overview on the Costing line */
+        /** The PM saves the scope, the estimates and milestones, the billing split or the SOW overview, or prepares the bid price from the approved proposal */
         post: operations["sow_save"];
         delete?: never;
         options?: never;
@@ -16080,6 +16080,12 @@ export interface operations {
                         }[];
                         document_version_id: number | null;
                         pdf_url: string | null;
+                        bid: {
+                            sent: string;
+                            approved: string | null;
+                            differs: boolean;
+                        } | null;
+                        can_prepare_bid_price: boolean;
                     };
                 };
             };
@@ -16197,6 +16203,11 @@ export interface operations {
                     }[];
                     source_ids: number[];
                     drafted_by_agent: boolean;
+                } | {
+                    /** @constant */
+                    action: "bid_price";
+                    expected_revision: number;
+                    case_revision: number;
                 };
             };
         };

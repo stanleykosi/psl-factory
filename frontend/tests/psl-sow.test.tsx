@@ -50,7 +50,7 @@ function read(patch: Partial<SowRead> = {}): SowRead {
     can_record: true, record_reason: null, scope: null, estimates: null, roles: [{ key: 'pm_ba', name: 'PM / BA' }], roles_problem: null,
     running_cost_labels: [{ key: 'infrastructure', label: 'Infrastructure running cost' }, { key: 'qa_operations', label: 'QA running cost' }, { key: 'ai', label: 'AI cost' }],
     team_inputs: [], proposal_id: null, proposal_number: null, total: null, proposal_reason: 'No proposal is ready yet.', split: null, split_locked: false,
-    overview: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, ...patch,
+    overview: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false, ...patch,
   };
 }
 const ctx: LineContext = { workId: 77, caseId: '00000000-0000-4000-8000-000000000001', revision: 4, caseRevision: 31 };
@@ -70,6 +70,13 @@ describe('the line panel', () => {
     expect(s).toContain('₦20,790,000');
     expect(s).toContain('30% Upfront · 40% Before UAT · 30% Go-live');
     expect(s).toContain('Bid outcome');
+  });
+  it('says when the approved price changed after the bid response was sent, and offers the bid price once approved', () => {
+    const s = JSON.stringify(sowSections(read({ path: 'rfp', path_label: 'Answering a client RFP', bid: { sent: '₦20,790,000', approved: '₦21,000,000', differs: true } })));
+    expect(s).toContain('The price changed after the bid response was sent: ₦20,790,000 sent, ₦21,000,000 now');
+    const [, bid] = sowCommands(read({ can_prepare_bid_price: true }), ctx);
+    expect(bid.id).toBe(IDS.bidPrice);
+    expect(bid.body({})).toMatchObject({ action: 'bid_price', expected_revision: 4, case_revision: 31 });
   });
   it('keeps an unknown total unknown and shows a recorded closure with its reason', () => {
     const s = JSON.stringify(sowSections(read({ closure: { kind: 'client_declined', reason: 'Budget moved', at: '2026-12-05T10:00:00Z' } })));

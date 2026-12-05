@@ -94,7 +94,8 @@ def intake_data(actor, work):
     'split': nullable(obj({**RECORDED, **SPLIT})), 'split_locked': BOOLEAN,
     'overview': nullable(obj({**RECORDED, **OVERVIEW})),
     'blockers': array(TEXT), 'closure': nullable(obj({'kind': choice('bid_lost', 'client_declined'), 'reason': TEXT, 'at': DATETIME})),
-    'sources': array(SOURCE, limit=20), 'document_version_id': nullable(ID), 'pdf_url': nullable(TEXT)}),
+    'sources': array(SOURCE, limit=20), 'document_version_id': nullable(ID), 'pdf_url': nullable(TEXT),
+    'bid': nullable(obj({'sent': TEXT, 'approved': nullable(TEXT), 'differs': BOOLEAN})), 'can_prepare_bid_price': BOOLEAN}),
     summary="Read the Costing line's scope, estimates, billing split and SOW overview, what still stops the SOW, and its PDF")
 def detail(request, work_id):
     from apps.pmo.rfp_models import RFPContribution
@@ -139,6 +140,8 @@ def detail(request, work_id):
                     for r in native.carried_forward(actor, case, revision)][:20] if blocker is None else [],
         'document_version_id': version.pk if pinned else None,
         'pdf_url': f'/api/v1/work/{work.pk}/sow/pdf' if pinned or (blocker is None and revision is not None and not found) else None,
+        'bid': stations.bid_price_check(case) if key == 'rfp' else None,
+        'can_prepare_bid_price': blocker is None and key == 'rfp' and stations.bid_state(case) == 'open' and allowed(stations.approved_price, case),
     }
 
 
@@ -150,8 +153,9 @@ KEYED = {'operation_key': UUID, 'predecessor_id': nullable(ID)}
     obj({'action': {'const': 'estimates'}, **VERSIONS, **KEYED, **ESTIMATES}),
     obj({'action': {'const': 'billing_split'}, **VERSIONS, **KEYED, 'proposal_id': ID, **SPLIT}),
     obj({'action': {'const': 'overview'}, **VERSIONS, **KEYED, 'proposal_id': ID, **OVERVIEW}),
+    obj({'action': {'const': 'bid_price'}, **VERSIONS}),
 ]}, response=RESPONSE, status=201,
-    summary="The PM saves the scope, the estimates and milestones, the billing split or the SOW overview on the Costing line")
+    summary="The PM saves the scope, the estimates and milestones, the billing split or the SOW overview, or prepares the bid price from the approved proposal")
 @transaction.atomic
 def save(request, work_id, *, body):
     actor = request.user
@@ -160,6 +164,10 @@ def save(request, work_id, *, body):
     if work.revision != body['expected_revision'] or work.cancel_requested:
         raise ValidationError('STALE_VERSION: refresh the exact commercial work')
     action = body['action']
+    if action == 'bid_price':
+        row = stations.record_bid_terms(actor, work.case_id, body['case_revision'])
+        event(actor, work.case, 'factory.commercial_station', work=work.pk, record=row.pk, command=action)
+        return recorded(work, row)
     fields = {'scope': SCOPE, 'estimates': ESTIMATES, 'billing_split': SPLIT, 'overview': OVERVIEW}[action]
     value = {key: body[key] for key in fields}
     args = (body['operation_key'], body['case_revision'], body['predecessor_id'])

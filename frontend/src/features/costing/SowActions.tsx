@@ -161,6 +161,13 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   return (
     <div className="wr-actions">
       <p className="wr-hint">{d.path_label}</p>
+      {find(IDS.bidPrice) && (
+        <section className="wr-block" aria-label="Bid price">
+          <h3 className="wr-head">6 · Bid response</h3>
+          <p className="wr-hint">The approvals are in. Prepare the bid’s price and scope from the approved proposal, then send the bid response on the RFP response line.</p>
+          {saveButton(find(IDS.bidPrice), null, () => ({}))}
+        </section>
+      )}
       {draftProblem && <Callout kind="problem">{draftProblem}</Callout>}
 
       <section className="wr-block" aria-label="Scope">

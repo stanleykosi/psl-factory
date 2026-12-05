@@ -281,21 +281,26 @@ def before_costing(work, data):
     return None
 
 
-def before_proposal(work, data):
-    """Station 6 for a project answering an RFP, before its project proposal.
+def before_proposal(work, data, revision):
+    """Station 6 for a project answering an RFP, around its bid response.
 
-    The existing rule (apps/pmo/commercial.propose) keeps a pre-engagement proposal on the RFP response line, so on this
-    line the proposal, its billing split and the SOW follow the win.
+    The proposal, its billing split and its approvals come first (approve the price first, 5 Dec 2026). The bid response
+    is then prepared on the RFP response line with that approved price; while it is out the line waits for the outcome.
     """
     if not psl_line(work.case, data):
         return None
     state = bid_state(work.case)
-    if state == 'open':
-        return ('Bid outcome: the bid is priced and sent through the RFP response line; the proposal, its billing split '
-                'and the SOW are prepared here once the bid is won.')
+    if state == 'none':
+        return None
     if state == 'lost':
-        return 'The bid was lost, so no proposal or SOW is prepared.'
-    return None
+        return 'The bid was lost, so no SOW is prepared.'
+    current = _current_id(work.case)
+    if revision is None or current == revision.pk:
+        return None
+    if state == 'open':
+        return 'Bid outcome: the bid response was prepared with the approved price; waiting for the outcome.'
+    return ('The bid was won, but the price sent in the bid differs from the approved proposal. Re-price the line '
+            '(scope or estimates) so the new proposal is approved, then record the agreed price with the client.')
 
 
 def before_approval(work, data, revision):
@@ -314,7 +319,8 @@ def before_sow(work, data, revision):
         return None
     state = bid_state(work.case)
     if state == 'open':
-        return 'Bid outcome: the SOW is prepared once the bid is won.'
+        return ('Bid response: prepare the bid price from the approved proposal and send the bid response on the RFP '
+                'response line; the SOW is prepared once the bid is won.')
     if state == 'lost':
         return 'The bid was lost, so no SOW is prepared.'
     if current_narrative(revision) is None:
@@ -505,3 +511,146 @@ def closure(case, revision):
     if declined is not None:
         return {'kind': 'client_declined', 'reason': declined.note, 'at': declined.created_at}
     return None
+
+
+# The formal RFP path: the bid response uses the line's approved price (design engineer, 5 Dec 2026).
+
+BID_TERMS_SOURCE = 'psl-costing-line/v1:'
+
+
+def _current_id(case):
+    from .commercial_models import CommercialCase
+    return CommercialCase.objects.filter(case=case).values_list('current_id', flat=True).first()
+
+
+def uses_psl_line(case):
+    """True when the project's current commercial inputs select PSL's SOW template (read by the services, not a reader)."""
+    from adapters.commercial_intake import CommercialIntakeAdapter
+    from . import commercial_intake as intake
+    head = intake.latest(case)
+    if head is None:
+        return False
+    try:
+        data = CommercialIntakeAdapter().read(head)['sources']
+    except (ValidationError, KeyError, TypeError, ValueError):
+        return False
+    return psl_line(case, data)
+
+
+def line_revision(case):
+    """The line's latest project proposal (a proposal with a billing split, not a bid response), or None."""
+    from .commercial_models import CommercialRevision
+    return (CommercialRevision.objects.filter(dossier__case=case, billing_splits__isnull=False, rfpresponse__isnull=True)
+            .order_by('-pk').first())
+
+
+def approved_price(case):
+    """(revision, currency, amount) of the line's fully approved proposal, or a ValidationError saying what is missing."""
+    from . import commercial
+    from .sow_document import price
+    revision = line_revision(case)
+    if revision is None:
+        raise ValidationError('Propose the price and billing split on the Costing line first.')
+    try:
+        commercial.valid_approvals(revision)
+    except (ValidationError, PermissionDenied):
+        raise ValidationError('The proposal on the Costing line is not fully approved yet.') from None
+    found = price(revision)
+    if found is None:
+        raise ValidationError('The approved proposal has no known price.')
+    return revision, found[0], found[1]
+
+
+def _scope_text(case):
+    scope = current_scope(case)
+    if scope is None:
+        return ''
+    p = scope.payload
+    rows = [r['title'] for r in p['design_deliverables'] + p['development_deliverables']] + [r['title'] for r in p['modules']]
+    return ('Scope: ' + '; '.join(rows) + '. Out of scope: ' + '; '.join(p['out_of_scope']) + '.')[:3000]
+
+
+@transaction.atomic
+def record_bid_terms(actor, case_id, expected):
+    """The bid's public price and scope, from the line's approved proposal, for the RFP response line to send."""
+    from .rfp_pricing import QUOTE
+    from .sow_document import money
+    case = lock_case(actor, case_id, 'commercial.prepare', expected)
+    _pm(actor, case)
+    if bid_state(case) != 'open':
+        raise ValidationError('Only a project answering an open RFP sends a bid response.')
+    revision, currency, amount = approved_price(case)
+    split = current_split(revision)
+    stages = '; '.join(f'{s["percent"]}% {s["name"]} ({s["trigger"]})' for s in split.payload['billing_stages'])
+    terms = (f'Total {money(currency, amount)}, net of taxes and expenses. Billing: {stages}. ' + _scope_text(case)).strip()[:4000]
+    body = json.dumps({'schema': QUOTE, 'amount': format(amount, 'f'), 'currency': currency, 'basis': 'whole_contract', 'terms': terms},
+                      sort_keys=True)
+    row = add_evidence(actor, case.pk, 'rfp_commercial_terms', body, BID_TERMS_SOURCE + str(revision.pk))
+    event(actor, case, 'commercial.bid_terms_prepared', revision=revision.pk, terms=row.pk, amount=format(amount, 'f'))
+    return row
+
+
+def require_bid_terms(case, terms):
+    """On a project on this line, the bid response must send the line's approved price (called by rfp.prepare_response)."""
+    if not uses_psl_line(case):
+        return
+    from .rfp_pricing import QUOTE, read
+    revision, currency, amount = approved_price(case)
+    quoted = read(terms, QUOTE)
+    if terms.source != BID_TERMS_SOURCE + str(revision.pk) or quoted['amount'] != amount or quoted['currency'] != currency:
+        raise ValidationError('Send the price approved on the Costing line: prepare the bid price from the approved proposal.')
+
+
+def sent_bid_price(case):
+    """(currency, amount) of the latest bid response sent to the client, or None."""
+    from .models import RFPSubmission
+    from .rfp import public_terms_for
+    from .rfp_pricing import QUOTE, read
+    submission = RFPSubmission.objects.filter(response__rfp__case=case).select_related('response__commercial').order_by('-pk').first()
+    if submission is None:
+        return None
+    try:
+        quoted = read(public_terms_for(submission.response), QUOTE)
+    except ValidationError:
+        return None
+    return (quoted['currency'], quoted['amount']) if quoted else None
+
+
+def bid_price_check(case):
+    """{'sent', 'approved', 'differs'} in words when a bid response was sent on this line's path, else None."""
+    from .sow_document import money
+    sent = sent_bid_price(case)
+    if sent is None:
+        return None
+    try:
+        _, currency, amount = approved_price(case)
+        approved = money(currency, amount)
+    except ValidationError:
+        currency, amount, approved = None, None, None
+    return {'sent': money(*sent), 'approved': approved, 'differs': (currency, amount) != sent}
+
+
+def after_win(actor, case):
+    """After the bid is won: the line's approved proposal becomes the current proposal again, when it is the price sent.
+
+    The bid response had its own proposal record for the bid's sign-off; the project SOW is drafted from the line's
+    approved proposal. A different price is left for the PM to re-price and approve (the line says so).
+    """
+    from .commercial_models import CommercialCase
+    if not uses_psl_line(case):
+        return None
+    check = bid_price_check(case)
+    try:
+        revision, _, _ = approved_price(case)
+    except ValidationError:
+        return None
+    if check is None or check['differs']:
+        return None
+    dossier = CommercialCase.objects.select_for_update().get(case=case)
+    if dossier.current_id != revision.pk:
+        previous = dossier.current_id
+        dossier.current = revision
+        dossier.save(update_fields=['current'])
+        event(actor, case, 'commercial.project_proposal_resumed', revision=revision.pk, bid_response_revision=previous)
+    return revision
+

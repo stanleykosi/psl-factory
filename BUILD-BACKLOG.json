@@ -12,7 +12,7 @@
       "Finance read of signed SOW billing stages"
     ],
     "needs_psl": ["office address on the organisation home", "D11 storage rule listing the PSL template per project"],
-    "follow_ups": ["RFP response reads price and scope from the Costing line", "planning reads the milestones from the estimates"],
+    "follow_ups": ["planning reads the milestones from the estimates", "RFP response screens pre-fill the Costing line bid price"],
     "tests": "tests/test_psl_sow.py, frontend/tests/psl-sow.test.tsx"
   },
   "pmo_meeting_20261202": {

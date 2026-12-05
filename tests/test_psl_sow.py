@@ -21,7 +21,7 @@ from apps.core.services import add_evidence
 from apps.documents.contracts import validate_template
 from apps.documents.models import PublicationReceipt, Template
 from apps.pmo import commercial, commercial_stations as stations, sow_document as sow
-from apps.pmo.models import RFPCase, SowDocument
+from apps.pmo.models import SowDocument
 from apps.policy import organisation_rules
 from apps.workflows import factory, factory_commercial
 from tests import test_factory_commercial
@@ -57,15 +57,91 @@ OVERVIEW_REPLY = {'brief': 'A complete brief covering objectives, deliverables, 
 class PslLineTests(TestCase):
     def make(self, *, rfp=False):
         self.assertEqual(connection.vendor, 'postgresql')
+        costing = {'values': rate_card_values(), 'extra': (('ceo', 'CEO'),)}
+        if rfp:
+            costing['context'] = self.bid_roles()   # roles first: costing reviews pin the role assignments in force
         with mock.patch.object(test_factory_commercial, 'DEFINITION', sow.DEFINITION):
-            f = test_factory_commercial.setup(costing={'values': rate_card_values(), 'extra': (('ceo', 'CEO'),)})
+            f = test_factory_commercial.setup(costing=costing)
         a, c = f['actor'], f['case']
         a.first_name, a.last_name, a.email = 'Ada', 'Obi', 'ada.obi@example.test'
         a.save()
         add_evidence(a, c.pk, 'p14_rate_card', json.dumps(checked(CARD)), 'test:rate-card')   # the card's plain role names
         if rfp:
-            RFPCase.objects.create(case=c, tenant=c.tenant, reference='RFP-SOW-1')
+            self.received_bid(f)
         return f
+
+    def bid_roles(self):
+        """A project whose people hold the commercial and the bid roles (test data), before the costing is set up."""
+        from apps.pmo import rfp
+        from apps.policy.services import register_reference
+        from tests.document_helpers import artifact
+        from tests.helpers import activate, setup_case
+        a, c = setup_case()
+        owner = add_evidence(a, c.pk, 'policy_decision', 'Synthetic role assignments for the bid path', 'synthetic:roles')
+        refs = [register_reference(a, c.pk, 'bid-role:' + role, 'schema:psl/role-assignment/v1', {'role': role, 'user_id': a.pk}, owner.pk).ref
+                for role in ['PM', 'Head of PMO', 'CEO', 'PMO Lead', 'Product', 'Engineering', 'Client', 'Engineering Lead', 'Security Manager']]
+        activate(a, c, 'D05.role_principal_assignments', refs, owner)
+        artifact(a, c, 'D05.decision_action_matrix', 'schema:psl/decision-actions/v2', {'rfp': {'assignment_roles': ['CEO'], 'outcome_roles': ['Client']},
+                 'rules': [{'role': role, 'actions': ['return', 'reject']} for role in rfp.REVIEW_ROLES]}, owner)
+        return a, c
+
+    def received_bid(self, f):
+        """A logged RFP on the project, before any proposal: intake, assignment and the teams' inputs (test data)."""
+        from django.utils import timezone
+        from datetime import timedelta
+        from apps.documents.controlled import register_template
+        from apps.pmo import rfp
+        from apps.policy.services import register_reference
+        from tests.document_helpers import artifact
+        from tests.helpers import activate
+        from tests.test_rfp import DEFINITION as RFP_DEFINITION
+        a, c, owner = f['actor'], f['case'], f['sources']['policy_decision']
+        e = {k: add_evidence(a, c.pk, k, 'Synthetic ' + k + ' source', 'synthetic:rfp')
+             for k in ['rfp_intake', 'rfp_response', 'rfp_outcome', 'rfp_lessons', 'qa_estimate', 'product_input']}
+        f['rfp_template'] = register_template(a, c.pk, 'RFP response', RFP_DEFINITION, owner.pk, rev(c))
+        artifact(a, c, 'D11.template_storage_retention_rules', 'schema:psl/document-storage/v1',
+                 {'template_ids': [f['template'].pk, f['rfp_template'].pk], 'repository': 'internal-versioned', 'retention_days': 30}, owner)
+        route = {'kind': 'rfp_submission', 'key': 'client_bid', 'method': 'internal_recipient_inbox', 'destination_ref': 'synthetic:rfp-inbox',
+                 'recipient_ids': [a.pk], 'sender_roles': ['PM']}
+        activate(a, c, 'D11.adapter_configuration_refs', [register_reference(a, c.pk, 'rfp:route', 'schema:psl/rfp-submission-route/v1', route, owner.pk).ref], owner)
+        rfp.intake(a, c.pk, 'RFP-SOW-1', e['rfp_intake'].pk, timezone.now() - timedelta(hours=1), 'not_stated', None, None,
+                   'Source explicitly has no deadline', rev(c))
+        rfp.assign(a, c.pk, a, 'CEO', owner.pk, 'Actual assignment evidence', rev(c))
+        kinds = {**e, 'engineering_estimate': f['sources']['engineering_estimate'], 'security_estimate': f['sources']['security_estimate']}
+        for team, kind in rfp.TEAMS.items():
+            rfp.contribute(a, c.pk, team, kinds[kind].pk, rev(c))
+        f['rfp_evidence'] = e
+
+    def send_bid(self, f, terms):
+        """The RFP response line: the response with the approved price, its reviews and sign-off, sent to the client."""
+        from apps.documents.controlled import request_review, reserve_publication, review_version
+        from apps.documents.delivery import run_publication_once
+        from apps.documents.models import PublicationJob
+        from apps.pmo import rfp, rfp_documents
+        a, c, e = f['actor'], f['case'], f['rfp_evidence']
+        revision = stations.line_revision(c)
+        sources = {k: revision.sources[k] for k in ('requirements', 'plan', 'costing')}
+        matrix = [{'key': 'R1', 'evidence_id': sources['requirements'], 'response': 'Cited coverage', 'disposition': 'addressed'}]
+        v = rfp.prepare_response(a, c.pk, e['rfp_response'].pk, matrix, sources, rev(c), public_terms_id=terms.pk)
+        for role in reversed(rfp.REVIEW_ROLES):
+            rfp.review(a, c.pk, v.pk, role, 'approve', f['sources']['policy_decision'].pk, 'Reviewed exact response', rev(c))
+        for role in commercial.RFP_ROLES:
+            commercial.decide_proposal(a, c.pk, v.commercial_id, role, 'approve', 'Bid sign-off', rev(c))
+        d = rfp_documents.draft(a, c.pk, v.pk, f['rfp_template'].pk, 'client_bid', rev(c))
+        request_review(a, c.pk, d.pk, rev(c))
+        review_version(a, c.pk, d.pk, 'approve', 'Exact outward RFP quality review', rev(c))
+        reserve_publication(a, c.pk, d.pk, rev(c))
+        run_publication_once(case_id=c.pk, job_id=PublicationJob.objects.get(publication__version=d).pk)
+        return rfp_documents.capture_submission(a, c.pk, d.pk, rev(c))
+
+    def outcome(self, f, submission, result):
+        from django.utils import timezone
+        from apps.pmo import rfp
+        a, c, e = f['actor'], f['case'], f['rfp_evidence']
+        extra = {'award_amount': '20790000.00', 'award_currency': 'NGN'} if result == 'won' else {}
+        x = rfp.outcome(a, c.pk, submission.pk, result, timezone.now(), 'Client', e['rfp_outcome'].pk,
+                        'Client chose another supplier on price' if result == 'lost' else 'Actual win', rev(c), **extra)
+        return rfp.dispose(a, c.pk, x.pk, e['rfp_lessons'].pk if result == 'lost' else None, rev(c))
 
     def run_line(self, f):
         factory.run_until_wait(f['work'].pk)
@@ -189,19 +265,49 @@ class PslLineTests(TestCase):
         self.assertEqual((closed['kind'], closed['reason']), ('client_declined', 'Budget moved to next year'))
         self.assertTrue(SowDocument.objects.filter(version=version).exists())
 
-    def test_answering_a_client_rfp_waits_for_the_bid_outcome_before_any_sow(self):
-        f = self.make(rfp=True)
+    def rfp_through_bid(self, f):
+        """Answering a client RFP: the price and split are approved first, then the bid goes out with that price."""
         self.assertEqual(stations.path(f['case']), ('rfp', 'Answering a client RFP'))
+        revision = self.through_approvals(f)                     # proposal, split and approvals before the outcome
+        self.assertTrue(self.run_line(f).startswith('Bid response: prepare the bid price from the approved proposal'))
+        own = add_evidence(f['actor'], f['case'].pk, 'rfp_commercial_terms', json.dumps(
+            {'schema': 'psl/rfp-commercial-terms/v1', 'amount': '15000000.00', 'currency': 'NGN', 'basis': 'whole_contract',
+             'terms': 'A price of the bid line’s own.'}), 'test:own-terms')
+        with self.assertRaisesMessage(ValidationError, 'Send the price approved on the Costing line'):
+            self.send_bid(f, own)
+        terms = stations.record_bid_terms(f['actor'], f['case'].pk, rev(f['case']))
+        self.assertEqual(json.loads(terms.body)['amount'], '20790000.00')
+        self.assertIn('30% Upfront', json.loads(terms.body)['terms'])
+        self.assertIn('Real-money trading', json.loads(terms.body)['terms'])
+        submission = self.send_bid(f, terms)
+        self.assertEqual(self.run_line(f), 'Bid outcome: the bid response was prepared with the approved price; waiting for the outcome.')
+        self.assertEqual(stations.bid_price_check(f['case']), {'sent': '₦20,790,000', 'approved': '₦20,790,000', 'differs': False})
+        self.assertIsNone(factory_commercial.document(f['work']))
+        return revision, submission
+
+    def test_answering_a_client_rfp_approves_the_price_first_and_after_the_win_drafts_the_sow(self):
+        f = self.make(rfp=True)
+        revision, submission = self.rfp_through_bid(f)
+        self.outcome(f, submission, 'won')
+        self.assertEqual(commercial.CommercialCase.objects.get(case=f['case']).current_id, revision.pk)
+        self.assertTrue(self.run_line(f).startswith('SOW: waiting for the PM to check and save the overview'))
+        draft, _ = self.tola(f, 'overview', OVERVIEW_REPLY)
+        stations.record_narrative(f['actor'], f['case'].pk, revision.pk, draft, self.key(), rev(f['case']))
+        self.address(f)
         self.run_line(f)
-        self.scope(f)
-        self.run_line(f)
-        row = self.estimates(f)
-        self.run_line(f)
-        self.estimates(f, MILESTONES_REPLY['milestones'][:3], predecessor=row.pk)
-        # Scope, estimates and costing run; the existing RFP rule keeps the proposal until the bid is won.
-        self.assertTrue(self.run_line(f).startswith('Bid outcome: the bid is priced and sent through the RFP response line'))
-        self.assertIsNotNone(factory_commercial.calculation(f['work']))
-        self.assertIsNone(self.proposal(f))
+        version = factory_commercial.document(f['work'])
+        self.assertIsNotNone(version, f['work'].finding)
+        d = SowDocument.objects.get(version=version).payload
+        self.assertEqual((d['pricing']['total_text'], d['proposal']['id']), ('₦20,790,000', revision.pk))
+        self.assertEqual([s['percent'] for s in d['pricing']['billing_stages']], ['30', '40', '30'])
+
+    def test_answering_a_client_rfp_a_lost_bid_closes_with_its_reason(self):
+        f = self.make(rfp=True)
+        revision, submission = self.rfp_through_bid(f)
+        self.outcome(f, submission, 'lost')
+        self.assertEqual(self.run_line(f), 'The bid was lost, so no SOW is prepared.')
+        closed = stations.closure(f['case'], revision)
+        self.assertEqual((closed['kind'], closed['reason']), ('bid_lost', 'Client chose another supplier on price'))
         self.assertIsNone(factory_commercial.document(f['work']))
 
     def test_a_changed_scope_goes_back_to_the_estimates_and_a_new_unapproved_proposal(self):

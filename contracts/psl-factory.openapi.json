@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.51.0",
+    "version": "1.53.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -38009,6 +38009,45 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "bid": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "sent": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "approved": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "differs": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "sent",
+                            "approved",
+                            "differs"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "can_prepare_bid_price": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -38037,7 +38076,9 @@
                     "closure",
                     "sources",
                     "document_version_id",
-                    "pdf_url"
+                    "pdf_url",
+                    "bid",
+                    "can_prepare_bid_price"
                   ],
                   "additionalProperties": false
                 }
@@ -38084,7 +38125,7 @@
         }
       },
       "post": {
-        "summary": "The PM saves the scope, the estimates and milestones, the billing split or the SOW overview on the Costing line",
+        "summary": "The PM saves the scope, the estimates and milestones, the billing split or the SOW overview, or prepares the bid price from the approved proposal",
         "operationId": "sow_save",
         "parameters": [
           {
@@ -38701,6 +38742,30 @@
                       "objectives",
                       "source_ids",
                       "drafted_by_agent"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "bid_price"
+                      },
+                      "expected_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "expected_revision",
+                      "case_revision"
                     ],
                     "additionalProperties": false
                   }

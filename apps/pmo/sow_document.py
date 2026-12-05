@@ -161,11 +161,15 @@ def carried_forward(actor, case, revision):
     [{'key', 'label', 'evidence_id' (or None), 'text'}]: the received bid's original document, the proposal's sources and the
     latest readable record of each kind PSL carries forward. Private records stay out.
     """
-    from .models import RFPCase
+    from django.core.exceptions import PermissionDenied
+    from .bid_sharing import available, original_document_text
     rows = []
-    bid = RFPCase.objects.filter(case=case).select_related('current_intake').first()
+    try:
+        # The bid as the reader may open it (its sharing state included); none when they may not.
+        bid = available(actor, case).filter(case=case).first()
+    except PermissionDenied:
+        bid = None
     if bid is not None:
-        from .bid_sharing import original_document_text
         text = original_document_text(actor, bid) if bid.current_intake_id else ''
         if text:
             rows.append({'key': 'bid_document', 'label': 'Received bid: the client’s original document', 'evidence_id': None,
