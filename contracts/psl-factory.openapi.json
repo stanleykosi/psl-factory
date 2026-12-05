@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.50.0",
+    "version": "1.51.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -107213,6 +107213,610 @@
                       "rule_id",
                       "oracle_id",
                       "evidence_id"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/setup/{case_id}/pre-sale-decisions": {
+      "get": {
+        "summary": "Read who assigns received bids and who records bid outcomes, and their use for the organisation",
+        "operationId": "presale_setup_presale_decisions",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "organisation": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "is_home": {
+                      "type": "boolean"
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "maxItems": 23
+                    },
+                    "suggested": {
+                      "type": "object",
+                      "properties": {
+                        "assignment_roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "HR",
+                              "PM",
+                              "Head of PMO",
+                              "CEO",
+                              "PMO Lead",
+                              "Product",
+                              "Product Owner",
+                              "Engineering",
+                              "Engineering Lead",
+                              "Security Manager",
+                              "Client",
+                              "QA",
+                              "PMO",
+                              "CTO",
+                              "Security Lead",
+                              "Finance",
+                              "BaaS",
+                              "Data",
+                              "Legal",
+                              "Support",
+                              "Reconciliation",
+                              "Process User",
+                              "Automation Team"
+                            ]
+                          },
+                          "maxItems": 23
+                        },
+                        "outcome_roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "HR",
+                              "PM",
+                              "Head of PMO",
+                              "CEO",
+                              "PMO Lead",
+                              "Product",
+                              "Product Owner",
+                              "Engineering",
+                              "Engineering Lead",
+                              "Security Manager",
+                              "Client",
+                              "QA",
+                              "PMO",
+                              "CTO",
+                              "Security Lead",
+                              "Finance",
+                              "BaaS",
+                              "Data",
+                              "Legal",
+                              "Support",
+                              "Reconciliation",
+                              "Process User",
+                              "Automation Team"
+                            ]
+                          },
+                          "maxItems": 23
+                        }
+                      },
+                      "required": [
+                        "assignment_roles",
+                        "outcome_roles"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "in_force": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            },
+                            "version": {
+                              "type": "integer",
+                              "minimum": 1
+                            },
+                            "assignment_roles": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "maxItems": 23
+                            },
+                            "outcome_roles": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "maxItems": 23
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "version",
+                            "assignment_roles",
+                            "outcome_roles"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "publication": {
+                      "type": "string",
+                      "enum": [
+                        "not_used",
+                        "current",
+                        "older"
+                      ]
+                    },
+                    "can": {
+                      "type": "object",
+                      "properties": {
+                        "draft": {
+                          "type": "boolean"
+                        },
+                        "share": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "draft",
+                        "share"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "proofs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "version"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 25
+                    },
+                    "versions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "component": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                          },
+                          "state_id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "draft",
+                              "validated",
+                              "active",
+                              "revoked",
+                              "superseded"
+                            ]
+                          },
+                          "actions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "validated",
+                                "active",
+                                "revoked"
+                              ]
+                            },
+                            "maxItems": 1
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "component",
+                          "version",
+                          "state_id",
+                          "state",
+                          "actions"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 10
+                    }
+                  },
+                  "required": [
+                    "revision",
+                    "organisation",
+                    "is_home",
+                    "roles",
+                    "suggested",
+                    "in_force",
+                    "publication",
+                    "can",
+                    "proofs",
+                    "versions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Draft, review or put in force the pre-sale decisions, or use the version in force for every project",
+        "operationId": "presale_setup_presale_command",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "projects_given": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "projects_refused": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "revision",
+                    "projects_given",
+                    "projects_refused"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "draft"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "assignment_roles": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "HR",
+                            "PM",
+                            "Head of PMO",
+                            "CEO",
+                            "PMO Lead",
+                            "Product",
+                            "Product Owner",
+                            "Engineering",
+                            "Engineering Lead",
+                            "Security Manager",
+                            "Client",
+                            "QA",
+                            "PMO",
+                            "CTO",
+                            "Security Lead",
+                            "Finance",
+                            "BaaS",
+                            "Data",
+                            "Legal",
+                            "Support",
+                            "Reconciliation",
+                            "Process User",
+                            "Automation Team"
+                          ]
+                        },
+                        "maxItems": 23,
+                        "minItems": 1,
+                        "uniqueItems": true
+                      },
+                      "outcome_roles": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "HR",
+                            "PM",
+                            "Head of PMO",
+                            "CEO",
+                            "PMO Lead",
+                            "Product",
+                            "Product Owner",
+                            "Engineering",
+                            "Engineering Lead",
+                            "Security Manager",
+                            "Client",
+                            "QA",
+                            "PMO",
+                            "CTO",
+                            "Security Lead",
+                            "Finance",
+                            "BaaS",
+                            "Data",
+                            "Legal",
+                            "Support",
+                            "Reconciliation",
+                            "Process User",
+                            "Automation Team"
+                          ]
+                        },
+                        "maxItems": 23,
+                        "minItems": 1,
+                        "uniqueItems": true
+                      },
+                      "evidence_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "revision",
+                      "assignment_roles",
+                      "outcome_roles",
+                      "evidence_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "share"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "configuration_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "revision",
+                      "configuration_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "review"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "configuration_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      "state_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      "transition": {
+                        "type": "string",
+                        "enum": [
+                          "validated",
+                          "active",
+                          "revoked"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "revision",
+                      "configuration_id",
+                      "state_id",
+                      "transition"
                     ],
                     "additionalProperties": false
                   }

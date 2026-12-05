@@ -110,8 +110,9 @@ def worker_once(work_id=None):
         return False
     try:
         _, _, payload = checked_material(job, job.work)
-        sections, generation_id, actual_model = openrouter.completion(job.model, PROMPT, json.dumps(payload),
-                                           max_tokens=2200, timeout=60, with_receipt=True)
+        sections, generation_id, actual_model = openrouter.completion(
+            job.model, PROMPT, json.dumps(payload), with_receipt=True,
+        )
         if not isinstance(sections, dict) or set(sections) != set(sources.TOPICS) or any(
                 not isinstance(v,str) or not 1 <= len(v.strip()) <= 10000 for v in sections.values()):
             raise ValueError('Incomplete draft')

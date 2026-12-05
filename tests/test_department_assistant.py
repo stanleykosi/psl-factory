@@ -1,5 +1,7 @@
 import hashlib
+import json
 import os
+from io import BytesIO
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -30,6 +32,25 @@ class DepartmentAssistantTests(TestCase):
         response = self.client.post(url, {'workspace': self.case.pk, 'key': key})
         self.assertRedirects(response, reverse('assistant_thread', args=[key]), fetch_redirect_response=False)
         return AssistantConversation.objects.get(pk=key)
+
+    def test_all_staff_agents_request_5000_tokens_and_return_long_cited_answers_in_full(self):
+        self.client.force_login(self.actor)
+        answer = 'This recorded project update is ready for the team to review. ' * 120
+        payload = {'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(
+            {'answer': answer, 'citations': ['S1'], 'next_work': ''})}}]}
+        for persona in ('tola', 'chidi', 'zainab'):
+            with self.subTest(persona=persona):
+                chat = self.start(persona)
+                url = f'/api/v1/assistant/conversations/{chat.pk}'
+                queued = self.client.post(url + '/messages', {'text': 'Summarise my records.',
+                    'idempotency_key': str(uuid4())}, content_type='application/json')
+                self.assertEqual(queued.status_code, 202, queued.content)
+                with patch('adapters.openrouter.urlopen', return_value=BytesIO(json.dumps(payload).encode())) as request:
+                    self.assertTrue(assistant.worker_once())
+                self.assertEqual(json.loads(request.call_args.args[0].data)['max_tokens'], 5_000)
+                turn = self.client.get(url).json()['messages'][0]
+                self.assertEqual((turn['status'], turn['answer']), ('answered', answer.strip()))
+                self.assertEqual(len(turn['sources']), 1)
 
     def test_api_image_reaches_the_provider_with_source_context_and_only_owner_can_send_it(self):
         self.client.force_login(self.actor)

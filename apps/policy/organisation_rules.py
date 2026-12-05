@@ -10,6 +10,10 @@ The organisation's set-up account does the copying. It receives exactly the rule
 recorded as access changes, because the platform re-checks at every use that the account that applied a rule may still
 configure it. Rules that need project-specific values (a source with binding paths) are not copied; they are listed as
 needing the project's own values.
+
+Projects that existed before a rule was set (4 Dec 2026) get the current organisation version through
+`apply_to_existing_projects` (Setup's "Use for every project", or `manage.py apply_organisation_rules --tenant <key>`),
+only where the project never had a version of that rule in force.
 """
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -64,6 +68,8 @@ def _grant(applier, case):
 
     for action in APPLIER_ACTIONS:
         if not Grant.objects.filter(case=case, user=applier, action=action, active=True).exists():
+            if action not in authority.value['allowed_actions']:
+                raise PermissionDenied(f'The organisation set-up account lacks authority to grant {action}.')
             Grant.objects.create(case=case, user=applier, action=action)
             AccessChange.objects.create(case=case, subject=applier, action=action, enabled=True, authority=authority,
                                         actor=applier, reason='Organisation rules: the set-up account applies them')
@@ -127,12 +133,15 @@ def apply_to_new_project(case, authority=None):
     sources = active_sources(case.tenant, case.synthetic)
     if not sources:
         return [], []
+    return _apply(rule_set, case, sources, 'Organisation rules applied when this project was created')
+
+
+def _apply(rule_set, case, sources, reason):
     applier = rule_set.applier
     _grant(applier, case)
     case.refresh_from_db(fields=['revision'])
     names = ', '.join(sorted(f'{s.configuration.component} v{s.revision}' for s in sources))
-    decision = add_evidence(applier, case.pk, 'policy_decision',
-                            f'Organisation rules applied when this project was created: {names}.',
+    decision = add_evidence(applier, case.pk, 'policy_decision', f'{reason}: {names}.',
                             f'organisation-rules:{case.tenant}')
     applied, needing = [], []
     for source in sorted(sources, key=lambda s: s.configuration.component):
@@ -143,6 +152,48 @@ def apply_to_new_project(case, authority=None):
         applied.append(config)
     event(applier, case, 'policy.organisation_rules_applied', applied=[c.pk for c in applied], needing_values=needing)
     return applied, needing
+
+
+def has_own(case, component):
+    """Whether the project has ever had a version of this rule in force (its own, or an earlier organisation copy)."""
+    from .models import PolicyState
+
+    return PolicyState.objects.filter(configuration__case=case, configuration__component=component,
+                                      state='active').exists()
+
+
+def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=None):
+    """Give projects created before an organisation rule existed the current organisation version (4 Dec 2026).
+
+    Only where a project has never had a version of that rule in force: a project's own rule, or the version it started
+    with, is never replaced. Runs through the same copy as a new project, by the organisation's set-up account. Each
+    project is applied on its own; a project the copy refuses is reported and left as it was.
+    Returns a list of (case, applied components, components needing project values, refusal or None).
+    """
+    rule_set = current_set(tenant, synthetic)
+    if rule_set is None:
+        raise ValidationError('This organisation has no home workspace for organisation rules.')
+    sources = [s for s in active_sources(tenant, synthetic)
+               if components is None or s.configuration.component in components]
+    results = []
+    if not sources:
+        return results
+    projects = Case.objects.filter(tenant=tenant, synthetic=synthetic, kind='project').exclude(
+        pk=rule_set.home_id).order_by('created_at', 'pk')
+    for case in projects:
+        missing = [s for s in sources if not has_own(case, s.configuration.component)]
+        if not missing:
+            continue
+        try:
+            with transaction.atomic():
+                applied, needing = _apply(rule_set, case, missing, 'Organisation rules applied to this existing project')
+                if requested_by is not None:
+                    event(requested_by, case, 'policy.organisation_rules_requested', applied=[c.pk for c in applied])
+        except (ValidationError, PermissionDenied) as exc:
+            results.append((case, [], [], '; '.join(getattr(exc, 'messages', [str(exc)]))))
+            continue
+        results.append((case, [c.component for c in applied], needing, None))
+    return results
 
 
 def report(case):
@@ -178,3 +229,21 @@ def load_sow_template_safely(case):
             return load_sow_template(case)
     except (ValidationError, PermissionDenied):
         return None
+
+
+def load_sow_templates(tenant, synthetic):
+    """PSL's SOW template on every existing project of the organisation that lacks it: [(case, loaded or refusal)]."""
+    if current_set(tenant, synthetic) is None:
+        return []
+    out = []
+    for case in Case.objects.filter(tenant=tenant, synthetic=synthetic, kind='project').order_by('created_at', 'pk'):
+        try:
+            with transaction.atomic():
+                template = load_sow_template(case)
+        except (ValidationError, PermissionDenied) as exc:
+            out.append((case, '; '.join(getattr(exc, 'messages', [str(exc)]))))
+            continue
+        if template is not None:
+            out.append((case, None))
+    return out
+

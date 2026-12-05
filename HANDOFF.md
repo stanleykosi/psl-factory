@@ -1,7 +1,13 @@
 
 ## 5 December 2026 · Costing line stations and the client SOW in PSL's layout
 
-Costing work → **Scope, estimates and SOW (PSL layout)** panel, path shown as "Answering a client RFP" or "Direct proposal": 1 scope (Ask Tola, check, save), 2 estimates with proof and milestones (Ask Tola to plan), then the costing runs, 4 billing split before the approvals, 7 SOW overview (Ask Tola, check, save). The factory then drafts the controlled SOW; **Download the SOW (PDF)**. Before using it on psl_fresh: office address on the organisation home (Setup → Templates), `manage.py load_psl_sow_template --tenant <tenant> --apply` for existing projects, choose the PSL template in the commercial inputs, list it in the project's D11 storage rule. Follow-ups: RFP response reads price and scope from this line; planning reads the milestones.
+Costing work → **Scope, estimates and SOW (PSL layout)** panel, path shown as "Answering a client RFP" or "Direct proposal": 1 scope (Ask Tola, check, save), 2 estimates with proof and milestones (Ask Tola to plan), then the costing runs, 4 billing split before the approvals, 7 SOW overview (Ask Tola, check, save). The factory then drafts the controlled SOW; **Download the SOW (PDF)**. Before using it on psl_fresh: office address on the organisation home (Setup → Templates), `manage.py apply_organisation_rules --tenant <tenant>` (or `load_psl_sow_template`) for existing projects, choose the PSL template in the commercial inputs, list it in the project's D11 storage rule. Follow-ups: RFP response reads price and scope from this line; planning reads the milestones.
+
+## 4 December 2026 · Pre-sale decisions
+Setup → Pre-sale decisions sets who assigns bids and who records outcomes for the organisation. On the fresh PSL: draft, mark reviewed, put in force, then **Use for every project** (or `manage.py apply_organisation_rules --tenant psl`) to give Bvndle App the rule. For a PMO Lead to take a bid as PM, Who does what must name them PM and PMO Lead with one eligibility window.
+## 5 December 2026 · Factory agents
+
+All three department chats and production model jobs use 5,000 output tokens per call. The worker still checks access and the whole-work budget. [Staff agents, the coordinator and the eight specialists](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 
 ## 4 December 2026 · Tola writes weekly client reports
 

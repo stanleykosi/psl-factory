@@ -8,7 +8,6 @@ from django.db import transaction
 from apps.core.evidence_access import public_evidence
 from apps.core.services import lock_case
 from apps.core.workbench import active, granted
-from apps.identity.models import Grant
 from apps.identity.services import require
 from apps.policy.role_assignments import COMPONENT, eligibility
 from apps.policy.services import active_component, reference_values
@@ -45,9 +44,7 @@ def assignment_state(bid):
         assignment = rfp.current_assignment(bid, metadata_only=True)
     except (ValidationError, PermissionDenied):
         return None, False
-    reads = set(Grant.objects.filter(case=bid.case, user_id=assignment.pm_id, active=True,
-                                    action__in=BID_READ_ACTIONS).values_list('action', flat=True))
-    if reads != set(BID_READ_ACTIONS):
+    if not may_all(assignment.pm, bid.case, BID_READ_ACTIONS):
         return None, True
     return assignment, False
 
@@ -90,13 +87,24 @@ def page(actor, cursor=None, *, page_size=PAGE_SIZE):
     return {'rows': rows, 'next_cursor': next_cursor, 'checked': min(len(window), page_size)}
 
 
+def may_all(person, case, actions):
+    """The shared permission check (stored grants and staff roles alike), as the assignment itself checks it."""
+    try:
+        for action in actions:
+            require(person, case, action)
+    except PermissionDenied:
+        return False
+    return True
+
+
 def nominees(case, records):
+    """People Who does what names PM on this bid who may work on it (4 Dec 2026: through a staff role as well as a stored
+    grant, so a PMO Lead also named PM may assign the bid to themselves). Independence checks are unchanged."""
     ids = {record['user_id'] for record in records if record['role'] == 'PM'}
     people = get_user_model().objects.filter(pk__in=ids, is_active=True).only('username', 'first_name', 'last_name', 'is_active')
-    for action in NOMINEE_ACTIONS:
-        people = people.filter(pk__in=Grant.objects.filter(case=case, action=action, active=True).values('user_id'))
     return [person for person in people.order_by('first_name', 'last_name', 'username')
-            if eligibility(case, records, person.pk, active=True)['eligible_role_bundle']]
+            if eligibility(case, records, person.pk, active=True)['eligible_role_bundle']
+            and may_all(person, case, NOMINEE_ACTIONS)]
 
 
 def source_choices(bid):
