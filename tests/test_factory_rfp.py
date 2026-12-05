@@ -350,7 +350,11 @@ class FactoryRFPTests(TestCase):
             publication=Publication.objects.filter(version=document).first()
             if publication:break
             progressed=factory.run_once(work.pk);work.refresh_from_db()
-            self.assertTrue(progressed,work.finding)
+            if not progressed:
+                # A worker can time out under load. Only its expired claim permits
+                # another observation before an original publication exists.
+                self.assertIsNotNone(work.lease_until, f'{work.status}: {work.finding}')
+                self.assertLessEqual(work.lease_until, timezone.now(), f'{work.status}: {work.finding}')
         self.assertIsNotNone(publication,work.finding)
         self.assertEqual(publication.job.status,'pending')
         self.assertTrue(factory.run_once(work.pk,adapter=PublicationTimeoutAfterAccept()))

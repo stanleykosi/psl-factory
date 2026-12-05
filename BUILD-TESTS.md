@@ -2,6 +2,8 @@
 
 ## 5 December 2026 · Full release check
 
+The routed model passed all 140 checks on design. A separate bid publication test stopped while obtaining the original delivery job. Its test driver now follows the worker’s normal lease rule. When a worker times out it can check the job again only after its claim expires. The assertions still require one original recipient receipt, an uncertain delivery, an explicit lookup and no second delivery.
+
 OpenRouter’s generation records identified the Wafer route on three separate cutoffs. The withdrawn-approval check, the valid net on an uploaded file and the coordinated trial balance each consumed 5,000 reply tokens there. Other routes completed the same records. The Factory skips Wafer for this exact model and records the serving provider, finish reason and reply token count for each specialist reading.
 
 The integrated Finance trial-balance handoff subsequently passed on Railway design. One separate model chain hit its reply limit. A complete reply at the limit now has to pass the same structure and citation checks. If a reply is incomplete, the Factory can retain a conflict only when it can prove that conflict independently from the original record. Ambiguous and correct records cannot be cleared through this recovery path. Finance also recognises a signed deduction copied into an account name when the cited row identifies the exact amount and its scale.

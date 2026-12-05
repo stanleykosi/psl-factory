@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 import unittest
+import traceback
 from contextlib import contextmanager
 from unittest.mock import patch
 
@@ -65,7 +66,9 @@ class Results(unittest.TextTestResult):
 
     def addFailure(self, test, err):
         super().addFailure(test,err)
-        print('SPECIALIST_WORKFLOW_FAILURE',test.id(),' '.join(str(err[1]).split())[:450],flush=True)
+        frame = next((f for f in reversed(traceback.extract_tb(err[2])) if Path(f.filename).name.startswith('test_')), None)
+        where = f'{Path(frame.filename).name}:{frame.lineno}' if frame else test.id()
+        print('SPECIALIST_WORKFLOW_FAILURE',test.id(),where,' '.join(str(err[1]).split())[:450],flush=True)
 
     def addError(self, test, err):
         super().addError(test,err)
