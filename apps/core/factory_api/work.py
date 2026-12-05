@@ -107,7 +107,7 @@ def verification_events():
 def queue_observations(scope, actor):
     attempts = FactoryAttempt.objects.filter(activity__work_id=OuterRef('pk'))
     assistant = AssistantTurn.objects.filter(started_work_id=OuterRef('pk'), conversation__actor=actor).order_by('pk')
-    return scope.annotate(last_verification_at=Subquery(verification_events().filter(
+    return factory_views.with_bid_assigner(scope).annotate(last_verification_at=Subquery(verification_events().filter(
         activity__work_id=OuterRef('pk')).values('created_at')[:1]), has_attempt=Exists(attempts),
         assistant_agent=Subquery(assistant.values('conversation__persona')[:1]))
 
@@ -279,7 +279,8 @@ def counts(request):
         memberships = {
             'needs_me': item.status != 'cancelled' and (item.status != 'verified' or item.definition != FINANCE_INVOICE)
                         and row['needs_me'],
-            'waiting': item.status in ('waiting', 'waiting_effect', 'preparer_needed') and not row['needs_me'],
+            'waiting': (item.status in factory_views.WAITING_STATUSES or factory_views.bid_work_waits(item, actor))
+                       and not row['needs_me'],
             'mine': item.actor_id == actor.pk, 'active': active,
             'decisions': active and factory_views.decision_inbox_row(row),
             'exceptions': factory_views.exception_inbox_row(row, item.status),
