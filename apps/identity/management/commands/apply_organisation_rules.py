@@ -38,3 +38,8 @@ class Command(BaseCommand):
             if needing:
                 line += f'; needs project values for {", ".join(needing)}'
             self.stdout.write(line + '.')
+        # 5 Dec 2026: and PSL's SOW template (PSL's Scope of Work layout) on every project that lacks it.
+        loaded = organisation_rules.load_sow_templates(tenant, o['synthetic'])
+        if loaded:
+            done = sum(1 for _, refused in loaded if refused is None)
+            self.stdout.write(f"PSL's SOW template loaded on {done} project(s); not loaded on {len(loaded) - done}.")
