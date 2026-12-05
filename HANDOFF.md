@@ -700,3 +700,6 @@ HOD decisions include named owners, account and role scopes, audiences, calendar
 Use `login:false` and `.venv\Scripts\python.exe -X utf8`. Specify the exact Railway project, environment and service in each command. Never print secrets. Set a short PGCONNECT_TIMEOUT for local migration dry-run and report an absent local DB separately.
 
 `git -c core.whitespace=cr-at-eol diff --check`; validate backlog JSON and run `python scripts/design_acceptance_batch.py --audit`. Freeze/compare `.runtime/compare_design_runtime.py` (`--root` excludes acceptance settings). Await every robocopy/session before overlays/comparisons; exit<8 is success. Read final `PSL_ACCEPTANCE_EXIT`; service SUCCESS alone isn't test proof. Push build branch only and continue after checkpoints.
+
+## 5 December 2026 · Assigner waiting
+The assigner of a received bid sees the PM's costing work in Waiting on others (latest RFPAssignment actor; no stored field). Nothing to run; no migration.
