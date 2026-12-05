@@ -1,5 +1,7 @@
 # Build decisions
 
+5 December 2026. A specialist may report an approval already in the decision register. The native handoff retains its approval rules. A common-basis sum can settle a standalone amount question. Evidence of a signature is required only when the claim itself includes sign-off.
+
 5 December 2026. Monetary comparison uses signed values and their printed scale. Shared specialist memory reuses readings from the current prompt protocol after checking the original record and access. Search uses existing PostgreSQL records and full-text ranking. The fictional evaluation cases confer no operating or approval authority.
 
 ## 5 December 2026 · Agent reply allowances

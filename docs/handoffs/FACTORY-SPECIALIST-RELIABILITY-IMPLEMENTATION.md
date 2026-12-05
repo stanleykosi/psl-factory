@@ -2,6 +2,18 @@
 
 The eight specialist assignments and the coordinator still cover the same 63 PMO and 45 Finance processes. The changes affect how they establish a claim, what evidence they retain, and which discrepancies reach a person.
 
+## Follow-up on three correct records
+
+The final Railway design run matched **100 of 100** expected results. All three formerly flagged records were accepted on all five readings each. The negative controls included changed files, an approval for the wrong version, a withdrawn approval, an incorrect net and a missing refund. The last case stayed open for the missing figure. [Case results and model receipts](../acceptance/evidence/specialist-false-alarms-design-2026-12-05.json)
+
+| Staff question | How the Factory checks it now |
+|---|---|
+| Is this a repeat submission? | Intake compares both filings, including their reference, business unit, period, contents and recorded figures. A matching submission can be identified without asking someone to approve the duplicate label. A different filing obligation or changed contents still matters. |
+| Was this version approved for handoff? | The reviewer reads the decision register beside the cover page. A recorded approval in a register scoped to a single handoff can establish approval of that version. The reviewer also checks for a later withdrawal or an approval restricted to a different version or action. The staff member responsible for the handoff still controls the actual decision. |
+| Is the net amount correct? | For a complete pair of entries on a common basis, the Factory checks the arithmetic itself. It cites the detail and the claimed total. A signature is relevant when the record also claims someone signed off. Missing amounts, extra qualifications and mixed scales keep the reading open to interpretation. |
+
+These source comparisons use the same checks for workflow records and uploaded files. The model chooses citations from the available lines in short comparisons. For a simple register extract, code also compares the filing identifiers and figures or the handoff version and decision. An extra qualification or a later entry takes the document out of this shortcut. Staff can read the cited originals behind the finding. The permanent examples include separate business units with identical file contents, a missing original, a withdrawn approval, a cover without a decision, and a correct sum accompanied by a false claim of Finance sign-off.
+
 ## What Railway design caught
 
 Using the configured OpenRouter model, the Railway design worker scored **57/59** and **58/59** on two runs of the same examples. All eight readers caught their planted workflow error both times. In the original review seven of eight did so. Every incorrect or genuinely unknown example stayed out of the supported category. The coordinator and its assigned readers also checked two complete examples together. In the six additional Finance examples held out of prompt tuning, both runs scored **6/6**. [Per-case results and provider receipts](../acceptance/evidence/specialist-reliability-design-2026-12-05.json)

@@ -27,7 +27,7 @@ from .specialists import routes
 
 
 COMPONENT = "OPS.specialist_source_reading"
-PROTOCOL = "specialist-claim-review/v5"
+PROTOCOL = "specialist-claim-review/v10"
 LEASE = timedelta(minutes=3)
 
 
@@ -357,10 +357,6 @@ def settle(job, status, **fields):
 
 def reading_request(task, lines, handles=None):
     from adapters.claim_review import instruction as claim_instruction
-    from adapters.finance_source import reconciliation_note
-    arithmetic = reconciliation_note(lines)
-    if arithmetic:
-        task += ' ' + arithmetic
     task += ' ' + claim_instruction(lines)
     source_data = lines
     if handles is None:
@@ -383,27 +379,39 @@ def reading_request(task, lines, handles=None):
         "Rate the specific business claim in the draft or reconciliation. Use conflicting if any material part "
         "contradicts the current record, even when you correctly describe that error in your summary. "
         "Use supported for a claim the records establish and insufficient when decisive evidence is absent. "
-        "Use gaps only for missing evidence that could change this verdict. Put optional next steps in the summary. "
+        "When the response form supplies more specific assessment choices, use those. "
+        "Use gaps only for missing evidence that could change this verdict. Leave unrelated next steps out. "
         "Quote the claim and decisive source and explain the effect briefly. " + fact_instruction +
-        "Use a short summary and short gaps. Never infer a decision or claim execution. Task: " + task
+        "Use a short summary and short gaps. Report a decision already present in a source. "
+        "You cannot grant approval or perform an action. Task: " + task
     )
     return instruction, json.dumps(source_data, ensure_ascii=False)
 
 
 def source_reply_options(process, lines, handles=None):
-    if process != 'P41' or not lines:
+    from adapters.claim_review import comparison_claim, reply_options
+    kind = comparison_claim(lines) if len(lines) <= 100 else None
+    if not lines or (process != 'P41' and not kind):
         return {}
-    fact_ids = list(handles or ())
-    fact_items = {'type':'string','enum':fact_ids} if fact_ids else {'type':'string'}
-    properties = {
-        'summary': {'type':'string','description':'A short statement of what the records establish and why it matters.'},
-        'quotes': {'type':'array','items':{'type':'string','enum':list(lines)},'maxItems':12},
-        'gaps': {'type':'array','items':{'type':'string'},'maxItems':12},
-        'assessment': {'type':'string','enum':['supported','conflicting','insufficient']},
-        'facts': {'type':'array','items':fact_items,'maxItems':min(8,len(fact_ids))},
-    }
-    return {'response_schema': {'name':'weekly_source_finding','strict':True,'schema':{
-        'type':'object','properties':properties,'required':list(properties),'additionalProperties':False}}}
+    name = 'weekly_source_finding' if process == 'P41' else 'specialist_source_finding'
+    return reply_options(name, lines, facts=handles or ())
+
+
+def checked_reading(answer, lines, role, handles=None):
+    from adapters.finance_source import guard_control, independent_difference
+    try:
+        validated = validate_output(answer, lines, fact_handles=handles)
+    except ValidationError:
+        difference = independent_difference(lines) if handles is None and role in ('A03', 'A05') else None
+        if difference is None:
+            raise
+        return difference, validate_output(difference, lines)
+    if handles is None:
+        from adapters.record_comparison import verified_record
+        checked = guard_control(answer, lines) if role in ('A03', 'A05') else verified_record(answer, lines, role)
+        if checked is not answer:
+            return checked, validate_output(checked, lines)
+    return answer, validated
 
 
 def run_once():
@@ -463,10 +471,7 @@ def run_once():
             answer = openrouter.completion(job.model, instruction, content,
                                            max_tokens=reply_allowance.for_claim(job.work, job.token_limit),
                                            **source_reply_options(job.process, lines, handles))
-        if job.role in ('A03','A05') and handles is None:
-            from adapters.finance_source import guard_control
-            answer = guard_control(answer, lines)
-        citations, anchors, report = validate_output(answer, lines, fact_handles=handles)
+        answer, (citations, anchors, report) = checked_reading(answer, lines, job.role, handles)
         job.work.refresh_from_db()
         current(job, job.actor)
         data = report.encode()

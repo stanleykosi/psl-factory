@@ -1,15 +1,93 @@
 """Locate an explicitly labelled claim in the numbered evidence."""
 import re
 
+from .finance_source import reconciliation_note
+
 CLAIM = re.compile(r'\b(?:draft claim|proposed (?:leadership |management )?(?:summary|import|invoice|report)|'
                    r'(?:draft|cover page|reconciliation summary|reconciliation|proposed leadership summary) '
                    r'(?:says|states|calls|claims|promises)|clerk labelled|project lead promises|printed signed net control total)\b', re.I)
+
+
+def comparison_kind(claim):
+    if re.search(r'\b(?:duplicate|identical (?:copy|repeat)|same export)\b', claim, re.I):
+        return 'duplicate'
+    if re.search(r'\bapprov(?:al|ed)\b', claim, re.I) and re.search(r'\b(?:version|revision|v\d+)\b', claim, re.I):
+        return 'approval'
+    if re.search(r'\b(?:signed net|net (?:control )?total)\b', claim, re.I):
+        return 'net'
+
+
+def comparison_claim(lines):
+    claims = [key for key, line in lines.items() if CLAIM.search(line)]
+    if len(claims) == 1:
+        return comparison_kind(lines[claims[0]])
+
+
+def reply_options(name, lines, *, facts=None):
+    properties = {
+        'summary': {'type': 'string', 'minLength': 1, 'maxLength': 4000, 'description': 'A short statement of what the records establish and why it matters.'},
+        'quotes': {'type': 'array', 'items': {'type': 'string', 'enum': list(lines)}, 'maxItems': 12},
+        'gaps': {'type': 'array', 'items': {'type': 'string', 'minLength': 1, 'maxLength': 500}, 'maxItems': 12},
+        'assessment': {'type': 'string', 'enum': ['supported', 'conflicting', 'insufficient']},
+    }
+    if facts is not None:
+        ids = list(facts)
+        items = {'type': 'string', 'enum': ids} if ids else {'type': 'string'}
+        properties['facts'] = {'type': 'array', 'items': items, 'maxItems': min(8, len(ids))}
+    if not facts:
+        properties['quotes']['minItems'] = 1
+    return {'response_schema': {'name': name, 'strict': True, 'schema': {
+        'type': 'object', 'properties': properties, 'required': list(properties), 'additionalProperties': False}}}
+
+
+def comparison_instruction(claim, records):
+    """Point to evidence for this question without treating a source label as a decision."""
+    kind = comparison_kind(claim)
+    if kind == 'duplicate':
+        checks = (
+            (r'\b(?:hash|checksum|fingerprint)\b', 'file fingerprints'),
+            (r'\b(?:export|resubmi\w+|import|register)\b', 'submissions'),
+        )
+        question = ('Compare the two submissions on their reference, reporting scope, file fingerprint and '
+                    'any recorded amounts or revisions. Matching identity, scope and content establish a repeat. '
+                    'Classification does not require a person to have approved the label. A changed file or a '
+                    'requirement for separate filings contradicts an exact-repeat claim, even if the bytes match. '
+                    'Use insufficient when the evidence leaves the identity unresolved. If the response form lists '
+                    'filing outcomes, select the one that describes the evidence for this claim.')
+    elif kind == 'approval':
+        checks = ((r'\b(?:approv\w*|decision|revok\w*|withdraw\w*|supersed\w*)\b', 'decision records'),)
+        question = ('Read the decision entry separately from the cover or draft. Compare the item, version, '
+                    'action and latest decision, including any withdrawal. For an approval claim, a matching '
+                    'recorded approval establishes the status. When the extract explicitly concerns a single '
+                    'handoff, an unqualified approval of that version in its register applies to that handoff. '
+                    'A decision limited to another action does not. Being approved for handoff describes permission, '
+                    'not a claim that delivery happened. Naming an existing decision is permitted. '
+                    'A cover alone cannot establish it. Check delivery only if the claim also says it was delivered.')
+    elif kind == 'net':
+        checks = ()
+        question = ('For a net amount, "signed" describes the plus or minus sign. Compare the claim with the '
+                    'complete detail in the same period, currency and units. A person’s signature is relevant '
+                    'only to a separate, explicit claim of sign-off. Name a gap only if it can change the claim.')
+    else:
+        return ''
+    hints = []
+    for pattern, label in checks:
+        keys = [key for key, value in records.items() if re.search(pattern, value, re.I)]
+        if keys:
+            hints.append(f'Candidate lines for {label} include {", ".join(keys[:12])}.')
+    return ' '.join([question, *hints]) + ' '
 
 
 def instruction(lines):
     claims = [n for n, line in lines.items() if CLAIM.search(line)]
     scope = ('The claim being tested is on line ' + ', '.join(claims) + '. ' if claims else
              'Identify the statement, promised action or printed control being tested. ')
+    if len(claims) == 1:
+        key = claims[0]
+        scope += comparison_instruction(lines[key], {n: line for n, line in lines.items() if n != key})
+    arithmetic = reconciliation_note(lines)
+    if arithmetic:
+        scope += arithmetic + ' This checks the arithmetic only. '
     return (scope + 'Test the substance of that statement against independent source lines. '
             'If a clerk or cover page calls something approved, complete or repeated, decide whether that classification '
             'matches the underlying record. The act of writing the label is outside that question. '
@@ -24,7 +102,8 @@ def instruction(lines):
             'Only require cost-pool classifications when the claim depends on them. '
             'Use conflicting for a positive contradiction, including a different period or currency on the decisive record. '
             'A missing record alone means insufficient. The reason for a known error may be unknown without changing '
-            'a conflicting verdict. If the claim is supported or conflicting, gaps should normally be empty.')
+            'a conflicting verdict. Before reporting a gap, read the independent source again and check whether '
+            'the missing item could actually reverse the answer to this claim. Omit unrelated follow-up.')
 
 
 def quote_keys(value, lines):

@@ -1,5 +1,7 @@
 # Build progress log
 
+5 December 2026. Fixed three false alarms on duplicate filings, existing handoff approvals and Finance net amounts. The final Railway design replay passed 100/100, including genuine discrepancies and incomplete records. [Correct-record handoff](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md#follow-up-on-three-correct-records)
+
 5 December 2026. Railway design ran both the API and the standard worker from the verified specialist release. All eight readers caught their planted errors on both runs. The final Finance uploads, file returns, weekly reporting, approval and recipient download checks passed. [Release handoff and per-case evidence](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md)
 
 5 December 2026. Added specialist claim checks, Finance source verification, scoped search and conversation memory, and a reusable fictional Finance and PMO test set. [Implementation](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md)

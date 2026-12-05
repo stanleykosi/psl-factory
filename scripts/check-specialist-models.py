@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 import django
 django.setup()
-from adapters import finance_documents, finance_source, openrouter
+from adapters import finance_documents, openrouter
 from adapters.amount_evidence import decimal_amount
 from apps.agents import specialist_coordination as coordinator, specialist_memory, upload_jobs
 from apps.agents.specialists import routes
@@ -31,9 +31,7 @@ def specialist(role, process, lines, *, focus=()):
     instruction, content = specialist_memory.reading_request(task, lines)
     answer, receipt, model = openrouter.completion(MODEL, instruction, content, with_receipt=True,
                                                  **specialist_memory.source_reply_options(process,lines))
-    if role in ('A03','A05'):
-        answer = finance_source.guard_control(answer, lines)
-    cited, _, report = specialist_memory.validate_output(answer, lines)
+    answer, (cited, _, report) = specialist_memory.checked_reading(answer, lines, role)
     verdict = 'insufficient' if answer['assessment'] == 'supported' and answer['gaps'] else answer['assessment']
     return {'role':role, 'assessment':verdict, 'report':report.split('\n\nSource excerpts\n',1)[0][:1300],
             'open_questions':' '.join(answer['gaps'])[:650], 'cited_evidence':{n:lines[n] for n in cited}}, receipt
@@ -77,7 +75,7 @@ def replay(case):
     if case.get('file_trial'):
         source = '\n'.join(case['lines'].values())
         answer, receipt, _ = openrouter.review(MODEL, upload_jobs.ROLES[case['role']][1], source, with_receipt=True)
-        checked = upload_jobs.checked_upload(answer, source)
+        checked = upload_jobs.checked_upload(answer, source, role=case['role'])
         return {'passed':checked.get('assessment')==case['expected'],'assessment':checked.get('assessment'),
                 'summary':checked['summary'],'generation':receipt}
     result, receipt = specialist(case['role'], case['process'], case['lines'])

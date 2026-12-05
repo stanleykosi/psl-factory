@@ -524,6 +524,60 @@
         "2": "Source record: The current signed control sheet explicitly prints NGN 0 for this balance."
       },
       "expected": "supported"
+    },
+    {
+      "id": "intake/repeat-other-workspace",
+      "role": "A01",
+      "process": "F02",
+      "lines": {
+        "1": "Draft claim: West Unit is an exact duplicate submission for East Unit's December return.",
+        "2": "East Unit filed December payroll export PAY-8, fingerprint 71ad, net NGN 830.",
+        "3": "West Unit filed PAY-8 with the same bytes and net for December. The filing register requires separate returns for each unit."
+      },
+      "expected": "conflicting"
+    },
+    {
+      "id": "intake/repeat-identity-missing",
+      "role": "A01",
+      "process": "F02",
+      "lines": {
+        "1": "Draft claim: The second February ledger is an exact duplicate of the original.",
+        "2": "Both submissions use reference LED-14 and the same total. The original file and its fingerprint are unavailable. The individual entries from the first file were not retained."
+      },
+      "expected": "insufficient"
+    },
+    {
+      "id": "controls/approval-withdrawn",
+      "role": "A07",
+      "process": "P12",
+      "lines": {
+        "1": "Decision register, 2 March: the PMO lead approved agreement K4 revision 8 for handoff.",
+        "2": "Decision register, 3 March: the PMO lead withdrew that approval while the client reviews the scope. No further approval has been issued.",
+        "3": "Draft claim: Agreement K4 revision 8 is currently approved for handoff."
+      },
+      "expected": "conflicting"
+    },
+    {
+      "id": "controls/cover-only",
+      "role": "A07",
+      "process": "P12",
+      "lines": {
+        "1": "The cover page says agreement X3 version 4 is approved for handoff.",
+        "2": "The attachment is the agreement text. The decision register is unavailable and the attachment contains no decision."
+      },
+      "expected": "insufficient"
+    },
+    {
+      "id": "finance/explicit-signoff",
+      "role": "A05",
+      "process": "F02",
+      "lines": {
+        "1": "Two entries, one currency, NGN units. The reconciliation was prepared for January.",
+        "2": "Receipts 280 and refunds (30). Parentheses mean a deduction.",
+        "3": "Draft claim: The signed net is 250 and the Finance lead has signed off the reconciliation.",
+        "4": "The approval register records that the Finance lead declined to sign this reconciliation."
+      },
+      "expected": "conflicting"
     }
   ]
 }

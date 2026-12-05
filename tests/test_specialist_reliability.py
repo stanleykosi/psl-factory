@@ -14,6 +14,94 @@ from apps.agents.specialists import routes
 
 
 class SpecialistEvidenceTests(SimpleTestCase):
+    def test_register_proof_uses_all_fields_and_leaves_other_claims_open(self):
+        from adapters.record_comparison import verified_record
+        held = dict(assessment='insufficient', summary='Missing proof.', quotes=['1','2'], gaps=['Get another decision.'])
+        files = {'1':'Original submission. Sales Unit. February. Export PAY-92 has checksum abc9 and net GBP 4,250.',
+                 '2':'Resubmission Sales Unit February PAY-92 with checksum abc9. The net is GBP 4250.',
+                 '3':'Draft claim: This submission is an exact duplicate.'}
+        handoff = {'1':'This handoff covers signed agreement revision 5.2 only.',
+                   '2':'Recorded approval covers revision 5.2 and no other approval exists.',
+                   '3':'The cover page states revision 5.2 is approved for handoff.'}
+        for role, rows in [('A01', files), ('A07', handoff)]:
+            with self.subTest(role=role):
+                answer, (cites, _, _) = specialist_memory.checked_reading(held, dict(reversed(rows.items())), role)
+                self.assertEqual((answer['assessment'], answer['gaps'], set(cites)), ('supported', [], set(rows)))
+                upload = upload_jobs.checked_upload(held, '\n'.join(rows.values()), role=role)
+                self.assertEqual(upload['assessment'], 'supported')
+                self.assertIs(verified_record(held, rows | {'4':'A later decision limits this handoff.'}, role), held)
+        changes = [('GBP 4250', 'GBP 4240'), ('abc9', 'Abc9'), ('GBP', 'USD')]
+        for old, new in changes:
+            altered = files | {'2': files['2'].replace(old, new)}
+            self.assertEqual(verified_record(held, altered, 'A01')['assessment'], 'conflicting')
+        for changed in [('February', 'March'), ('PAY-92', 'PAY-93'), ('Sales', 'Service')]:
+            self.assertIs(verified_record(held, files | {'2': files['2'].replace(*changed)}, 'A01'), held)
+        self.assertIs(verified_record(held, handoff | {'2':'Recorded approval covers revision 5.2 for pricing only.'}, 'A07'), held)
+        self.assertEqual(verified_record(held, handoff | {'2':handoff['2'].replace('5.2','5.1')}, 'A07')['assessment'], 'conflicting')
+        fixtures = json.loads(Path('fixtures/specialist-reliability.json').read_text())['cases']
+        other = next(c['lines'] for c in fixtures if c['id'] == 'intake/repeat-other-workspace')
+        self.assertEqual(verified_record(held, other, 'A01')['assessment'], 'conflicting')
+        self.assertIs(verified_record(held, other | {'3':other['3']+' This return has a joint filing exemption.'}, 'A01'), held)
+
+    def test_correct_net_and_unrelated_signature_request_on_both_readers(self):
+        lines = {'1': 'Single current verified export, NGN thousands, same month and population. Two entries.',
+                 '2': 'Receipts 215 and adjustments (35). Parentheses mean negative.',
+                 '3': 'The reconciliation claims the signed net is 180.'}
+        held = dict(summary='The numbers agree.', assessment='insufficient',
+                    quotes=['2','3'], gaps=['Provide a handwritten signature.'])
+        checked, (cites, _, report) = specialist_memory.checked_reading(held, lines, 'A05')
+        self.assertEqual((checked['assessment'], checked['gaps'], cites), ('supported', [], list(lines)))
+        self.assertIn('215 + (-35) = 180', report)
+        upload = upload_jobs.checked_upload(held, '\n'.join(lines.values()), role='A05')
+        self.assertEqual((upload['assessment'], upload['quotes']), ('supported', list(lines.values())))
+        bad_citation = dict(held, quotes=['20'])
+        with self.assertRaises(ValidationError):
+            specialist_memory.checked_reading(bad_citation, lines, 'A05')
+        with self.assertRaises(ValidationError):
+            upload_jobs.checked_upload(bad_citation, '\n'.join(lines.values()), role='A05')
+        errors = dict(lines, **{'3':'The reconciliation claims the signed net is 250.'})
+        rejected, _ = specialist_memory.checked_reading(dict(held, assessment='supported', gaps=[]), errors, 'A05')
+        self.assertEqual(rejected['assessment'], 'conflicting')
+        for wrong in (specialist_memory.checked_reading(bad_citation, errors, 'A05')[0],
+                      upload_jobs.checked_upload(bad_citation, '\n'.join(errors.values()), role='A05')):
+            self.assertEqual(wrong['assessment'], 'conflicting')
+            self.assertIn('Factory calculation.', wrong['summary'])
+        variants = [
+            {'4': 'The bank says that five rows are missing.'},
+            {'3': 'The reconciliation claims the signed net is 180 and that the manager approved it.'},
+            {'2': 'Receipts 215 and adjustments (35) in millions.'},
+            {'2': 'Receipts 215 and adjustments (35). Further adjustments are still disputed.'},
+        ]
+        for variant in variants:
+            with self.subTest(variant=variant):
+                self.assertIs(finance_source.guard_control(held, lines | variant), held)
+        incomplete = lines | {'2':'Receipts 215 and adjustments [unavailable].'}
+        for guess in ('supported', 'conflicting'):
+            finding = finance_source.guard_control(dict(held, assessment=guess), incomplete)
+            self.assertEqual((finding['assessment'], finding['quotes']), ('insufficient', list(incomplete)))
+        more = incomplete | {'4':'A second independent control sheet explicitly contradicts the draft.'}
+        self.assertIs(finance_source.guard_control(held, more), held)
+
+    def test_independent_evidence_is_identified_on_both_reader_paths(self):
+        from adapters.claim_review import instruction
+        fixture = json.loads(Path('fixtures/specialist-reliability.json').read_text())
+        cases = {row['id']: row for row in fixture['cases']}
+        examples = [('A01/workflow/clean', 'lines for file fingerprints include 1, 2'),
+                    ('A07/workflow/clean', 'lines for decision records include 2'),
+                    ('controls/approval-withdrawn', 'lines for decision records include 1, 2')]
+        for key, hint in examples:
+            with self.subTest(key=key):
+                lines = cases[key]['lines']
+                comparison = instruction(lines)
+                self.assertIn(hint, comparison)
+                self.assertIn(comparison, specialist_memory.reading_request('Check the record.', lines)[0])
+                with patch.object(openrouter, 'completion') as call:
+                    openrouter.review('test', 'Review', '\n'.join(lines.values()))
+                self.assertIn(comparison, call.call_args.args[1])
+                for options in (call.call_args.kwargs, specialist_memory.source_reply_options(cases[key]['process'], lines)):
+                    quotes = options['response_schema']['schema']['properties']['quotes']
+                    self.assertEqual((quotes['items']['enum'], quotes['minItems']), (list(lines), 1))
+
     def test_101_lines_reconcile_to_one_printed_total_across_batches(self):
         import re
         from adapters import finance_documents

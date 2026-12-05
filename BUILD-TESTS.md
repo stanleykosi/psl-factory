@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 5 December 2026 · Three correct specialist records
+
+Railway design matched 100/100 outcomes across 20 targeted checks repeated five times using OpenRouter. All three original false alarms cleared on each repetition. Thirteen local evidence tests passed after the final missing-amount change. A 16-test local PostgreSQL run also verified that a conflict still reaches a person, a foreign citation is rejected and a coordinator cannot invent a citation. [Case results and earlier failures](docs/acceptance/evidence/specialist-false-alarms-design-2026-12-05.json)
+
 ## 5 December 2026 · Specialist reliability and Finance uploads
 
 On Railway design the model matched 115/118 expected answers across two runs. All eight planted workflow mistakes were caught each time. Six additional Finance cases kept out of prompt tuning passed twice, and the corrected Finance reader subsequently passed all 12 document trials. The full database run passed 93/94. After correcting the weekly citation format, the final 22/22 follow-up included the previously failing weekly check, the real uploads, Finance review, and the approved recipient download. The final design image build passed ten evidence checks. [Detailed receipts](docs/acceptance/evidence/specialist-reliability-design-2026-12-05.json)

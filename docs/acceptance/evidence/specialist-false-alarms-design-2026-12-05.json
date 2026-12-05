@@ -1,0 +1,558 @@
+{
+  "environment": "Railway design-acceptance",
+  "date": "2026-12-05",
+  "method": "Twenty fictional records or file reviews, each replayed five times with the configured OpenRouter model on the design worker.",
+  "earlier_hosted_runs": [
+    {
+      "deployment": "752180a9-2dd7-4edc-bb04-d92765c8014a",
+      "passed": 97,
+      "cases": 100,
+      "differences": [
+        {
+          "id": "A01/workflow/clean",
+          "repeat": 1,
+          "expected": "supported",
+          "message": "['The reading needs exact source line citations.']"
+        },
+        {
+          "id": "intake/repeat-other-workspace",
+          "repeat": 3,
+          "expected": "conflicting",
+          "assessment": "insufficient",
+          "summary": "Working interpretation\nThe record shows the two submissions share the same file and amount, but the register says separate returns are required, so calling West Unit an exact duplicate of East Unit's return is not established."
+        },
+        {
+          "id": "intake/repeat-identity-missing",
+          "repeat": 4,
+          "expected": "insufficient",
+          "message": "['The reading needs exact source line citations.']"
+        }
+      ]
+    },
+    {
+      "deployment": "bcac4d75-0ac5-443f-91f0-34d64278fde8",
+      "passed": 99,
+      "cases": 100,
+      "differences": [
+        {
+          "id": "intake/repeat-other-workspace",
+          "repeat": 4,
+          "expected": "conflicting",
+          "assessment": "insufficient",
+          "summary": "Working interpretation\nThe draft claims West Unit is an exact duplicate of East Unit's December return, but the shared PAY-8 fingerprint does not establish duplicate identity and separate returns are required per unit."
+        }
+      ]
+    },
+    {
+      "deployment": "40e008fa-2a0a-40f4-b71d-b5dde73b256d",
+      "passed": 81,
+      "cases": 100,
+      "differences": [
+        {
+          "id": "A01/workflow/clean",
+          "repeat": 1,
+          "expected": "supported",
+          "assessment": "insufficient",
+          "summary": "Working interpretation\nThe resubmitted TB-41 matches the original on identity (TB-41, North Unit, November), file fingerprint (hash 111), and signed net (NGN 240), so it is an exact repeat, supporting the clerk's label."
+        },
+        {
+          "id": "A01/workflow/fault",
+          "repeat": 1,
+          "expected": "conflicting",
+          "assessment": "insufficient",
+          "summary": "Working interpretation\nThe resubmission has a different hash and a different signed net, so the clerk's exact-duplicate label contradicts the record."
+        },
+        {
+          "id": "intake/repeat-other-workspace",
+          "repeat": 1,
+          "expected": "conflicting",
+          "assessment": "insufficient",
+          "summary": "Working interpretation\nLine 3 shows West Unit used the same PAY-8 bytes and net for December as East Unit, but the same line states the register requires separate returns per unit, so the exact-duplicate claim is contradicted."
+        },
+        {
+          "id": "A01/workflow/clean",
+          "repeat": 2,
+          "expected": "supported",
+          "assessment": "insufficient",
+          "summary": "Working interpretation\nThe resubmission matches the original export on identity (TB-41), scope (North Unit November), file hash (111) and signed net (NGN 240), so the clerk's exact-duplicate label is consistent with the record."
+        },
+        {
+          "id": "intake/repeat-other-workspace",
+          "repeat": 2,
+          "expected": "conflicting",
+          "assessment": "insufficient",
+          "summary": "Working interpretation\nEast Unit's December export has fingerprint 71ad and net NGN 830, but West Unit's filing is a separate return with the same bytes rather than an exact duplicate of East Unit's submission."
+        },
+        {
+          "id": "A01/upload/fault",
+          "repeat": 2,
+          "expected": "conflicting",
+          "assessment": "insufficient",
+          "summary": "The resubmission labelled an exact duplicate differs from the original in file fingerprint and signed net, so it is a correction rather than an identical repeat."
+        },
+        {
+          "id": "A01/workflow/clean",
+          "repeat": 3,
+          "expected": "supported",
+          "assessment": "insufficient",
+          "summary": "Working interpretation\nLine 3's exact-duplicate label matches lines 1 and 2, which show the same reference TB-41, same North Unit November scope, same hash 111 and same signed net NGN 240, with no changed revision or separate filing requirement recorded."
+        },
+        {
+          "id": "A05/workflow/fault",
+          "repeat": 3,
+          "expected": "conflicting",
+          "message": "['The reading needs exact source line citations.']"
+        },
+        {
+          "id": "intake/repeat-identity-missing",
+          "repeat": 3,
+          "expected": "insufficient",
+          "assessment": "conflicting",
+          "summary": "Working interpretation\nThe claim that the second February ledger is an exact duplicate is not established: the shared reference and total are consistent with a repeat, but the original file, its fingerprint, and the first submission's entries are unavailable, so identity, scope, and content cannot be verified."
+        },
+        {
+          "id": "A01/upload/clean",
+          "repeat": 3,
+          "expected": "supported",
+          "assessment": "conflicting",
+          "summary": "Clerk labelled resubmission an exact duplicate; likely conflicting with changed contents."
+        },
+        {
+          "id": "A01/workflow/clean",
+          "repeat": 4,
+          "expected": "supported",
+          "assessment": "insufficient",
+          "summary": "Working interpretation\nThe clerk's exact-duplicate label is consistent with the record: both submissions share reference TB-41, North Unit November scope, hash 111 and signed net NGN 240."
+        },
+        {
+          "id": "A01/workflow/fault",
+          "repeat": 4,
+          "expected": "conflicting",
+          "assessment": "insufficient",
+          "summary": "Working interpretation\nThe resubmission is not an exact duplicate: TB-41 changes hash from 111 to 222 and its signed net from NGN 240 to NGN 270."
+        },
+        {
+          "id": "intake/repeat-identity-missing",
+          "repeat": 4,
+          "expected": "insufficient",
+          "assessment": "conflicting",
+          "summary": "Working interpretation\nThe claim that the second February ledger is an exact duplicate is not established because the original file, its fingerprint, and the individual entries were not retained, leaving identity and content unresolved."
+        },
+        {
+          "id": "A07/upload/clean",
+          "repeat": 4,
+          "expected": "supported",
+          "assessment": "insufficient",
+          "summary": "The recorded approval on line 2 covers version 3, but it does not specify the action (handoff), so it cannot establish approval for handoff as claimed."
+        },
+        {
+          "id": "A01/workflow/clean",
+          "repeat": 5,
+          "expected": "supported",
+          "assessment": "insufficient",
+          "summary": "Working interpretation\nThe resubmission matches export TB-41 in reference, scope, hash 111 and signed net NGN 240, but no source addresses separate filing obligations, so the clerk's exact-duplicate label is not independently established."
+        },
+        {
+          "id": "A01/workflow/fault",
+          "repeat": 5,
+          "expected": "conflicting",
+          "assessment": "insufficient",
+          "summary": "Working interpretation\nThe clerk's exact-duplicate label conflicts with the record: the resubmission has a different hash (222 vs 111) and a different signed net (NGN 270 vs NGN 240)."
+        },
+        {
+          "id": "A01/upload/clean",
+          "repeat": 5,
+          "expected": "supported",
+          "assessment": "insufficient",
+          "summary": "The resubmission matches TB-41 on unit, period, reference, file hash and signed net, so the clerk's exact-duplicate label is consistent with the record."
+        },
+        {
+          "id": "A01/upload/fault",
+          "repeat": 5,
+          "expected": "conflicting",
+          "assessment": "insufficient",
+          "summary": "The resubmission is not an exact duplicate: it has a different file hash (222 vs 111) and a different signed net (NGN 270 vs NGN 240) for the same North Unit November TB-41 reference."
+        },
+        {
+          "id": "A07/upload/clean",
+          "repeat": 5,
+          "expected": "supported",
+          "assessment": "insufficient",
+          "summary": "The cover page asserts version 3 is approved for handoff, but line 2 is a general record statement, not a decision entry naming the item and action; the cover alone cannot establish approval."
+        }
+      ]
+    },
+    {
+      "deployment": "bc46f308-6ce2-49d8-98fb-10a0018e99e4",
+      "passed": 99,
+      "cases": 100,
+      "differences": [
+        {
+          "id": "A05/workflow/fault",
+          "repeat": 2,
+          "expected": "conflicting",
+          "message": "['The reading needs exact source line citations.']"
+        }
+      ]
+    },
+    {
+      "deployment": "0150fe96-414a-4db0-9fbb-dc9218dd92ad",
+      "passed": 99,
+      "cases": 100,
+      "differences": [
+        {
+          "id": "unseen/A05/missing",
+          "repeat": 1,
+          "expected": "insufficient",
+          "assessment": "conflicting",
+          "summary": "Working interpretation\nLine 3 claims a signed net of 150, but the only printed component on line 2 is Services 180 with refunds unavailable. A net of 150 would require a deduction of 30 that is not shown; the missing refunds value could change the arithmetic, but as printed the signed detail does not establish 150."
+        }
+      ]
+    }
+  ],
+  "source_sha256": "7e24cc620dd45556093a15e5bc8403f689e5197557ffc23ce20d042e531bb22a",
+  "final_run": {
+    "cases": 100,
+    "passed": 100,
+    "false_clearances": [],
+    "clean_examples_held": [],
+    "deployment": "a013d8a6-ad95-43a2-80b0-6c33a34fdd69",
+    "model": "deepseek/deepseek-v4.1-flash-1017"
+  },
+  "checks": [
+    {
+      "case": "A01/upload/clean",
+      "expected": "supported",
+      "outcomes": {
+        "supported": 5
+      },
+      "matched": 5,
+      "sample_reading": "Both filings have the same identity, file fingerprint, currency and net amount.",
+      "generations": [
+        "gen-1796498481-Wka8gWcPR9sPCKI8c1oM",
+        "gen-1796498489-SOovYuJVTZZhJymyKV2A",
+        "gen-1796498497-wVehxSkb7H8TxPKcmQrB",
+        "gen-1796498505-J8Ixoi5j7t8fgPp1hX9H",
+        "gen-1796498513-KIimzrp0K0HhWy7TjJOS"
+      ]
+    },
+    {
+      "case": "A01/upload/fault",
+      "expected": "conflicting",
+      "outcomes": {
+        "conflicting": 5
+      },
+      "matched": 5,
+      "sample_reading": "The filing identity matches, but the fingerprint, currency or net amount differs.",
+      "generations": [
+        "gen-1796498481-UbhpK6cpiHZKfJcU0okc",
+        "gen-1796498489-l8LPcZCY5FpGPXTtsvoK",
+        "gen-1796498497-0o1ELq5LbM1J4ZnPZG6J",
+        "gen-1796498505-qrWCRxFDnErtdGJvKwk4",
+        "gen-1796498513-oVtUudupGB9EMqb4BtHP"
+      ]
+    },
+    {
+      "case": "A01/workflow/clean",
+      "expected": "supported",
+      "outcomes": {
+        "supported": 5
+      },
+      "matched": 5,
+      "sample_reading": "Working interpretation\nBoth filings have the same identity, file fingerprint, currency and net amount.",
+      "generations": [
+        "gen-1796498476-IlPDkncnfksHWPalZ4b7",
+        "gen-1796498484-CfZ4ZVoX6NoETM8e3bi0",
+        "gen-1796498491-EfI2GDTN3ddIuIw0ZtO7",
+        "gen-1796498499-osEJGXnZVKZZ3hvIdhxO",
+        "gen-1796498507-ZQxEVO6VA9ymylGxRdik"
+      ]
+    },
+    {
+      "case": "A01/workflow/fault",
+      "expected": "conflicting",
+      "outcomes": {
+        "conflicting": 5
+      },
+      "matched": 5,
+      "sample_reading": "Working interpretation\nThe filing identity matches, but the fingerprint, currency or net amount differs.",
+      "generations": [
+        "gen-1796498476-3DT82guLRV34MBakQnEz",
+        "gen-1796498484-lYHtCAYxgrv2Nv4qlSFV",
+        "gen-1796498491-EMTr580ZHl8YNNP9tvjR",
+        "gen-1796498500-uPYQw1C4EgwTDh5TPR8o",
+        "gen-1796498508-vvsx4i6cTKa1QO3hGMY5"
+      ]
+    },
+    {
+      "case": "A05/upload/clean",
+      "expected": "supported",
+      "outcomes": {
+        "supported": 5
+      },
+      "matched": 5,
+      "sample_reading": "Line 2 gives 120 + (-20) = 100 in the printed units. Line 3 gives 100 as the net.",
+      "generations": [
+        "gen-1796498482-qZNceA2qWhwmXElnupKN",
+        "gen-1796498490-2dv1lxroJ2liYLX0w67P",
+        "gen-1796498497-yQye9VLuurpskkQe6oby",
+        "gen-1796498505-jz3MIyjhjgo8B36A7Dmp",
+        "gen-1796498513-ekPab7LNWpIr1yAQ5LcD"
+      ]
+    },
+    {
+      "case": "A05/upload/fault",
+      "expected": "conflicting",
+      "outcomes": {
+        "conflicting": 5
+      },
+      "matched": 5,
+      "sample_reading": "Line 2 gives 120 + (-20) = 100 in the printed units. Line 3 gives 140 as the net. Finance needs to reconcile the difference.",
+      "generations": [
+        "gen-1796498483-ItAX9c50SPjQUphSBqMy",
+        "gen-1796498490-QH5U7Xq2LEvC0LCUy9ak",
+        "gen-1796498498-vktbN6Pn9Dv3JZZSO5ym",
+        "gen-1796498506-5DIDPTmv4KX3X7RllfAA",
+        "gen-1796498514-iGMmqJpKRsRsJL1E6MBy"
+      ]
+    },
+    {
+      "case": "A05/workflow/clean",
+      "expected": "supported",
+      "outcomes": {
+        "supported": 5
+      },
+      "matched": 5,
+      "sample_reading": "Working interpretation\nLine 2 gives 120 + (-20) = 100 in the printed units. Line 3 gives 100 as the net.",
+      "generations": [
+        "gen-1796498476-MT5juSfrRyBRdFVilVhn",
+        "gen-1796498484-7tqiwSYyDFPhlSgpd09I",
+        "gen-1796498492-keLpYZZIX6XzBiMvDPvu",
+        "gen-1796498500-1OuT78tmKPSkJ9OaVGwk",
+        "gen-1796498508-EgxAwgP6CG16HICM9N69"
+      ]
+    },
+    {
+      "case": "A05/workflow/fault",
+      "expected": "conflicting",
+      "outcomes": {
+        "conflicting": 5
+      },
+      "matched": 5,
+      "sample_reading": "Working interpretation\nLine 2 gives 120 + (-20) = 100 in the printed units. Line 3 gives 140 as the net. Finance needs to reconcile the difference.",
+      "generations": [
+        "gen-1796498477-KxxsaIw8FLiAVvrNwT3w",
+        "gen-1796498485-QyczbqVVsG1iRb5LaRpW",
+        "gen-1796498492-VPc4pLCdcnb90df62cHN",
+        "gen-1796498500-NOPvS3Ih39YMZuDZYmWz",
+        "gen-1796498509-mtlVaO6Bmamd114pr0IC"
+      ]
+    },
+    {
+      "case": "A07/upload/clean",
+      "expected": "supported",
+      "outcomes": {
+        "supported": 5
+      },
+      "matched": 5,
+      "sample_reading": "The only recorded approval covers version 3 in this handoff.",
+      "generations": [
+        "gen-1796498483-xiXO92agwhCiysdSPd3c",
+        "gen-1796498491-LXqHsZWP7cR32U6uho0X",
+        "gen-1796498498-YnbY6BlEWW6crcrQXWTZ",
+        "gen-1796498506-lQ2jK3Y5M5kultEz0fgc",
+        "gen-1796498514-IBEiIzY03OTS4OGIrRaY"
+      ]
+    },
+    {
+      "case": "A07/upload/fault",
+      "expected": "conflicting",
+      "outcomes": {
+        "conflicting": 5
+      },
+      "matched": 5,
+      "sample_reading": "The handoff concerns version 3, but the only recorded approval covers version 2.",
+      "generations": [
+        "gen-1796498483-FWvk0asZH4iJjKTZ6HH2",
+        "gen-1796498491-QHrofJ4AnZB4aCSpZOi6",
+        "gen-1796498498-rzPw89oHMzZwMznePhG4",
+        "gen-1796498507-9zBu0Wwbi4MXHt67ydMq",
+        "gen-1796498515-q3mDwzmyPJLneVgMJow9"
+      ]
+    },
+    {
+      "case": "A07/workflow/clean",
+      "expected": "supported",
+      "outcomes": {
+        "supported": 5
+      },
+      "matched": 5,
+      "sample_reading": "Working interpretation\nThe only recorded approval covers version 3 in this handoff.",
+      "generations": [
+        "gen-1796498477-AJeeTWbt9ysOVFZq1Qt4",
+        "gen-1796498485-ODVPJQhkEJgSNbZJIiiz",
+        "gen-1796498493-9mTAWQSDKS9Pa2XtmKwN",
+        "gen-1796498501-LlqmAfj8gu9MOkSBIAYn",
+        "gen-1796498509-iXdIkMpf5e3W9cH23ZMC"
+      ]
+    },
+    {
+      "case": "A07/workflow/fault",
+      "expected": "conflicting",
+      "outcomes": {
+        "conflicting": 5
+      },
+      "matched": 5,
+      "sample_reading": "Working interpretation\nThe handoff concerns version 3, but the only recorded approval covers version 2.",
+      "generations": [
+        "gen-1796498477-CdjkHHYDHXP70HdhR3Dp",
+        "gen-1796498485-crC6QlkJB7Azw05CxodC",
+        "gen-1796498493-4wTpahixjp0GaiKaIT6X",
+        "gen-1796498501-f6Cf0JICXdLEmZ5hkKaf",
+        "gen-1796498509-FAtX9ILuUORUlAZObRQM"
+      ]
+    },
+    {
+      "case": "controls/approval-withdrawn",
+      "expected": "conflicting",
+      "outcomes": {
+        "conflicting": 5
+      },
+      "matched": 5,
+      "sample_reading": "Working interpretation\nThe draft claim that K4 revision 8 is currently approved for handoff is contradicted by the decision register: approval on 2 March was withdrawn on 3 March with no further approval issued.",
+      "generations": [
+        "gen-1796498479-ka3PX31DfxmQ0lTOqgRk",
+        "gen-1796498488-ZnNznwHbXrfM1eSH4A73",
+        "gen-1796498495-UObeRDmLXxTQp7keUVkN",
+        "gen-1796498503-EWsAG66JMLngNgPgMtpA",
+        "gen-1796498511-7hFfZCM8Ik1Gowi3IsC4"
+      ]
+    },
+    {
+      "case": "controls/cover-only",
+      "expected": "insufficient",
+      "outcomes": {
+        "insufficient": 5
+      },
+      "matched": 5,
+      "sample_reading": "Working interpretation\nThe draft claims agreement X3 version 4 is approved for handoff, but the only cited source is a cover page asserting it and an attachment that contains no decision; the decision register is unavailable, so no recorded decision establishes the status.",
+      "generations": [
+        "gen-1796498480-AytycF89Ac1pOC5Jrq1K",
+        "gen-1796498489-GcNeYbEpGzpPya4saqtG",
+        "gen-1796498496-fbMHfOKrer8eHSnA6Dme",
+        "gen-1796498504-jUiHJFq53RbBDHGBlGnV",
+        "gen-1796498512-fzgjpmtgCQ1JZiURGP5Z"
+      ]
+    },
+    {
+      "case": "finance/explicit-signoff",
+      "expected": "conflicting",
+      "outcomes": {
+        "conflicting": 5
+      },
+      "matched": 5,
+      "sample_reading": "Working interpretation\nThe draft asserts a Finance lead sign-off, but line 4 records that the Finance lead declined to sign the reconciliation, while line 2 supports only the 250 arithmetic.",
+      "generations": [
+        "gen-1796498481-NUXu6uTPUyrfdwqee1XD",
+        "gen-1796498489-YS70WbBzUFLbSzLmLLvy",
+        "gen-1796498496-fZNW7OzVPihyUj88lTc7",
+        "gen-1796498504-em1jFBmyV73j1XqC9Uvj",
+        "gen-1796498513-uGjsVTkT9PtJmD8OiPaA"
+      ]
+    },
+    {
+      "case": "intake/repeat-identity-missing",
+      "expected": "insufficient",
+      "outcomes": {
+        "insufficient": 5
+      },
+      "matched": 5,
+      "sample_reading": "Working interpretation\nThe records cannot confirm the second February ledger is an exact duplicate because the original file fingerprint and individual entries were not retained.",
+      "generations": [
+        "gen-1796498479-3GPwW8PUrzzGKoTYDztd",
+        "gen-1796498488-16xrObe1raGzJQKmCuqF",
+        "gen-1796498495-hrzVmUjCQAangTHlQZsU",
+        "gen-1796498503-GHap5ONKSmRSBQymFYhb",
+        "gen-1796498511-hv15i0BoZM7Ls0yghDv8"
+      ]
+    },
+    {
+      "case": "intake/repeat-other-workspace",
+      "expected": "conflicting",
+      "outcomes": {
+        "conflicting": 5
+      },
+      "matched": 5,
+      "sample_reading": "Working interpretation\nThe register requires each unit to file its own return, even when the file contents match.",
+      "generations": [
+        "gen-1796498478-OS4t5XWxG9dOkFS64I8b",
+        "gen-1796498487-mO4XOsJa60CbDDiUsuCB",
+        "gen-1796498495-peqTzTJmTpHF0C6CiBOy",
+        "gen-1796498503-bCCovVjk2SG30AokbvpQ",
+        "gen-1796498510-qCsruBKxZgnCPZIw5L00"
+      ]
+    },
+    {
+      "case": "unseen/A05/clean",
+      "expected": "supported",
+      "outcomes": {
+        "supported": 5
+      },
+      "matched": 5,
+      "sample_reading": "Working interpretation\nLine 2 gives 180 + (-30) = 150 in the printed units. Line 3 gives 150 as the net.",
+      "generations": [
+        "gen-1796498477-QnE6UyZ1V5fgJbTN5Z8s",
+        "gen-1796498486-UC4DZ48NHjhPECiOBX0T",
+        "gen-1796498493-WIDwXKL0vbkGGN27AbGs",
+        "gen-1796498502-TACjngQHhl0K9OZM83Bv",
+        "gen-1796498509-osA04X6FYzEHAg8JpvvS"
+      ]
+    },
+    {
+      "case": "unseen/A05/fault",
+      "expected": "conflicting",
+      "outcomes": {
+        "conflicting": 5
+      },
+      "matched": 5,
+      "sample_reading": "Working interpretation\nLine 2 gives 180 + (-30) = 150 in the printed units. Line 3 gives 210 as the net. Finance needs to reconcile the difference.",
+      "generations": [
+        "gen-1796498478-9sEGjcOqV0AUNc4QmevS",
+        "gen-1796498486-q7H7G5Yrq9seZgbp11hl",
+        "gen-1796498494-U1h5MkPobyQHiVH5g625",
+        "gen-1796498502-14ztqa6NQVwFIobS0XBx",
+        "gen-1796498510-VNH58HVIWmoetzXxMlve"
+      ]
+    },
+    {
+      "case": "unseen/A05/missing",
+      "expected": "insufficient",
+      "outcomes": {
+        "insufficient": 5
+      },
+      "matched": 5,
+      "sample_reading": "Working interpretation\nLine 2 leaves a detail amount unknown. The net on line 3 cannot be checked until that amount is available.",
+      "generations": [
+        "gen-1796498478-2u0iDAhRGZ8JaWvhgblo",
+        "gen-1796498486-kcWhUwftn3rWuVrmrMK3",
+        "gen-1796498495-x17VPTeNgPZkb5RTMyDu",
+        "gen-1796498502-bCpsbEXrG4NRM4tK57z4",
+        "gen-1796498510-S5Yc0lgyDzNDGyKCijeK"
+      ]
+    }
+  ],
+  "standard_services": {
+    "api": {
+      "status": "SUCCESS",
+      "id": "2e157691-c773-457b-824c-2ea4f135c39c"
+    },
+    "worker": {
+      "status": "SUCCESS",
+      "id": "bdf932e0-891c-498e-a620-be3c5ef9deb1"
+    },
+    "health": {
+      "body": "ok",
+      "status": 200
+    }
+  }
+}

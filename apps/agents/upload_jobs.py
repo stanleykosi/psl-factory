@@ -111,7 +111,7 @@ def run_once():
         result = openrouter.review(model, ROLES[job.role][1], source)
         stage = 'output'
         authorize(job.actor, job.upload)
-        result = checked_upload(result, source)
+        result = checked_upload(result, source, role=job.role)
         result['model'] = model
         result['source_sha256'] = job.upload.sha256
         result['lines_examined'] = len(source.splitlines())
@@ -123,8 +123,11 @@ def run_once():
     return True
 
 
-def checked_upload(result, source):
+def checked_upload(result, source, *, role=None):
     from adapters.claim_review import quote_keys
+    from adapters.finance_source import guard_control, independent_difference
+    complete_source = all(len(line) <= 1000 for line in source.splitlines())
+    finance = role in ('A03', 'A05')
     lines = {str(number): line for number, line in enumerate(source.splitlines(), 1)
              if line.strip() and len(line) <= 1000}
     if isinstance(result, dict):
@@ -136,6 +139,12 @@ def checked_upload(result, source):
                    or any(not isinstance(item, str) or not 0 < len(item) <= 1000 for item in result[field])
                    for field in ('quotes', 'gaps'))
             or not result['quotes'] or any(quote not in lines for quote in result['quotes'])):
-        raise ValidationError('The draft did not contain valid source citations.')
+        difference = independent_difference(lines) if finance and complete_source else None
+        if difference is None:
+            raise ValidationError('The draft did not contain valid source citations.')
+        return dict(difference, quotes=[lines[n] for n in difference['quotes']])
+    if complete_source:
+        from adapters.record_comparison import verified_record
+        result = guard_control(result, lines) if finance else verified_record(result, lines, role)
     result['quotes'] = [lines[number] for number in result['quotes']]
     return result

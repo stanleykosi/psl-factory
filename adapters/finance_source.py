@@ -5,7 +5,7 @@ from decimal import InvalidOperation
 
 from django.core.exceptions import ValidationError
 
-from .amount_evidence import MONEY, decimal_amount, total_spans
+from .amount_evidence import MONEY, NUMBER, decimal_amount, total_spans
 
 FACTORS = {'units': 1, 'thousands': 1000, 'millions': 1000000}
 CELL = re.compile(r'\b([A-Z]{1,3}[1-9]\d*)\b')
@@ -49,12 +49,91 @@ def reconciliation_note(lines):
     return 'Factory arithmetic: ' + checked['explanation'] if checked else ''
 
 
+_SIGNED = rf'(?:\({NUMBER}\)|[+−-]?{NUMBER})'
+_NET_ONLY = re.compile(
+    r'(?:(?:draft claim\s*:\s*|(?:the )?(?:reconciliation|summary|report) (?:states|says|claims) (?:that )?))?'
+    r'(?:the )?(?:printed )?(?:signed )?net(?: (?:control )?total)?(?: (?:is|equals|of))?\s*[:=]?\s*'
+    + _SIGNED + r'(?:,? in the same (?:printed )?units)?\.?', re.I)
+_SCOPE = re.compile(
+    r'(?:(?:single|one|same|current|verified|complete) )+(?:export|period|month|population|period and currency|month and population)'
+    r'|(?:all (?:rows|amounts|values)(?: and the printed control total)? (?:are )?in )?'
+    r'(?:NGN|USD|GBP|EUR) (?:units|thousands|millions)'
+    r'|(?:exactly )?two entries|no other rows|parentheses (?:mean|denote|indicate) (?:a deduction|negative(?: amounts)?)', re.I)
+_ACCOUNT = r'[\w][\w -]{0,60}?\s+'
+_SEPARATOR = r'(?: and |\.\s+)'
+_ENTRIES = r'(?:the only (?:signed )?entries are )?'
+_DETAIL_PAIR = re.compile(_ENTRIES + _ACCOUNT + _SIGNED + _SEPARATOR + _ACCOUNT + _SIGNED, re.I)
+_MISSING = r'\[(?:missing|unavailable|unknown|blank|not provided)\]'
+_INCOMPLETE_PAIR = re.compile(_ENTRIES + _ACCOUNT + r'(?:' + _SIGNED + _SEPARATOR + _ACCOUNT + _MISSING +
+                              r'|' + _MISSING + _SEPARATOR + _ACCOUNT + _SIGNED + r')', re.I)
+
+
+def arithmetic_only(lines, checked):
+    """A matching sum can settle only an isolated net claim over a complete, common basis."""
+    if len(lines) > 12 or not _NET_ONLY.fullmatch(lines[checked['control_line']].strip()):
+        return False
+    detail = lines[checked['line']].strip()
+    return _common_basis(lines, checked['line'], checked['control_line'], _DETAIL_PAIR.match(detail))
+
+
+def _common_basis(lines, row, claim, pair, *, incomplete=False):
+    detail = lines[row].strip()
+    if not pair or detail[pair.end():].strip()[:1] not in ('', '.', ';'):
+        return False
+    # Extra rows, qualifications, mixed scales or a further claim require interpretation.
+    context = [v for k,v in lines.items() if k not in (row, claim)]
+    context.append(detail[pair.end():])
+    clauses = [part.strip() for line in context for part in re.split(r'[.,;]', line) if part.strip()]
+    if incomplete:
+        clauses = [part for part in clauses if not re.fullmatch(r'(?:the )?missing (?:value|amount) (?:has not been reconciled|is unknown)', part, re.I)]
+    return (bool(clauses) and all(_SCOPE.fullmatch(part) for part in clauses)
+            and len(set(re.findall(r'\b(?:units|thousands|millions)\b', ' '.join(clauses).lower()))) == 1
+            and not re.search(r'\b(?:units|thousands|millions|ngn|usd|gbp|eur|kobo|cents)\b', pair[0], re.I))
+
+
+def incomplete_net(lines):
+    if len(lines) > 12:
+        return None
+    claims = [n for n, text in lines.items() if _NET_ONLY.fullmatch(text.strip())]
+    if len(claims) == 1:
+        claim = claims[0]
+        for row, text in lines.items():
+            if row != claim and _common_basis(lines, row, claim, _INCOMPLETE_PAIR.match(text.strip()), incomplete=True):
+                return dict(assessment='insufficient', summary=f'Line {row} leaves a detail amount unknown. '
+                            f'The net on line {claim} cannot be checked until that amount is available.',
+                            quotes=list(lines), gaps=[f'Obtain the missing amount on line {row}.'])
+
+
 def guard_control(answer, lines):
     checked = signed_control(lines)
-    if checked and checked['calculated'] != checked['printed'] and isinstance(answer,dict):
-        return dict(answer, assessment='conflicting',summary=checked['explanation']+' Finance needs to reconcile the difference.',
-                    quotes=[checked['line'],checked['control_line']],gaps=[],facts=[])
-    return answer
+    if not isinstance(answer, dict):
+        return answer
+    if not checked:
+        missing = incomplete_net(lines)
+        if missing:
+            if 'facts' in answer:
+                missing['facts'] = []
+            return dict(answer, **missing)
+        return answer
+    if checked['calculated'] != checked['printed']:
+        assessment, summary = 'conflicting', checked['explanation'] + ' Finance needs to reconcile the difference.'
+        quotes = [checked['line'], checked['control_line']]
+    elif arithmetic_only(lines, checked):
+        assessment, summary, quotes = 'supported', checked['explanation'], list(lines)
+    else:
+        return answer
+    result = dict(answer, assessment=assessment, summary=summary, quotes=quotes, gaps=[])
+    if 'facts' in result:
+        result['facts'] = []
+    return result
+
+
+def independent_difference(lines):
+    """A broken model citation cannot hide a discrepancy the original lines independently prove."""
+    checked = signed_control(lines)
+    if checked and checked['printed'] != checked['calculated'] and arithmetic_only(lines, checked):
+        return dict(assessment='conflicting', quotes=list(lines), gaps=[],
+                    summary='Factory calculation. ' + checked['explanation'] + ' Finance needs to reconcile the difference.')
 
 
 def bind_row(row, lines, spreadsheet):

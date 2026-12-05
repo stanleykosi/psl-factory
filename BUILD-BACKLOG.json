@@ -4,6 +4,7 @@
     "implementation": "docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md",
     "regression_cases": "fixtures/specialist-reliability.json",
     "separate_finance_cases": "fixtures/finance-reliability-holdout.json",
+    "correct_record_followup": "Verify identical filings, current version approvals and signed net amounts against changed, withdrawn and incomplete records on both reading paths.",
     "verification": "See the dated Railway receipts and exceptions in the implementation handoff."
   },
   "pmo_meeting_20261202": {

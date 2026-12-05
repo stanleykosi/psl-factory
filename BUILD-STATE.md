@@ -1,5 +1,7 @@
 # PSL Operations Factory build state
 
+Intake, handoff review and Finance now compare exact filing details, the recorded approval version and signed amounts for the three previously held records. Both the upload and workflow readers use those checks. [Three-record follow-up](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md#follow-up-on-three-correct-records)
+
 The eight specialists now distinguish a draft claim from its evidence. Finance checks the signed source amount, printed total and calculated total before human approval. Staff search ranks permitted records by reference and wording. [Implementation and design results](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md)
 
 Production agents use a shared 5,000-token reply allowance. Long cited chat answers reach staff in full. [Factory agent roles and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
