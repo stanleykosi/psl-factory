@@ -41,7 +41,7 @@ LEAD_ACTIONS = {
         # 2 Dec 2026: the PMO Lead starts the invoice from a completed milestone (pmo-finance/v1), whose intake reads its
         # Finance source. Read only: Finance still prepares, reviews, issues and decides.
         'finance.read',
-        # 3 Dec 2026: the PMO Lead approves commercial proposals (PM, then PMO Lead, then CEO) and confirms the costing
+        # 3 Dec 2026: the PMO Lead approves commercial proposals (5 Dec: PM, PMO Lead, Finance, then CEO) and confirms the costing
         # rule, as her role. Each still needs her D05 role assignment on the project, the rule's named owner and the
         # independence checks; she never approves her own preparation.
         'commercial.decide', 'costing.rule.review',
@@ -71,6 +71,10 @@ LEAD_ACTIONS = {
         'costing.oracle.review',
         # 4 Dec 2026: the Finance Lead enters the costing price-check examples she then confirms (as its named owner).
         'costing.oracle.capture',
+        # 5 Dec 2026: Finance gives the third commercial approval (PM, then PMO Lead, then Finance, then CEO) and reads the
+        # proposal and its costing figures to do so, still only as the project's assigned Finance (D05), in its turn and
+        # never on a proposal or costing she prepared.
+        'commercial.read', 'commercial.decide',
         # 4 Dec 2026: department leads read the organisation's rules in Setup (read-only; never configure or activate).
         'policy.read',
     }),
@@ -96,7 +100,7 @@ CEO_ACTIONS = frozenset({
     # does not hold through grants alone; recording still needs the organisation's create-cases authority. Recording
     # and reading back the bid's original document needs `document.read` (as the PMO Lead holds it).
     'rfp.intake', 'document.read',
-    # 3 Dec 2026: the CEO gives the last commercial approval (PM, then PMO Lead, then CEO), still only as the project's
+    # 3 Dec 2026: the CEO gives the last commercial approval (5 Dec: PM, PMO Lead, Finance, CEO), still only as the project's
     # assigned CEO (D05) and never on a proposal she prepared.
     'commercial.read', 'commercial.decide',
     # 3 Dec 2026: the CEO decides closure where a project names her Head of PMO (D05), as on the older demo projects.

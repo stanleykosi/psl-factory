@@ -123,7 +123,7 @@ def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     held=stations.before_approval(work,data,revision)  # 5 Dec 2026: the billing split (PSL's line)
     if held:return [],held
     try:commercial.valid_approvals(revision,discount_hold=False)
-    except (ValidationError,PermissionDenied):return [],'Waiting for the commercial approvals: PM, then PMO Lead, then CEO'
+    except (ValidationError,PermissionDenied):return [],'Waiting for the commercial approvals: PM, then PMO Lead, then Finance, then CEO'
     # 4 Dec 2026: a below-floor client discount holds the proposal until the CEO's separate approval of it.
     from apps.pmo.proposal_discount import hold as discount_hold
     held=discount_hold(revision)
@@ -273,7 +273,7 @@ def projection(actor,work):
             for role in commercial.ROLES:
                 try:
                     decision_authority(actor,work.case,role)
-                    commercial.valid_approvals(revision,commercial.ROLES[:commercial.ROLES.index(role)])
+                    commercial.valid_approvals(revision,commercial.ROLES[:commercial.ROLES.index(role)],legacy=False)
                     old=decisions.get(role)
                     if old and old.verdict=='approve' and not commercial.stale_approval(revision,old):commercial.check_decision(old);continue
                     commercial.independence(actor,revision,role)

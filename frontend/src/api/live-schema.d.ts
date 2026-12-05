@@ -739,10 +739,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read current bid, assignment and eligible nominees and evidence */
+        /** Read current bid, assignment and eligible nominees */
         get: operations["bid_assignments_detail"];
         put?: never;
-        /** Assign an eligible project manager to an exact received bid */
+        /** Assign an eligible project manager to an exact received bid and start its costing work */
         post: operations["bid_assignments_assign"];
         delete?: never;
         options?: never;
@@ -1648,7 +1648,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the commercial approvals (PM, then PMO Lead, then CEO), who gave each and what the reader may decide */
+        /** Read the commercial approvals (PM, then PMO Lead, then Finance, then CEO), who gave each and what the reader may decide */
         get: operations["commercial_decisions_detail"];
         put?: never;
         /** Record your commercial approval in its turn, or the PMO Lead review of the exact SOW */
@@ -9217,6 +9217,7 @@ export interface operations {
                             case_id: string;
                             intake_id: number;
                             revision: number;
+                            title: string;
                             reference: string;
                             /** Format: date-time */
                             received_at: string;
@@ -9272,6 +9273,7 @@ export interface operations {
                             case_id: string;
                             intake_id: number;
                             revision: number;
+                            title: string;
                             reference: string;
                             /** Format: date-time */
                             received_at: string;
@@ -9288,10 +9290,6 @@ export interface operations {
                         } | null;
                         roles: string[];
                         nominees: {
-                            id: number;
-                            label: string;
-                        }[];
-                        proofs: {
                             id: number;
                             label: string;
                         }[];
@@ -9342,16 +9340,6 @@ export interface operations {
                     candidate: number;
                     role: string;
                     reason: string;
-                    evidence: number;
-                } | {
-                    intake: number;
-                    revision: number;
-                    candidate: number;
-                    role: string;
-                    reason: string;
-                    upload_id: number;
-                    /** @constant */
-                    checked: true;
                 };
             };
         };
@@ -15661,7 +15649,7 @@ export interface operations {
                         proposal_number: number | null;
                         approvals: {
                             /** @enum {string} */
-                            role: "PM" | "PMO Lead" | "CEO";
+                            role: "PM" | "PMO Lead" | "Finance" | "CEO";
                             /** @enum {string} */
                             status: "approved" | "waiting" | "not_yet" | "closed";
                             by: string | null;
@@ -15713,7 +15701,7 @@ export interface operations {
                     expected_revision: number;
                     case_revision: number;
                     /** @enum {string} */
-                    role: "PM" | "PMO Lead" | "CEO";
+                    role: "PM" | "PMO Lead" | "Finance" | "CEO";
                     /** @enum {string} */
                     verdict: "approve" | "return" | "reject" | "withdraw";
                     note: string;

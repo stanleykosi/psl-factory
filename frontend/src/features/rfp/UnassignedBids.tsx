@@ -1,7 +1,7 @@
 'use client';
 
 // SCR-24 list (F-88): the received RFPs still waiting for an accountable PM, from `GET /received-bids/assignments` (not the work queue).
-// Rows are keyed by `case_id`; 12 a page, "Load more" while the server gives a cursor. A row whose owner access is missing says so and
+// Rows are keyed by `case_id` and titled with the bid's name, its reference beneath (5 Dec 2026); 12 a page, "Load more" while the server gives a cursor. A row whose owner access is missing says so and
 // has no Assign button. The Assign PM drawer opens over it from the page's own address (`?assign=<case_id>`); after a write the first
 // page is read again and the row leaves only if the server no longer lists it.
 import Link from 'next/link';
@@ -110,9 +110,9 @@ export function UnassignedBids({ openId, hrefFor, onClose, pathname }: Props) {
           {state.rows.map((row) => (
             <li key={row.case_id} className="rfp-bids__row" data-case={row.case_id}>
               <span className="rfp-bids__what">
-                <strong>{row.reference}</strong>
+                <strong>{row.title}</strong>
                 <span className="psl-hint">
-                  Received {formatDateTime(row.received_at)} · {deadlineText(row)}
+                  {row.reference} · Received {formatDateTime(row.received_at)} · {deadlineText(row)}
                 </span>
               </span>
               {row.owner_access_required ? (

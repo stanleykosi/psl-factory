@@ -18,7 +18,9 @@ from apps.pmo.costing_models import CostingBinding
 from . import factory, factory_rfp, factory_rfp_adjustments
 
 
-APPROVERS = [('PM', 'Project manager'), ('Head of PMO', 'Head of project management'), ('CEO', 'Chief executive')]
+# 5 Dec 2026: the bid's costing approvals follow the one commercial chain (PM, Head of PMO, Finance, CEO last).
+LABELS = {'PM': 'Project manager', 'Head of PMO': 'Head of project management', 'Finance': 'Finance', 'CEO': 'Chief executive'}
+APPROVERS = [(role, LABELS[role]) for role in commercial.RFP_ROLES]
 
 
 class AdjustmentForm(forms.Form):

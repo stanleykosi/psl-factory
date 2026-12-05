@@ -134,7 +134,7 @@ class RFPSourceBranchTests(TestCase):
         with self.assertRaisesMessage(ValidationError, 'Current commercial approvals missing: PM'):
             commercial.decide_proposal(a, c.pk, current.commercial_id, 'CEO', 'approve',
                                        'Cannot reuse prior CEO decision', rev(c))
-        for role in ['PM', 'Head of PMO']:
+        for role in ['PM', 'Head of PMO', 'Finance']:
             commercial.decide_proposal(a, c.pk, current.commercial_id, role, 'approve',
                                        'Fresh exact costing decision', rev(c))
         with self.assertRaisesMessage(ValidationError, 'Current commercial approvals missing: CEO'):
@@ -198,7 +198,7 @@ class RFPSourceBranchTests(TestCase):
         pmo = rfp.review(a, c.pk, current.pk, 'PMO Lead', 'approve',
                          e['policy_decision'].pk, 'Review exact revised response', rev(c))
         self.assertCountEqual(rfp.reviewed(current), [engineering.pk, pmo.pk])
-        for role in ['PM', 'Head of PMO', 'CEO']:
+        for role in commercial.RFP_ROLES:
             commercial.decide_proposal(a, c.pk, current.commercial_id, role, 'approve',
                                        'Fresh ordered costing decision', rev(c))
         submission = native.submit(a, c, e, self.template, current)

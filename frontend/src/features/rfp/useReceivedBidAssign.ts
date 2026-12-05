@@ -16,8 +16,6 @@ export const GONE = 'This RFP isn’t available.';
 export const CHANGED = 'This changed while you were working.';
 export const NOT_CONFIRMED = 'We couldn’t confirm the PM was assigned. Check before trying again.';
 export const REFRESH = 'Refresh your session and try again.';
-export const TOO_LARGE = 'The file is larger than 5 MB.';
-export const WRONG_TYPE = 'Use a Word or PDF file.';
 export const RATE_LIMITED = 'Too many tries. Wait a moment.';
 
 export type AssignView =
@@ -37,11 +35,10 @@ export type AssignNotice =
   /** Not confirmed at first; the read-again found the assignment. */
   | { kind: 'confirmed' };
 
-export type Proof = { evidence: number } | { uploadId: number };
-export type AssignInput = { candidate: number; candidateLabel: string; role: string; reason: string; proof: Proof };
+export type AssignInput = { candidate: number; candidateLabel: string; role: string; reason: string };
 
 /** The server's field names for the assign body, by the control that draws them. */
-const CONTROL: Record<string, string> = { candidate: 'candidate', role: 'role', evidence: 'proof', upload_id: 'proof', checked: 'proof', reason: 'reason' };
+const CONTROL: Record<string, string> = { candidate: 'candidate', role: 'role', reason: 'reason' };
 
 const lostOf = (error: unknown): 'unauthenticated' | 'forbidden' | 'not_found' | undefined => {
   if (!(error instanceof ApiError)) return undefined;
@@ -117,7 +114,6 @@ export function useReceivedBidAssign(caseId: string, reloadList: () => Promise<b
       candidate: input.candidate,
       role: input.role,
       reason: input.reason,
-      ...('evidence' in input.proof ? { evidence: input.proof.evidence } : { upload_id: input.proof.uploadId, checked: true as const }),
     };
     try {
       try {
@@ -136,10 +132,6 @@ export function useReceivedBidAssign(caseId: string, reloadList: () => Promise<b
             return setNotice({ kind: 'problem', message: GONE });
           case 'stale':
             return await settle({ kind: 'stale' }, { kind: 'stale' });
-          case 'too_large':
-            return setNotice({ kind: 'problem', message: TOO_LARGE });
-          case 'unsupported':
-            return setNotice({ kind: 'problem', message: WRONG_TYPE });
           case 'rate_limited':
             return setNotice({ kind: 'problem', message: RATE_LIMITED });
           case 'invalid': {

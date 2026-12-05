@@ -1,4 +1,4 @@
-"""The commercial approvals of a costing work: PM, then PMO Lead, then CEO (design engineer decision, 3 Dec 2026).
+"""The commercial approvals of a costing work: PM, then PMO Lead, then Finance, then CEO (design engineer, 5 Dec 2026).
 
 The read says which approval waits, who gave each and whether the reader may give the next one; the write records it on
 the native commercial decision, then the SOW review. Authority stays with the native checks: the D05 role assignment,
@@ -32,7 +32,9 @@ def approvals(actor, work, panel):
     decisions = commercial.latest_decisions(revision)
     closed = commercial.terminal(revision)
     rows, waiting = [], False
-    for role in commercial.ROLES:
+    # 5 Dec 2026 (API 1.50.0): four approvals; a proposal the CEO approved under the earlier three-approval chain keeps
+    # its three rows (no Finance row), as it needs no Finance approval.
+    for role in commercial.required_roles(revision, decisions=decisions):
         decision = decisions.get(role)
         # 4 Dec 2026: an approval given before the client discount in force does not cover its price.
         approved = bool(decision and decision.verdict == 'approve' and not commercial.stale_approval(revision, decision))
@@ -49,9 +51,10 @@ def approvals(actor, work, panel):
     return rows
 
 
-@endpoint(response=obj({**VERSIONS, 'proposal_number': nullable(ID), 'approvals': array(APPROVAL, limit=3),
+@endpoint(response=obj({**VERSIONS, 'proposal_number': nullable(ID), 'approvals': array(APPROVAL, limit=4),
                         'verdicts': array(VERDICT), 'document_version_id': nullable(ID), 'can_review_document': BOOLEAN}),
-          summary='Read the commercial approvals (PM, then PMO Lead, then CEO), who gave each and what the reader may decide')
+          summary='Read the commercial approvals (PM, then PMO Lead, then Finance, then CEO), who gave each and what the reader '
+                  'may decide')
 def detail(request, work_id):
     work = require_line(request.user, work_id, factory_commercial.DEFINITION)
     panel = factory_commercial.projection(request.user, work)

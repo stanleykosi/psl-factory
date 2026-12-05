@@ -79,7 +79,7 @@ class PslLineTests(TestCase):
         a, c = setup_case()
         owner = add_evidence(a, c.pk, 'policy_decision', 'Synthetic role assignments for the bid path', 'synthetic:roles')
         refs = [register_reference(a, c.pk, 'bid-role:' + role, 'schema:psl/role-assignment/v1', {'role': role, 'user_id': a.pk}, owner.pk).ref
-                for role in ['PM', 'Head of PMO', 'CEO', 'PMO Lead', 'Product', 'Engineering', 'Client', 'Engineering Lead', 'Security Manager']]
+                for role in ['PM', 'Head of PMO', 'CEO', 'PMO Lead', 'Finance', 'Product', 'Engineering', 'Client', 'Engineering Lead', 'Security Manager']]
         activate(a, c, 'D05.role_principal_assignments', refs, owner)
         artifact(a, c, 'D05.decision_action_matrix', 'schema:psl/decision-actions/v2', {'rfp': {'assignment_roles': ['CEO'], 'outcome_roles': ['Client']},
                  'rules': [{'role': role, 'actions': ['return', 'reject']} for role in rfp.REVIEW_ROLES]}, owner)

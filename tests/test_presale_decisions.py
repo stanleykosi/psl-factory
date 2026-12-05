@@ -222,7 +222,7 @@ class PresaleDecisionsTests(TestCase):
         self.assertIn(self.client.get(url).status_code, (403, 404))
         self.client.force_login(self.pat)
         response = self.client.post(url, {'intake': bid.pk, 'revision': rev(project), 'candidate': self.pat.pk,
-                                          'role': 'PMO Lead', 'evidence': bid.evidence_id,
+                                          'role': 'PMO Lead',
                                           'reason': 'The PMO Lead stands in as PM.'}, content_type='application/json')
         self.assertEqual(response.status_code, 201, response.content)
         assigned = RFPAssignment.objects.get(intake=bid)

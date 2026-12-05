@@ -1,4 +1,5 @@
-// 3 Dec 2026: the commercial approvals of a costing work (GET /work/{id}/commercial-decisions): PM, then PMO Lead, then CEO last,
+// 5 Dec 2026: the commercial approvals of a costing work (GET /work/{id}/commercial-decisions): PM, then PMO Lead, then Finance,
+// then CEO last (a proposal the CEO approved before Finance joined reads three rows),
 // and the PMO Lead's review of the SOW that follows. Presentation only: who may decide is each row's `can_decide`, never a rule here.
 import type { paths } from '@/api/live-schema';
 import { formatDayTime } from '@/components';
@@ -15,13 +16,14 @@ export const IDS = { decide: 'commercial.decide', review: 'commercial.review_doc
 export const VERDICT_WORDS: Record<Verdict, string> = { approve: 'Approve', return: 'Return with a note', reject: 'Refuse' };
 const NO_TOKEN = 'We don’t have this item’s current version yet. Reload and try again.';
 
-/** "Approved by Kemi Adebayo · 3 Dec, 10:12", "Waiting for this approval", "After the PMO Lead". */
+/** "Approved by Kemi Adebayo · 3 Dec, 10:12", "Waiting for this approval", "After the PMO Lead", "After Finance". */
 export function approvalLine(row: Approval, rows: readonly Approval[]): string {
   if (row.status === 'approved') return `Approved by ${row.by ?? 'someone'}${row.at ? ` · ${formatDayTime(row.at)}` : ''}`;
   if (row.status === 'closed') return 'Closed: the proposal was returned, refused or withdrawn';
   if (row.status === 'waiting') return row.can_decide ? 'Waiting for your approval' : 'Waiting for this approval';
   const before = rows[rows.indexOf(row) - 1];
-  return before ? `After the ${before.role}` : 'Not yet';
+  if (!before) return 'Not yet';
+  return before.role === 'Finance' ? 'After Finance' : `After the ${before.role}`;
 }
 
 export function decisionSections(d: Decisions): Section[] {
