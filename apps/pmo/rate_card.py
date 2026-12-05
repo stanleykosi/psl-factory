@@ -82,7 +82,7 @@ def _contingency(value):
     if base not in dict(CONTINGENCY_BASES):
         raise ValidationError('Contingency: choose whether it applies to the resource cost or to resource and '
                               'operational costs.')
-    return {'rate': _text(rate), 'base': base}
+    return {'rate': format(rate.normalize(), 'f'), 'base': base}   # '0.10' and '0.1' are the same rate
 
 
 def checked(card, *, require_contingency=False):

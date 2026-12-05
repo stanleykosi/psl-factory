@@ -346,7 +346,8 @@ def enter_examples(actor, case, body):
     except Exception:
         raise ValidationError('Expected amounts must be numbers.') from None
     held = calculate(rule.payload, exception_inputs)
-    if held['status'] != 'held':
+    if held['status'] != 'held' or any(row['value'] is not None for row in held['values']
+                                       if row['key'] == 'project_cost' or row['key'].startswith('price:')):
         raise ValidationError('The value you marked unknown must leave the project unpriced.')
     proof = {
         'rule_sha256': rule.sha256, 'calculator_ref': rule.payload['calculator_ref'],
@@ -357,7 +358,10 @@ def enter_examples(actor, case, body):
              'expected': {'status': 'known', 'values': values, 'findings': []}},
             {'key': 'exception', 'scenario': 'exception', 'inputs': exception_inputs,
              'expected': {'status': 'held', 'findings': held['findings'],
-                          'values': [{'key': key, 'unit': currency, 'value': None} for key in outputs]}}]}
+                          # 5 Dec 2026: a breakdown line the unknown value does not touch (say the operational
+                          # costs when a role's days are unknown) stays known; the total cost and prices are held.
+                          'values': [{'key': row['key'], 'unit': currency, 'value': row['value']}
+                                     for row in held['values']]}}]}
     evidence = add_evidence(actor, case.pk, 'p14_oracle', json.dumps(proof, sort_keys=True), 'price-check/v1')
     return native.capture_oracle(actor, case.pk, rule.pk, CHECK_REFERENCE, evidence.pk, None, body['predecessor_id'])
 

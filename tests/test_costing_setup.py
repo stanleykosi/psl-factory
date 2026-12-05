@@ -81,11 +81,11 @@ class CostingSetupTests(TestCase):
         self.assertEqual(response.status_code, status, response.content)
         return response.json()
 
-    def rate_card(self):
+    def rate_card(self, card=CARD, status=201):
         return self.send(self.ada, {
-            'action': 'rate_card', 'card': CARD, 'predecessor_id': None, 'evidence_id': self.proof.pk,
+            'action': 'rate_card', 'card': card, 'predecessor_id': None, 'evidence_id': self.proof.pk,
             'owner_id': self.pat.pk, 'owner_role': 'PMO', 'price_check_owner_id': self.fin.pk,
-            'price_check_role': 'Finance'})
+            'price_check_role': 'Finance'}, status)
 
     def examples(self, rule_id, user=None, expected=None, status=201):
         expected = expected or {'resource_cost': '17325000.00', 'operational_cost': '0.00', 'contingency': '0.00',
@@ -213,14 +213,11 @@ class CostingSetupTests(TestCase):
 
     def test_contingency_is_required_and_its_examples_prove_it(self):
         # 5 Dec 2026: PSL has not given its contingency percentage; 10% is test data only.
-        body = {'action': 'rate_card', 'card': {k: v for k, v in CARD.items() if k != 'contingency'},
-                'predecessor_id': None, 'evidence_id': self.proof.pk, 'owner_id': self.pat.pk, 'owner_role': 'PMO',
-                'price_check_owner_id': self.fin.pk, 'price_check_role': 'Finance'}
-        self.send(self.ada, body, 422)                                                   # no contingency: not saved
-        self.send(self.ada, {**body, 'card': {**CARD, 'contingency': {'rate': '', 'base': 'resource_cost'}}}, 422)
+        self.rate_card({k: v for k, v in CARD.items() if k != 'contingency'}, 422)      # no contingency: not saved
+        self.rate_card({**CARD, 'contingency': {'rate': '', 'base': 'resource_cost'}}, 422)
         self.assertIsNone(self.read(self.ada)['rule'])
         card = {**CARD, 'contingency': {'rate': '0.1', 'base': 'resource_cost'}}
-        rule_id = self.send(self.ada, {**body, 'card': card})['id']
+        rule_id = self.rate_card(card)['id']
         read = self.read(self.fin)
         self.assertEqual(read['card']['contingency'], {'rate': '0.1', 'base': 'resource_cost'})
         self.assertTrue(read['rule']['has_contingency'])
@@ -295,11 +292,11 @@ class CostingSetupThroughTeamRolesTests(CostingSetupTests):
         staff.accept(token, PASSWORD)
         return get_user_model().objects.get(username=username)
 
-    def rate_card(self):
+    def rate_card(self, card=CARD, status=201):
         return self.send(self.ada, {
-            'action': 'rate_card', 'card': CARD, 'predecessor_id': None, 'evidence_id': self.proof.pk,
+            'action': 'rate_card', 'card': card, 'predecessor_id': None, 'evidence_id': self.proof.pk,
             'owner_id': self.pat.pk, 'owner_role': 'PMO Lead', 'price_check_owner_id': self.fin.pk,
-            'price_check_role': 'Finance'})
+            'price_check_role': 'Finance'}, status)
 
     def test_department_leads_read_the_organisation_rules_but_never_change_them(self):
         from django.core.exceptions import PermissionDenied
