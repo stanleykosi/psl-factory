@@ -1,6 +1,8 @@
 // What the page draws from the records read, pure. Everything comes from the record; nothing is worked out from roles
 // or from the agent's words. A status the backend does not name gets no guessed meaning.
-import type { Message } from './types';
+import type { AgentState } from '@/components';
+
+import type { Conversation, Message } from './types';
 
 export type BadgeState = 'working' | 'answered' | 'cant';
 
@@ -72,4 +74,24 @@ export const workHref = (id: number | string) => `/work/${encodeURIComponent(Str
 export function turnIdOf(message: Pick<Message, 'id' | 'draft_url' | 'transfer_url'>): string {
   const fromUrl = message.draft_url ? new URL(message.draft_url, 'http://x').searchParams.get('assistant_turn') : null;
   return fromUrl && /^[0-9a-f-]{36}$/i.test(fromUrl) ? fromUrl : message.id;
+}
+
+/** The agent state of one message (agent states storyboard), only from what the server recorded: queued or running is
+ *  working; an answer with a draft not yet started as work needs the person to check it; an answer, or a draft that
+ *  became a work item, is the agent's part done; anything else is "can't". Never verified: the assistant has no
+ *  verified record, and the agent saying it is done is not one. */
+export function messageAgentState(message: Pick<Message, 'status' | 'answer' | 'draft_url' | 'started_work_id'>): Exclude<AgentState, 'idle' | 'verified'> {
+  const state = messageState(message);
+  if (state.kind === 'working') return 'working';
+  if (state.kind === 'cant') return 'cant';
+  if (state.kind === 'drafted' && message.started_work_id === null) return 'waiting';
+  return 'done';
+}
+
+/** The conversation's state for the side panel: working while any message is; else the latest message's; idle with none. */
+export function conversationAgentState(conversation: Pick<Conversation, 'messages'>): AgentState {
+  const last = conversation.messages[conversation.messages.length - 1];
+  if (!last) return 'idle';
+  if (isWorking(conversation.messages)) return 'working';
+  return messageAgentState(last);
 }

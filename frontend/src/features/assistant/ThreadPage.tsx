@@ -14,7 +14,8 @@ import { useAssistant } from './AssistantContext';
 import { TalkTo } from './Chrome';
 import { ComposerBar } from './ComposerBar';
 import { NOT_FOUND, REFRESH_FAILED, RESTRICTED, STILL_WORKING } from './labels';
-import { poseFor, SidePanel, sideSentence } from './SidePanel';
+import { conversationAgentState } from './model';
+import { SidePanel, sideSentence } from './SidePanel';
 import { Thread } from './Thread';
 import type { Conversation } from './types';
 import { useConversation } from './useConversation';
@@ -67,7 +68,7 @@ function Open({ conversation, refreshFailed, gaveUp, reload }: { conversation: C
         </div>
         <ComposerBar agent={agent} conversation={conversation} send={send} pathname={pathname} />
       </div>
-      {!phone && <SidePanel agent={agent} pose={poseFor(conversation)} status={sideSentence(name, conversation)} scope={conversation.scope} />}
+      {!phone && <SidePanel agent={agent} state={conversationAgentState(conversation)} status={sideSentence(name, conversation)} scope={conversation.scope} />}
     </>
   );
 }
