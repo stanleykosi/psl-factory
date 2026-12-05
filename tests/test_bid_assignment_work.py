@@ -7,8 +7,11 @@ from django.core.management import call_command
 from django.test import TestCase
 
 from apps.core.models import Audit
+from apps.identity.models import Grant
+from apps.identity.team_models import StaffMembership
 from apps.pmo import rfp_assignment_queue as queue
 from apps.pmo.models import RFPAssignment
+from apps.workflows import factory_views
 from apps.workflows.models import FactoryWork
 from tests import test_presale_decisions as presale
 from tests.helpers import rev
@@ -113,3 +116,54 @@ class BidAssignmentWorkTests(TestCase):
     def test_the_backfill_ignores_a_bid_with_no_assignment(self):
         self.assertIn('Bids needing costing work: 0', self.run_backfill())
         self.assertFalse(FactoryWork.objects.filter(case=self.project).exists())
+
+    def waiting_count(self, user):
+        self.client.force_login(user)
+        response = self.client.get(f'{presale.BASE}/work/counts')
+        self.assertEqual(response.status_code, 200, response.content)
+        return next(row['observed'] for row in response.json()['queues'] if row['key'] == 'waiting')
+
+    def test_the_assigner_waits_on_the_pms_open_costing_work_and_the_pm_does_not(self):
+        self.post(self.camala)
+        work = FactoryWork.objects.get(case=self.project)
+        self.assertIn(work.pk, self.listed(self.pat, 'waiting'))
+        self.assertIn(work.pk, self.listed(self.pat, 'active'))
+        self.assertEqual(self.waiting_count(self.pat), 1)
+        self.assertNotIn(work.pk, self.listed(self.camala, 'waiting'))
+        self.assertIn(work.pk, self.listed(self.camala, 'needs_me'))
+        self.assertEqual(self.waiting_count(self.camala), 0)
+
+    def test_the_pmo_lead_who_took_the_bid_himself_is_not_waiting_on_himself(self):
+        self.post(self.pat)
+        work = FactoryWork.objects.get(case=self.project)
+        self.assertNotIn(work.pk, self.listed(self.pat, 'waiting'))
+        self.assertEqual(self.waiting_count(self.pat), 0)
+
+    def test_finished_work_drops_out_of_the_assigners_waiting(self):
+        self.post(self.camala)
+        work = FactoryWork.objects.get(case=self.project)
+        FactoryWork.objects.filter(pk=work.pk).update(status='cancelled')
+        self.assertNotIn(work.pk, self.listed(self.pat, 'waiting'))
+        self.assertEqual(self.waiting_count(self.pat), 0)
+
+    def test_a_reassigned_bid_is_awaited_by_the_new_assigner_only(self):
+        self.post(self.camala)
+        work = FactoryWork.objects.get(case=self.project)
+        first = RFPAssignment.objects.get(intake=self.bid)
+        RFPAssignment.objects.create(intake=self.bid, pm=self.camala, role=first.role, authority=first.authority,
+                                     evidence=first.evidence, note='Reassigned.', actor=self.ada)
+        self.assertNotIn(work.pk, self.listed(self.pat, 'waiting'))
+        self.assertEqual(self.waiting_count(self.pat), 0)
+        # Reading is the shared scope's job (the next test); here the rule names the new assigner as the one waiting.
+        marked = factory_views.with_bid_assigner(FactoryWork.objects.filter(pk=work.pk)).get()
+        self.assertTrue(factory_views.bid_work_waits(marked, self.ada))
+        self.assertFalse(factory_views.bid_work_waits(marked, self.pat))
+
+    def test_an_assigner_who_can_no_longer_read_the_work_does_not_see_it_waiting(self):
+        self.post(self.camala)
+        work = FactoryWork.objects.get(case=self.project)
+        self.assertIn(work.pk, self.listed(self.pat, 'waiting'))
+        Grant.objects.filter(case=self.project, user=self.pat).update(active=False)
+        StaffMembership.objects.filter(user=self.pat).update(active=False)
+        self.assertNotIn(work.pk, self.listed(self.pat, 'waiting'))
+        self.assertEqual(self.waiting_count(self.pat), 0)
