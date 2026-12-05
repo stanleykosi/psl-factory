@@ -10,6 +10,9 @@ Harbour work 2 completed the final comparison of three source reviews before the
 
 On Railway design, the PMO lead approved Tola’s Harbour weekly report. Factory recorded delivery and the recipient downloaded the approved eleven-slide PowerPoint. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
+## 5 December 2026 · Assign PM offers the PMO team
+Works: on My work → Unassigned the PMO Lead's **Assign PM** drawer offers the organisation's active PMO staff (members and the PMO Lead), plus anyone Who does what already names PM on the bid. Assigning a PMO staff member names them PM in the project's Who does what (a manual row, drafted and put in force by the set-up account on a recorded decision naming the assignment; automatic and exception rows kept; one eligibility window when they hold 2+ roles) and stores their PM project grants, both audited with the PMO Lead as actor, then records the assignment as before. Rows and the drawer header show the bid's name with its reference beneath (API 1.52.0 `title`). Closes "a plain PM still needs stored permissions to work a new bid as its PM".
+
 ## 4 December 2026 · Pre-sale decisions
 Works: Setup's Pre-sale decisions tab drafts the bid assignment and bid outcome roles (PSL's decisions: PMO Lead assigns; PM and PMO Lead record outcomes) on the home workspace, keeping the matrix's other sections. Mark reviewed and Put in force use the usual version list. **Use for every project** makes it the organisation rule and gives it to existing projects that never had one; `manage.py apply_organisation_rules --tenant <key>` does the same for every organisation rule. The PMO Lead holds `rfp.prepare` and `rfp.outcome` through the role and appears as a PM nominee when Who does what also names them PM. Depends on Who does what naming the PMO Lead as PM with an eligibility window (auto-fill is a separate change).
 

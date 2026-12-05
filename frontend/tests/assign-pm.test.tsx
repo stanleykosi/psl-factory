@@ -78,6 +78,9 @@ describe('the Unassigned list (AC9, AC16)', () => {
     const items = await screen.findAllByRole('listitem');
     expect(items).toHaveLength(12);
     expect(items[0].getAttribute('data-case')).toBe(CASE);
+    // The bid's name is the row title; its reference is the secondary text (5 Dec 2026).
+    expect(within(items[0]).getByText('Northwind core banking').tagName).toBe('STRONG');
+    expect(within(items[0]).getByText(/^RFP-2026-041 · Received /)).toBeTruthy();
     expect(within(items[0]).getByRole('link', { name: 'Assign PM' }).getAttribute('href')).toBe(`/my-work?queue=unassigned&assign=${CASE}`);
     expect(within(items[2]).queryByRole('link')).toBeNull();
     expect(within(items[2]).getByText('You need access to this RFP’s owner first')).toBeTruthy();
@@ -119,8 +122,9 @@ describe('reading the assignment (AC10, AC14, AC15)', () => {
     expect(screen.getByRole('combobox', { name: 'Accountable PM' }).textContent).toContain('Choose a PM');
     expect(screen.getByRole('combobox', { name: 'You are assigning as' }).textContent).toContain('Choose a role');
     expect(screen.queryByText(/optional/i)).toBeNull();
-    expect(screen.getByText('2 people can prepare RFPs here')).toBeTruthy();
-    expect(screen.getByText(/Only people allowed to prepare RFPs/)).toBeTruthy();
+    expect(screen.getByText('2 people can be PM on this bid')).toBeTruthy();
+    expect(screen.getByText(/The PMO team is listed/)).toBeTruthy();
+    expect(screen.getByText(/^Northwind core banking · RFP-2026-041 · received /)).toBeTruthy();
     expect(screen.getAllByText('One of the roles PSL allows to assign RFPs').length).toBe(1);
     expect(screen.getByText('The PM prepares the RFP response')).toBeTruthy();
     expect(screen.getByText('What happens next:')).toBeTruthy();
@@ -155,7 +159,7 @@ describe('reading the assignment (AC10, AC14, AC15)', () => {
     a.unmount();
     scenario = 'rb_no_nominees';
     const b = await drawer();
-    expect(await screen.findByText('No one can be chosen for this RFP yet.')).toBeTruthy();
+    expect(await screen.findByText('No one in the PMO team can be chosen yet. Ask a PSL admin to add PMO staff.')).toBeTruthy();
     b.unmount();
     scenario = 'rb_assigned';
     await drawer();

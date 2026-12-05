@@ -17,7 +17,7 @@ from .work_proofs import owned_pdf
 CURSOR = {**TEXT, 'maxLength': 1024}
 CHOICE = obj({'id': ID, 'label': TEXT})
 BID = obj({
-    'case_id': UUID, 'intake_id': ID, 'revision': REVISION, 'reference': TEXT,
+    'case_id': UUID, 'intake_id': ID, 'revision': REVISION, 'title': TEXT, 'reference': TEXT,
     'received_at': DATETIME, 'deadline_status': TEXT, 'deadline': nullable(DATETIME),
     'owner_access_required': BOOLEAN,
 })
@@ -31,7 +31,7 @@ ASSIGNMENT_SCREEN = obj({
 
 def bid_payload(bid, access_required):
     intake = bid.current_intake
-    return {'case_id': bid.case_id, 'intake_id': intake.pk, 'revision': bid.case.revision,
+    return {'case_id': bid.case_id, 'intake_id': intake.pk, 'revision': bid.case.revision, 'title': bid.case.title,
             'reference': bid.reference, 'received_at': intake.received_at, 'deadline_status': intake.deadline_status,
             'deadline': intake.deadline_at, 'owner_access_required': access_required}
 

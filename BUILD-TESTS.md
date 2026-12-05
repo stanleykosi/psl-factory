@@ -1,5 +1,8 @@
 # Actual test execution ledger
 
+## 5 December 2026 · Assign PM offers the PMO team
+`tests.test_bid_pm_assignment` (new) on PostgreSQL: a new bid with no PM in Who does what offers the PMO Lead the PMO member and themselves, not the Finance Lead; assigning the member names them PM, stores their grants and lets them open and prepare the bid; a later staff-role sync keeps the PM row; a non-PMO staff member and an inactive account are refused and nothing is written; the PMO Lead taking the bid gets one window over PM, PMO Lead and Head of PMO and still cannot record an outcome as Head of PMO; the Unassigned API returns the bid name. Frontend: `tests/assign-pm.test.tsx`, `tests/my-work.test.tsx`, tsc. Results are in the PR.
+
 ## 4 December 2026 · Pre-sale decisions
 `tests.test_presale_decisions` on PostgreSQL: start an organisation, draft with proof, review and put in force through the API, Rules page values, use for every project (an earlier project gets it, a new one starts with it, the Finance and return/reject sections survive), the apply command, refusals for a lead and a non-home workspace, the PMO Lead assigning a bid to themselves, and outcome authority for the PM and the PMO Lead only. Frontend: `tests/setup-presale.test.tsx`, `setup-your-team`, `setup-costing`, styles drift, no success callouts and next config; tsc and eslint clean.
 ## 5 December 2026 · Agent reply allowances

@@ -6,9 +6,13 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
 from apps.core.evidence_access import public_evidence
-from apps.core.services import lock_case
+from apps.core.services import event, lock_case
 from apps.core.workbench import active, granted
+from apps.identity.models import Grant
+from apps.identity.pm_projects import PM_PROJECT_ACTIONS
 from apps.identity.services import require
+from apps.identity.team_models import StaffMembership
+from apps.policy import role_sync
 from apps.policy.role_assignments import COMPONENT, eligibility
 from apps.policy.services import active_component, reference_values
 
@@ -97,14 +101,38 @@ def may_all(person, case, actions):
     return True
 
 
+def pmo_staff(case):
+    """The organisation's current PMO staff (members and the PMO Lead), active accounts only: who may be PM."""
+    return StaffMembership.objects.filter(role='pmo-lead', mode__in=('member', 'lead'), active=True,
+                                          user__is_active=True, case__kind='project', case__tenant=case.tenant,
+                                          case__synthetic=case.synthetic)
+
+
 def nominees(case, records):
-    """People Who does what names PM on this bid who may work on it (4 Dec 2026: through a staff role as well as a stored
-    grant, so a PMO Lead also named PM may assign the bid to themselves). Independence checks are unchanged."""
-    ids = {record['user_id'] for record in records if record['role'] == 'PM'}
-    people = get_user_model().objects.filter(pk__in=ids, is_active=True).only('username', 'first_name', 'last_name', 'is_active')
+    """The people the PMO Lead may assign this bid to (5 Dec 2026): the organisation's PMO staff, and anyone Who does
+    what already names PM here who may work on it. The assignment names a PMO staff member PM and gives them the
+    project's PM access (`give_pm_access`). Independence checks are unchanged."""
+    named = {record['user_id'] for record in records if record['role'] == 'PM'}
+    staff = set(pmo_staff(case).values_list('user_id', flat=True))
+    people = get_user_model().objects.filter(pk__in=named | staff, is_active=True).only(
+        'username', 'first_name', 'last_name', 'is_active')
     return [person for person in people.order_by('first_name', 'last_name', 'username')
-            if eligibility(case, records, person.pk, active=True)['eligible_role_bundle']
-            and may_all(person, case, NOMINEE_ACTIONS)]
+            if (person.pk not in named or eligibility(case, records, person.pk, active=True)['eligible_role_bundle'])
+            and (person.pk in staff or may_all(person, case, NOMINEE_ACTIONS))]
+
+
+def give_pm_access(actor, case, person, intake_id):
+    """Store the PM's project grants (`pm_projects.PM_PROJECT_ACTIONS`) because the PMO Lead assigned them this bid."""
+    held = dict(Grant.objects.select_for_update().filter(case=case, user=person, action__in=PM_PROJECT_ACTIONS)
+                .values_list('action', 'active'))
+    missing = sorted(PM_PROJECT_ACTIONS - set(held))
+    restored = sorted(action for action, on in held.items() if not on)
+    Grant.objects.bulk_create([Grant(case=case, user=person, action=action) for action in missing])
+    Grant.objects.filter(case=case, user=person, action__in=restored).update(active=True)
+    if missing or restored:
+        event(actor, case, 'rfp.pm_access_given', pm=person.pk, intake=intake_id, actions=sorted([*missing, *restored]),
+              reason='The PMO Lead assigned this received bid to them as project manager.')
+    person.__dict__.pop('_pm_projects', None)
 
 
 def source_choices(bid):
@@ -122,8 +150,16 @@ def assign(actor, case_id, intake_id, candidate, role, evidence_id, reason, expe
     bid = bids().filter(case=case, current_intake_id=intake_id).first()
     if case.revision != expected or bid is None or assignment_state(bid)[0] is not None:
         raise StaleAssignment('The received bid or its current assignment changed. Open it again.')
-    for action in NOMINEE_ACTIONS:
-        require(candidate, case, action)
     if not public_evidence(case.evidence.filter(pk=evidence_id)).exists():
         raise ValidationError('Choose exact available assignment evidence from this workspace.')
-    return rfp.assign(actor, case.pk, candidate, role, evidence_id, reason, expected)
+    candidate = get_user_model().objects.select_for_update().filter(pk=candidate.pk, is_active=True).first()
+    if candidate is None:
+        raise PermissionDenied('Choose a project manager with an active account.')
+    # Only this assignment, by the appointed PMO Lead, of current PMO staff names them PM and gives them access.
+    if pmo_staff(case).filter(user=candidate).exists():
+        role_sync.name_pm(actor, case, candidate, {'intake': intake_id, 'assignment_evidence': evidence_id})
+        give_pm_access(actor, case, candidate, intake_id)
+        case.refresh_from_db(fields=['revision'])
+    for action in NOMINEE_ACTIONS:
+        require(candidate, case, action)
+    return rfp.assign(actor, case.pk, candidate, role, evidence_id, reason, case.revision)
