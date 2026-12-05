@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
@@ -32,7 +32,7 @@ const FROM = '2026-12-01T00:00:00+01:00';
 const UNTIL = '2027-12-04T23:59:59+01:00';
 const two = (state = 'explicit_current'): AppointmentsRead => read({ appointments: [{ user_id: 21, name: 'Person 21', roles: ['PMO Lead', 'Head of PMO'], eligibility: state, valid_from: FROM, valid_until: UNTIL }] });
 const read = (patch: Partial<AppointmentsRead> = {}): AppointmentsRead => ({
-  case_revision: 4, latest_id: 50, active_id: 50, can_draft: true, proofs: [41], next_page: null,
+  case_revision: 4, latest_id: 50, active_id: 50, can_draft: true, proofs: [41], next_page: null, from_staff: [],
   people: [{ id: 21, label: 'Kemi Lead' }, { id: 22, label: 'Chidi Finance' }, { id: 23, label: 'Ada Chief' }],
   appointments: [{ user_id: 21, name: 'Person 21', roles: ['PMO Lead'], eligibility: 'single_role', valid_from: null, valid_until: null }], ...patch,
 });
@@ -80,14 +80,14 @@ describe('the pure rows', () => {
   it('turn appointments into one row per person and role, drop a role it does not know, and say a missing name is not listed', () => {
     const rows = currentRows(read({ appointments: [{ user_id: 21, name: 'Person 21', roles: ['PMO Lead'], eligibility: 'single_role', valid_from: null, valid_until: null }, { user_id: 22, name: 'Person 22', roles: ['Mystery'], eligibility: 'single_role', valid_from: null, valid_until: null }] }));
     expect(rows).toEqual([{ userId: 21, role: 'PMO Lead', origin: 'current' }]);
-    expect(byRole(rows).map((g) => g.role)).toEqual(['PMO Lead']);
+    expect(byRole(rows).map((g) => g.role)).toEqual(['Head of PMO']);   // PMO Lead sits under Head of PMO (PMO Lead)
     expect(nameOf(read().people, 99)).toBe(NOT_LISTED);
   });
 
   it('allow a second role for one person but not the same role twice, and read a stored window', () => {
     const rows = currentRows(read());
     expect(addProblem(rows, 21, 'Finance')).toBeNull();
-    expect(addProblem(rows, 21, 'PMO Lead')).toBe('They already hold this role.');
+    expect(addProblem(currentRows(two()), 21, 'Head of PMO')).toBe('They already hold this role.');
     expect(currentWindows(read())).toEqual({});
     expect(currentWindows(two())[21]).toMatchObject({ from: '2026-12-01', until: '2027-12-04' });
     expect(defaultWindow(new Date('2026-12-04T10:00:00Z'))).toEqual({ from: '2026-12-04', until: '2027-12-04' });
@@ -103,14 +103,14 @@ describe('the pure rows', () => {
 describe('the Who does what screen', () => {
   it('lists each role with its people', async () => {
     open();
-    expect(await screen.findByText('PMO Lead')).toBeTruthy();
+    expect(await screen.findByText('Head of PMO (PMO Lead)')).toBeTruthy();
     expect(screen.getAllByText('Kemi Lead').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Remove Kemi Lead' })).toBeTruthy();
   });
 
-  it('adds a person and sends the whole list with the chosen proof, then points to Rules', async () => {
+  it('adds a person and sends the whole list with the chosen proof, then offers the review right here', async () => {
     open();
-    await screen.findByText('PMO Lead');
+    await screen.findByText('Head of PMO (PMO Lead)');
     await choose('Role', 'Finance');
     await choose('Person', 'Chidi Finance');
     fireEvent.click(screen.getByRole('button', { name: 'Add to the list' }));
@@ -121,13 +121,13 @@ describe('the Who does what screen', () => {
     expect(posts()).toHaveLength(1);
     expect(posts()[0].body).toMatchObject({ case_revision: 4, latest_id: 50, evidence_id: 41,
       assignments: [{ user_id: 21, role: 'PMO Lead' }, { user_id: 22, role: 'Finance' }] });
-    expect(screen.getByRole('link', { name: 'Review it in Rules' }).getAttribute('href')).toBe('/setup/rules');
+    expect(screen.getByRole('region', { name: 'Versions of Who does what' })).toBeTruthy();
     expect(screen.queryByRole('status', { name: /success/i })).toBeNull();
   });
 
   it('sends a person with two roles as dual-role rows with the identical window, and back to one role as a single row', async () => {
     open();
-    await screen.findByText('PMO Lead');
+    await screen.findByText('Head of PMO (PMO Lead)');
     await choose('Role', 'Finance');
     await choose('Person', 'Kemi Lead');
     fireEvent.click(screen.getByRole('button', { name: 'Add to the list' }));
@@ -163,20 +163,63 @@ describe('the Who does what screen', () => {
   });
 
   it('sends a person back to one role as a single row', async () => {
-    appointments = two();
+    appointments = read({ appointments: [{ user_id: 21, name: 'Person 21', roles: ['PM', 'Finance'], eligibility: 'explicit_current', valid_from: FROM, valid_until: UNTIL }] });
     open();
     await screen.findByText(/until 4 Dec 2027/);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Remove Kemi Lead' })[0]);
+    const finance = screen.getAllByRole('row').find((r) => r.textContent?.startsWith('Finance'));
+    fireEvent.click(within(finance as HTMLElement).getByRole('button', { name: 'Remove Kemi Lead' }));
     await choose('Proof', 'Recorded decision 41');
     fireEvent.click(screen.getByRole('button', { name: 'Save as draft' }));
     expect(await screen.findByText('Waiting for review')).toBeTruthy();
-    expect((posts()[0].body as { assignments: unknown[] }).assignments).toEqual([{ user_id: 21, role: 'Head of PMO' }]);
+    expect((posts()[0].body as { assignments: unknown[] }).assignments).toEqual([{ user_id: 21, role: 'PM' }]);
+  });
+
+  it('shows the rows staff roles give read-only, never sends them, and saves an empty exceptions list', async () => {
+    appointments = read({
+      appointments: [{ user_id: 21, name: 'Kemi Lead', roles: ['PMO Lead', 'Head of PMO'], eligibility: 'explicit_current', valid_from: FROM, valid_until: UNTIL },
+        { user_id: 22, name: 'Chidi Finance', roles: ['Finance'], eligibility: 'single_role', valid_from: null, valid_until: null },
+        { user_id: 23, name: 'Ada Chief', roles: ['PM'], eligibility: 'single_role', valid_from: null, valid_until: null }],
+      from_staff: [{ user_id: 21, name: 'Kemi Lead', role: 'PMO Lead', staff_role: 'PMO Lead' }, { user_id: 21, name: 'Kemi Lead', role: 'Head of PMO', staff_role: 'PMO Lead' },
+        { user_id: 22, name: 'Chidi Finance', role: 'Finance', staff_role: 'Finance Lead' }],
+    });
+    open();
+    const staff = await screen.findByRole('table', { name: 'From staff roles' });
+    expect(within(staff).getByText('Head of PMO (PMO Lead)')).toBeTruthy();
+    expect(within(staff).getAllByText('Kemi Lead')).toHaveLength(1);   // shown once for the one role
+    expect(within(staff).getByText('Finance Lead')).toBeTruthy();
+    expect(within(staff).queryByRole('button')).toBeNull();
+    const exceptions = screen.getByRole('table', { name: 'Exceptions' });
+    expect(within(exceptions).getByText('PM')).toBeTruthy();
+    expect(within(exceptions).queryByText('Kemi Lead')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Ada Chief' }));
+    await choose('Proof', 'Recorded decision 41');
+    fireEvent.click(screen.getByRole('button', { name: 'Save as draft' }));
+    expect(await screen.findByText('Waiting for review')).toBeTruthy();
+    expect((posts()[0].body as { assignments: unknown[] }).assignments).toEqual([]);
+  });
+
+  it('offers Head of PMO once and names both roles with one window when it is chosen', async () => {
+    appointments = read({ appointments: [] , active_id: null });
+    open();
+    await screen.findByText('No exceptions.');
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Role' }));
+    expect(screen.getAllByRole('option', { name: 'Head of PMO (PMO Lead)' })).toHaveLength(1);
+    expect(screen.queryByRole('option', { name: 'PMO Lead' })).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: 'Head of PMO (PMO Lead)' }));
+    await choose('Person', 'Chidi Finance');
+    fireEvent.click(screen.getByRole('button', { name: 'Add to the list' }));
+    await choose('Proof', 'Recorded decision 41');
+    fireEvent.click(screen.getByRole('button', { name: 'Save as draft' }));
+    expect(await screen.findByText('Waiting for review')).toBeTruthy();
+    const rows = (posts()[0].body as { assignments: { user_id: number; role: string; eligibility?: { roles: string[] } }[] }).assignments;
+    expect(rows.map((r) => [r.user_id, r.role])).toEqual([[22, 'PMO Lead'], [22, 'Head of PMO']]);
+    expect(rows[0].eligibility?.roles).toEqual(['Head of PMO', 'PMO Lead']);
   });
 
   it('shows the server’s refusal and keeps the list', async () => {
     answer = (c) => (c.method === 'POST' ? json(409, { code: 'stale_version', message: 'Reload the latest appointment proposal before drafting another version.' }) : undefined);
     open();
-    await screen.findByText('PMO Lead');
+    await screen.findByText('Head of PMO (PMO Lead)');
     fireEvent.click(screen.getByRole('button', { name: 'Remove Kemi Lead' }));
     await choose('Role', 'CEO');
     await choose('Person', 'Ada Chief');
@@ -190,7 +233,7 @@ describe('the Who does what screen', () => {
   it('lets someone without permission read the list but not change it', async () => {
     appointments = read({ can_draft: false, people: [], proofs: [] });
     open();
-    await screen.findByText('PMO Lead');
+    await screen.findByText('Head of PMO (PMO Lead)');
     expect(screen.getByText('Person 21')).toBeTruthy();   // read-only viewers still see who is named
     expect(screen.queryByText('Person not listed')).toBeNull();
     expect(screen.getAllByText('You don’t have permission to change this setting.').length).toBeGreaterThan(0);

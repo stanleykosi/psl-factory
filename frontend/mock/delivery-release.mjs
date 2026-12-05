@@ -130,7 +130,7 @@ const UAT = (id) => ({
   owned_files: [],
   proof_files: [],
 });
-const APPOINTMENTS = { case_revision: 41, latest_id: null, active_id: null, people: [{ id: 31, label: 'Tunde Bello' }, { id: 32, label: 'Amaka Obi' }], proofs: [], can_draft: false, appointments: [], next_page: null };
+const APPOINTMENTS = { case_revision: 41, latest_id: null, active_id: null, people: [{ id: 31, label: 'Tunde Bello' }, { id: 32, label: 'Amaka Obi' }], proofs: [], can_draft: false, appointments: [], from_staff: [], next_page: null };
 
 const WRITE_KEYS = {
   decide: ['expected_revision', 'case_revision', 'packet', 'verdict', 'evidence_id', 'note', 'issue_id'],

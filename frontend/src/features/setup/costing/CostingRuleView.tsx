@@ -92,6 +92,7 @@ function Steps({ caseId, read, refresh }: { caseId: string; read: CostingRuleRea
             {examples && (
               <li>
                 <span>The examples, confirmed by {rule.price_check_owner.name}</span> <Tag tone={examples.status === 'confirmed' ? 'done' : 'waiting'}>{wordFor(examples.status)}</Tag>
+                {rule.status !== 'confirmed' && examples.status !== 'confirmed' && <span className="setup-help"> · after {rule.owner.name} confirms the rule</span>}
               </li>
             )}
           </ul>

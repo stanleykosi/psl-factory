@@ -2,6 +2,13 @@
 
 ## 4 December 2026 · Pre-sale decisions in Setup
 Added **Setup → Pre-sale decisions**: who assigns a received bid to a project manager and who records a bid outcome, drafted with a signed decision on the organisation's home, marked reviewed, put in force and used for every project. Existing projects without their own get it through the same copy (`apply_organisation_rules`). Assign PM now counts staff-role access, so a PMO Lead also named PM can take a bid. API 1.47.0.
+4 December 2026. An Assistant conversation no longer asks for a project. It reads every project the person may ask that assistant about (members their assignments, leads their department), leaves out the organisation home, and asks which project when a question means one and names none. A just-finished answer is no longer shown as “records changed” because of a context remembered while it ran; a really changed one offers Ask again. Tola reads the received bid document first, bounded to 4,000 characters, or says it could not be read. API 1.48.0: `case_id` is optional when opening a conversation. [Tests](tests/test_assistant_open_conversation.py)
+
+4 December 2026. Bound weekly approval to six named verdicts and the current project records and plan. Weekly work-list rows refresh when a project record changes. Verified the provider’s supported and conflicting cases and measured two real chat replies using fictional inputs. [Prompt and allowance evidence](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
+
+4 December 2026. Added the flagged weekly record and its explanation to PMO review. Documented each Tola prompt and the per-call reply allowances. [Tola’s exact prompts and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
+
+4 December 2026. Gave the weekly report coordinator a short answer format, verified every returned source reference, and recorded the provider receipt. The review screen waits for completion before enabling approval. Work history now includes the lead’s decision on the exact report version. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
 4 December 2026. Fixed the weekly report review and delivery. Railway design verified the original Harbour draft, independent PMO approval, recipient receipt and browser download of version 1. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 

@@ -108,3 +108,12 @@ class CoordinatorBoundaries(TestCase):
         first = job.packet.members.get(role=job.result["order"][0])
         allowed = specialist_coordination.memory.current(first, owner)
         self.assertEqual(specialist_coordination.focus_lines(first, allowed), [next(iter(allowed))])
+
+    def test_weekly_verdict_needs_real_plan_lines_for_both_plan_sections(self):
+        from apps.agents.weekly_comparison import findings
+        from django.core.exceptions import ValidationError
+        from apps.pmo.weekly_client_sources import TOPICS
+        check = {'signature':'test', 'sections':dict.fromkeys(TOPICS), 'plan_reference':{'upload_id':2}, 'agreed_plan':{'1':'Pilot only.'}}
+        for verdict in ('ok', 'ok:2', 'conflict:999'):
+            with self.subTest(verdict=verdict), self.assertRaises(ValidationError):
+                findings({'checks':[], 'sections':dict(zip(TOPICS,['ok']*4+['ok:1',verdict]))}, [], check)

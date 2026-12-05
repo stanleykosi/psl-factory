@@ -50,6 +50,9 @@ def discover(actor,q='',tenant='',kind='',cursor=None,page_size=25,area='',lifec
     if filters['tenant']:query=query.filter(tenant=filters['tenant'])
     if kind:query=query.filter(kind=kind)
     if kind == 'project':
+        # 4 Dec 2026: an organisation's home (where its own settings live) is not one of its projects.
+        from apps.policy.models import OrganisationRuleSet
+        query=query.exclude(pk__in=OrganisationRuleSet.objects.values('home_id'))
         from apps.pmo.models import DeliveryDossier, DeliveryRecord
 
         closures = DeliveryRecord.objects.filter(dossier_id=OuterRef('pk'), kind='closure')

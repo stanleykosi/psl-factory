@@ -62,34 +62,44 @@ def owned_conversations(actor):
     scope = Q(pk__in=[])
     for persona in assistant.PERSONAS:
         scope |= Q(scope='project', persona=persona, case_id__in=assistant.cases_for(actor, persona).values('pk'))
-        scope |= Q(scope='department', persona=persona,
-                   case_id__in=department_cases(actor, PERSONA_ROLES[persona], heads_only=True).values('pk'))
+        scope |= Q(scope='department', persona=persona, case_id__in=assistant.open_cases(actor, persona).values('pk'))
     return AssistantConversation.objects.filter(actor=actor).filter(scope).select_related('case')
 
 
 def open_conversation(actor, persona, case, key, scope='project'):
-    if persona not in assistant.PERSONAS or not assistant.cases_for(actor, persona).filter(pk=case.pk).exists():
+    """Open a conversation. An open one (scope 'department', "All your projects") needs no project: it is stored on
+    open_anchor and reads every project open_cases allows. A project one reads only that project."""
+    if persona not in assistant.PERSONAS or scope not in ('project', 'department'):
         raise PermissionDenied
-    if scope not in ('project', 'department') or (scope == 'department' and not department_cases(
-            actor, PERSONA_ROLES[persona], heads_only=True).filter(pk=case.pk).exists()):
+    requested = case
+    if scope == 'department':
+        cases = assistant.open_cases(actor, persona)
+        case = case or assistant.open_anchor(actor, persona)
+    else:
+        cases = assistant.cases_for(actor, persona)
+    if case is None or not cases.filter(pk=case.pk).exists():
         raise PermissionDenied
     conversation, _ = AssistantConversation.objects.get_or_create(pk=key, defaults={
         'actor': actor, 'case': case, 'persona': persona, 'scope': scope,
     })
     assistant.check(actor, conversation)
-    if conversation.persona != persona or conversation.case_id != case.pk or conversation.scope != scope:
+    if (conversation.persona != persona or conversation.scope != scope
+            or (requested is not None or scope == 'project') and conversation.case_id != case.pk):
         raise ValidationError('IDEMPOTENCY_CONFLICT: Open a new conversation for the selected project or agent.')
     return conversation
+
+
+OPEN_TITLE = 'All your projects'
 
 
 class ConversationForm(forms.Form):
     workspace = forms.ChoiceField(label='Records to use')
     key = forms.UUIDField(widget=forms.HiddenInput)
 
-    def __init__(self, cases, heads, data=None, *, workspace=None):
-        super().__init__(data, initial={'key': uuid4(), 'workspace': workspace})
-        departments = [(f'all:{case.pk}', f'All department projects · {case.tenant}') for case in heads]
-        self.fields['workspace'].choices = [*departments, *((str(case.pk), workspace_name(case)) for case in cases)]
+    def __init__(self, cases, can_open, data=None, *, workspace=None):
+        super().__init__(data, initial={'key': uuid4(), 'workspace': workspace or ('all' if can_open else None)})
+        everything = [('all', OPEN_TITLE)] if can_open else []
+        self.fields['workspace'].choices = [*everything, *((str(case.pk), workspace_name(case)) for case in cases)]
 
 
 class QuestionForm(forms.Form):
@@ -123,17 +133,18 @@ def start(request, persona):
         workspace = None
     if workspace and not cases.filter(pk=workspace).exists():
         workspace = None
-    heads = department_cases(request.user, PERSONA_ROLES[persona], heads_only=True).order_by(
-        'tenant', 'synthetic', 'created_at', 'pk').distinct('tenant', 'synthetic')
-    form = ConversationForm(cases.order_by('title', 'pk'), heads,
+    can_open = assistant.open_cases(request.user, persona).exists()
+    form = ConversationForm(cases.order_by('title', 'pk'), can_open,
                             request.POST if request.method == 'POST' else None, workspace=workspace)
     if request.method == 'POST' and form.is_valid():
         values = form.cleaned_data
         try:
             selection = values['workspace']
-            case = get_object_or_404(cases, pk=selection.removeprefix('all:'))
-            conversation = open_conversation(request.user, persona, case, values['key'],
-                                             'department' if selection.startswith('all:') else 'project')
+            if selection == 'all':
+                conversation = open_conversation(request.user, persona, None, values['key'], 'department')
+            else:
+                case = get_object_or_404(cases, pk=selection)
+                conversation = open_conversation(request.user, persona, case, values['key'], 'project')
         except ValidationError:
             form.add_error(None, 'This request has already been used. Open a new conversation.')
         else:

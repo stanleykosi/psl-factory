@@ -26,6 +26,12 @@ CARD = {**SHEET, 'roles': [{**r, 'monthly_rate': str(r['monthly_rate'])} for r i
 WORKED = {'pm_ba': 100, 'developer': 82, 'uiux': 25, 'qa': 30, 'infrastructure': 5}
 
 
+def costing_projects_list_has_home(test, user, home):
+    test.client.force_login(user)
+    return any(row.get('case_id') == str(home.pk) or row.get('id') == str(home.pk)
+               for row in test.client.get(f'{BASE}/projects').json().get('items', []))
+
+
 def rows(values):
     return [{'key': key, 'value': str(value)} for key, value in values.items()]
 
@@ -116,6 +122,20 @@ class CostingSetupTests(TestCase):
                                     {'file': SimpleUploadedFile('x.pdf', b'%PDF-1.4', 'application/pdf')})
         self.assertEqual(response.status_code, 404)
 
+    def test_the_admin_reads_every_rule_and_reviews_who_does_what(self):
+        # 4 Dec 2026: the Rules page said "Can't be read" for the admin, whose access comes through a staff role, and the
+        # review buttons of a saved Who does what draft were missing.
+        self.client.force_login(self.ada)
+        items = self.client.get(f'{BASE}/setup/{self.home.pk}/rules').json()['items']
+        # The costing rule is the admin's to read; Finance and Delivery rules stay with those departments.
+        costing_row = next(row for row in items if row['component'].startswith('P14'))
+        self.assertNotEqual(costing_row['status'], 'UNAVAILABLE', items)
+        versions = self.client.get(f'{BASE}/setup/{self.home.pk}/policy-configurations',
+                                   {'component': 'D05.role_principal_assignments'})
+        self.assertEqual(versions.status_code, 200, versions.content)
+        active = [row for row in versions.json()['items'] if row['state'] == 'active']
+        self.assertTrue(active and active[0]['actions'] == ['revoked'], versions.json())
+
     def test_rate_card_to_a_new_project_priced_the_way_the_spreadsheet_prices_it(self):
         start = self.read(self.ada)
         self.assertEqual((start['card'], start['rule'], start['is_home']), (None, None, True))
@@ -153,6 +173,9 @@ class CostingSetupTests(TestCase):
         self.assertFalse(self.read(self.ada)['can']['publish'])
 
         project = intake.create_case(self.ada, 'acme', 'ACME-P1', 'Kora Logistics · fleet tracker', 'project')
+        # 4 Dec 2026: copying the organisation's rules moves the project's version on; the caller holds the current one.
+        self.assertEqual(project.revision, Case.objects.get(pk=project.pk).revision)
+        self.assertFalse(costing_projects_list_has_home(self, self.ada, self.home))
         self.assertEqual(resolve(costing.COMPONENT, project).status, 'ACTIVE')
         from apps.pmo.rate_card import inputs_for
         from adapters.costing import calculate

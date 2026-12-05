@@ -171,6 +171,12 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
         <Button kind="primary" disabled={!templateId || pendingWriting || send.busy || !!send.lockedReason(prepare.id)} onClick={()=>void press(prepare,{template_id:templateId,objective,dependencies,notes:draftNotes})}>Prepare weekly report</Button>
       </section>}
       <ReportText report={report} />
+      {report.final_checks?.map((check, index) => <section key={index} className="wr-block" aria-label="Final automated check">
+        <h3>Final automated check · {check.state === 'complete' ? 'Complete' : check.state === 'failed' ? 'Needs attention' : 'In progress'}</h3>
+        <p>{check.message}</p>
+        {check.checked_at && <p>Checked <time dateTime={check.checked_at}>{new Date(check.checked_at).toLocaleString('en-GB')}</time></p>}
+        {check.generation && <details><summary>OpenRouter receipt</summary>{check.generation}</details>}
+      </section>)}
       {report.citations?.length ? <details><summary>Sources used for this report</summary><ul>{report.citations.map(c=><li key={c}>{c}</li>)}</ul></details> : null}
       {report.deck_url && <a className="psl-link" href={report.deck_url}>Download approved PowerPoint</a>}
       {report.activity_sources?.map((feed) => (
@@ -186,7 +192,8 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
           <p className="wr-line">Approving sends this exact version to the client.</p>
           {report.source_checks && <div>
             <h4>Check the draft against the project records</h4>
-            <ul>{report.source_checks.details.map(detail => <li key={detail}>{detail}</li>)}</ul>
+            <ul>{report.source_checks.details.map(detail => <li key={detail}>{detail.split('\n').map((line, index) =>
+              <p className="wr-line" key={index}>{line}</p>)}</li>)}</ul>
             {report.source_checks.token && <p>Include your decision on these checks in your review note.</p>}
           </div>}
           <TextArea label="Note" hint="Give a short reason for your decision" limit={NOTE_LIMIT} value={note} error={noteError ?? undefined} onChange={(e) => setNote(e.target.value)} />

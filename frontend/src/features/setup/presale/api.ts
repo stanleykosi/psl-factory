@@ -1,4 +1,4 @@
-// The pre-sale decision calls on the live contract (1.47.0): read who assigns received bids and who records bid outcomes, and
+// The pre-sale decision calls on the live contract (1.50.0): read who assigns received bids and who records bid outcomes, and
 // the commands that draft them or use the version in force for every project. One request each; nothing here retries.
 import { call, csrfHeader, liveApi } from '@/api/client';
 import type { operations } from '@/api/live-schema';

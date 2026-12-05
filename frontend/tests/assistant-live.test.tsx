@@ -94,11 +94,11 @@ describe('the list (AC1, AC2, AC3)', () => {
     expect(screen.getAllByRole('link')).toHaveLength(3);
     const first = screen.getByRole('link', { name: /Title 1/ });
     expect(first.getAttribute('href')).toBe(`/assistant/${id(1)}`);
-    expect(first.textContent).toMatch(/Project · Updated 26 Nov 10:00 WAT/);
+    expect(first.textContent).toMatch(/One project · Updated 26 Nov 10:00 WAT/);
     expect(within(first).getByText('Working')).toBeTruthy();
     expect(within(screen.getByRole('link', { name: /Title 2/ })).getByText('Answered')).toBeTruthy();
     const third = screen.getByRole('link', { name: /Title 3/ });
-    expect(third.textContent).toMatch(/Department/);
+    expect(third.textContent).toMatch(/All your projects/);
     expect(within(third).getByText('No questions yet')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe('As of 26 Nov 10:05 WAT · 3 conversations loaded');
     expect(document.body.textContent).not.toMatch(/total|of \d+ conversations/i);
@@ -130,37 +130,31 @@ describe('the list (AC1, AC2, AC3)', () => {
 });
 
 describe('New conversation (AC4, AC5)', () => {
-  const open = async (preset?: { agent?: 'tola' | 'chidi' | 'zainab'; caseId?: string }) => {
+  const open = async (preset?: { agent?: 'tola' | 'chidi' | 'zainab' }) => {
     const created = vi.fn();
     render(<NewConversation agents={AGENTS} preset={preset} onClose={vi.fn()} onCreated={created} />);
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Project' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start conversation' })).toBeTruthy());
     return created;
   };
   const start = () => fireEvent.click(screen.getByRole('button', { name: 'Start conversation' }));
 
-  it('cannot start without a project and says why; the project and the switch decide the body', async () => {
+  it('asks only for the agent: no project to choose, the conversation covers all the person’s projects', async () => {
     await open();
-    expect((screen.getByRole('button', { name: 'Start conversation' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('Choose a project first.')).toBeTruthy();
-    pick('Project', 'Ojo Foods');
-    fireEvent.click(screen.getByRole('radio', { name: 'Tola' }));
+    expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByText(/Ask about any of your projects/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Chidi' }));
     start();
     await waitFor(() => expect(nav.push).toHaveBeenCalled());
     const [body] = await sent(/conversations$/);
-    expect(body.body).toEqual({ agent: 'tola', case_id: caseOf(1), idempotency_key: expect.stringMatching(KEY), scope: 'project' });
+    expect(body.body).toEqual({ agent: 'chidi', idempotency_key: expect.stringMatching(KEY), scope: 'department' });
+    expect(reads(/\/api\/v1\/projects$/)).toHaveLength(0);
     expect(nav.push.mock.calls[0][0]).toMatch(/^\/assistant\/96000000-/);
-  });
-
-  it('Whole department sends scope department with the chosen project as the anchor', async () => {
-    await open({ agent: 'chidi', caseId: caseOf(5) });
-    fireEvent.click(screen.getByRole('checkbox', { name: /Whole department/ }));
-    start();
-    await waitFor(() => expect(nav.push).toHaveBeenCalled());
-    expect((await sent(/conversations$/))[0].body).toMatchObject({ agent: 'chidi', case_id: caseOf(5), scope: 'department' });
+    expect(assistantLiveLog().filter((e: { op: string }) => e.op === 'create')[0]).toMatchObject({ scope: 'department' });
   });
 
   it('two quick presses send one request', async () => {
-    await open({ caseId: caseOf(1) });
+    await open();
     let release!: () => void;
     gate = new Promise((resolve) => (release = resolve));
     const press = screen.getByRole('button', { name: 'Start conversation' });
@@ -173,7 +167,7 @@ describe('New conversation (AC4, AC5)', () => {
   });
 
   it('a retry after a lost answer sends the same key and the server makes one conversation', async () => {
-    await open({ caseId: caseOf(1) });
+    await open();
     scenario = 'wdrop';
     start();
     await screen.findByText(/couldn’t confirm the conversation was created/);
@@ -186,14 +180,9 @@ describe('New conversation (AC4, AC5)', () => {
     expect(assistantLiveLog().filter((e: { op: string }) => e.op === 'create')).toHaveLength(1);
   });
 
-  it('a 403 says the department-specific words for department scope and the plain ones otherwise; a 422 shows the server message', async () => {
-    await open({ caseId: caseOf(1) });
+  it('a 403 says the plain refusal; a 422 shows the server message', async () => {
+    await open();
     scenario = 'd403';
-    fireEvent.click(screen.getByRole('checkbox', { name: /Whole department/ }));
-    start();
-    await screen.findByText('You can’t start a department conversation. Choose a project conversation.');
-    fireEvent.click(screen.getByRole('checkbox', { name: /Whole department/ }));
-    scenario = '403';
     start();
     await screen.findByText('You can’t use this assistant here.');
     expect(document.body.textContent).not.toMatch(/Your role does not allow this/);
@@ -228,7 +217,15 @@ describe('reading a thread', () => {
     expect(document.activeElement).toBe(box());
     cleanup();
     thread(id(7));
-    expect(await screen.findByText('The sources changed while I was working. Ask again.')).toBeTruthy();
+    expect(await screen.findByText('The records changed since I answered. Ask again for a current answer.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ask a different question' })).toBeNull();
+    // Ask again sends the same question once more, with a new key and no sources; the composer stays as it was.
+    type('half-typed words');
+    fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    const [again] = await sent(/messages$/);
+    expect(again.body).toEqual({ text: 'Summarise the plan.', idempotency_key: expect.stringMatching(KEY), source_keys: [], image_upload_ids: [] });
+    expect(box().value).toBe('half-typed words');
     cleanup();
     override = (_r, url) => {
       if (url.pathname !== `/api/v1/assistant/conversations/${id(1)}`) return undefined;

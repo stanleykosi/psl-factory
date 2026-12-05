@@ -5018,7 +5018,7 @@ export interface paths {
         /** List the current user’s accessible assistant conversations */
         get: operations["agents_conversations"];
         put?: never;
-        /** Open an assistant conversation for this project and user */
+        /** Open an assistant conversation across all your projects, or for one project */
         post: operations["agents_start_conversation"];
         delete?: never;
         options?: never;
@@ -22875,6 +22875,13 @@ export interface operations {
                             token: string | null;
                             details: string[];
                         } | null;
+                        final_checks?: {
+                            /** @enum {string} */
+                            state: "pending" | "failed" | "complete";
+                            message: string;
+                            checked_at: string | null;
+                            generation: string | null;
+                        }[];
                         template_options?: {
                             id: number;
                             name: string;
@@ -34411,6 +34418,12 @@ export interface operations {
                             valid_from: string | null;
                             valid_until: string | null;
                         }[];
+                        from_staff: {
+                            user_id: number;
+                            name: string;
+                            role: string;
+                            staff_role: string;
+                        }[];
                         next_page: number | null;
                     };
                 };
@@ -37621,7 +37634,7 @@ export interface operations {
                     /** @enum {string} */
                     agent: "tola" | "chidi" | "zainab";
                     /** Format: uuid */
-                    case_id: string;
+                    case_id?: string;
                     /** Format: uuid */
                     idempotency_key: string;
                     /** @enum {string} */

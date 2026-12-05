@@ -214,7 +214,9 @@ def review_context(actor, work, panel, return_id):
     'evidence': array(PROOF, limit=50), 'activity_sources': TRACKERS, 'citations': array(TEXT),
     'writing': nullable(obj({'state':choice('queued','writing','ready','failed'), 'message':{'type':'string'}, 'generation':nullable(TEXT)})),
     'source_checks': nullable(obj({'token': nullable(TEXT), 'details': array(TEXT)})),
-    'template_options': array(TEMPLATE), 'deck_url': nullable(TEXT)}, optional=('activity_sources','citations','template_options','deck_url','writing','source_checks')),
+    'final_checks': array(obj({'state':choice('pending','failed','complete'), 'message':TEXT,
+                               'checked_at':nullable(DATETIME), 'generation':nullable(TEXT)})),
+    'template_options': array(TEMPLATE), 'deck_url': nullable(TEXT)}, optional=('activity_sources','citations','template_options','deck_url','writing','source_checks','final_checks')),
     summary='Read sources, returned drafts, review and exact weekly report receipts')
 def detail(request, work_id):
     actor = request.user
@@ -240,9 +242,9 @@ def detail(request, work_id):
             preview, return_note, notes = review_context(actor, work, panel, return_id)
         except PermissionDenied:
             preview, return_note, notes = None, None, []
-    checks = weekly_draft_checks.for_review(work, panel['document']) if preview and panel['review_verdicts'] else None
+    checks = weekly_draft_checks.for_review(work, panel['document'], actor) if preview and panel['review_verdicts'] else None
     content = work.case.evidence.filter(pk=inputs['content_id']).first() if preview or can_correct else None
-    templates = sources(actor, work.case, None, None)['templates'] if can_correct and not panel['document'] else []
+    templates = sources(actor, work.case, None, None)['templates'] if can_correct and (not panel['document'] or return_id) else []
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'selection': inputs,
             'writing': weekly_writer.status(work) if can_correct or preview else None,
             'citations': weekly_sources.citations(actor, work.case, content), 'template_options': templates,
@@ -251,6 +253,7 @@ def detail(request, work_id):
             'can_correct': can_correct, 'document_version_id': panel['document'].pk if panel['document'] else None,
             'preview': preview, 'return_note': return_note, 'review_notes': notes,
             'source_checks': {key: checks[key] for key in ('token', 'details')} if checks else None,
+            'final_checks': weekly_draft_checks.final_checks(work, inputs['content_id']) if preview else [],
             'activity_sources': review_sources(actor, work.case) if preview or can_correct else [],
             'review_verdicts': panel['review_verdicts'], 'next_action': panel['next_action'], 'evidence': proofs,
             'recipients': [{'name': item['recipient'], 'status': item['status'], 'recorded_at': item['at'],

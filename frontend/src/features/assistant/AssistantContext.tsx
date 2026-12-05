@@ -12,8 +12,8 @@ export type AssistantContextValue = {
   /** E-ME `assistant_agents`, in the order returned; nothing else decides who may be talked to. */
   agents: AgentName[];
   list: ReturnType<typeof useConversationList>;
-  /** Opens the New conversation sheet, with an agent and project already chosen when the entry point knows them. */
-  openNew: (preset?: { agent?: AgentName; caseId?: string }) => void;
+  /** Opens the New conversation sheet, with an agent already chosen when the entry point knows it. */
+  openNew: (preset?: { agent?: AgentName }) => void;
   /** Opens the list as a sheet (phones). */
   showList: () => void;
 };

@@ -5,7 +5,6 @@ from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, Validat
 from django.urls import reverse
 
 from apps.finance.project_money import STAGES
-from apps.identity.services import active_case_grants
 from apps.pmo.costing_models import CostingRule
 from apps.pmo.models import Baseline
 from apps.policy.bid_adjustment_validators import COMPONENT as BID_ADJUSTMENTS
@@ -57,9 +56,15 @@ class ObservedRule(NamedTuple):
 
 
 def _can_read_origin(actor, case_id, permissions):
+    from apps.core.models import Case
+    from apps.identity.factory_access import project_actions
+
     needed = {'case.read', 'policy.read', *permissions}
-    observed = active_case_grants(actor, [case_id], actions=needed)
-    return all((case_id, action) in observed for action in needed)
+    origin = Case.objects.filter(pk=case_id).first()
+    if origin is None:
+        return False
+    held = project_actions(actor, origin)   # 4 Dec 2026: staff role included
+    return needed <= held
 
 
 def _lookup(actor, case, permissions, component, domains, at, budget):

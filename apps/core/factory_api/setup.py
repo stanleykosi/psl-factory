@@ -71,7 +71,9 @@ def scope_options(request):
 }), summary='Read versioned rule summaries with original-owner access checks')
 def rules(http, case_id):
     case = get_object_or_404(granted(http.user, ['policy.read']), pk=case_id)
-    permissions = setup_rules.permissions_for(http.user, case)
+    # 4 Dec 2026: what this person may do here, staff role included (an admin reads the rules through their role).
+    from apps.identity.factory_access import project_actions
+    permissions = project_actions(http.user, case)
     at = timezone.now()
     return {'revision': case.revision, 'as_of': at, 'items': setup_rules.rows(http.user, case, permissions, at)}
 

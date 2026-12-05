@@ -80,7 +80,7 @@ describe('the costing rule steps', () => {
     expect(screen.getByText('15%')).toBeTruthy();
     expect(screen.getAllByText(/Held, not priced/).length).toBe(1);
     expect(screen.getByText(/Chidi Finance confirms the examples/)).toBeTruthy();
-    expect(screen.getByText(/Kemi Lead confirms the rule/)).toBeTruthy();
+    expect(screen.getAllByText(/Kemi Lead confirms the rule/).length).toBeGreaterThan(0);
     expect(screen.getByText('Not named for this role yet')).toBeTruthy();
     expect(screen.queryByText('₦0.00')).toBeNull();
   });

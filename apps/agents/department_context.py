@@ -170,13 +170,48 @@ def registers(persona, cases, actor):
     return groups
 
 
+DEPARTMENTS = {'tola': 'PMO', 'chidi': 'Finance', 'zainab': 'HR'}
+
+
+def conversation_cases(conversation):
+    """Every project this conversation may read now: the one project, or for an open conversation each project the
+    person may ask this assistant about in the conversation's organisation. The organisation home is not a project."""
+    from apps.policy.models import OrganisationRuleSet
+
+    case = conversation.case
+    cases = assistant_cases(conversation.actor, conversation.persona).filter(tenant=case.tenant, synthetic=case.synthetic)
+    if conversation.scope == 'project':
+        return cases.filter(pk=case.pk)
+    return cases.exclude(pk__in=OrganisationRuleSet.objects.values('home_id'))
+
+
+def open_project_names(conversation, limit=30):
+    return list(conversation_cases(conversation).order_by('title', 'pk').values_list('title', flat=True)[:limit])
+
+
+def role_facts(conversation, total):
+    department = DEPARTMENTS[conversation.persona]
+    role = PERSONA_ROLES[conversation.persona]
+    heads = department_cases(conversation.actor, role, heads_only=True).filter(
+        tenant=conversation.case.tenant, synthetic=conversation.case.synthetic)
+    if conversation.scope == 'department':
+        role_fact = (f'The signed-in person heads {department} and can see every {department} project in this organisation.'
+                     if heads.exists() else
+                     f'The signed-in person works in {department} and can see only the projects they are assigned to.')
+        scope_fact = (f'This conversation covers all {total} project(s) they can see. General questions are answered '
+                      'across all of them; a question about one project should name it.')
+    else:
+        role_fact = (f'The signed-in person heads {department}.' if heads.filter(pk=conversation.case_id).exists()
+                     else f'The signed-in person is assigned to {department} on this project.')
+        scope_fact = 'Only this project.'
+    return role_fact + ' ' + scope_fact
+
+
 def records(conversation, question=''):
     persona, case = conversation.persona, conversation.case
-    cases = assistant_cases(conversation.actor, persona).filter(
-        tenant=case.tenant, synthetic=case.synthetic)
-    if conversation.scope == 'project':
-        cases = cases.filter(pk=case.pk)
-    elif question:
+    cases = conversation_cases(conversation)
+    total = cases.count()
+    if conversation.scope == 'department' and question:
         named = cases.annotate(mentioned=StrIndex(Lower(Value(question)), Lower('title'))).filter(mentioned__gt=0)
         if named.exists():
             cases = named
@@ -185,17 +220,14 @@ def records(conversation, question=''):
     url = reverse('department_records', args=[persona, case.pk])
     if conversation.scope == 'department':
         url = reverse('workspace_overview') + '?kind=project'
-    result = [{'label': 'Projects in this view', 'fact': f'{count} project(s). Showing {len(names)} names: ' + ', '.join(names),
-               'url': url}]
-    department = {'tola': 'PMO', 'chidi': 'Finance', 'zainab': 'HR'}[persona]
-    head = conversation.scope == 'department' or department_cases(conversation.actor, PERSONA_ROLES[persona],
-        heads_only=True).filter(pk=case.pk).exists()
-    role_fact = f'The signed-in person heads {department}.' if head else f'The signed-in person is assigned to {department} on this project.'
-    scope_fact = 'All department projects in this organisation.' if conversation.scope == 'department' else 'Only this project.'
+    named_fact = '' if count == total else f' The question names {count} of the {total} project(s) in view.'
+    result = [{'label': 'Projects in this view', 'fact': f'{count} project(s). Showing {len(names)} names: ' + ', '.join(names)
+               + named_fact, 'url': url}]
+    role_fact = role_facts(conversation, total)
     if persona == 'zainab':
         from .specialist_memory import hr_outcome_sources
 
-        return hr_outcome_sources(conversation.actor, cases.values("pk")) + result + [{'label': 'Your role', 'fact': role_fact + ' ' + scope_fact, 'url': url},
+        return hr_outcome_sources(conversation.actor, cases.values("pk")) + result + [{'label': 'Your role', 'fact': role_fact, 'url': url},
                          {'label': 'HR connection', 'fact': 'The live HR system is not connected yet. '
                           'Only available handoff records can be checked here.', 'url': url}]
     from .specialist_memory import outcome_sources, sources_for
@@ -219,5 +251,5 @@ def records(conversation, question=''):
     if states:
         result.append({'label': 'Work by status', 'fact': ', '.join(f"{row['status']}: {row['total']}" for row in states),
                        'url': url})
-    result.append({'label': 'Your role', 'fact': role_fact + ' ' + scope_fact, 'url': url})
+    result.append({'label': 'Your role', 'fact': role_fact, 'url': url})
     return result
