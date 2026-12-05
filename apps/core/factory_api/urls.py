@@ -21,7 +21,7 @@ from . import (
     validation_intake, visibility_settings, weekly_reports, work, work_access, work_information, work_proofs,
     work_tracking, workspaces,
 )
-from . import jira, commercial_decisions, finance_reviews, preparers, project_rates, proposal_discount, staff_records
+from . import jira, commercial_decisions, finance_reviews, preparers, project_rates, proposal_discount, sow, staff_records
 from .http import ID, TEXT, UUID, array, error, missing, nullable, obj
 from .refusal_codes import START_REFUSAL_CODES
 
@@ -125,6 +125,11 @@ ROUTES = (
     ('work/<int:work_id>/staff-records', staff_records.detail, staff_records.record),
     ('work/<int:work_id>/commercial-decisions', commercial_decisions.detail, commercial_decisions.decide),
     ('work/<int:work_id>/proposal-discount', proposal_discount.detail, proposal_discount.decide),
+    ('work/<int:work_id>/sow', sow.detail, sow.save),
+    ('work/<int:work_id>/sow/draft', sow.draft),
+    ('work/<int:work_id>/sow/pdf', sow.pdf),
+    ('setup/<uuid:case_id>/organisation', sow.organisation, sow.change_organisation),
+    ('projects/<uuid:case_id>/sow-billing-stages', sow.signed_stages),
     ('work/<int:work_id>/project-rates', project_rates.detail, project_rates.decide),
     ('work/<int:work_id>/preparer', preparers.detail, preparers.name),
     ('work/<int:work_id>/aggregate-receipt', reviews.acknowledge_aggregate),
@@ -425,7 +430,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.49.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.50.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

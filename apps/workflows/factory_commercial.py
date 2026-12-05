@@ -124,7 +124,14 @@ def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     if held:return [],held
     if data['template_id'] is None:return [],'Select a controlled SOW template before preparing the client version'
     version=document(work)
-    if not version:return ['ACT09'],'Prepare the exact controlled client SOW and its native review task'
+    if not version:
+        # 5 Dec 2026: PSL's Scope of Work layout waits, in words, for whatever the SOW still needs.
+        from apps.pmo import sow_document
+        template=Template.objects.filter(case=work.case,pk=data['template_id']).first()
+        if template and sow_document.is_psl_layout(template):
+            found=sow_document.blockers(work.case,revision,sow_document.current(revision))
+            if found:return [],'SOW details needed: '+' '.join(found)
+        return ['ACT09'],'Prepare the exact controlled client SOW and its native review task'
     from apps.documents.controlled import validate_review
     try:validate_review(work.case,version)
     except (ValidationError,PermissionDenied):return [],'Waiting for review of the exact client document version'

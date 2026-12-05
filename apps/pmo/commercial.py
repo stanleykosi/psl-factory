@@ -276,13 +276,23 @@ def draft_submission(actor, case_id, revision_id, template_id, expected, *, temp
     accept(actor,case,revision,"P08","P09")
     if not template:
         raise ValidationError('Select this case controlled SOW template')
-    from adapters.commercial import LocalCommercialAdapter
-    fields = LocalCommercialAdapter().submission_fields(case, revision)
+    # 5 Dec 2026: PSL's own Scope of Work layout drafts from the PM's SOW inputs (apps/pmo/sow_document.py).
+    from . import sow_document
+    psl = sow_document.is_psl_layout(template)
+    if psl:
+        inputs = sow_document.current(revision)
+        document = sow_document.build(case, revision, inputs)
+        fields = sow_document.submission_fields(document, inputs, revision)
+    else:
+        from adapters.commercial import LocalCommercialAdapter
+        fields = LocalCommercialAdapter().submission_fields(case, revision)
     previous = _returned_predecessor(actor, case, revision, replaces_version_id) if replaces_version_id is not None else None
     title = previous.document.title if previous else 'Commercial proposal '+str(revision.number)
     version = create_version(actor, case.pk, template.pk, title, 'client', fields, case.revision,
                              previous.document_id if previous else None, template_scope_id=template_scope_id)
     CommercialDocumentBinding.objects.create(version=version, revision=revision, decision_ids=decisions)
+    if psl:
+        sow_document.bind(version, inputs, document)
     return version
 
 

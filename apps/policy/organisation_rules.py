@@ -21,7 +21,9 @@ from .models import OrganisationRuleSet, ScopeVersion
 from . import scopes
 
 # `costing.read` lets the costing rule's studio link be drafted on the project (read only).
-APPLIER_ACTIONS = ('case.read', 'evidence.add', 'policy.read', 'policy.configure', 'policy.activate', 'costing.read')
+# `document.template` loads PSL's SOW template (PSL's Scope of Work layout, 5 Dec 2026) on the new project.
+APPLIER_ACTIONS = ('case.read', 'evidence.add', 'policy.read', 'policy.configure', 'policy.activate', 'costing.read',
+                   'document.template')
 
 
 def current_set(tenant, synthetic):
@@ -149,3 +151,30 @@ def report(case):
 
     rows = Audit.objects.filter(case=case, action='policy.organisation_rule_copied').order_by('pk')
     return {row.data['component']: row.data['source_revision'] for row in rows}
+
+
+def load_sow_template(case):
+    """PSL's SOW template (PSL's Scope of Work layout, version 1) on a project of an organisation with a set-up account.
+
+    Loaded by the set-up account, as the organisation rules are. Returns the template, or None when there is no
+    organisation set-up, the workspace is not a project or the template is already there.
+    """
+    from apps.pmo.sow_document import load_template
+
+    rule_set = current_set(case.tenant, case.synthetic)
+    if rule_set is None or case.kind != 'project' or case.pk == rule_set.home_id:
+        return None
+    _grant(rule_set.applier, case)
+    template = load_template(rule_set.applier, case)
+    if template is not None:
+        event(rule_set.applier, case, 'organisation.sow_template_loaded', template=template.pk)
+    return template
+
+
+def load_sow_template_safely(case):
+    """As load_sow_template, for project creation: a set-up problem never stops the project being created."""
+    try:
+        with transaction.atomic():
+            return load_sow_template(case)
+    except (ValidationError, PermissionDenied):
+        return None

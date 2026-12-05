@@ -21,6 +21,8 @@ TEMPLATE_SCHEMA = {'type':'object','properties':{
     'document_type':{'enum':['sow','status_report','minutes','project_artifact','rfp_response','finance_report','finance_group_report','accepted_finance_metadata']},
     'required_fields':FIELD_LIST,
     'internal_review_required':{'type':'boolean'},
+    # 5 Dec 2026: a client SOW in PSL's own Scope of Work layout (apps/pmo/sow_document.py).
+    'layout':{'enum':['psl_sow_v1']},
     'audience_fields':{'type':'object','properties':{a:FIELD_LIST for a in AUDIENCES},'additionalProperties':False,'minProperties':1}},
     'required':['document_type','required_fields','audience_fields'],'additionalProperties':False}
 
@@ -42,6 +44,8 @@ def validate_template(value, *, case=None):
     if 'group' in value['audience_fields'] or value['document_type']=='finance_group_report':
         if value['document_type']!='finance_group_report' or value.get('internal_review_required') is not True or value['audience_fields']!={'group':['executive_summary','financial_metrics','bu_totals']} or value['required_fields']!=['executive_summary','financial_metrics','bu_totals']:
             raise ValidationError('Group forecast needs its separate exact template and mandatory disclosure review')
+    if value.get('layout') and value['document_type']!='sow':
+        raise ValidationError("PSL's Scope of Work layout is for statements of work only")
     client=value['audience_fields'].get('client')
     if client and ('internal_notes' in client or 'executive_summary' not in client or 'executive_summary' not in value['required_fields']):
         raise ValidationError('Client templates require an executive summary and cannot expose internal notes')
