@@ -15,6 +15,7 @@ import { ScopedPage } from './SetupScope';
 import { PagingNotes, useSetupPaging, useSetupPhoneBack, useSetupRead } from './SetupFrame';
 import { kindWord, NO_UPLOAD, ownDownload, updatedText } from './templates';
 import { TemplateUploadPanel } from './TemplateUploadPanel';
+import { SowSetupPanel } from './SowSetupPanel';
 import { useTemplates } from './useTemplates';
 
 export function TemplatesPageView() {
@@ -136,6 +137,7 @@ function TemplatesBody({ caseId }: { caseId: string }) {
 
   return (
     <>
+      <SowSetupPanel caseId={caseId} />
       <div className="setup-page setup-desktop">
         {empty ? (
           <EmptyState title="No templates to show.">Document templates your role may read will appear here.</EmptyState>

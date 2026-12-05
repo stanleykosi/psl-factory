@@ -1,5 +1,8 @@
 # PSL Operations Factory build state
 
+The Costing line runs PSL's stations (scope, estimates and milestones, costing, billing split, approvals, bid outcome for RFP projects, SOW overview) and drafts the client SOW in PSL's own layout as a landscape PDF. Needs PSL's office address in Setup and the PSL template on each project. [Decision](BUILD-DECISIONS.md)
+
+
 ## 5 December 2026 · Finance approves costing before the CEO
 
 Commercial costing approval runs PM → PMO Lead → Finance → CEO on project costing and bids, from one chain. The Finance Lead reads the proposal and decides in her turn; a Finance return sends the revision back for rework. Proposals the CEO approved before the change stay approved. API 1.50.0; workflows 0116.

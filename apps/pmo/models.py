@@ -236,3 +236,7 @@ from .weekly_writing_model import WeeklyWritingRequest
 
 # 4 Dec 2026: a different rate for one role on one project, and its independent decision.
 from .project_rate_models import ProjectRate, ProjectRateDecision
+
+# 5 Dec 2026: the Costing line's scope, estimates, billing split and SOW overview, the organisation's office address and the pinned
+# document a controlled SOW version was drafted from.
+from .sow_models import ProjectScope, ProjectEstimates, BillingSplit, SowNarrative, OrganisationDetails, SowDocument
