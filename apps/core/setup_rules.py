@@ -32,6 +32,22 @@ COST_READ = ('costing.read', 'costing.source.read')
 FINANCE_READ = ('finance.read',)
 SHORT_PAYMENT_READ = (*FINANCE_READ, 'finance.short_payment.read')
 DELIVERY_READ = ('delivery.read',)
+READ_ACTIONS = frozenset({*RFP_READ, *DOCUMENT_READ, *COST_READ, *SHORT_PAYMENT_READ, *DELIVERY_READ})
+
+
+def permissions_for(actor, case):
+    """The rule-reading actions this person holds here (4 Dec 2026): stored grants and the shared permission check, so an
+    administrator or lead whose access comes through a staff role reads the rules too."""
+    from apps.identity.services import require
+
+    held = {action for _, action in active_case_grants(actor, [case.pk])}
+    for action in READ_ACTIONS - held:
+        try:
+            require(actor, case, action)
+        except PermissionDenied:
+            continue
+        held.add(action)
+    return held
 
 
 class ObservedRule(NamedTuple):

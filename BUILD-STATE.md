@@ -2,6 +2,9 @@
 
 On Railway design, the PMO lead approved Tola’s Harbour weekly report. Factory recorded delivery and the recipient downloaded the approved eleven-slide PowerPoint. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
+## 4 December 2026 · Pre-sale decisions
+Works: Setup's Pre-sale decisions tab drafts the bid assignment and bid outcome roles (PSL's decisions: PMO Lead assigns; PM and PMO Lead record outcomes) on the home workspace, keeping the matrix's other sections. Mark reviewed and Put in force use the usual version list. **Use for every project** makes it the organisation rule and gives it to existing projects that never had one; `manage.py apply_organisation_rules --tenant <key>` does the same for every organisation rule. The PMO Lead holds `rfp.prepare` and `rfp.outcome` through the role and appears as a PM nominee when Who does what also names them PM. Depends on Who does what naming the PMO Lead as PM with an eligibility window (auto-fill is a separate change).
+
 ## 4 December 2026 · Weekly report writing
 
 The API queues Tola’s draft and the worker uses OpenRouter. The report keeps its source references, the model and generation receipt. The PMO review still controls release.

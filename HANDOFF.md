@@ -1,4 +1,7 @@
 
+## 4 December 2026 · Pre-sale decisions
+Setup → Pre-sale decisions sets who assigns bids and who records outcomes for the organisation. On the fresh PSL: draft, mark reviewed, put in force, then **Use for every project** (or `manage.py apply_organisation_rules --tenant psl`) to give Bvndle App the rule. For a PMO Lead to take a bid as PM, Who does what must name them PM and PMO Lead with one eligibility window.
+
 ## 4 December 2026 · Tola writes weekly client reports
 
 The Harbour weekly report passed the full journey on Railway design. The PMO lead reviewed version 1, the worker recorded the receipt and the test recipient downloaded the approved PowerPoint from their inbox. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)

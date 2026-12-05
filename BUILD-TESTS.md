@@ -1,5 +1,8 @@
 # Actual test execution ledger
 
+## 4 December 2026 · Pre-sale decisions
+`tests.test_presale_decisions` on PostgreSQL: start an organisation, draft with proof, review and put in force through the API, Rules page values, use for every project (an earlier project gets it, a new one starts with it, the Finance and return/reject sections survive), the apply command, refusals for a lead and a non-home workspace, the PMO Lead assigning a bid to themselves, and outcome authority for the PM and the PMO Lead only. Frontend: `tests/setup-presale.test.tsx`, `setup-your-team`, `setup-costing`, styles drift, no success callouts and next config; tsc and eslint clean.
+
 4 December 2026. Railway design, Harbour work 1. An independent PMO lead reviewed Tola’s OpenRouter draft against the three specialist findings and approved version 1. The worker delivered it at 19:03 WAT. The recipient downloaded the file through Factory notifications in the in-app browser. The 40,354-byte PowerPoint opened with eleven slides, included the two completed tasks out of three and excluded the staff-only review notes. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
 ## 4 December 2026 · Tola’s weekly report

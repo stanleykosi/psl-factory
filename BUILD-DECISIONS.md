@@ -1,5 +1,8 @@
 # Build decisions
 
+## 4 December 2026 · Pre-sale decisions
+Business decisions (PSL's design engineer, 4 December): the PMO Lead assigns a received bid to a PM; the PM and the PMO Lead record the outcome; the PMO Lead may stand in as PM on any project, with independence unchanged. Engineering choices: the organisation source is an identical reviewed copy of the version in force on the home, because a configuration that becomes a scoped source stays at Reviewed; existing projects get the organisation version only where they never had one of their own; the PMO Lead's role gains `rfp.prepare` and `rfp.outcome`, and every PM step still needs the bid's assignment and the Who does what entry.
+
 ## 4 December 2026 · Weekly draft review
 
 The lead reviews the exact client copy beside its source findings. When an optional final check on a fictional test project cannot be verified, the lead may record a decision against the saved findings. Configured project checks, access checks and separate reviewer and recipient roles still apply. The recipient receives only the approved report.
