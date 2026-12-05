@@ -36667,6 +36667,77 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "breakdown": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "resource_cost": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "operational_cost": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "contingency": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "contingency_percent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "contingency_base": {
+                                      "type": "string",
+                                      "enum": [
+                                        "resource_cost",
+                                        "resource_and_operational_cost"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "resource_cost",
+                                    "operational_cost",
+                                    "contingency",
+                                    "contingency_percent",
+                                    "contingency_base"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -36679,7 +36750,8 @@
                             "price_floor",
                             "margin_percent",
                             "label",
-                            "bands"
+                            "bands",
+                            "breakdown"
                           ],
                           "additionalProperties": false
                         },
@@ -36852,6 +36924,77 @@
                                           "type": "null"
                                         }
                                       ]
+                                    },
+                                    "breakdown": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "resource_cost": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "operational_cost": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "contingency": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "contingency_percent": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "contingency_base": {
+                                              "type": "string",
+                                              "enum": [
+                                                "resource_cost",
+                                                "resource_and_operational_cost"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "resource_cost",
+                                            "operational_cost",
+                                            "contingency",
+                                            "contingency_percent",
+                                            "contingency_base"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     }
                                   },
                                   "required": [
@@ -36864,7 +37007,8 @@
                                     "price_floor",
                                     "margin_percent",
                                     "label",
-                                    "bands"
+                                    "bands",
+                                    "breakdown"
                                   ],
                                   "additionalProperties": false
                                 },
@@ -103860,6 +104004,28 @@
                               "type": "string",
                               "minLength": 3,
                               "maxLength": 3
+                            },
+                            "contingency": {
+                              "type": "object",
+                              "properties": {
+                                "rate": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40
+                                },
+                                "base": {
+                                  "type": "string",
+                                  "enum": [
+                                    "resource_cost",
+                                    "resource_and_operational_cost"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "rate",
+                                "base"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
@@ -103953,6 +104119,9 @@
                                 "disputed",
                                 "withdrawn"
                               ]
+                            },
+                            "has_contingency": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -103960,7 +104129,8 @@
                             "version",
                             "owner",
                             "price_check_owner",
-                            "status"
+                            "status",
+                            "has_contingency"
                           ],
                           "additionalProperties": false
                         },
@@ -104316,6 +104486,28 @@
                         "additionalProperties": false
                       },
                       "maxItems": 10
+                    },
+                    "contingency_bases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 5
                     }
                   },
                   "required": [
@@ -104332,7 +104524,8 @@
                     "roles",
                     "proofs",
                     "outputs",
-                    "running"
+                    "running",
+                    "contingency_bases"
                   ],
                   "additionalProperties": false
                 }
@@ -104561,13 +104754,36 @@
                             "type": "string",
                             "minLength": 3,
                             "maxLength": 3
+                          },
+                          "contingency": {
+                            "type": "object",
+                            "properties": {
+                              "rate": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 40
+                              },
+                              "base": {
+                                "type": "string",
+                                "enum": [
+                                  "resource_cost",
+                                  "resource_and_operational_cost"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "rate",
+                              "base"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
                           "roles",
                           "working_days",
                           "margins",
-                          "currency"
+                          "currency",
+                          "contingency"
                         ],
                         "additionalProperties": false
                       },

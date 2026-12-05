@@ -2,6 +2,9 @@
 ## 5 December 2026 · Assign PM offers the PMO team
 The PMO Lead can assign a received bid to any active PMO team member, or to themselves; the assignment names the PM in Who does what and gives them the project access they need. No Who does what step is needed first. The organisation needs its set-up account (OrganisationRuleSet) and the pre-sale decisions in force on the project.
 
+## 5 December 2026 · Contingency in the costing rule
+
+Setup → Costing rule now asks for PSL's contingency percentage and whether it applies to the resource cost (default) or to resource and operational costs. Costings show resource cost, operational and third-party costs, contingency and total cost, then the three prices. Three operational lines were added: third-party API integrations, security assessments and penetration testing, maintenance and post-deployment support. **PSL must supply the contingency percentage**; until then a new rate card cannot be confirmed, and the rule already in use keeps pricing without a contingency line. The client statement shows the price only. [Decision](BUILD-DECISIONS.md#5-december-2026--contingency-in-the-costing-rule)
 ## 4 December 2026 · Pre-sale decisions
 Setup → Pre-sale decisions sets who assigns bids and who records outcomes for the organisation. On the fresh PSL: draft, mark reviewed, put in force, then **Use for every project** (or `manage.py apply_organisation_rules --tenant psl`) to give Bvndle App the rule. For a PMO Lead to take a bid as PM, Who does what must name them PM and PMO Lead with one eligibility window.
 ## 5 December 2026 · Factory agents
