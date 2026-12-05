@@ -27,7 +27,7 @@ from .specialists import routes
 
 
 COMPONENT = "OPS.specialist_source_reading"
-PROTOCOL = "specialist-claim-review/v11"
+PROTOCOL = "specialist-claim-review/v12"
 LEASE = timedelta(minutes=3)
 
 

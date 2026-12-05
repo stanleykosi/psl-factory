@@ -64,9 +64,29 @@ def _handoff(claim, records):
         return 'conflicting', f'The handoff concerns version {target[1]}, but the only recorded approval covers version {decision[1]}.'
 
 
+def _completion(claim, records):
+    """A tracker status and a prospective document do not establish confirmed completion."""
+    if not re.fullmatch(r'(?:(?:the )?draft (?:calls|states|says) |draft claim:\s*)'
+                        r'(?:(?:milestone )?completion (?:is )?confirmed|(?:the )?milestone is confirmed complete)\.?',
+                        claim, re.I):
+        return None
+    tracker = re.fullmatch(r'(?:the )?(?:project |delivery )?(?:tracker|register) (?:says|records|lists) '
+                           r'milestone ([\w-]+) (?:is |as )?complete\.?', records[0], re.I)
+    if not tracker:
+        return None
+    reference = tracker[1]
+    source = re.fullmatch(r'(?:source supplied|current source|current evidence|evidence) for ([\w-]+):\s*'
+                          r'(?:an? )?(?:unsigned )?(?:estimate|plan|forecast) (?:of|for) (?:future|planned) work'
+                          r'[,;]? (?:with )?no (?:signed )?completion (?:record|certificate)\.?', records[1], re.I)
+    if source and source[1] == reference:
+        return 'conflicting', (f'The tracker marks {reference} complete, but its cited evidence describes future work '
+                               'and explicitly records no completion proof. The claim of confirmation is incorrect.')
+
+
 def verified_record(answer, lines, role):
     """Read all three lines or defer. A finding reports evidence and never executes the handoff."""
-    if role not in ('A01', 'A07') or len(lines) != 3:
+    checks = {'A01': _repeat, 'A02': _completion, 'A07': _handoff}
+    if role not in checks or len(lines) != 3:
         return answer
     from .claim_review import CLAIM
     claims = [key for key, line in lines.items() if CLAIM.search(line)]
@@ -74,7 +94,7 @@ def verified_record(answer, lines, role):
         return answer
     key = claims[0]
     records = [line.strip() for number, line in lines.items() if number != key]
-    check = _repeat if role == 'A01' else _handoff
+    check = checks[role]
     proof = check(lines[key].strip(), records) or check(lines[key].strip(), records[::-1])
     if proof:
         outcome, summary = proof

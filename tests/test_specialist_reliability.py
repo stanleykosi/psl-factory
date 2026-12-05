@@ -14,6 +14,18 @@ from apps.agents.specialists import routes
 
 
 class SpecialistEvidenceTests(SimpleTestCase):
+    def test_future_work_cannot_confirm_completion_of_the_same_milestone(self):
+        from adapters.record_comparison import verified_record
+        answer = dict(summary='Confirmation missing.', quotes=['1', '2'], gaps=['Completion proof'], assessment='insufficient')
+        lines = {'1': 'Delivery register lists milestone A-47 as complete.',
+                 '2': 'Current evidence for A-47: a plan for future work, with no completion certificate.',
+                 '3': 'Draft claim: Completion is confirmed.'}
+        self.assertEqual(specialist_memory.checked_reading(answer, lines, 'A02')[0]['assessment'], 'conflicting')
+        self.assertEqual(upload_jobs.checked_upload(answer, '\n'.join(lines.values()), role='A02')['assessment'], 'conflicting')
+        for other in (lines | {'2':lines['2'].replace('A-47', 'A-46')}, lines | {'2':'Current evidence for A-47: unavailable.'},
+                      lines | {'4':'A later completion certificate covers this milestone.'}):
+            self.assertIs(verified_record(answer, other, 'A02'), answer)
+
     def test_finance_readers_constrain_scale_and_cite_the_missing_rate(self):
         from adapters import finance_documents
 

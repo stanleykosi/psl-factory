@@ -2,6 +2,8 @@
 
 ## 5 December 2026 · Full release check
 
+The milestone reader now flags a claim of confirmed completion when the evidence for that same milestone explicitly describes future work and says there is no completion record. The workflow and file readers passed all 12 focused OpenRouter checks, including genuine completions. Fifteen local evidence checks passed.
+
 The first replay of the combined commercial and specialist changes on Railway design matched 127/128 main examples and 11/12 independent Finance examples. A mixed-scale file returned an invalid reading and a missing-exchange-rate case returned an unusable citation. A publication workflow also found a specialist reading without a source line. The two Finance fixes each passed five focused OpenRouter replays. A separate synthetic scan retained its printed total, its row in millions and its requirement for Finance review. The merged API retained all operations from both branches and the local commercial and Finance integration checks passed 38/38.
 
 ## 5 December 2026 · Three correct specialist records
