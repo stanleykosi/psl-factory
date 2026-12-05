@@ -24,7 +24,7 @@ ROUTE_INSTRUCTION = ('Prioritise all the assigned roles for this exact evidence.
     '{"order":["ROLE","..."],"focus":{"ROLE":[{"source":"source key","line":"line key"}]}}. '
     'List each supplied role ID exactly once in order. Put prerequisite and uncertainty checks first. '
     'Use focus to point each role to at most three relevant source lines, using exact string keys '
-    'or omitting the role when no line should be prioritised. All roles will run.')
+    'and an empty list for a role when no line should be prioritised. All roles will run.')
 
 
 REVIEW_INSTRUCTION = ('Check the specialists’ interpretations against their cited evidence for unsupported claims '
@@ -164,6 +164,41 @@ def validated(phase, answer, payload):
     raise ValidationError("The coordinator used a role or citation outside the current packet.")
 
 
+def reply_options(phase, payload):
+    """Constrain route choices and report citations to this packet before validating the reply."""
+    def obj(fields):
+        return {'type':'object','properties':fields,'required':list(fields),'additionalProperties':False}
+
+    def choices(values):
+        return {'type':'string','enum':list(values)}
+
+    def reference_list(entries, key, maximum, *, explain=False):
+        alternatives = []
+        for entry, lines in entries.items():
+            if lines:
+                fields = {key:choices([entry]), 'line':choices(lines)}
+                if explain:
+                    fields['issue'] = {'type':'string','minLength':1,'maxLength':300}
+                alternatives.append(obj(fields))
+        if not alternatives:
+            return {'type':'array', 'items':{'type':'string'}, 'maxItems':0}
+        items = alternatives[0] if len(alternatives)==1 else {'anyOf':alternatives}
+        return {'type':'array', 'items':items, 'maxItems':maximum}
+
+    if phase == 'route':
+        roles = payload['roles']
+        fields = {'order':{'type':'array','items':choices(roles),'minItems':len(roles),'maxItems':len(roles)}}
+        if payload.get('process') != 'P41':
+            references = reference_list(payload.get('sources',{}),'source',3)
+            fields['focus'] = obj({role:references for role in roles})
+    elif payload.get('process') != 'P41':
+        entries = {key:report['cited_evidence'] for key,report in payload['reports'].items()}
+        fields = {'findings':reference_list(entries,'report',2*sum(map(len,entries.values())),explain=True)}
+    else:
+        return {'temperature':0}
+    return {'response_schema':{'name':'coordinator_'+phase, 'strict':True, 'schema':obj(fields)}}
+
+
 def comparison_input(payload):
     from adapters.finance_source import reconciliation_note
     payload = dict(payload)
@@ -229,6 +264,7 @@ def run_once():
             + instruction, json.dumps(model_input, ensure_ascii=False),
             max_tokens=reply_allowance.for_claim(job.packet.work, booked),
             **({'with_receipt': True} if weekly else {}),
+            **reply_options(job.phase, payload),
         )
         stage = 'validate'
         if weekly:

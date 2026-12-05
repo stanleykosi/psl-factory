@@ -97,7 +97,7 @@ def propose(actor, case, revision, kind):
     allowed = {row['evidence_id'] for row in records if row['evidence_id']}
     payload = {'project': case.title, 'records': [{'evidence_id': r['evidence_id'], 'label': r['label'], 'text': r['text']} for r in records]}
     try:
-        result, generation, actual = openrouter.completion(model, PROMPTS[kind], json.dumps(payload), max_tokens=3500, timeout=90,
+        result, generation, actual = openrouter.completion(model, PROMPTS[kind], json.dumps(payload), timeout=90,
                                                            with_receipt=True)
         draft = shaped(kind, result, allowed)
     except (OSError, ValueError, KeyError, TypeError, IndexError, TimeoutError):

@@ -17,12 +17,6 @@ def comparison_kind(claim):
         return 'net'
 
 
-def comparison_claim(lines):
-    claims = [key for key, line in lines.items() if CLAIM.search(line)]
-    if len(claims) == 1:
-        return comparison_kind(lines[claims[0]])
-
-
 def reply_options(name, lines, *, facts=None):
     properties = {
         'summary': {'type': 'string', 'minLength': 1, 'maxLength': 4000, 'description': 'A short statement of what the records establish and why it matters.'},
@@ -98,6 +92,8 @@ def instruction(lines):
             'A stated approval need not prove delivery. A signed completion record need not prove cash receipt. '
             'For an allocation, compare the stated whole amount to the complete approved entries for the same basis. '
             'Only require cost-pool classifications when the claim depends on them. '
+            'When the source expressly limits a payroll report to group totals, a claim that it reports individual pay '
+            'conflicts with its stated coverage. A missing description of coverage leaves the question open. '
             'Use conflicting for a positive contradiction, including a different period or currency on the decisive record. '
             'A missing record alone means insufficient. The reason for a known error may be unknown without changing '
             'a conflicting verdict. Before reporting a gap, read the independent source again and check whether '

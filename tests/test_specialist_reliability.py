@@ -15,6 +15,31 @@ from apps.agents.specialists import routes
 
 
 class SpecialistEvidenceTests(SimpleTestCase):
+    def test_bank_reconciliation_checks_reference_currency_amount_and_posting_count(self):
+        lines = {'2':'The bank confirms 1 payment with reference TX-92 for GBP 4,250.50.',
+                 '7':'Ledger posting sequence for TX-92: one posted entry of GBP 4250.50.',
+                 '8':'Draft claim: The ledger matches the bank.'}
+        self.assertEqual(finance_source.bank_reconciliation(lines)['assessment'],'supported')
+        for posting in ('one posted entry of GBP 4250.05','two posted entries of GBP 4250.50 each, no reversal'):
+            changed = lines | {'7':'Ledger posting sequence for TX-92: '+posting+'.'}
+            self.assertEqual(finance_source.bank_reconciliation(changed)['assessment'],'conflicting')
+        for changed in (lines | {'7':lines['7'].replace('TX-92','TX-93')},
+                        lines | {'7':lines['7'].replace('GBP','EUR')}, lines | {'9':'Another posting was reversed.'}):
+            self.assertIsNone(finance_source.bank_reconciliation(changed))
+
+    def test_aggregate_payroll_scope_cannot_establish_individual_pay(self):
+        from adapters.record_comparison import verified_record
+        lines = {'6':'The draft states an employee-level salary can be shared using the report.',
+                 '9':'The approved payroll report shows department totals only; personal wages are excluded.'}
+        open_question = dict(assessment='insufficient',summary='No individual amount.',quotes=['6','9'],gaps=[])
+        for answer in (specialist_memory.checked_reading(open_question,lines,'A07')[0],
+                       upload_jobs.checked_upload(dict(open_question,quotes=['1','2']), '\n'.join(lines.values()),role='A07')):
+            self.assertEqual(answer['assessment'],'conflicting')
+        for other in (lines | {'9':'The payroll scope is awaiting confirmation.'},
+                      lines | {'11':'A separately authorised staff pay record is attached.'},
+                      lines | {'6':'The draft states that individual pay is missing.'}):
+            self.assertIs(verified_record(open_question,other,'A07'),open_question)
+
     def test_approved_allocations_are_added_only_for_an_exhaustive_common_basis(self):
         lines = {'5':'The full EUR 1,300.50 has been allocated once.',
                  '7':'Approved allocation entries were EUR 1,200.50, EUR 120, and EUR (20) only in the same period.'}
@@ -255,6 +280,18 @@ class SpecialistEvidenceTests(SimpleTestCase):
                   '2':'Other | A2: Revenue | B2: 888','3':'Plan | A3: Revenue | B3: 150 | C3: 90'}
         self.assertEqual(finance_source.comparative_columns(sheets,'November 2026',True), {'3':'150'})
 
+    def test_comparative_total_comes_from_the_column_for_the_requested_year_and_month(self):
+        lines = {'1':'Account | March 2025 | March 2026','2':'Fees | 45 | 70','3':'Signed net total | 45 | 70'}
+        for model_total in ('', '45', '70000'):
+            draft = dict(period='2026-03',unit='thousands',control_total=model_total,issues=[],
+                         rows=[dict(account='Fees',amount='70',unit='file',citation='Line 2')])
+            checked = finance_source.verify(draft,lines)
+            self.assertEqual(checked['control_total'],'70')
+            self.assertIn('Line 3:',checked['control_citation'])
+            self.assertEqual(checked['calculated_total'],'70000')
+            self.assertEqual(checked['reconciliation'],'unconfirmed')
+        self.assertEqual(finance_source.comparative_columns(lines,'March 2027',False)['3'],'')
+
     def test_upload_refusal_and_exact_quote_normalisation(self):
         from adapters.claim_review import quote_keys
         original = {'1':'Draft claim: Sales fell.', '2':'Source record: Sales rose.'}
@@ -269,6 +306,9 @@ class SpecialistEvidenceTests(SimpleTestCase):
                 result=openrouter.review('test','Finance','Printed net (20)')
             self.assertEqual(calls.call_count,2)
             self.assertIs(calls.call_args_list[0].args[0],calls.call_args_list[1].args[0])
+            body = json.loads(calls.call_args.args[0].data)
+            self.assertEqual(body['temperature'], 0)
+            self.assertEqual(body['response_format']['type'], 'json_schema')
         for error in (TimeoutError(), HTTPError('test',429,'Wait',{'Retry-After':'40'},None)):
             with patch.object(openrouter,'urlopen',side_effect=error) as calls, self.assertRaises(type(error)):
                 openrouter.open_completion(object(),10)

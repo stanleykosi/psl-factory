@@ -48,7 +48,8 @@ A currency symbol alone does not establish scale. Never infer a missing figure, 
 Always include each individual detail line with a figure, even if the page also prints a subtotal.
 For example, if Service, Consulting and Total income appear together, return Service and
 Consulting as two separate rows. Only the Total income line is excluded from detail. Flag missing pages, uncertain signs, mixed
-periods/currencies, or incomplete coverage. Never combine comparative columns. Always copy the
+periods/currencies, or incomplete coverage. When a current period and a comparative period are
+named, use the current column for both the detail rows and the printed total. Never combine columns. Always copy the
 printed control total and every contributing detail row, including provisions, reserves and deductions.
 Your job here is transcription. An amount expressed at another scale is still a detail row. The Factory
 handles conversion and reconciliation after transcription. Copy the account label as printed. For numbered text use

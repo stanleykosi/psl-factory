@@ -120,10 +120,13 @@ def _drive(test, work, *, through_receipt):
             pass
         if getattr(test, "live_provider", False) or getattr(test, "coordinator_loop", False):
             from apps.agents import specialist_packets
-            from apps.agents.specialist_models import SpecialistReading
+            from apps.agents.specialist_models import SpecialistCoordination, SpecialistReading
             incomplete = list(SpecialistReading.objects.filter(work=work, status__in=("uncertain", "held"))
                               .values_list("role", "status", "finding"))
             test.assertEqual(incomplete, [], "The synthetic specialist run stopped before a private report was verified")
+            stopped = list(SpecialistCoordination.objects.filter(packet__work=work, packet__superseded_by=None,
+                           status__in=("uncertain","held")).values_list("phase","status","finding"))
+            test.assertEqual(stopped, [], "The coordinator stopped before the handoff")
             work.refresh_from_db()
             result = specialist_packets.review_for(work, work.actor)
             if result:

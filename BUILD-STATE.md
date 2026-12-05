@@ -1,5 +1,7 @@
 # PSL Operations Factory build state
 
+The coordinator limits its routing and review replies to each packet's assigned roles and cited lines. Factual readers use low-variation model settings. Finance checks complete allocations, exact bank postings and the labelled period column for printed totals. Payroll handoff review flags an individual-pay claim against an expressly aggregate-only report.
+
 Finance document readings specify the main table scale and each row's scale separately. Specialist readings of short evidence packets select the source lines they used, including when they need more information. API 1.58.0 includes Finance file review, commercial costing and client statements of work.
 
 Intake, handoff review and Finance now compare exact filing details, the recorded approval version and signed amounts for the three previously held records. Both the upload and workflow readers use those checks. [Three-record follow-up](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md#follow-up-on-three-correct-records)

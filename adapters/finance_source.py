@@ -85,6 +85,32 @@ def allocation_total(lines):
         return dict(assessment='supported' if calculated == stated else 'conflicting',
                     summary=f'The complete approved allocations for the period total {currency} {calculated:f}. '
                             f'The draft states {currency} {stated:f}.', quotes=list(lines), gaps=[])
+
+
+def bank_reconciliation(lines):
+    """Settle an exact bank-to-ledger claim using matching references and signed postings."""
+    if len(lines) != 3:
+        return None
+    claim = r'(?:the reconciliation (?:summary )?(?:claims|states|says) |draft claim:\s*)(?:the )?ledger matches the bank\.?'
+    bank = rf'(?:the )?bank confirms (?:one|1) payment with reference ([\w/-]+) for ([A-Z]{{3}}) ({_SIGNED})\.?'
+    ledger = (rf'(?:the )?ledger posting sequence for ([\w/-]+):\s*(one|1|two|2|three|3) posted '
+              rf'(?:entry|entries) (?:for|of) ([A-Z]{{3}}) ({_SIGNED})( each)?(, no reversal)?\.?')
+    def only(pattern):
+        matches = [m for text in lines.values() if (m := re.fullmatch(pattern,text.strip(),re.I))]
+        return matches[0] if len(matches)==1 else None
+    if not only(claim):
+        return None
+    payment, postings = only(bank), only(ledger)
+    if not payment or not postings or payment[1] != postings[1] or payment[2].upper() != postings[3].upper():
+        return None
+    single = postings[2].lower() in ('one','1')
+    if not single and not (postings[5] and postings[6]):
+        return None
+    matches = single and decimal_amount(payment[3]) == decimal_amount(postings[4])
+    count = 'one posting' if single else f'{postings[2]} postings'
+    return dict(assessment='supported' if matches else 'conflicting', quotes=list(lines), gaps=[],
+                summary=f'The bank confirms one {payment[2].upper()} {payment[3]} payment for {payment[1]}. '
+                        f'For that reference the ledger records {count} of {postings[3].upper()} {postings[4]}.')
 _NET_ONLY = re.compile(
     r'(?:(?:draft claim\s*:\s*|(?:the )?(?:reconciliation|summary|report) (?:states|says|claims) (?:that )?))?'
     r'(?:the )?(?:printed )?(?:signed )?net(?: (?:control )?total)?(?: (?:is|equals|of))?\s*[:=]?\s*'
@@ -144,7 +170,7 @@ def guard_control(answer, lines):
     if not isinstance(answer, dict):
         return answer
     if not checked:
-        finding = allocation_total(lines) or incomplete_net(lines)
+        finding = allocation_total(lines) or bank_reconciliation(lines) or incomplete_net(lines)
         if finding:
             if 'facts' in answer:
                 finding['facts'] = []
@@ -231,7 +257,11 @@ def comparative_columns(lines, period, spreadsheet):
         found.update(int(m) for m in re.findall(r'\b\d{4}-(0[1-9]|1[0-2])\b', value))
         return found
 
+    def years(value):
+        return set(re.findall(r'\b(?:19|20)\d{2}\b', value))
+
     requested = months(period)
+    requested_years = years(period)
     result, selected = {}, {}
     for number, text in lines.items():
         parts = [cell.strip() for cell in text.split('|')]
@@ -245,7 +275,8 @@ def comparative_columns(lines, period, spreadsheet):
             cells = dict(enumerate(parts))
         headers = {key:months(value) for key,value in cells.items() if months(value)}
         if len(headers) >= 2:
-            matching = [key for key, values in headers.items() if values == requested and len(requested) == 1]
+            matching = [key for key, values in headers.items() if values == requested and len(requested) == 1
+                        and (not years(cells[key]) or years(cells[key]) == requested_years)]
             selected[sheet] = matching[0] if len(matching) == 1 else None
         elif sheet in selected:
             result[number] = cells.get(selected[sheet], '')
@@ -323,6 +354,7 @@ def verify(draft, lines, *, spreadsheet=False, rows_bound=False, paginated=False
         raise ValidationError('Only a control total was found. The individual detail rows are required.')
     controls = []
     comparable_totals = []
+    period_controls = {}
     for number, text in lines.items():
         marker = CONTROL.search(text)
         if not marker:
@@ -332,6 +364,9 @@ def verify(draft, lines, *, spreadsheet=False, rows_bound=False, paginated=False
         amounts = list(MONEY.finditer(re.sub(r'\b[A-Z]{1,3}\d+:', '', tail)))
         if len(amounts) > 1:
             comparable_totals.extend(decimal_amount(m.group()) for m in amounts)
+            cell = columns.get(number, '').strip()
+            selected = MONEY.fullmatch(cell)
+            period_controls[number] = selected.group() if selected else None
         if len(amounts) == 1:
             unit = next((s for s in FACTORS if re.search(r'\b'+s+r'\b', tail, re.I)), draft['unit'])
             controls.append((number, amounts[0].group(), unit))
@@ -341,9 +376,18 @@ def verify(draft, lines, *, spreadsheet=False, rows_bound=False, paginated=False
         draft['control_unit'] = unit if unit in FACTORS else 'file'
         draft['control_citation'] = f'Line {line}: {lines[line]}'[:500]
     elif comparable_totals or len(controls) > 1:
-        choices = comparable_totals + [decimal_amount(value) for _, value, _ in controls]
-        if not draft['control_total'] or decimal_amount(draft['control_total']) not in choices:
-            raise ValidationError('The proposed control total is missing or differs from the printed alternatives.')
+        if len(period_controls) == 1 and not controls and (selected := next(iter(period_controls.values()))):
+            number = next(iter(period_controls))
+            draft['control_total'] = selected
+            draft['control_citation'] = f'Line {number}: {lines[number]}'[:500]
+        else:
+            choices = comparable_totals + [decimal_amount(value) for _, value, _ in controls]
+            try:
+                supplied = decimal_amount(draft['control_total'])
+            except InvalidOperation:
+                supplied = None
+            if supplied not in choices:
+                raise ValidationError('The proposed control total is missing or differs from the printed alternatives.')
         draft['issues'].append('Confirm which printed control total belongs to the selected period and currency.')
     draft['source_line_count'] = len(lines)
     draft['detail_row_count'] = len(details)
@@ -356,7 +400,7 @@ def verify(draft, lines, *, spreadsheet=False, rows_bound=False, paginated=False
         unit = draft.get('control_unit', draft['unit'])
         if draft['control_total'] and unit in FACTORS:
             printed_full = decimal_amount(draft['control_total']) * FACTORS[unit]
-            measured = bool(draft.get('control_citation'))
+            measured = bool(draft.get('control_citation')) and not comparable_totals
             if measured:
                 draft['reconciliation'] = 'matches' if printed_full == calculated else 'difference'
             if printed_full != calculated:

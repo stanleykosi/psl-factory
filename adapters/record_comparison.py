@@ -83,10 +83,24 @@ def _completion(claim, records):
                                'and explicitly records no completion proof. The claim of confirmation is incorrect.')
 
 
+def _payroll_disclosure(claim, source):
+    pay = r'(?:individual|employee[- ]level|personal) (?:pay|salary|salaries|wages)'
+    claim_pattern = (r'(?:draft claim:\s*|(?:the )?draft (?:says|states) (?:that )?)(?:an? )?' + pay +
+                     r' can be (?:reported|disclosed|shared|determined) (?:from|using) (?:these|the) '
+                     r'(?:totals|report|figures)\.?')
+    record_pattern = (r'(?:source record:\s*)?(?:the )?(?:authori[sz]ed|approved) (?:payroll )?report '
+                      r'(?:contains|shows|includes) (?:aggregate |aggregated )?(?:business[- ]unit|department|company) '
+                      r'totals only[.;]\s*' + pay + r' (?:is|are) (?:absent|excluded|not included)\.?')
+    if re.fullmatch(claim_pattern, claim, re.I) and re.fullmatch(record_pattern, source, re.I):
+        return 'conflicting', ('The approved report contains group totals only and explicitly excludes individual pay. '
+                               'Using those totals to report a staff member’s salary would misstate what the report covers.')
+
+
 def verified_record(answer, lines, role):
-    """Read all three lines or defer. A finding reports evidence and never executes the handoff."""
+    """Read the complete register extract or defer. A finding never executes a handoff."""
     checks = {'A01': _repeat, 'A02': _completion, 'A07': _handoff}
-    if role not in checks or len(lines) != 3:
+    payroll = role == 'A07' and len(lines) == 2
+    if role not in checks or (len(lines) != 3 and not payroll):
         return answer
     from .claim_review import CLAIM
     claims = [key for key, line in lines.items() if CLAIM.search(line)]
@@ -94,8 +108,12 @@ def verified_record(answer, lines, role):
         return answer
     key = claims[0]
     records = [line.strip() for number, line in lines.items() if number != key]
-    check = checks[role]
-    proof = check(lines[key].strip(), records) or check(lines[key].strip(), records[::-1])
+    claim = lines[key].strip()
+    if payroll:
+        proof = _payroll_disclosure(claim, records[0])
+    else:
+        check = checks[role]
+        proof = check(claim, records) or check(claim, records[::-1])
     if proof:
         outcome, summary = proof
         result = dict(answer, assessment=outcome, summary=summary, quotes=list(lines), gaps=[])

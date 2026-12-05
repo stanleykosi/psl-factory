@@ -2,6 +2,8 @@
 
 ## 5 December 2026 · Full release check
 
+Further Railway readings exposed an ambiguous comparative control total and a payroll scope error. Finance now selects the printed total from the matching month and year and keeps it for human confirmation. An expressly aggregate-only payroll report cannot supply an individual salary. Both cases passed five focused model readings each. A separate comparison of the bank confirmation against ledger posting count, currency, reference and amount passed 12/12 across the workflow and upload paths. The coordinator's reply form now lists the exact records and source lines available to each reviewer.
+
 The live trial-balance workflow stopped once while waiting for its Finance reader. The old finding did not identify the cause. With the production allowance of 5,000 tokens, the same fictional prompt returned cited answers in four of four focused calls. The worker now records a confirmed incomplete reply separately from an uncertain connection and retains the provider receipt when available. OpenRouter explicitly declining a route can be retried once within the original time allowance.
 
 On the next design model run, 127/128 main results and all 12 additional Finance cases matched. One correct split was flagged even though the approved entries of ₦600 and ₦400 accounted for the whole ₦1,000. The source calculation now checks a complete approved list for one currency and period. The correction passed five fresh model readings and 16 local evidence tests, including mixed currencies, other periods and extra records.

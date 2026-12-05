@@ -40,7 +40,8 @@ def specialist(role, process, lines, *, focus=()):
 def coordinate(phase, data):
     instruction = coordinator.ROUTE_INSTRUCTION if phase == 'route' else coordinator.REVIEW_INSTRUCTION
     payload = coordinator.comparison_input(data) if phase == 'review' else data
-    answer, receipt, _ = openrouter.completion(MODEL, PREFIX + instruction, json.dumps(payload), with_receipt=True)
+    answer, receipt, _ = openrouter.completion(MODEL, PREFIX + instruction, json.dumps(payload), with_receipt=True,
+                                              **coordinator.reply_options(phase, data))
     return coordinator.validated(phase, answer, data), receipt
 
 

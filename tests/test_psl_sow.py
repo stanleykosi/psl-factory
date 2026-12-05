@@ -154,6 +154,7 @@ class PslLineTests(TestCase):
                 mock.patch.object(sow_writer.openrouter, 'completion', return_value=(reply, 'gen-1', 'test/model')) as call:
             draft, used = sow_writer.propose(f['actor'], f['case'], revision, kind)
         self.assertNotIn('20790000', call.call_args.args[2])
+        self.assertEqual(call.call_args.kwargs.get('max_tokens', sow_writer.openrouter.REPLY_TOKENS), 5000)
         return draft, used
 
     def key(self):
