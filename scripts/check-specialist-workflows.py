@@ -40,6 +40,10 @@ labels.extend('tests.test_factory_reporting.FactoryReportingTests.' + test for t
     ['test_verified_comparison_precedes_lead_approval_and_recipient_download',
      'test_incomplete_comparison_cannot_approve_or_send',
      'test_returned_report_requires_explicit_rework_and_new_exact_version_review'])
+labels.extend([
+    'tests.test_rfp.RFPTests.test_rfp_weekly_report_survives_roundtrip_and_requires_checked_approval',
+    'tests.test_factory_rfp.FactoryRFPTests.test_uncertain_publication_reconciles_exact_receipts_before_cancellation',
+])
 class Results(unittest.TextTestResult):
     def startTest(self, test):
         self.environment = dict(os.environ)
@@ -49,6 +53,14 @@ class Results(unittest.TextTestResult):
         os.environ.clear()
         os.environ.update(self.environment)
         super().stopTest(test)
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        print('SPECIALIST_WORKFLOW_PASS', test.id(), flush=True)
+
+    def addSkip(self, test, reason):
+        super().addSkip(test, reason)
+        print('SPECIALIST_WORKFLOW_SKIP', test.id(), reason, flush=True)
 
     def addFailure(self, test, err):
         super().addFailure(test,err)
