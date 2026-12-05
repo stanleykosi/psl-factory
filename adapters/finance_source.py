@@ -112,13 +112,15 @@ def bank_reconciliation(lines):
                 summary=f'The bank confirms one {payment[2].upper()} {payment[3]} payment for {payment[1]}. '
                         f'For that reference the ledger records {count} of {postings[3].upper()} {postings[4]}.')
 _NET_ONLY = re.compile(
-    r'(?:(?:draft claim\s*:\s*|(?:the )?(?:reconciliation|summary|report) (?:states|says|claims) (?:that )?))?'
+    r'(?:(?:draft claim\s*:\s*|(?:the )?(?:reconciliation|summary|report|proposed import) (?:states|says|claims) (?:that )?))?'
     r'(?:the )?(?:printed )?(?:signed )?net(?: (?:control )?total)?(?: (?:is|equals|of))?\s*[:=]?\s*'
     + _SIGNED + r'(?:,? in the same (?:printed )?units)?\.?', re.I)
 _SCOPE = re.compile(
     r'(?:(?:single|one|same|current|verified|complete) )+(?:export|period|month|population|period and currency|month and population)'
     r'|(?:all (?:rows|amounts|values)(?: and the printed control total)? (?:are )?in )?'
     r'(?:NGN|USD|GBP|EUR) (?:units|thousands|millions)'
+    r'|current (?!.*\b(?:except|excluding|missing|pending|partial|unverified|incomplete|not)\b)'
+    r'(?:[A-Za-z]+ ){1,4}(?:unit|division|department) trial balance'
     r'|(?:exactly )?two entries|no other rows|parentheses (?:mean|denote|indicate) (?:a deduction|negative(?: amounts)?)', re.I)
 _ACCOUNT = r'[\w][\w -]{0,60}?\s+'
 _SEPARATOR = r'(?: and |\.\s+)'
@@ -226,6 +228,18 @@ def bind_row(row, lines, spreadsheet):
         expected = decimal_amount(row['amount'])
     except InvalidOperation as exc:
         raise ValidationError('A proposed amount is not a signed decimal figure.') from exc
+    if not spreadsheet and len(candidates) == 1:
+        number, text = candidates[0]
+        # A labelled row-scale annotation makes the preceding signed figure identifiable.
+        # Keep numbered account names intact unless the whole cited line establishes this split.
+        labelled = re.fullmatch(rf'(.+?)\s+(\({NUMBER}\)|[−+-]{NUMBER})\s*[-–—]\s*'
+                                r'(?:row|amount|figures?) (?:is |are )?in (?:units|thousands|millions)\.?',
+                                text.strip(), re.I)
+        if (labelled and account == (labelled[1]+' '+labelled[2]).casefold()
+                and decimal_amount(labelled[2]) == expected):
+            row['account'] = labelled[1].strip()
+            row['citation'] = f'Line {number}: {text}'[:500]
+            return
     for number, text in candidates:
         if not label.search(text):
             continue

@@ -17,11 +17,24 @@ def comparison_kind(claim):
         return 'net'
 
 
+def conflict_from_source(role, lines):
+    """Rescue a proven discrepancy only. An unfinished answer cannot clear a record."""
+    from .finance_source import allocation_total, bank_reconciliation, independent_difference
+    from .record_comparison import verified_record
+    if role in ('A03','A05'):
+        result = independent_difference(lines) or allocation_total(lines) or bank_reconciliation(lines) or {}
+    else:
+        result = verified_record({}, lines, role)
+        if role == 'A01' and not result:
+            result = independent_difference(lines) or {}
+    return result if result.get('assessment') == 'conflicting' else None
+
+
 def reply_options(name, lines, *, facts=None):
     properties = {
-        'summary': {'type': 'string', 'minLength': 1, 'maxLength': 4000, 'description': 'A short statement of what the records establish and why it matters.'},
+        'summary': {'type': 'string', 'minLength': 1, 'maxLength': 600, 'description': 'One short finding and its consequence. Avoid repeating the evidence or the verdict.'},
         'quotes': {'type': 'array', 'items': {'type': 'string', 'enum': list(lines)}, 'minItems': 1, 'maxItems': 12},
-        'gaps': {'type': 'array', 'items': {'type': 'string', 'minLength': 1, 'maxLength': 500}, 'maxItems': 12},
+        'gaps': {'type': 'array', 'items': {'type': 'string', 'minLength': 1, 'maxLength': 240}, 'maxItems': 12},
         'assessment': {'type': 'string', 'enum': ['supported', 'conflicting', 'insufficient']},
     }
     if facts is not None:

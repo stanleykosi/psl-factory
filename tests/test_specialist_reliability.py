@@ -15,6 +15,44 @@ from apps.agents.specialists import routes
 
 
 class SpecialistEvidenceTests(SimpleTestCase):
+    def test_truncation_accepts_a_complete_checked_reply_or_an_independently_proven_conflict(self):
+        records = ('Original submission. East Unit. March. Export BILL-21 has hash aaa and net GBP 900.\n'
+                   'Resubmission East Unit March BILL-21 with hash bbb. The net is GBP 905.\n'
+                   'Draft claim: This submission is an exact duplicate.')
+        reply = {'summary':'Changed filing.', 'assessment':'conflicting','quotes':['1','2'],'gaps':[]}
+        def send(content, source):
+            data = {'id':'sample-receipt','model':'sample-model','choices':[{'finish_reason':'length','message':{'content':content}}]}
+            with patch.dict(os.environ,OPENROUTER_API_KEY='test'), patch.object(openrouter,'urlopen',return_value=BytesIO(json.dumps(data).encode())):
+                with openrouter.record_usage() as receipt:
+                    result, generation, _ = openrouter.review('sample-model','Check the filing',source,role='A01',with_receipt=True)
+            self.assertEqual(generation,'sample-receipt')
+            return result, receipt['finding_source']
+        self.assertEqual(send(json.dumps(reply)+' '*40,records),(reply,'complete_structured_reply_at_token_limit'))
+        finding, source = send('{"summary":',records)
+        self.assertEqual((finding['assessment'],source),('conflicting','factory_verified_conflict_after_truncation'))
+        for broken in ('{"summary":',json.dumps(dict(reply, quotes=['99']))):
+            with self.assertRaises(openrouter.IncompleteResponse):
+                send(broken,records.replace('bbb','aaa').replace('905','900'))
+        from adapters.claim_review import conflict_from_source
+        amounts = {'2':'Current South Division trial balance, one period, GBP thousands.',
+                   '5':'The only signed entries are fees 350 and refunds (70).',
+                   '7':'The proposed import says the net total is 420.'}
+        for role in ('A01','A03','A05'):
+            findings = conflict_from_source(role,amounts)
+            self.assertEqual(findings['assessment'],'conflicting')
+            self.assertIn('280',findings['summary'])
+            self.assertIsNone(conflict_from_source(role,amounts | {'10':'Additional entries await reconciliation.'}))
+
+    def test_printed_deduction_in_a_row_name_needs_independent_scale_and_amount(self):
+        line = {'9':'Service adjustment (1.25) - row in thousands'}
+        row = dict(account='Service adjustment (1.25)',amount='-1.25',unit='thousands',citation='Line 9')
+        finance_source.bind_row(row,line,False)
+        self.assertEqual(row['account'],'Service adjustment')
+        for other in ({'9':'Service adjustment (1.25) - reference only'}, {'9':'Service adjustment (1.25) - row in thousands'}):
+            wrong = dict(row,account='Service adjustment (1.25)',amount='-2',citation='Line 9')
+            with self.assertRaises(ValidationError):
+                finance_source.bind_row(wrong,other,False)
+
     def test_bank_reconciliation_checks_reference_currency_amount_and_posting_count(self):
         lines = {'2':'The bank confirms 1 payment with reference TX-92 for GBP 4,250.50.',
                  '7':'Ledger posting sequence for TX-92: one posted entry of GBP 4250.50.',

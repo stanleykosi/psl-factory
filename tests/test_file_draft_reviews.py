@@ -35,7 +35,9 @@ class FileDraftReviewTests(TestCase):
             upload = self.case.caseupload_set.get()
             self.assertEqual(upload.sha256, hashlib.sha256(self.source).hexdigest())
             for role in roles:
-                self.assertEqual(self.client.post(self.url, {'action': 'queue', 'upload': upload.pk, 'role': role}).status_code, 302)
+                response = self.client.post(f'/api/v1/cases/{self.case.pk}/files/{upload.pk}/drafts',
+                                            {'role': role}, content_type='application/json')
+                self.assertEqual(response.status_code, 202, response.content)
                 self.assertTrue(run_once())
         return {job.role: job for job in AgentJob.objects.filter(upload=upload)}
 

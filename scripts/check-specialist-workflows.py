@@ -34,7 +34,8 @@ if not os.getenv('RAILWAY_ENVIRONMENT_NAME') and os.getenv('PSL_LOCAL_TEST_TEMPL
 
 modules = ['specialist_coordination', 'specialist_role_receipts', 'specialist_loop', 'finance_document_review',
            'assistant_open_conversation', 'finance_coordinator_accounts', 'finance_coordinator_operations',
-           'pmo_coordinator_stations', 'agent_source_visibility', 'specialist_reliability']
+           'pmo_coordinator_stations', 'agent_source_visibility', 'specialist_reliability',
+           'file_draft_reviews', 'upload_recovery', 'bid_assignment_work']
 labels = ['tests.test_' + name for name in modules]
 labels.extend('tests.test_factory_reporting.FactoryReportingTests.' + test for test in
     ['test_verified_comparison_precedes_lead_approval_and_recipient_download',

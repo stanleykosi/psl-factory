@@ -28,7 +28,7 @@ from .specialists import routes
 
 
 COMPONENT = "OPS.specialist_source_reading"
-PROTOCOL = "specialist-claim-review/v14"
+PROTOCOL = "specialist-claim-review/v15"
 LEASE = timedelta(minutes=3)
 
 
@@ -389,12 +389,15 @@ def reading_request(task, lines, handles=None):
     return instruction, json.dumps(source_data, ensure_ascii=False)
 
 
-def source_reply_options(process, lines, handles=None):
-    from adapters.claim_review import reply_options
+def source_reply_options(process, lines, handles=None, *, role=None):
+    from adapters.claim_review import conflict_from_source, reply_options
     if not lines or (process != 'P41' and len(lines) > 100):
         return {'temperature':0}
     name = 'weekly_source_finding' if process == 'P41' else 'specialist_source_finding'
-    return reply_options(name, lines, facts=handles or ())
+    options = reply_options(name, lines, facts=handles or ())
+    if role and handles is None:
+        options['on_truncation'] = lambda: conflict_from_source(role, lines)
+    return options
 
 
 def checked_reading(answer, lines, role, handles=None):
@@ -471,7 +474,7 @@ def run_once():
         with openrouter.record_usage() as receipt:
             answer = openrouter.completion(job.model, instruction, content,
                                            max_tokens=reply_allowance.for_claim(job.work, job.token_limit),
-                                           **source_reply_options(job.process, lines, handles))
+                                           **source_reply_options(job.process, lines, handles, role=job.role))
         answer, (citations, anchors, report) = checked_reading(answer, lines, job.role, handles)
         job.work.refresh_from_db()
         current(job, job.actor)

@@ -2,6 +2,8 @@
 
 ## 5 December 2026 · Full release check
 
+The integrated Finance trial-balance handoff subsequently passed on Railway design. One separate model chain hit its reply limit. A complete reply at the limit now has to pass the same structure and citation checks. If a reply is incomplete, the Factory can retain a conflict only when it can prove that conflict independently from the original record. Ambiguous and correct records cannot be cleared through this recovery path. Finance also recognises a signed deduction copied into an account name when the cited row identifies the exact amount and its scale.
+
 Further Railway readings exposed an ambiguous comparative control total and a payroll scope error. Finance now selects the printed total from the matching month and year and keeps it for human confirmation. An expressly aggregate-only payroll report cannot supply an individual salary. Both cases passed five focused model readings each. A separate comparison of the bank confirmation against ledger posting count, currency, reference and amount passed 12/12 across the workflow and upload paths. The coordinator's reply form now lists the exact records and source lines available to each reviewer.
 
 The live trial-balance workflow stopped once while waiting for its Finance reader. The old finding did not identify the cause. With the production allowance of 5,000 tokens, the same fictional prompt returned cited answers in four of four focused calls. The worker now records a confirmed incomplete reply separately from an uncertain connection and retains the provider receipt when available. OpenRouter explicitly declining a route can be retried once within the original time allowance.

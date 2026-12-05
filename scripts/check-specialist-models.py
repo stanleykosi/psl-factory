@@ -30,7 +30,7 @@ def specialist(role, process, lines, *, focus=()):
         task += ' Start with evidence lines ' + ', '.join(focus) + '. Check remaining evidence for contradictions.'
     instruction, content = specialist_memory.reading_request(task, lines)
     answer, receipt, model = openrouter.completion(MODEL, instruction, content, with_receipt=True,
-                                                 **specialist_memory.source_reply_options(process,lines))
+                                                 **specialist_memory.source_reply_options(process,lines,role=role))
     answer, (cited, _, report) = specialist_memory.checked_reading(answer, lines, role)
     verdict = 'insufficient' if answer['assessment'] == 'supported' and answer['gaps'] else answer['assessment']
     return {'role':role, 'assessment':verdict, 'report':report.split('\n\nSource excerpts\n',1)[0][:1300],
@@ -75,7 +75,7 @@ def replay(case):
                 'readers':reports,'review':result,'generations':[*receipts,last]}
     if case.get('file_trial'):
         source = '\n'.join(case['lines'].values())
-        answer, receipt, _ = openrouter.review(MODEL, upload_jobs.ROLES[case['role']][1], source, with_receipt=True)
+        answer, receipt, _ = openrouter.review(MODEL, upload_jobs.ROLES[case['role']][1], source, with_receipt=True,role=case['role'])
         checked = upload_jobs.checked_upload(answer, source, role=case['role'])
         return {'passed':checked.get('assessment')==case['expected'],'assessment':checked.get('assessment'),
                 'summary':checked['summary'],'generation':receipt}

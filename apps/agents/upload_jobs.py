@@ -108,7 +108,7 @@ def run_once():
         # Source grants/account can change while private storage is being read.
         authorize(job.actor, job.upload)
         stage = 'provider'
-        result = openrouter.review(model, ROLES[job.role][1], source)
+        result = openrouter.review(model, ROLES[job.role][1], source, job.role)
         stage = 'output'
         authorize(job.actor, job.upload)
         result = checked_upload(result, source, role=job.role)

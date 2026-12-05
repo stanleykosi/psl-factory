@@ -52,7 +52,8 @@ periods/currencies, or incomplete coverage. When a current period and a comparat
 named, use the current column for both the detail rows and the printed total. Never combine columns. Always copy the
 printed control total and every contributing detail row, including provisions, reserves and deductions.
 Your job here is transcription. An amount expressed at another scale is still a detail row. The Factory
-handles conversion and reconciliation after transcription. Copy the account label as printed. For numbered text use
+handles conversion and reconciliation after transcription. In account, copy only the account name.
+Keep the signed figure in amount, including when a parenthesised deduction sits beside the name. For numbered text use
 'Line N' as the citation, where N is the source line containing the amount. Never approve."""
 
 
