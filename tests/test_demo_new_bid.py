@@ -81,7 +81,11 @@ class DemoNewBidTests(TestCase):
         screen = client.get(f'/api/v1/received-bids/{case.pk}/assignment')
         self.assertEqual(screen.status_code, 200, screen.content)
         self.assertIsNone(screen.json()['assignment'])
-        self.assertEqual([row['id'] for row in screen.json()['nominees']], [tunde.pk])
+        # 5 Dec 2026: the PMO Lead may choose any of the PMO team (Tunde, already PM, among them) or take it herself.
+        from apps.pmo.rfp_assignment_queue import pmo_staff
+        offered = {row['id'] for row in screen.json()['nominees']}
+        self.assertEqual(offered, set(pmo_staff(case).values_list('user_id', flat=True)))
+        self.assertLessEqual({tunde.pk, kemi.pk}, offered)
         # A second run adds nothing.
         before = self.counts(case)
         self.run_command()

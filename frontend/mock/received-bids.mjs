@@ -34,6 +34,7 @@ const BIDS = Array.from({ length: 13 }, (_, i) => ({
   case_id: i === 0 ? FIRST : uuid(i + 1),
   intake_id: 77 + i,
   revision: 3,
+  title: i === 0 ? 'Northwind core banking' : `Bid ${i + 1}`,
   reference: i === 0 ? 'RFP-2026-041' : `RFP-2026-${String(42 + i).padStart(3, '0')}`,
   received_at: '2026-11-20T09:30:00Z',
   deadline_status: i % 3 === 0 ? 'stated' : 'unknown',

@@ -23,6 +23,9 @@ A person holding two or more roles needs an explicit eligibility window on every
 get one too). For anyone with an automatic row the window runs from now for 365 days; an existing window is kept while
 it is current and has 30 days or more to run, so a sync with nothing else to change writes nothing.
 
+A project's PM row is added when the PMO Lead assigns a received bid to a PMO staff member (`name_pm`, 5 Dec 2026): a
+manual row, so later syncs keep it, with the assignment as the recorded human decision.
+
 Independence controls are untouched: D05 never grants an action, and a person in two steps of one approval chain is
 still refused by the checks that already refuse it.
 """
@@ -53,6 +56,8 @@ STAFF_ROLES = {
 STAFF_ROLE_NAMES = {'pmo-lead': 'PMO Lead', 'finance-lead': 'Finance Lead', 'hr': 'HR Lead', 'ceo': 'CEO', 'cto': 'CTO'}
 SYNCED = 'policy.staff_roles_synced'
 FAILED = 'policy.staff_roles_sync_failed'
+PM_NAMED = 'policy.pm_named_by_assignment'
+PM = 'PM'
 WINDOW = timedelta(days=365)
 RENEW_BEFORE = timedelta(days=30)
 SOURCE = 'staff-roles:{tenant}'
@@ -110,10 +115,11 @@ def _kept_window(previous, user_id, roles, now):
     return None
 
 
-def compose(manual, automatic_keys, previous, now=None):
+def compose(manual, automatic_keys, previous, now=None, windowed=()):
     """Manual rows (kept as given) plus the automatic rows, with one window for anyone with an automatic row and 2+ roles.
 
-    `previous` is the list in force, used only to keep a still-good window instead of writing a new one.
+    `previous` is the list in force, used only to keep a still-good window instead of writing a new one. `windowed`
+    names other people whose rows get a window the same way (a PM just named by a bid assignment).
     """
     now = now or timezone.now()
     rows, seen = [], set()
@@ -123,7 +129,7 @@ def compose(manual, automatic_keys, previous, now=None):
             rows.append(dict(row))
     for role, user_id in sorted(automatic_keys, key=lambda k: (k[1], k[0])):
         rows.append({'role': role, 'user_id': user_id})
-    users = {user_id for _, user_id in automatic_keys}
+    users = {user_id for _, user_id in automatic_keys} | set(windowed)
     out = []
     for row in rows:
         roles = sorted({r['role'] for r in rows if r['user_id'] == row['user_id']})
@@ -197,11 +203,30 @@ def explain(case, auto, kept, removed, dropped):
     return '\n'.join(lines) + '\n\n' + json.dumps(detail, sort_keys=True)
 
 
+def _rows(case, values, added=None):
+    """(automatic rows, kept manual rows, inactive rows dropped, automatic rows removed, the list to put in force).
+
+    `added` is one manual row to add (a PM named by a bid assignment); its person gets a window when they hold 2+ roles.
+    """
+    from django.contrib.auth import get_user_model
+
+    auto = automatic(case)
+    known = recorded(case) | set(auto)
+    manual = [v for v in values if _key(v) not in known]
+    active = set(get_user_model().objects.filter(pk__in={v['user_id'] for v in manual}, is_active=True)
+                 .values_list('pk', flat=True))
+    dropped = {_key(v) for v in manual if v['user_id'] not in active}
+    manual = [v for v in manual if v['user_id'] in active]
+    if added is not None:
+        manual.append(added)
+    desired = compose(manual, set(auto), values, windowed=() if added is None else (added['user_id'],))
+    removed = {_key(v) for v in values if _key(v) in known and _key(v) not in auto}
+    return auto, manual, dropped, removed, desired
+
+
 @transaction.atomic
 def sync(case):
     """Bring this project's D05 in line with the organisation's staff roles. Returns the new configuration or None."""
-    from django.contrib.auth import get_user_model
-
     from .organisation_rules import _grant, current_set
     from .role_assignments import draft
     from .services import transition
@@ -215,15 +240,7 @@ def sync(case):
         event(rule_set.applier, case, FAILED, reason='Who does what is in a state a sync does not overwrite.')
         return None
     config, values = state
-    auto = automatic(case)
-    known = recorded(case) | set(auto)
-    manual = [v for v in values if _key(v) not in known]
-    active = set(get_user_model().objects.filter(pk__in={v['user_id'] for v in manual}, is_active=True)
-                 .values_list('pk', flat=True))
-    dropped = {_key(v) for v in manual if v['user_id'] not in active}
-    manual = [v for v in manual if v['user_id'] in active]
-    desired = compose(manual, set(auto), values)
-    removed = {_key(v) for v in values if _key(v) in known and _key(v) not in auto}
+    auto, manual, dropped, removed, desired = _rows(case, values)
     automatic_list = sorted([list(k) for k in auto])
     if _canonical(desired) == _canonical(values):
         if recorded(case) != set(auto):
@@ -244,6 +261,49 @@ def sync(case):
     transition(applier, new.pk, 'active')
     event(applier, case, SYNCED, configuration=new.pk, automatic=automatic_list, evidence=evidence.pk,
           memberships=sorted({m.pk for m in auto.values()}), changed=True)
+    return new
+
+
+def name_pm(actor, case, person, decision):
+    """Name `person` PM in this project's D05 because the PMO Lead `actor` assigned them a received bid (5 Dec 2026).
+
+    Part of the assignment's own transaction. The automatic and manual rows stay as they are; the new PM row is a manual
+    row, so later syncs keep it. Drafted and put in force by the set-up account, as a sync is, on a recorded decision
+    that names the assignment as the human decision. Returns the new configuration, or None when D05 already names them.
+    """
+    from .organisation_rules import _grant, current_set
+    from .role_assignments import draft
+    from .services import transition
+
+    rule_set = current_set(case.tenant, case.synthetic)
+    if rule_set is None or case.kind != 'project' or not rule_set.applier.is_active:
+        raise ValidationError('Who does what cannot be updated here: the organisation set-up account is not available.')
+    state = _current(case)
+    if state is None:
+        raise ValidationError('Who does what for this project needs review in Setup before a PM can be named.')
+    config, values = state
+    added = {'role': PM, 'user_id': person.pk}
+    if _key(added) in {_key(v) for v in values}:
+        return None
+    auto, manual, dropped, removed, desired = _rows(case, values, added)
+    applier = rule_set.applier
+    _grant(applier, case)
+    name = person.get_full_name() or person.username
+    by = actor.get_full_name() or actor.username
+    detail = {'assignment': decision, 'pm': person.pk, 'assigned_by': actor.pk,
+              'automatic': sorted([list(k) for k in auto]), 'kept': sorted([list(_key(v)) for v in manual]),
+              'removed': sorted([list(k) for k in removed]), 'dropped_inactive': sorted([list(k) for k in dropped])}
+    text = (f'{by} (account {actor.pk}), as PMO Lead, assigned this received bid to {name} (account {person.pk}), '
+            f'a member of the PMO staff, as its project manager. That assignment is the human decision; this '
+            f'version of Who does what names {name} PM and keeps every other row.\n\n'
+            + json.dumps(detail, sort_keys=True))
+    evidence = add_evidence(applier, case.pk, 'policy_decision', text, SOURCE.format(tenant=case.tenant))
+    new = draft(applier, case.pk, desired, evidence.pk, timezone.now())
+    transition(applier, new.pk, 'validated')
+    transition(applier, new.pk, 'active')
+    event(applier, case, SYNCED, configuration=new.pk, automatic=sorted([list(k) for k in auto]), evidence=evidence.pk,
+          memberships=sorted({m.pk for m in auto.values()}), changed=True, pm_named=person.pk)
+    event(actor, case, PM_NAMED, configuration=new.pk, evidence=evidence.pk, pm=person.pk, **decision)
     return new
 
 

@@ -25,8 +25,8 @@ export const ASSIGN_PM_TEXT = {
   submit: 'Assign PM',
   owner: 'Accountable PM',
   choose: 'Choose a PM',
-  intro: 'Only people allowed to prepare RFPs for this workspace are listed. Who may assign is set by PSL in Setup.',
-  count: (n: number) => `${n} ${n === 1 ? 'person' : 'people'} can prepare RFPs here`,
+  intro: 'The PMO team is listed. The person you assign becomes this bid’s PM and can start work on it. Who may assign is set by PSL in Setup.',
+  count: (n: number) => `${n} ${n === 1 ? 'person' : 'people'} can be PM on this bid`,
   roleLabel: 'You are assigning as',
   roleHelp: 'One of the roles PSL allows to assign RFPs',
   chooseRole: 'Choose a role',
@@ -38,7 +38,7 @@ export const ASSIGN_PM_TEXT = {
   reason: 'Reason for choosing this PM',
   nextHead: 'What happens next:',
   setup: 'Nobody is set up to assign yet. Ask a PSL admin to finish setup.',
-  noNominees: 'No one can be chosen for this RFP yet.',
+  noNominees: 'No one in the PMO team can be chosen yet. Ask a PSL admin to add people to the PMO team.',
   loadFailed: 'We couldn’t load this RFP. Nothing was changed.',
   stale: 'This changed while you were working.',
   unconfirmedHead: 'Not confirmed',
@@ -340,7 +340,7 @@ export function AssignPmDrawer({ caseId, reloadList, onClose, pathname }: Props)
     }
   }
 
-  const heading = bid ? `${bid.reference} · received ${formatDateTime(bid.received_at)}` : undefined;
+  const heading = bid ? `${bid.title} · ${bid.reference} · received ${formatDateTime(bid.received_at)}` : undefined;
   return (
     <Drawer className="rfp-assign" keepTop title={ASSIGN_PM_TEXT.title} eyebrow={phone ? undefined : heading} subline={phone ? heading : undefined} onClose={close} footer={footer}>
       <div className="rfp-assign__body">{body}</div>

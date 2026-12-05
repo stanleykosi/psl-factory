@@ -9130,6 +9130,7 @@ export interface operations {
                             case_id: string;
                             intake_id: number;
                             revision: number;
+                            title: string;
                             reference: string;
                             /** Format: date-time */
                             received_at: string;
@@ -9185,6 +9186,7 @@ export interface operations {
                             case_id: string;
                             intake_id: number;
                             revision: number;
+                            title: string;
                             reference: string;
                             /** Format: date-time */
                             received_at: string;
