@@ -203,7 +203,7 @@ def request_review(actor,case_id,version_id,expected):
 
 
 @transaction.atomic
-def review_version(actor,case_id,version_id,verdict,note,expected,delegated=False):
+def review_version(actor,case_id,version_id,verdict,note,expected,delegated=False,*,weekly_work=None,weekly_source_check=None):
     case=lock_case(actor,case_id,'document.review_controlled',expected)
     if verdict not in ['approve','return','reject'] or not note.strip() or len(note)>4000:
         raise ValidationError('Choose a review decision and provide a concise rationale')
@@ -222,8 +222,16 @@ def review_version(actor,case_id,version_id,verdict,note,expected,delegated=Fals
     role,pins=review_context(version)
     if role is None or task.required_role!=role:raise ValidationError('Current configured leadership role differs from the requested review')
     authority=dict(decision_authority(actor,case,role,verdict,delegated),**pins)
+    from apps.pmo.models import MinutesReportBinding
+    weekly = verdict == 'approve' and version.audience == 'client' and MinutesReportBinding.objects.filter(
+        version=version, report__case=case, report__kind='weekly_client').exists()
+    if weekly and (weekly_work is None or weekly_work.case_id != case.pk):
+        raise ValidationError('Open the weekly report work item and review its six section checks before approval.')
     review=ControlledReview.objects.create(version=version,actor=actor,verdict=verdict,note=note,authority=authority,
         delegated=delegated,payload_sha256=version.payload_sha256)
+    if weekly:
+        from apps.agents import weekly_draft_checks
+        weekly_draft_checks.record(actor, weekly_work, version, review, weekly_source_check)
     task.status={'approve':'completed','return':'returned','reject':'rejected'}[verdict];task.save(update_fields=['status'])
     TaskEvent.objects.create(task=task,actor=actor,action=verdict,data={'review':review.pk,'authority':authority})
     event(actor,case,'document.controlled_review',review=review.pk,version=version.pk,verdict=verdict,authority=authority)

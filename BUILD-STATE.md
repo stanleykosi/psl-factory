@@ -1,5 +1,11 @@
 # PSL Operations Factory build state
 
+Weekly report approval requires six current section verdicts, including scope and dependencies checked against the confirmed plan file. A change to the project records refreshes the review state in the weekly work list. [PMO report and prompt review](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
+
+Weekly review flags show the PMO lead the cited draft section, the concern and its client impact. [Tola’s exact prompts and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
+
+Harbour work 2 completed the final comparison of three source reviews before the PMO lead could approve. The approved report reached the test inbox. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
+
 On Railway design, the PMO lead approved Tola’s Harbour weekly report. Factory recorded delivery and the recipient downloaded the approved eleven-slide PowerPoint. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
 ## 4 December 2026 · Weekly report writing

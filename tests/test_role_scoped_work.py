@@ -88,9 +88,13 @@ class RoleScopedWorkTests(TestCase):
             self.assertSetEqual(set(assistant.cases_for(viewer.user, persona)), set(expected))
             for other_agent in set(assistant.PERSONAS) - {persona}:
                 self.assertFalse(assistant.cases_for(viewer.user, other_agent).exists())
-        for position, persona in [(member, 'tola'), (hr, 'zainab')]:
-            with self.assertRaises(PermissionDenied):
-                open_conversation(position.user, persona, self.case, uuid4(), 'department')
+        # 4 Dec 2026: anyone may open a conversation across all their projects; it reads only what they may read.
+        member_chat = open_conversation(member.user, 'tola', None, uuid4(), 'department')
+        self.assertEqual(member_chat.case_id, self.case.pk)
+        with self.assertRaises(PermissionDenied):
+            open_conversation(member.user, 'tola', self.other, uuid4(), 'department')
+        self.assertNotIn('North handover', str(assistant.tool_context(member_chat, question='Other synthetic project')))
+        open_conversation(hr.user, 'zainab', None, uuid4(), 'department')
         with self.assertRaises(ValidationError):
             self.admitted(mode='lead', team=self.peer_team)
         chat = open_conversation(lead.user, 'tola', self.case, uuid4(), 'department')
@@ -135,7 +139,7 @@ class RoleScopedWorkTests(TestCase):
         project = intake.create_case(self.admin, tenant, 'new-incoming', 'Incoming project', 'project')
         self.client.force_login(person)
         url = reverse('assistant_start', args=['tola'])
-        self.assertContains(self.client.get(url), 'All department projects')
+        self.assertContains(self.client.get(url), 'All your projects')
         chat = open_conversation(person, 'tola', project, uuid4(), 'department')
         turn = assistant.reserve(person, chat.pk, uuid4(), 'Which projects are visible?')
         with patch('adapters.openrouter.answer', return_value={'answer':'Incoming project and Account workspace',

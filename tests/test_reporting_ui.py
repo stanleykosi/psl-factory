@@ -57,6 +57,8 @@ class LocalReportTimeTests(SimpleTestCase):
 
 
 class ReportingUIRegressionTests(TestCase):
+    attach_weekly_plan = base.FactoryReportingTests.attach_weekly_plan
+    verified_weekly_token = base.FactoryReportingTests.verified_weekly_token
     configure=base.FactoryReportingTests.configure
     start_work=base.FactoryReportingTests.start_work
     advance=base.FactoryReportingTests.advance
@@ -64,6 +66,8 @@ class ReportingUIRegressionTests(TestCase):
 
     def setUp(self):
         base.FactoryReportingTests.setUp(self)
+        plan, body = self.attach_weekly_plan(b'Weekly reporting cadence agreed. Deliverables and dependencies are unspecified.')
+        self.weekly_test_objects = {plan.key: body}
         self.lead=self.reader('report-pmo-lead','document.review_controlled')
         self.viewer=self.reader('report-grant-only-reviewer','document.review_controlled')
         assignments=reference_values(active_component('D05.role_principal_assignments',self.case))
@@ -81,8 +85,11 @@ class ReportingUIRegressionTests(TestCase):
         return user
 
     def review(self,verdict='approve'):
+        token = self.verified_weekly_token() if verdict == 'approve' else None
+        if token:
+            Grant.objects.get_or_create(user=self.lead, case=self.case, action='planning.read')
         self.work.refresh_from_db();v=reporting.document(self.work)
-        reporting.review(self.lead,self.work.pk,self.work.revision,rev(self.case),v.pk,verdict,'Exact separate native PMO Lead decision')
+        reporting.review(self.lead,self.work.pk,self.work.revision,rev(self.case),v.pk,verdict,'Exact separate native PMO Lead decision',source_check=token)
         return v
 
     def queue_ids(self,actor,queue='needs_me'):
@@ -240,8 +247,8 @@ class ReportingUIRegressionTests(TestCase):
 
     def test_native_missing_template_hold_surfaces_authorized_source_correction(self):
         self.start_work(inputs=dict(self.inputs,template_id=None))
-        self.advance();self.assertEqual(self.work.status,'blocked')
-        self.assertIn('Select the controlled weekly client template',self.work.finding)
+        self.advance();self.assertEqual(self.work.status,'waiting')
+        self.assertEqual(self.work.finding,reporting.TEMPLATE_REQUIRED)
         row=presentation(self.actor,self.work)
         self.assertTrue(row['reporting']['can_correct']);self.assertFalse(row['can_advance'])
         self.assertIn(self.work.pk,self.queue_ids(self.actor))
@@ -262,7 +269,7 @@ class ReportingUIRegressionTests(TestCase):
         self.assertNotIn(self.work.pk,self.queue_ids(self.viewer))
         self.client.force_login(self.actor)
         response=self.client.get(reverse('factory_detail',args=[self.work.pk]))
-        self.assertContains(response,'Record deliberate source review')
+        self.assertContains(response,'Send updated report for review')
         self.assertNotContains(response,'Approve exact report')
         self.assertNotContains(response,'Continue eligible work')
         self.assertFalse(ControlledReview.objects.exists());self.assertFalse(Publication.objects.exists())

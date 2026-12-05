@@ -242,9 +242,9 @@ def detail(request, work_id):
             preview, return_note, notes = review_context(actor, work, panel, return_id)
         except PermissionDenied:
             preview, return_note, notes = None, None, []
-    checks = weekly_draft_checks.for_review(work, panel['document']) if preview and panel['review_verdicts'] else None
+    checks = weekly_draft_checks.for_review(work, panel['document'], actor) if preview and panel['review_verdicts'] else None
     content = work.case.evidence.filter(pk=inputs['content_id']).first() if preview or can_correct else None
-    templates = sources(actor, work.case, None, None)['templates'] if can_correct and not panel['document'] else []
+    templates = sources(actor, work.case, None, None)['templates'] if can_correct and (not panel['document'] or return_id) else []
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'selection': inputs,
             'writing': weekly_writer.status(work) if can_correct or preview else None,
             'citations': weekly_sources.citations(actor, work.case, content), 'template_options': templates,

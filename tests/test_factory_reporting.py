@@ -94,7 +94,7 @@ class FactoryReportingTests(TestCase):
                        'template_id': self.template.pk, 'content_id': self.content.pk}
 
     @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model'})
-    def test_dated_tracker_to_reviewed_powerpoint_and_recipient(self):
+    def test_missing_agreed_plan_blocks_release_of_an_otherwise_drafted_report(self):
         self.check_weekly_report_download(coordinate=False)
 
     @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model', 'PSL_OPENROUTER_COORDINATION':'1'})
@@ -105,12 +105,46 @@ class FactoryReportingTests(TestCase):
     def test_incomplete_comparison_cannot_approve_or_send(self):
         self.check_weekly_report_download(coordinate=True, invalid_comparison=True)
 
-    def check_weekly_report_download(self, *, coordinate, invalid_comparison=False):
+    @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model', 'PSL_OPENROUTER_COORDINATION':'1'})
+    def test_plan_conflict_prevents_approval(self):
+        self.check_weekly_report_download(coordinate=True, plan_conflict=True)
+
+    @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model', 'PSL_OPENROUTER_COORDINATION':'1'})
+    def test_replaced_plan_invalidates_a_completed_six_section_check(self):
+        self.check_weekly_report_download(coordinate=True, replace_plan=True)
+
+    def attach_weekly_plan(self, body=b'Agreed scope: pilot only. Dependency: client test data. No production launch.'):
+        import hashlib
+        from apps.agents.models import CaseUpload
+        from apps.pmo import engagement, planning, planning_agreement
+        from apps.policy.engagement_validators import ASSIGN
+        from tests.helpers import project_evidence
+        from tests.test_engagement_intake import activate
+        a, c = self.actor, self.case
+        e = project_evidence(a, c)
+        source = add_evidence(a, c.pk, 'engagement_source', 'Fictional weekly reporting project.', 'synthetic:report')
+        engagement.capture(a, c.pk, 'B', source.pk, 'weekly-test', 'weekly-test')
+        payload = json.loads(Path('fixtures/planning-packet.json').read_text())['capture']
+        payload.update(prd_id=e['requirements'].pk, scope_id=e['plan'].pk,
+                       engineering_estimate_id=e['engineering_estimate'].pk, security_estimate_id=e['security_estimate'].pk)
+        payload['source_correlations'] = []
+        packet = planning.capture(a, c.pk, payload)
+        activate(a,c,ASSIGN,{'assignment_roles':['PMO Lead'],'allow_synthetic':True},e['policy_decision'])
+        engagement.assign(a,c.pk,a.pk,'PMO Lead',engagement.current_capture(c).evidence_id,'weekly-assignment')
+        upload = CaseUpload.objects.create(case=c, actor=a, name='agreed-plan.txt', key='agreed-plan',
+                                           size=len(body), sha256=hashlib.sha256(body).hexdigest())
+        with patch('adapters.case_uploads.read',return_value=body):
+            planning_agreement.attach(a,c,packet.pk,upload.pk)
+        return upload, body
+
+    def check_weekly_report_download(self, *, coordinate, invalid_comparison=False, plan_conflict=False, replace_plan=False):
         from io import BytesIO
         from pptx import Presentation
         from apps.pmo.activity_feeds import ProjectActivityFeed, record
         from apps.workflows.factory_progress import set_progress
         from apps.agents import specialist_memory
+        if coordinate:
+            plan, plan_body = self.attach_weekly_plan()
         self.start_work(inputs=dict(self.inputs, content_id=None))
         Grant.objects.get_or_create(case=self.case, user=self.actor, action='agent.extract')
         set_progress(self.actor, self.work.pk, self.work.revision, True)
@@ -123,7 +157,8 @@ class FactoryReportingTests(TestCase):
         self.client.force_login(self.actor)
         path = f'/api/v1/work/{self.work.pk}/weekly-report'
         reply = self.client.post(path+'/prepare', {'expected_revision':self.work.revision, 'case_revision':rev(self.case),
-            'template_id':self.template.pk, 'objective':'','dependencies':''},content_type='application/json')
+            'template_id':self.template.pk, 'objective':'Pilot only.' if coordinate else '',
+            'dependencies':('No dependencies.' if plan_conflict else 'Client test data.') if coordinate else ''},content_type='application/json')
         self.assertEqual(reply.status_code,200,reply.content)
         from apps.agents import weekly_writer
         def write(model, instructions, content, **settings):
@@ -156,7 +191,7 @@ class FactoryReportingTests(TestCase):
         from contextlib import ExitStack
         external = ExitStack()
         self.addCleanup(external.close)
-        objects = {}
+        objects = {plan.key: plan_body} if coordinate else {}
         external.enter_context(patch('adapters.case_uploads.put', side_effect=objects.__setitem__))
         external.enter_context(patch('adapters.case_uploads.read', side_effect=lambda reading: objects[reading.key]))
         def check_source(model, instructions, payload, **kwargs):
@@ -164,8 +199,14 @@ class FactoryReportingTests(TestCase):
             if 'specialists' in source:
                 self.assertTrue(kwargs['with_receipt'])
                 self.assertEqual(len(source['specialists']), 3)
-                codes = [['U999'], [], []] if invalid_comparison else [['U1'], [], []]
-                return {'checks':codes}, 'gen-test-final-comparison', model
+                from apps.pmo.weekly_client_sources import TOPICS
+                self.assertEqual(set(source['sections']),set(TOPICS))
+                self.assertIn('client test data',source['agreed_plan']['1'])
+                self.assertIn('including 1 marked complete',source['sections']['status']['project_record'])
+                verdicts = ['ok'] * 4 + ['ok:1', 'ok:1']
+                if plan_conflict:
+                    verdicts[5] = 'conflict:1'
+                return {'checks':[['U1'], [], []], 'sections':dict(zip(TOPICS, verdicts[:5] if invalid_comparison else verdicts))}, 'gen-test-final-comparison', model
             if 'roles' in source:
                 return {'order': list(source['roles'])}
             if coordinate and 'reports' not in source:
@@ -183,26 +224,60 @@ class FactoryReportingTests(TestCase):
         detail = self.client.get(path).json()
         if coordinate:
             comparison, = detail['final_checks']
-            self.assertEqual(comparison['state'], 'failed' if invalid_comparison else 'complete')
+            self.assertEqual(comparison['state'], 'failed' if invalid_comparison or plan_conflict else 'complete')
             if not invalid_comparison:
                 self.assertEqual(comparison['generation'], 'gen-test-final-comparison')
                 self.assertTrue(comparison['checked_at'])
+                flags = detail['source_checks']['details']
+                flagged = next(item for item in flags if 'does not support this reading' in item)
+                self.assertIn('Flagged record · Weekly draft #', flagged)
+                self.assertIn('Status (line 1) · Tola reviewed the recorded progress.', flagged)
+                self.assertIn('The records do not establish project health.', flagged)
+                self.assertIn('Why it matters · The client uses this update to judge how much work is complete.', flagged)
+                self.assertTrue(any('Overall delivery health is unknown.' in item for item in flags))
         params = {'expected_revision':detail['expected_revision'], 'case_revision':detail['case_revision'],
                   'kind':'document', 'version_id':version.pk, 'verdict':'approve',
                   'note':'Checked the progress against the project records and approved this version.'}
         review_url = f'/api/v1/work/{self.work.pk}/reviews'
+        from apps.documents.controlled import review_version
+        with self.assertRaisesMessage(ValidationError, 'six section checks'):
+            review_version(self.actor, self.case.pk, version.pk, 'approve', 'Direct document approval attempt.', rev(self.case))
         self.assertGreaterEqual(self.client.post(review_url, dict(params, source_check='0'*64), content_type='application/json').status_code, 400)
         self.assertFalse(version.reviews.filter(verdict='approve').exists())
         token = detail['source_checks']['token']
-        if invalid_comparison:
+        if invalid_comparison or plan_conflict or not coordinate:
             self.assertIsNone(token)
+            if plan_conflict:
+                self.assertTrue(any('Dependencies' in line and 'contradicts' in line for line in detail['source_checks']['details']))
+            if not coordinate:
+                self.assertIn('agreed plan', ' '.join(detail['source_checks']['details']))
+            self.assertGreaterEqual(self.client.post(review_url, params, content_type='application/json').status_code,400)
             self.assertEqual(self.client.get(url).status_code, 404)
             return
         self.assertTrue(token)
+        if replace_plan:
+            import hashlib
+            from apps.agents.models import CaseUpload
+            from apps.pmo import planning, planning_agreement
+            newer = b'Agreed pilot now needs both client data and security sign-off.'
+            replacement = CaseUpload.objects.create(case=self.case, actor=self.actor, name='new-plan.txt',
+                key='new-plan', size=len(newer), sha256=hashlib.sha256(newer).hexdigest())
+            objects[replacement.key] = newer
+            planning_agreement.attach(self.actor,self.case,planning.latest(self.case,'packet').pk,replacement.pk)
+            params['case_revision'] = rev(self.case)
+            response = self.client.post(review_url, dict(params, source_check=token), content_type='application/json')
+            self.assertGreaterEqual(response.status_code, 400)
+            self.assertFalse(version.reviews.filter(verdict='approve').exists())
+            return
         response = self.client.post(review_url, dict(params, source_check=token), content_type='application/json')
         self.assertEqual(response.status_code, 200, response.content)
         after = self.client.get(tracking).json()['facts']
         self.assertTrue(after['reviewed'] and after['approved'])
+        decision = self.client.get(f'/api/v1/work/{self.work.pk}/history?kind=decision').json()['items'][0]
+        self.assertEqual(decision['status'], 'approve')
+        if coordinate:
+            from datetime import datetime
+            self.assertLess(datetime.fromisoformat(comparison['checked_at']), datetime.fromisoformat(decision['at']))
         self.assertFalse(after['sent'] or after['receipt'])
         self.advance()
         self.assertEqual(self.work.status,'verified',self.work.finding)
@@ -218,6 +293,8 @@ class FactoryReportingTests(TestCase):
         self.assertIn('marked complete',text)
         self.assertNotIn('TEST-9',text)
         self.assertNotIn('INTERNAL-ACTION-SECRET',text)
+        self.assertNotIn('Why it matters ·', text)
+        self.assertNotIn('The records do not establish project health.', text)
 
     @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model'})
     def test_writer_deduplicates_requests_and_provider_failure_keeps_report_unpublished(self):
@@ -256,13 +333,47 @@ class FactoryReportingTests(TestCase):
         factory.run_until_wait(self.work.pk)
         self.work.refresh_from_db()
 
+    def verified_weekly_token(self):
+        """Run the real queued checks for the legacy foreground-draft and recovery scenarios."""
+        from apps.agents import specialist_memory, specialist_coordination, weekly_draft_checks
+        from apps.workflows.factory_progress import set_progress
+        if not hasattr(self, 'weekly_test_objects'):
+            plan, body = self.attach_weekly_plan(b'Weekly reporting cadence agreed. Deliverables and dependencies are unspecified.')
+            self.weekly_test_objects = {plan.key: body}
+        def provider(model, instructions, payload, **options):
+            data = json.loads(payload)
+            if 'roles' in data:
+                return {'order':list(data['roles'])}
+            if 'specialists' in data:
+                return {'checks':[[] for _ in data['specialists']],
+                        'sections':{k:('silent' if k in ('scope','dependencies') else 'ok') for k in data['sections']}}, 'gen-six-test', model
+            return {'summary':'Checked the provided client wording.', 'quotes':['1'], 'gaps':[], 'assessment':'supported','facts':[]}
+        with patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly', 'OPENROUTER_API_KEY':'fixture',
+                                       'PSL_OPENROUTER_COORDINATION':'1'}), patch('adapters.openrouter.completion',side_effect=provider), \
+             patch('adapters.case_uploads.read',side_effect=lambda obj:self.weekly_test_objects[obj.key]), \
+             patch('adapters.case_uploads.put',side_effect=self.weekly_test_objects.__setitem__):
+            self.work.refresh_from_db()
+            set_progress(self.actor, self.work.pk, self.work.revision, True)
+            self.advance()
+            while specialist_coordination.run_once():
+                pass
+            while specialist_memory.run_once():
+                pass
+            self.advance()
+            while specialist_coordination.run_once():
+                pass
+            checks = weekly_draft_checks.for_review(self.work, reporting.document(self.work))
+            self.assertTrue(checks['token'], checks['details'])
+            return checks['token']
+
     def review(self, verdict='approve'):
+        token = self.verified_weekly_token() if verdict == 'approve' else None
         self.work.refresh_from_db()
         version = reporting.document(self.work)
         self.assertIsNotNone(version, self.work.finding)
         reporting.review(self.actor, self.work.pk, self.work.revision,
                          rev(self.case), version.pk, verdict,
-                         'PMO Lead reviewed exact client content and source coverage')
+                         'PMO Lead reviewed exact client content and source coverage', source_check=token)
         return version
 
     def correct(self, inputs=None):
@@ -344,7 +455,8 @@ class FactoryReportingTests(TestCase):
         post(detail, action='correct', **dict(fields, draft_id=replacement))
         self.advance()
         reviewed = reporting.document(self.work)
-        approved = post(reviews, kind='document', version_id=reviewed.pk, verdict='approve',
+        token = self.verified_weekly_token()
+        approved = post(reviews, kind='document', version_id=reviewed.pk, verdict='approve', source_check=token,
                         note='Independent review of the corrected exact report',
                         expected_revision=self.work.revision, case_revision=rev(self.case))
         self.assertIsNotNone(approved['review_id'])
@@ -412,9 +524,11 @@ class FactoryReportingTests(TestCase):
         recovery = reverse('factory_invoice_recovery', args=[self.work.pk])
         self.assertContains(self.client.get(approval), 'Approve exact report')
         self.assertNotContains(self.client.get(recovery), 'Approve exact report')
-        self.assertRedirects(self.client.post(approval, {'action': 'review', 'version': version.pk, 'verdict': 'approve',
+        self.assertEqual(self.client.post(approval, {'action': 'review', 'version': version.pk, 'verdict': 'approve',
                              'note': 'Exact synthetic weekly report verified', 'revision': self.work.revision,
-                             'case_revision': rev(self.case)}), approval, fetch_redirect_response=False)
+                             'case_revision': rev(self.case)}).status_code, 200)
+        self.assertFalse(version.reviews.filter(verdict='approve').exists())
+        self.review()
         self.advance()
         self.assertEqual(self.work.status, 'verified', self.work.finding)
         proof = reporting.verify(self.work)
@@ -1034,7 +1148,9 @@ class FactoryReportingTests(TestCase):
         response = self.client.post(detail, {'action': 'review', 'revision': self.work.revision,
                                             'case_revision': rev(self.case), 'version': version.pk,
                                             'verdict': 'approve', 'note': 'PMO Lead meaning and safety review in native work UI'})
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(version.reviews.filter(verdict='approve').exists())
+        self.review()
         self.advance()
         self.assertEqual(self.work.status, 'verified', self.work.finding)
         self.assertContains(self.client.get(detail), 'Recorded delivery')

@@ -205,6 +205,9 @@ def _snapshot(work, value, data, current_inventory, issue, v, jobs):
         'jobs':[(j.pk,j.status) for j in jobs],'receipts':list(PublicationReceipt.objects.filter(publication__factory_work=work).values_list('pk','payload_sha256'))}
     if not v and data['inputs']['content_id'] and work.weekly_writing.filter(status='ready', evidence_id=data['inputs']['content_id']).exists():
         state['awaiting_review_copy'] = data['inputs']['content_id']
+    if v and HumanTask.objects.filter(version=v, status='open').exists():
+        # Wake already-enrolled weekly work after upgrading its pre-approval check.
+        state['weekly_section_check'] = 'project-records-and-plan/v1'
     state['hash']=digest(state);state['work_revision']=work.revision
     # The exact source hash already binds the template. Keep existing observation
     # and investigation identities while exposing that selection to eligibility.
@@ -340,10 +343,8 @@ def review(actor,work_id,expected,case_expected,version_id,verdict,note,*,scoped
         reader = w.source_head.created_by
     _,v,_=bound_document(w,reader)
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.lease_until and w.lease_until>timezone.now() or v.pk!=version_id:raise ValidationError('STALE_VERSION: select exact current weekly report')
-    review = review_version(actor,w.case_id,version_id,verdict,note,case_expected)
+    review = review_version(actor,w.case_id,version_id,verdict,note,case_expected,weekly_work=w,weekly_source_check=source_check)
     if verdict == 'approve':
-        from apps.agents import weekly_draft_checks
-        weekly_draft_checks.record(actor, w, v, review, source_check)
         from .factory_progress import wake_waiting
         wake_waiting(w.pk)
     return review

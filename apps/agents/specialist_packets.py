@@ -20,7 +20,7 @@ from .specialists import routes
 INDEPENDENT = {"ACT04", "ACT05", "ACT12"}
 
 
-def schedule(work, child, process, sources, profile):
+def schedule(work, child, process, sources, profile, *, weekly_content_only=False):
     """Called with the work lock held. Reserve the complete group or none of it."""
     model = os.environ.get("OPENROUTER_MODEL")
     if not FactoryProgress.objects.filter(work=work, status__in=("running", "queued", "waiting")).exists():
@@ -44,6 +44,8 @@ def schedule(work, child, process, sources, profile):
     # configured inputs and the source attached to this native intake.
     assignments = []
     for source, purpose, lines in memory.inputs_for(work, sources, profile, work.execution_actor, process):
+        if weekly_content_only and purpose != 'weekly_client_sections':
+            continue
         for responsibility in routes()[process]["specialist_roles"]:
             role = responsibility["id"]
             try:
@@ -126,7 +128,7 @@ def task_count(work):
             + 2 * SpecialistPacket.objects.filter(work=work).exclude(coordinator_model="").count())
 
 
-def inspect(packet, actor, *, include_coordination=True):
+def inspect(packet, actor, *, include_coordination=True, include_citations=False):
     """Only checked excerpts are joined. A material objection always reaches a person."""
     members = list(packet.members.select_related("source", "work__case", "actor").order_by("role", "source_id"))
     if not members:
@@ -138,6 +140,7 @@ def inspect(packet, actor, *, include_coordination=True):
     if any(roles != required for roles in by_source.values()):
         raise PermissionDenied("The source review needs the remaining assigned specialists.")
     pins = []
+    citations = {}
     pending = False
     unavailable = False
     attention = False
@@ -148,6 +151,8 @@ def inspect(packet, actor, *, include_coordination=True):
         if reading.work_id != packet.work_id or reading.process != packet.process:
             raise ValidationError("The source task is outside this handoff.")
         lines = memory.current(reading, actor, context=context)
+        if include_citations:
+            citations[reading.pk] = {key: lines[key] for key in reading.citation_lines}
         if reading.status in ("awaiting_route", "queued", "reading", "storing"):
             pending = True
         elif reading.status != "ready" or not reading.sha256 or not reading.size:
@@ -213,6 +218,7 @@ def inspect(packet, actor, *, include_coordination=True):
         "state": state,
         "digest": fingerprint,
         "contributions": pins,
+        **({"citations": citations} if include_citations else {}),
         "disagreements": [{"source": source, "field": field} for source, field in disagreements],
         "reviewer": packet.reviewer_id if reviewed else None,
         "coordinator_findings": coordinator_findings,

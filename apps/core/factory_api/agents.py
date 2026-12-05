@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from apps.agents import assistant, assistant_images, file_draft_reviews, upload_recovery, workflow_handoffs
 from apps.agents.assistant_models import AssistantTurn
-from apps.agents.assistant_views import current_turns, open_conversation, owned_conversations
+from apps.agents.assistant_views import OPEN_TITLE, current_turns, open_conversation, owned_conversations
 from apps.agents.models import AgentJob, CaseUpload
 from apps.agents.upload_jobs import ROLES, authorize
 from apps.agents.upload_views import queue_draft, upload_file
@@ -39,7 +39,7 @@ TURN = obj({
 def conversation_data(conversation):
     return {'conversation_id': conversation.pk, 'case_id': conversation.case_id, 'agent': conversation.persona,
             'scope': conversation.scope, 'updated_at': conversation.updated_at,
-            'title': workspace_name(conversation.case), 'last_status': getattr(conversation, 'last_status', None),
+            'title': OPEN_TITLE if conversation.scope == 'department' else workspace_name(conversation.case), 'last_status': getattr(conversation, 'last_status', None),
             'django_url': reverse('assistant_thread', args=[conversation.pk])}
 
 
@@ -52,9 +52,16 @@ def conversations(request):
     return {'items': [conversation_data(row) for row in rows], 'as_of': timezone.now()}
 
 
-@endpoint(method='POST', request=obj({'agent': PERSONA, 'case_id': UUID, 'idempotency_key': UUID, 'scope': SCOPE}, optional=('scope',)),
-          response=CONVERSATION, summary='Open an assistant conversation for this project and user')
+@endpoint(method='POST', request=obj({'agent': PERSONA, 'case_id': UUID, 'idempotency_key': UUID, 'scope': SCOPE},
+                                     optional=('case_id', 'scope')),
+          response=CONVERSATION, summary='Open an assistant conversation across all your projects, or for one project')
 def start_conversation(request, *, body):
+    # Without case_id the conversation is open ("All your projects", scope department): it reads every project the
+    # person may ask this assistant about. A case_id keeps the earlier project conversation (scope defaults to project).
+    if 'case_id' not in body:
+        if body.get('scope', 'department') != 'department':
+            raise Problem(422, 'invalid_input', 'Choose a project for a project conversation.')
+        return conversation_data(open_conversation(request.user, body['agent'], None, body['idempotency_key'], 'department'))
     case = get_object_or_404(assistant.cases_for(request.user, body['agent']), pk=body['case_id'])
     return conversation_data(open_conversation(request.user, body['agent'], case, body['idempotency_key'], body.get('scope', 'project')))
 

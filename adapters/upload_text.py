@@ -66,7 +66,7 @@ def pdf(data):
             yield f'Page {number}\n{text}'
 
 
-def extract(name, data):
+def extract(name, data, *, text_limit=TEXT_LIMIT):
     suffix = PurePath(name).suffix.lower()
     readers = {'.docx': word, '.xlsx': excel, '.pdf': pdf}
     if suffix in ('.txt', '.csv'):
@@ -78,7 +78,7 @@ def extract(name, data):
     selected, size = [], 0
     for line in lines:
         size += len(line) + 1
-        if size > TEXT_LIMIT + 1:
+        if size > text_limit + 1:
             raise ValidationError('The document exceeds the agent text limit.')
         selected.append(line)
     text = '\n'.join(selected)

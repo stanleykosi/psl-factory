@@ -694,7 +694,7 @@ def run_once(work_id,provider=None,adapter=None):
             if not options:
                 if work.definition == 'pmo-weekly-report/v1' and observed['document']:
                     from apps.agents.weekly_draft_checks import queue_final_checks
-                    queue_final_checks(work)
+                    queue_final_checks(work, {kind: row for kind, row in latest.items() if kind not in stale}, value)
                 work.status='blocked' if stale or any(j.status=='held' for j in jobs) else 'waiting';work.finding=finding;work.lease_until=None;work.save();return False
             if options==['ACT12'] and work.observation_hash==observed['hash']:
                 work.status='waiting_effect';work.finding='Provider result is still unknown. Reconcile the original operation when another observation is available.';work.lease_until=None;work.save();return False

@@ -125364,7 +125364,7 @@
         }
       },
       "post": {
-        "summary": "Open an assistant conversation for this project and user",
+        "summary": "Open an assistant conversation across all your projects, or for one project",
         "operationId": "agents_start_conversation",
         "parameters": [
           {
@@ -125527,7 +125527,6 @@
                 },
                 "required": [
                   "agent",
-                  "case_id",
                   "idempotency_key"
                 ],
                 "additionalProperties": false

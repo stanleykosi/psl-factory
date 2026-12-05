@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 from unittest.mock import patch
 
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
 from django.urls import reverse
@@ -125,6 +126,36 @@ class BidSharingTests(TestCase):
             self.assertEqual(self.client.get(url).status_code, 404)
             self.assertNotIn(PRIVATE_TEXT, str(sharing.chat_sources(chat, 'ORIGINAL-DOCUMENT')))
             storage.assert_not_called()
+
+    def test_assistant_reads_the_received_document_first_or_says_it_could_not(self):
+        from tests.test_rfp import fixture
+        from tests.test_rfp_intake_upload import PRIVATE_TEXT, word_file
+
+        owner, case = setup_case(username='document-first-owner')
+        fixture(record_intake=False, context=(owner, case))
+        self.client.force_login(owner)
+        file = word_file()
+        original = file.read()
+        file.seek(0)
+        with patch('adapters.case_uploads.put'):
+            self.client.post(reverse('rfp', args=[case.pk]), {'action':'intake', 'revision':rev(case),
+                'reference':'DOCUMENT-FIRST', 'received_at':timezone.now().isoformat(), 'deadline_status':'unknown',
+                'note':'Client sent their brief.', 'rfp_file':file})
+        chat = SimpleNamespace(actor=owner, case=case, persona='tola')
+        # A general question ("what is this project about?") gets the document itself, ahead of the intake notes.
+        with patch('adapters.case_uploads.read', return_value=original):
+            fact = next(s['fact'] for s in sharing.chat_sources(chat, 'What is this project about?')
+                        if s['label'] == 'Original bid · DOCUMENT-FIRST')
+        self.assertTrue(fact.startswith('Original bid document'))
+        self.assertIn(PRIVATE_TEXT, fact)
+        self.assertNotIn(sharing.PRIVATE_COPY_NOTE, fact)
+        # Storage the reader cannot reach is said plainly, never shown as an empty bid.
+        cache.clear()
+        with patch('adapters.case_uploads.read', side_effect=OSError):
+            fact = next(s['fact'] for s in sharing.chat_sources(chat, 'What is this project about?')
+                        if s['label'] == 'Original bid · DOCUMENT-FIRST')
+        self.assertTrue(fact.startswith(sharing.DOCUMENT_UNREADABLE))
+        self.assertNotIn(PRIVATE_TEXT, fact)
 
     def test_explicit_private_replaces_an_older_project_release(self):
         from tests.helpers import activate

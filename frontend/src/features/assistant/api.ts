@@ -10,9 +10,6 @@ export const fetchConversations = () => call(liveApi.GET('/api/v1/assistant/conv
 
 export const fetchConversation = (id: string) => call(liveApi.GET('/api/v1/assistant/conversations/{conversation_id}', { params: { path: { conversation_id: id } } }));
 
-/** The projects the person may choose for a new conversation (GET /projects, first page). */
-export const fetchProjects = () => call(liveApi.GET('/api/v1/projects', { params: { query: {} } }));
-
 export const fetchDraft = (turnId: string) => call(liveApi.GET('/api/v1/assistant/turns/{turn_id}/draft', { params: { path: { turn_id: turnId } } }));
 
 export const fetchDraftOptions = (turnId: string, field?: string, before?: number) =>

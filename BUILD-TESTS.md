@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+4 December 2026. With synthetic inputs, the Railway design OpenRouter model used 48 and 267 reply tokens on a project question and an eight-project PMO brief. The final weekly comparison used 46 and 47 tokens on a supported and a contradictory dependency respectively. Both plan citations matched. PostgreSQL workflow tests verified the six-section comparison, missing and replaced plans, an incomplete check, a contradictory dependency, PMO approval and the recipient download. Both weekly frontend test files passed (39 tests) and TypeScript passed. The 79-test backend run found one cached work-list issue. After the fix the failed case and both related queue cases passed. A detailed eight-project handover hit the 700-token cap and finished at 726 with a trial allowance of 1,400. PSL’s sample project-plan workbook yielded 237 lines and 81,154 characters locally.
+
+4 December 2026. Five PostgreSQL workflow and coordinator tests passed with the model and file provider replaced by test doubles. The checks covered cited flag text, client impact, approval and the recipient’s PowerPoint. The frontend weekly review suite passed 15 tests including the flagged-record display, and TypeScript passed.
+
+4 December 2026. Harbour work 2 on Railway design showed approval disabled during the comparison and available after the real OpenRouter receipt at 19:31:05 WAT. The lead approved and Factory verified delivery. PostgreSQL checks covered a blocked comparison, completed comparison, record order and recipient download. All 14 frontend weekly-review tests passed. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
+
 4 December 2026. Railway design, Harbour work 1. An independent PMO lead reviewed Tola’s OpenRouter draft against the three specialist findings and approved version 1. The worker delivered it at 19:03 WAT. The recipient downloaded the file through Factory notifications in the in-app browser. The 40,354-byte PowerPoint opened with eleven slides, included the two completed tasks out of three and excluded the staff-only review notes. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
 ## 4 December 2026 · Tola’s weekly report

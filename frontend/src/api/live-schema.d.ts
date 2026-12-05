@@ -5000,7 +5000,7 @@ export interface paths {
         /** List the current user’s accessible assistant conversations */
         get: operations["agents_conversations"];
         put?: never;
-        /** Open an assistant conversation for this project and user */
+        /** Open an assistant conversation across all your projects, or for one project */
         post: operations["agents_start_conversation"];
         delete?: never;
         options?: never;
@@ -37468,7 +37468,7 @@ export interface operations {
                     /** @enum {string} */
                     agent: "tola" | "chidi" | "zainab";
                     /** Format: uuid */
-                    case_id: string;
+                    case_id?: string;
                     /** Format: uuid */
                     idempotency_key: string;
                     /** @enum {string} */

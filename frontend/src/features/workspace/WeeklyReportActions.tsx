@@ -192,7 +192,8 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
           <p className="wr-line">Approving sends this exact version to the client.</p>
           {report.source_checks && <div>
             <h4>Check the draft against the project records</h4>
-            <ul>{report.source_checks.details.map(detail => <li key={detail}>{detail}</li>)}</ul>
+            <ul>{report.source_checks.details.map(detail => <li key={detail}>{detail.split('\n').map((line, index) =>
+              <p className="wr-line" key={index}>{line}</p>)}</li>)}</ul>
             {report.source_checks.token && <p>Include your decision on these checks in your review note.</p>}
           </div>}
           <TextArea label="Note" hint="Give a short reason for your decision" limit={NOTE_LIMIT} value={note} error={noteError ?? undefined} onChange={(e) => setNote(e.target.value)} />

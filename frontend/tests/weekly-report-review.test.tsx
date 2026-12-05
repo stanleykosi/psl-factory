@@ -55,6 +55,25 @@ const btn = (name: string) => screen.queryByRole('button', { name });
 const report = (id: number) => (workLive({ method: 'get', url: new URL(`/api/v1/work/${id}/weekly-report`, 'http://m.local'), csrfOk: true, persona: 'finance_lead' }) as [number, LiveWeeklyReport])[1];
 const ctx = { workId: 4130, caseId: 'c', revision: 6, caseRevision: 12 };
 
+it('shows the flagged source and its explanation together in the lead’s review', async () => {
+  const served = globalThis.fetch;
+  const lines = [
+    'Flagged record · Weekly draft #24',
+    'Timeline (line 3) · The release date has not been agreed.',
+    'What looks wrong · The draft presents Friday as confirmed.',
+    'Why it matters · The client may plan around the dates in this update.',
+  ];
+  vi.stubGlobal('fetch', (request: Request) => {
+    if (new URL(request.url).pathname === '/api/v1/work/4130/weekly-report') {
+      return Promise.resolve(json(200, { ...report(4130), source_checks: { token: 'checked', details: [lines.join('\n')] } }));
+    }
+    return served(request);
+  });
+  await open(4130);
+  const finding = screen.getByText(lines[0]).closest('li')!;
+  for (const line of lines) expect(within(finding).getByText(line)).toBeTruthy();
+});
+
 describe('the descriptors', () => {
   it('lists a button only for a verdict the readback lists, with the exact body and no action', () => {
     const cmds = weeklyReportAdapter.commands!(report(4130), ctx);

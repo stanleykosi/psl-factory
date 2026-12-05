@@ -92,13 +92,23 @@ export function useSend({ conversationId, caseId, working, reload, listChanged }
   });
   useEffect(() => () => live.current.forEach((image) => URL.revokeObjectURL(image.src)), []);
 
-  const send = useCallback(async () => {
-    if (writing.current || busy || !canSend) return;
+  // `again` re-asks an earlier question as it was asked, without the composer's sources or images, and leaves the
+  // composer as it is.
+  const submit = useCallback(async (again?: string) => {
+    if (writing.current || busy || (again === undefined ? !canSend : !again.trim())) return;
     writing.current = true;
     setError(undefined);
     setUnsure(false);
     setSetup(false);
-    const sent = { text: trimmed, source_keys: sources, image_upload_ids: images.filter((i) => i.state === 'ready').map((i) => i.uploadId!) };
+    const sent = again === undefined
+      ? { text: trimmed, source_keys: sources, image_upload_ids: images.filter((i) => i.state === 'ready').map((i) => i.uploadId!) }
+      : { text: again.trim(), source_keys: [], image_upload_ids: [] };
+    const clear = () => {
+      if (again !== undefined) return;
+      setText('');
+      setSources([]);
+      setImages([]);
+    };
     const signature = JSON.stringify(sent);
     if (action.current?.signature !== signature) action.current = { key: crypto.randomUUID(), signature };
     const key = action.current.key;
@@ -107,9 +117,7 @@ export function useSend({ conversationId, caseId, working, reload, listChanged }
       const result = await postMessage(conversationId, { ...sent, idempotency_key: key });
       if (result.kind === 'ok') {
         action.current = undefined;
-        setText('');
-        setSources([]);
-        setImages([]);
+        clear();
         // The server's copy replaces "Sending…" once it is read.
         setPending((now) => now && { ...now, sending: false });
         const latest = await reload();
@@ -131,9 +139,7 @@ export function useSend({ conversationId, caseId, working, reload, listChanged }
       setPending(undefined);
       if (latest?.messages.some((m) => m.id === key)) {
         action.current = undefined;
-        setText('');
-        setSources([]);
-        setImages([]);
+        clear();
         await reload();
         listChanged();
         return;
@@ -144,11 +150,14 @@ export function useSend({ conversationId, caseId, working, reload, listChanged }
       writing.current = false;
     }
   }, [busy, canSend, conversationId, images, listChanged, reload, sources, trimmed]);
+  const send = useCallback(() => submit(), [submit]);
+  const askAgain = useCallback((question: string) => submit(question), [submit]);
 
   return {
     text, setText, sources, toggleSource, images, attach, removeImage, pending, busy, canSend, unsure, setup, signedOut, restricted, working,
     error: over ? tooLong(text.length) : (error ?? limit),
     setupText: SETUP_MISSING,
     send,
+    askAgain,
   };
 }

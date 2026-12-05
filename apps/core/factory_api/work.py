@@ -605,6 +605,21 @@ def history(request, work_id):
                                               task__factory_key__startswith=f'factory:{work.pk}:')
             if kind == 'decision':
                 events = events.filter(data__verdict__in=['approve', 'return', 'reject'])
+                if work.definition == factory_reporting.DEFINITION:
+                    from django.db.models import BigIntegerField
+                    from django.db.models.functions import Cast
+                    from apps.identity.services import require
+
+                    try:
+                        require(request.user, work.case, 'document.read')
+                    except PermissionDenied:
+                        pass
+                    else:
+                        versions = FactoryAttempt.objects.filter(activity__work=work, phase='observed',
+                            result__has_key='document_version').annotate(
+                                version_id=Cast('result__document_version', BigIntegerField())).values('version_id')
+                        events = events | TaskEvent.objects.filter(task__case=work.case, task__version_id__in=versions,
+                            action__in=('approve', 'return', 'reject'), data__has_key='review')
             else:
                 events = events.filter(action__in=['factory.information_received', 'factory.information_verified', 'factory.packet_superseded'])
             if before:
@@ -627,7 +642,7 @@ def history(request, work_id):
             for event in events:
                 entry = {'entry_id': event.pk, 'actor_kind': 'person', 'at': event.created_at,
                          'station': readable(event.task.kind), 'task_id': event.task_id,
-                         'status': event.data['verdict'] if kind == 'decision' else readable(event.action.split('.')[-1]),
+                         'status': event.data.get('verdict', event.action) if kind == 'decision' else readable(event.action.split('.')[-1]),
                          'actor': event.actor.get_full_name() or event.actor.get_username()}
                 review = exact_reviews.get(event.data.get('native_review'))
                 if review and review.actor_id == event.actor_id and review.verdict == event.data['verdict'] and review.evidence_id in proofs:

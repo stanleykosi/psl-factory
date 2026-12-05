@@ -65,7 +65,7 @@ export function ConversationList({ state, currentId, onRetry, pathname, onOpen, 
           </Button>
         }
       >
-        Start one with an agent and a project.
+        Choose an agent and ask about any of your projects.
       </EmptyState>
     );
   }

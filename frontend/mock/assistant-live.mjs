@@ -166,14 +166,15 @@ export function assistantLive({ method, url, scenario, csrfOk, persona, rawBytes
     if (method === 'get') return [200, { items: [...state.conversations].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 25).map(row), as_of: NOW }];
     if (!csrfOk) return [403, CSRF_FAILED];
     const body = bodyOf(rawBytes);
-    if (!body?.agent || !body.case_id || !body.idempotency_key) return [422, BODIES[422]];
+    // 4 Dec 2026 (API 1.48.0): case_id is optional; without it the conversation covers all the person's projects.
+    if (!body?.agent || !body.idempotency_key || (!body.case_id && body.scope === 'project')) return [422, BODIES[422]];
     if (WRITE[scenario]) return [WRITE[scenario], BODIES[WRITE[scenario]]];
     if (scenario === 'd403' && body.scope === 'department') return [403, BODIES[403]];
     if (scenario === 'wdrop0') return ['drop'];
     let made = state.keys.get(body.idempotency_key);
     if (!made) {
       const n = 20 + state.conversations.length;
-      made = { ...conversation(0, body.agent, 'New conversation', [], { scope: body.scope ?? 'project', case_id: body.case_id }), conversation_id: `96000000-0000-4000-8000-0000000096${n}`, updated_at: NOW };
+      made = { ...conversation(0, body.agent, body.case_id ? 'New conversation' : 'All your projects', [], { scope: body.scope ?? (body.case_id ? 'project' : 'department'), case_id: body.case_id ?? CASE(0) }), conversation_id: `96000000-0000-4000-8000-0000000096${n}`, updated_at: NOW };
       state.conversations.push(made);
       state.keys.set(body.idempotency_key, made);
       state.log.push({ op: 'create', scope: made.scope, case: made.case_id });

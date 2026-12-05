@@ -2,13 +2,17 @@
   "pmo_meeting_20261202": {
     "status": "implemented_in_part_live_acceptance_open",
     "answers": "docs/acceptance/PMO-MEETING-2026-12-02.md",
-    "railway_weekly_acceptance": "Verified in Railway design on 4 December. The PMO lead approved work 1, version 1. The recipient downloaded the eleven-slide PowerPoint from the Factory inbox.",
+    "railway_weekly_acceptance": "Railway design verified Harbour work 1 recipient download and work 2 final source comparison at 19:31:05 WAT before PMO lead approval and verified delivery.",
     "implemented": [
       "operational registration from original request",
       "version-bound agreed plan upload",
       "Jira Cloud project links, owners, issues and progress",
       "contract-based handover route and PM confirmation of Support receipt in Delivery, work and closure",
       "project-filtered support workbook import and private report source review",
+      "six-section weekly review against project records and agreed-plan evidence before approval, with refreshed work-list status when a project record changes",
+
+      "PMO lead sees the flagged weekly draft section, the concern and why it matters",
+
       "reviewed weekly PowerPoint, private source checks and recipient download",
       "worker-based Tola OpenRouter drafting with project records, source rechecks and generation receipt",
       "bid discount, management counteroffer and revised quotation",
