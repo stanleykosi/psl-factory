@@ -14,6 +14,22 @@ from apps.agents.specialists import routes
 
 
 class SpecialistEvidenceTests(SimpleTestCase):
+    def test_approved_allocations_are_added_only_for_an_exhaustive_common_basis(self):
+        lines = {'5':'The full EUR 1,300.50 has been allocated once.',
+                 '7':'Approved allocation entries were EUR 1,200.50, EUR 120, and EUR (20) only in the same period.'}
+        contrary = dict(assessment='conflicting', summary='The split needs checking.', gaps=[], quotes=['5','7'])
+        supported = specialist_memory.checked_reading(contrary, lines, 'A05')[0]
+        self.assertEqual(supported['assessment'], 'supported')
+        self.assertIn('EUR 1300.50', supported['summary'])
+        wrong = lines | {'5':lines['5'].replace('1,300.50','1,200.50')}
+        upload = dict(contrary, assessment='supported', quotes=['1','2'])
+        self.assertEqual(upload_jobs.checked_upload(upload, '\n'.join(wrong.values()), role='A05')['assessment'], 'conflicting')
+        for changed in (lines | {'7':lines['7'].replace('EUR 120', 'GBP 120')},
+                        lines | {'7':lines['7'].replace('only in the same period', 'including other periods')},
+                        lines | {'5':lines['5']+' The client has paid.'},
+                        lines | {'8':'A duplicate allocation was reversed.'}):
+            self.assertIsNone(finance_source.allocation_total(changed))
+
     def test_future_work_cannot_confirm_completion_of_the_same_milestone(self):
         from adapters.record_comparison import verified_record
         answer = dict(summary='Confirmation missing.', quotes=['1', '2'], gaps=['Completion proof'], assessment='insufficient')

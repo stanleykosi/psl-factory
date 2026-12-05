@@ -1,7 +1,7 @@
 """Bind proposed figures to numbered lines from the original Finance file."""
 import re
 import calendar
-from decimal import InvalidOperation
+from decimal import InvalidOperation, localcontext
 
 from django.core.exceptions import ValidationError
 
@@ -50,6 +50,41 @@ def reconciliation_note(lines):
 
 
 _SIGNED = rf'(?:\({NUMBER}\)|[+−-]?{NUMBER})'
+_CURRENCY_AMOUNT = re.compile(rf'(NGN|USD|GBP|EUR)\s+({_SIGNED})', re.I)
+_ALLOCATION_CLAIM = re.compile(
+    rf'(?:draft claim:\s*)?(?:the )?(?:whole|full) (NGN|USD|GBP|EUR)\s+({_SIGNED}) '
+    r'(?:was|has been) allocated once\.?', re.I)
+_ALLOCATION_RECORD = re.compile(
+    r'(?:source record:\s*)?(?:the )?approved (?:allocation )?entries (?:are|were) (.+?) only,? '
+    r'(?:all )?in the same (?:month|period)\.?', re.I)
+
+
+def allocation_total(lines):
+    """Check a claim about one whole amount against an exhaustive same-period list."""
+    if len(lines) != 2:
+        return None
+    for key, statement in lines.items():
+        claim = _ALLOCATION_CLAIM.fullmatch(statement.strip())
+        if not claim:
+            continue
+        record = next(text for n, text in lines.items() if n != key)
+        entries = _ALLOCATION_RECORD.fullmatch(record.strip())
+        if not entries:
+            return None
+        # Commas inside an amount are thousands separators. Every list element
+        # must be a signed amount in the claim's currency, with no qualifications.
+        parts = re.split(r',\s+(?:and\s+)?|\s+and\s+', entries[1], flags=re.I)
+        amounts = [_CURRENCY_AMOUNT.fullmatch(part.strip()) for part in parts]
+        currency = claim[1].upper()
+        if not all(amount and amount[1].upper() == currency for amount in amounts):
+            return None
+        with localcontext() as arithmetic:
+            arithmetic.prec = max(arithmetic.prec, sum(len(amount[2]) for amount in amounts))
+            calculated = sum(decimal_amount(amount[2]) for amount in amounts)
+        stated = decimal_amount(claim[2])
+        return dict(assessment='supported' if calculated == stated else 'conflicting',
+                    summary=f'The complete approved allocations for the period total {currency} {calculated:f}. '
+                            f'The draft states {currency} {stated:f}.', quotes=list(lines), gaps=[])
 _NET_ONLY = re.compile(
     r'(?:(?:draft claim\s*:\s*|(?:the )?(?:reconciliation|summary|report) (?:states|says|claims) (?:that )?))?'
     r'(?:the )?(?:printed )?(?:signed )?net(?: (?:control )?total)?(?: (?:is|equals|of))?\s*[:=]?\s*'
@@ -109,11 +144,11 @@ def guard_control(answer, lines):
     if not isinstance(answer, dict):
         return answer
     if not checked:
-        missing = incomplete_net(lines)
-        if missing:
+        finding = allocation_total(lines) or incomplete_net(lines)
+        if finding:
             if 'facts' in answer:
-                missing['facts'] = []
-            return dict(answer, **missing)
+                finding['facts'] = []
+            return dict(answer, **finding)
         return answer
     if checked['calculated'] != checked['printed']:
         assessment, summary = 'conflicting', checked['explanation'] + ' Finance needs to reconcile the difference.'

@@ -2,6 +2,8 @@
 
 ## 5 December 2026 · Full release check
 
+On the next design model run, 127/128 main results and all 12 additional Finance cases matched. One correct split was flagged even though the approved entries of ₦600 and ₦400 accounted for the whole ₦1,000. The source calculation now checks a complete approved list for one currency and period. The correction passed five fresh model readings and 16 local evidence tests, including mixed currencies, other periods and extra records.
+
 The merged statement-of-work and Finance contract has 312 routes. Both published contract files match the running Django schema, and the frontend type check passed. The bid report regression now checks that an unchecked weekly draft cannot be approved or sent. The weekly work-item test covers successful review and recipient download. The uncertain bid delivery test confirmed the original receipt without a second send.
 
 The milestone reader now flags a claim of confirmed completion when the evidence for that same milestone explicitly describes future work and says there is no completion record. The workflow and file readers passed all 12 focused OpenRouter checks, including genuine completions. Fifteen local evidence checks passed.
