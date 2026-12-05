@@ -92,7 +92,7 @@ class BidPmAssignmentTests(TestCase):
         self.client.force_login(self.pat)
         response = self.client.post(f'{presale.BASE}/received-bids/{self.project.pk}/assignment', {
             'intake': self.bid.pk, 'revision': rev(self.project), 'candidate': candidate.pk, 'role': 'PMO Lead',
-            'evidence': self.bid.evidence_id, 'reason': 'Camala ran the last fintech bid.'},
+            'reason': 'Camala ran the last fintech bid.'},
             content_type='application/json')
         self.assertEqual(response.status_code, status, response.content)
         return response.json()
@@ -160,14 +160,13 @@ class BidPmAssignmentTests(TestCase):
         self.assertNotIn(self.fin.pk, {row['id'] for row in self.screen()['nominees']})
         self.post(self.fin, 422)
         with self.assertRaises((PermissionDenied, ValidationError)):
-            queue.assign(self.pat, self.project.pk, self.bid.pk, self.fin, 'PMO Lead', self.bid.evidence_id,
-                         'Not PMO staff.', rev(self.project))
+            queue.assign(self.pat, self.project.pk, self.bid.pk, self.fin, 'PMO Lead', 'Not PMO staff.', rev(self.project))
         get_user_model().objects.filter(pk=self.camala.pk).update(is_active=False)
         self.assertNotIn(self.camala.pk, {row['id'] for row in self.screen()['nominees']})
         self.post(self.camala, 422)
         with self.assertRaises(PermissionDenied):
             queue.assign(self.pat, self.project.pk, self.bid.pk, self.fresh(self.camala), 'PMO Lead',
-                         self.bid.evidence_id, 'Inactive account.', rev(self.project))
+                         'Inactive account.', rev(self.project))
         # Nothing was written: no PM in Who does what, no grants, no assignment.
         self.assertNotIn('PM', {v['role'] for v in in_force(self.project)[1]})
         self.assertFalse(Grant.objects.filter(case=self.project, user__in=[self.fin, self.camala]).exists())

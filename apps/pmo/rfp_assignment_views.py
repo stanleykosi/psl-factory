@@ -18,17 +18,13 @@ class AssignmentForm(forms.Form):
     revision = forms.IntegerField(min_value=1, widget=forms.HiddenInput)
     candidate = forms.TypedChoiceField(label='Project manager', coerce=int)
     role = forms.ChoiceField(label='Assignment role')
-    evidence = forms.TypedChoiceField(label='Assignment evidence', coerce=int)
     reason = forms.CharField(max_length=4000, widget=forms.Textarea(attrs={'rows': 3}))
 
     def __init__(self, bid, roles, people, data=None):
-        super().__init__(data, initial={'intake': bid.current_intake_id, 'revision': bid.case.revision,
-            'evidence': bid.current_intake.evidence_id})
+        super().__init__(data, initial={'intake': bid.current_intake_id, 'revision': bid.case.revision})
         self.fields['candidate'].choices = [('', 'Choose a project manager'),
             *((person.pk, person.get_full_name() or person.username) for person in people)]
         self.fields['role'].choices = [(role, role) for role in roles]
-        self.fields['evidence'].choices = [(item.pk, f'{item.kind.replace("_", " ").capitalize()} · version {item.version}')
-                                          for item in queue.source_choices(bid)]
 
 
 @login_required
@@ -65,7 +61,7 @@ def assign(request, case_id):
         data = form.cleaned_data
         candidate = next(person for person in people if person.pk == data['candidate'])
         try:
-            queue.assign(request.user, case.pk, data['intake'], candidate, data['role'], data['evidence'],
+            queue.assign(request.user, case.pk, data['intake'], candidate, data['role'],
                          data['reason'], data['revision'])
         except ValidationError as exc:
             form.add_error(None, exc)

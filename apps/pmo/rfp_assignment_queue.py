@@ -5,7 +5,6 @@ from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
-from apps.core.evidence_access import public_evidence
 from apps.core.services import event, lock_case
 from apps.core.workbench import active, granted
 from apps.identity.models import Grant
@@ -135,14 +134,35 @@ def give_pm_access(actor, case, person, intake_id):
     person.__dict__.pop('_pm_projects', None)
 
 
-def source_choices(bid):
-    sources = public_evidence(bid.case.evidence.all()).only('id', 'kind', 'version')
-    recent = list(sources.order_by('-pk').values_list('pk', flat=True)[:25])
-    return sources.filter(pk__in={*recent, bid.current_intake.evidence_id}).order_by('-pk')
+def start_bid_work(assigner, pm, case, bid):
+    """5 Dec 2026: assigning the bid starts its first pre-sale line (costing, commercial/v1) as its PM, so it is in their
+    My work (Needs me); the assigner is recorded as who caused it. With no commercial inputs yet the line starts into its
+    first waiting station. A line already on the project is kept, never started twice. If the PM may not start it, the
+    assignment stands and the refusal is recorded, so the work can be started later (`start_assigned_bid_work`)."""
+    from adapters.commercial_intake import FIELDS
+    from apps.pmo import commercial_intake
+    from apps.workflows import factory_commercial
+    from apps.workflows.models import FactoryWork
+
+    line = factory_commercial.DEFINITION
+    if FactoryWork.objects.filter(case=case, definition=line).exists():
+        return None
+    try:
+        with transaction.atomic():
+            head = commercial_intake.latest(case) or commercial_intake.capture(pm, case.pk, dict.fromkeys(FIELDS), None)
+            case.refresh_from_db(fields=['revision'])
+            work = factory_commercial.start(pm, case.pk, f'bid-work:{bid.pk}', head.pk, bid.reference)
+    except (PermissionDenied, ValidationError) as exc:
+        event(assigner, case, 'rfp.bid_work_not_started', pm=pm.pk, intake=bid.current_intake_id,
+              reason='; '.join(getattr(exc, 'messages', None) or [str(exc)])[:300])
+        return None
+    event(assigner, case, 'rfp.bid_work_started', work=work.pk, pm=pm.pk, intake=bid.current_intake_id,
+          reason='The PMO Lead assigned this received bid, which starts its scope, estimates and costing work for the PM.')
+    return work
 
 
 @transaction.atomic
-def assign(actor, case_id, intake_id, candidate, role, evidence_id, reason, expected):
+def assign(actor, case_id, intake_id, candidate, role, reason, expected):
     if type(expected) is not int or expected < 1 or type(intake_id) is not int or intake_id < 1:
         raise ValidationError('Choose the current received bid.')
     case = lock_case(actor, case_id, 'rfp.assign')
@@ -150,8 +170,8 @@ def assign(actor, case_id, intake_id, candidate, role, evidence_id, reason, expe
     bid = bids().filter(case=case, current_intake_id=intake_id).first()
     if case.revision != expected or bid is None or assignment_state(bid)[0] is not None:
         raise StaleAssignment('The received bid or its current assignment changed. Open it again.')
-    if not public_evidence(case.evidence.filter(pk=evidence_id)).exists():
-        raise ValidationError('Choose exact available assignment evidence from this workspace.')
+    # The assignment's evidence is the bid's own received document.
+    evidence_id = bid.current_intake.evidence_id
     candidate = get_user_model().objects.select_for_update().filter(pk=candidate.pk, is_active=True).first()
     if candidate is None:
         raise PermissionDenied('Choose a project manager with an active account.')
@@ -162,4 +182,6 @@ def assign(actor, case_id, intake_id, candidate, role, evidence_id, reason, expe
         case.refresh_from_db(fields=['revision'])
     for action in NOMINEE_ACTIONS:
         require(candidate, case, action)
-    return rfp.assign(actor, case.pk, candidate, role, evidence_id, reason, case.revision)
+    result = rfp.assign(actor, case.pk, candidate, role, evidence_id, reason, case.revision)
+    start_bid_work(actor, candidate, case, bid)
+    return result

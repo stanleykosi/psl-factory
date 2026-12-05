@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.52.0",
+    "version": "1.54.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -12230,7 +12230,7 @@
     },
     "/api/v1/received-bids/{case_id}/assignment": {
       "get": {
-        "summary": "Read current bid, assignment and eligible nominees and evidence",
+        "summary": "Read current bid, assignment and eligible nominees",
         "operationId": "bid_assignments_detail",
         "parameters": [
           {
@@ -12382,29 +12382,6 @@
                         "additionalProperties": false
                       }
                     },
-                    "proofs": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 9223372036854775807
-                          },
-                          "label": {
-                            "type": "string",
-                            "minLength": 1
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "label"
-                        ],
-                        "additionalProperties": false
-                      },
-                      "maxItems": 26
-                    },
                     "next_steps": {
                       "type": "array",
                       "items": {
@@ -12445,7 +12422,6 @@
                     "assignment",
                     "roles",
                     "nominees",
-                    "proofs",
                     "next_steps"
                   ],
                   "additionalProperties": false
@@ -12493,7 +12469,7 @@
         }
       },
       "post": {
-        "summary": "Assign an eligible project manager to an exact received bid",
+        "summary": "Assign an eligible project manager to an exact received bid and start its costing work",
         "operationId": "bid_assignments_assign",
         "parameters": [
           {
@@ -12606,98 +12582,41 @@
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "intake": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
-                      },
-                      "revision": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 2147483647
-                      },
-                      "candidate": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
-                      },
-                      "role": {
-                        "type": "string",
-                        "minLength": 1
-                      },
-                      "reason": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 4000
-                      },
-                      "evidence": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
-                      }
-                    },
-                    "required": [
-                      "intake",
-                      "revision",
-                      "candidate",
-                      "role",
-                      "reason",
-                      "evidence"
-                    ],
-                    "additionalProperties": false
+                "type": "object",
+                "properties": {
+                  "intake": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9223372036854775807
                   },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "intake": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
-                      },
-                      "revision": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 2147483647
-                      },
-                      "candidate": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
-                      },
-                      "role": {
-                        "type": "string",
-                        "minLength": 1
-                      },
-                      "reason": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 4000
-                      },
-                      "upload_id": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
-                      },
-                      "checked": {
-                        "const": true
-                      }
-                    },
-                    "required": [
-                      "intake",
-                      "revision",
-                      "candidate",
-                      "role",
-                      "reason",
-                      "upload_id",
-                      "checked"
-                    ],
-                    "additionalProperties": false
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "candidate": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9223372036854775807
+                  },
+                  "role": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
                   }
-                ]
+                },
+                "required": [
+                  "intake",
+                  "revision",
+                  "candidate",
+                  "role",
+                  "reason"
+                ],
+                "additionalProperties": false
               }
             }
           }
