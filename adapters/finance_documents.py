@@ -58,7 +58,7 @@ def read(model, name, data):
     else:
         source = upload_text.extract(name, data)
         content = '\n'.join(f'{n}: {line}' for n, line in enumerate(source.splitlines(), 1))
-    return validate_draft(openrouter.completion(model, PROMPT, content, max_tokens=10000, timeout=165, plugins=plugins))
+    return validate_draft(openrouter.completion(model, PROMPT, content, timeout=165, plugins=plugins))
 
 
 def validate_draft(value):

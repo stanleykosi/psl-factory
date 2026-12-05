@@ -1,4 +1,8 @@
 
+## 5 December 2026 · Factory agents
+
+All three department chats and production model jobs use 5,000 output tokens per call. The worker still checks access and the whole-work budget. [Staff agents, the coordinator and the eight specialists](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
+
 ## 4 December 2026 · Tola writes weekly client reports
 
 The PMO lead sees a result for every weekly section. Staff can inspect the cited record, explanation and plan line for a conflict. The plan and findings stay private. A returned draft can be prepared again with corrected scope or dependencies. The weekly work list refreshes after a project record changes. Previously delivered Harbour work 2 identifies its original comparison and retains its receipt. [Tola’s prompts and test results](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)

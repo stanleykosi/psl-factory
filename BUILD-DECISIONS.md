@@ -1,5 +1,9 @@
 # Build decisions
 
+## 5 December 2026 · Agent reply allowances
+
+PSL chose 5,000 output tokens per operational model call across PMO, Finance, HR and the embedded specialists. Harbour and other synthetic work can use smaller checking allowances. The amount applies per reply. The project retains its aggregate work budget.
+
 ## 4 December 2026 · Six weekly sections before PMO approval
 
 PSL requires all six weekly sections checked against current project records, including scope and dependencies against the agreed plan. The weekly model check can recognise an explicitly documented unknown. Missing or contradictory evidence for a positive claim requires a correction before approval.

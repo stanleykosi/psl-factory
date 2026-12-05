@@ -1,5 +1,7 @@
 # Build progress log
 
+5 December 2026. Unified operational agent calls at 5,000 reply tokens and removed the old staff-chat answer cutoff. The specialist worker reserves each new call and reconciles pending older reservations against the work budget. [Agent guide](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
+
 4 December 2026. An Assistant conversation no longer asks for a project. It reads every project the person may ask that assistant about (members their assignments, leads their department), leaves out the organisation home, and asks which project when a question means one and names none. A just-finished answer is no longer shown as “records changed” because of a context remembered while it ran; a really changed one offers Ask again. Tola reads the received bid document first, bounded to 4,000 characters, or says it could not be read. API 1.48.0: `case_id` is optional when opening a conversation. [Tests](tests/test_assistant_open_conversation.py)
 
 4 December 2026. Bound weekly approval to six named verdicts and the current project records and plan. Weekly work-list rows refresh when a project record changes. Verified the provider’s supported and conflicting cases and measured two real chat replies using fictional inputs. [Prompt and allowance evidence](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)

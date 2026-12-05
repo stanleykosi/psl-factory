@@ -25,6 +25,21 @@ class FactoryCoordinatorTests(TestCase):
         f=configured(a,c,e,source,template,METRICS,provider='governed_factory_v1')
         factory.run_until_wait(f['work'].pk);f['work'].refresh_from_db()
         self.assertEqual(f['work'].status,'waiting',f['work'].finding)
+        # A production reading booked under a pre-rollout policy must fund the difference once it is claimed.
+        from apps.agents import reply_allowance
+        work = f['work']
+        self.assertEqual(reply_allowance.per_call(c, 100), 5000)
+        booked = work.budget_used
+        self.assertEqual(reply_allowance.for_claim(work, 100), 5000)
+        work.refresh_from_db()
+        self.assertEqual(work.budget_used, booked + 4900)
+        self.assertEqual(reply_allowance.for_claim(work, 5000), 5000)
+        work.budget_used = work.budget_limit
+        work.save(update_fields=['budget_used'])
+        with self.assertRaises(reply_allowance.InsufficientReplyBudget):
+            reply_allowance.for_claim(work, 100)
+        work.refresh_from_db()
+        self.assertEqual(work.budget_used, work.budget_limit)
         from apps.workflows.models import HumanTask
         self.assertTrue(HumanTask.objects.filter(case=c,kind='factory_accounting_review',context__purpose='output',status='open').exists())
         from apps.agents.models import AgentRun
