@@ -8,6 +8,22 @@
     "correct_record_followup": "Verify identical filings, current version approvals and signed net amounts against changed, withdrawn and incomplete records on both reading paths.",
     "verification": "See the dated Railway receipts and exceptions in the implementation handoff."
   },
+  "psl_sow_layout_20261205": {
+    "status": "implemented_tests_ran",
+    "implemented": [
+      "Costing line stations: scope, estimates with proof and milestones, billing split, bid outcome wait, SOW overview",
+      "costing reads days per role from the estimates; a changed scope re-prices",
+      "Tola drafts of scope, milestones and SOW overview (cited, PM confirms)",
+      "PSL Scope of Work layout template v1 and landscape PDF",
+      "paths: answering a client RFP / direct proposal, with recorded decline or loss reason",
+      "organisation office address in Setup",
+      "template on new projects and load_psl_sow_template command",
+      "Finance read of signed SOW billing stages"
+    ],
+    "needs_psl": ["office address on the organisation home", "D11 storage rule listing the PSL template per project"],
+    "follow_ups": ["planning reads the milestones from the estimates", "RFP response screens pre-fill the Costing line bid price"],
+    "tests": "tests/test_psl_sow.py, frontend/tests/psl-sow.test.tsx"
+  },
   "costing_contingency_20261205": {
     "status": "implemented_awaiting_psl_contingency_percentage",
     "decision": "BUILD-DECISIONS.md#5-december-2026--contingency-in-the-costing-rule",

@@ -1,10 +1,13 @@
 # PSL Operations Factory build state
 
-Finance document readings specify the main table scale and each row's scale separately. Specialist readings of short evidence packets select the source lines they used, including when they need more information. API 1.56.0 includes both the Finance file review and the commercial costing routes.
+Finance document readings specify the main table scale and each row's scale separately. Specialist readings of short evidence packets select the source lines they used, including when they need more information. API 1.58.0 includes Finance file review, commercial costing and client statements of work.
 
 Intake, handoff review and Finance now compare exact filing details, the recorded approval version and signed amounts for the three previously held records. Both the upload and workflow readers use those checks. [Three-record follow-up](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md#follow-up-on-three-correct-records)
 
 The eight specialists now distinguish a draft claim from its evidence. Finance checks the signed source amount, printed total and calculated total before human approval. Staff search ranks permitted records by reference and wording. [Implementation and design results](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md)
+
+The Costing line runs PSL's stations (scope, estimates and milestones, costing, billing split, approvals, bid outcome for RFP projects, SOW overview) and drafts the client SOW in PSL's own layout as a landscape PDF. Needs PSL's office address in Setup and the PSL template on each project. [Decision](BUILD-DECISIONS.md)
+
 
 ## 5 December 2026 · Finance approves costing before the CEO
 

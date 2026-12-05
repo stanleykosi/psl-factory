@@ -1,4 +1,9 @@
 
+## 5 December 2026 · Costing line stations and the client SOW in PSL's layout
+
+Costing work → **Scope, estimates and SOW (PSL layout)** panel, path shown as "Answering a client RFP" or "Direct proposal": 1 scope (Ask Tola, check, save), 2 estimates with proof and milestones (Ask Tola to plan), then the costing runs, 4 billing split before the approvals, 7 SOW overview (Ask Tola, check, save). The factory then drafts the controlled SOW; **Download the SOW (PDF)**. Before using it on psl_fresh: office address on the organisation home (Setup → Templates), `manage.py apply_organisation_rules --tenant <tenant>` (or `load_psl_sow_template`) for existing projects, choose the PSL template in the commercial inputs, list it in the project's D11 storage rule. RFP projects: after the approvals press **Prepare the bid price from the approved proposal** and select it on the RFP response line; after a win the line continues to the SOW. Follow-up: planning reads the milestones.
+
+
 ## 5 December 2026 · Commercial approval PM → PMO Lead → Finance → CEO
 
 The project commercial costing approval is now four approvals: PM, then PMO Lead, then Finance (the Finance Lead, through her D05 "Finance" assignment), then CEO last (design engineer, BUILD-DECISIONS 5 December). One chain in `apps/pmo/commercial.py` (`ROLES`; bids use `RFP_ROLES`, the same chain with the PMO step named Head of PMO) feeds the costing line, the bid line, bid documents and outcomes, the bid agent and the bid pricing page. Finance decides only after the PM and PMO Lead approved the same revision, the CEO only after Finance; Finance's return or refusal closes the revision like the others; Finance is an independent approval. The Finance Lead's role now reads and decides commercial proposals. Revisions the CEO approved under the three-approval chain before workflows 0116 was applied stay approved; partly approved ones need Finance before the CEO. Workflows 0116 updates the bid verification guard (four approvals, or three only where the CEO approved before it). API 1.50.0 (`commercial-decisions`: role "Finance", up to four rows). Demo seed: Ada gives the Finance approval on Delta, Lagoon and their bids. Not done: no demo database was migrated or re-seeded; Kora on psl_demo6 (PM approved only) will need Ada's Finance approval before Folake's once migrated.
@@ -15,7 +20,7 @@ Setup → Costing rule now asks for PSL's contingency percentage and whether it 
 Setup → Pre-sale decisions sets who assigns bids and who records outcomes for the organisation. On the fresh PSL: draft, mark reviewed, put in force, then **Use for every project** (or `manage.py apply_organisation_rules --tenant psl`) to give Bvndle App the rule. For a PMO Lead to take a bid as PM, Who does what must name them PM and PMO Lead with one eligibility window.
 ## 5 December 2026 · Factory agents
 
-The combined release uses API 1.56.0. Finance records the printed total, the main scale and row exceptions. Specialist reports cite the source even when the required evidence is missing. The [test ledger](BUILD-TESTS.md#5-december-2026--full-release-check) records the release checks.
+The combined release uses API 1.58.0. Finance records the printed total, the main scale and row exceptions. Specialist reports cite the source even when the required evidence is missing. The [test ledger](BUILD-TESTS.md#5-december-2026--full-release-check) records the release checks.
 
 For the three earlier false alarms, see the [correct-record follow-up](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md#follow-up-on-three-correct-records). Staff can inspect the filing details, approval version or signed amounts behind each reading.
 
