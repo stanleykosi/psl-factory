@@ -1,4 +1,6 @@
 
+## 4 December 2026 · Pre-sale decisions
+Setup → Pre-sale decisions sets who assigns bids and who records outcomes for the organisation. On the fresh PSL: draft, mark reviewed, put in force, then **Use for every project** (or `manage.py apply_organisation_rules --tenant psl`) to give Bvndle App the rule. For a PMO Lead to take a bid as PM, Who does what must name them PM and PMO Lead with one eligibility window.
 ## 5 December 2026 · Factory agents
 
 All three department chats and production model jobs use 5,000 output tokens per call. The worker still checks access and the whole-work budget. [Staff agents, the coordinator and the eight specialists](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)

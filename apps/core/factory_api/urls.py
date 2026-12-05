@@ -14,7 +14,7 @@ from . import (
     delivery, documents, emergency, engagements, escalations,
     finance_operations, financial_corrections, forecasting, go_live_replies, handoffs, hr_handoffs, hypercare,
     intake, intake_sources, invoice_recovery, issue_communications, issues, leadership_reports, ledger, meeting_records, minutes, notifications, payment_controls, payroll_identity,
-    payroll_questions, payroll_sources, planning, policy_reviews,
+    payroll_questions, payroll_sources, planning, policy_reviews, presale_setup,
     project_operations, received_bids,
     reminders, reviews,
     role_work, roles, schedule_work, scoped_policy, setup, short_payments, staff_access, support_replies,
@@ -291,6 +291,7 @@ ROUTES = (
     ('setup/<uuid:case_id>/delegations/drafts', setup.draft_delegation),
     ('setup/<uuid:case_id>/rules', setup.rules),
     ('setup/<uuid:case_id>/costing-rule', costing_setup.costing_rule, costing_setup.command),
+    ('setup/<uuid:case_id>/pre-sale-decisions', presale_setup.presale_decisions, presale_setup.presale_command),
     ('setup/<uuid:case_id>/decision-proofs', setup.decision_proof),
     ('setup/<uuid:case_id>/decision-appointments', policy_reviews.appointments, policy_reviews.draft_appointments),
     ('setup/<uuid:case_id>/policy-configurations', policy_reviews.versions, visibility_settings.draft_envelope),
@@ -425,7 +426,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.49.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.50.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

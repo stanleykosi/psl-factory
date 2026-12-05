@@ -1,5 +1,7 @@
 # Actual test execution ledger
 
+## 4 December 2026 · Pre-sale decisions
+`tests.test_presale_decisions` on PostgreSQL: start an organisation, draft with proof, review and put in force through the API, Rules page values, use for every project (an earlier project gets it, a new one starts with it, the Finance and return/reject sections survive), the apply command, refusals for a lead and a non-home workspace, the PMO Lead assigning a bid to themselves, and outcome authority for the PM and the PMO Lead only. Frontend: `tests/setup-presale.test.tsx`, `setup-your-team`, `setup-costing`, styles drift, no success callouts and next config; tsc and eslint clean.
 ## 5 December 2026 · Agent reply allowances
 
 Three real OpenRouter requests using the Railway design worker settings and fictional records each requested a 5,000-token reply. Tola finished a 16-project brief in 1,078 output tokens and cited all 16 projects. Chidi finished in 37 tokens and Zainab in 31. All three finished normally. The PostgreSQL chat tests used a simulated provider and verified the full reply and citations through the staff API for all three agents, including replies over 7,000 characters. Six Finance document tests and the weekly comparison, approval and recipient download test passed. The assistant frontend passed 50 data-handling tests and 39 screen tests.
