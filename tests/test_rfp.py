@@ -47,7 +47,7 @@ def response(a,c,e):
 def approve(a,c,e,v):
     # The source supplies no ordering between these two distinct response reviews.
     for role in reversed(rfp.REVIEW_ROLES):rfp.review(a,c.pk,v.pk,role,'approve',e['policy_decision'].pk,'Reviewed exact response',rev(c))
-    for role in ['PM','Head of PMO','CEO']:commercial.decide_proposal(a,c.pk,v.commercial_id,role,'approve','Costing exact response',rev(c))
+    for role in commercial.RFP_ROLES:commercial.decide_proposal(a,c.pk,v.commercial_id,role,'approve','Costing exact response',rev(c))
 
 def submit(a,c,e,t,v):
     d=rfp_documents.draft(a,c.pk,v.pk,t.pk,'client_bid',rev(c));request_review(a,c.pk,d.pk,rev(c))
@@ -91,7 +91,7 @@ class RFPTests(TestCase):
         with self.assertRaises(ValidationError):commercial.decide_proposal(a,c.pk,v.commercial_id,'PM','approve','Not reviewed',rev(c))
         for role in rfp.REVIEW_ROLES:rfp.review(a,c.pk,v.pk,role,'approve',e['policy_decision'].pk,'Checked',rev(c))
         with self.assertRaises(ValidationError):commercial.decide_proposal(a,c.pk,v.commercial_id,'CEO','approve','Wrong order',rev(c))
-        for role in ['PM','Head of PMO','CEO']:commercial.decide_proposal(a,c.pk,v.commercial_id,role,'approve','Ordered costing',rev(c))
+        for role in commercial.RFP_ROLES:commercial.decide_proposal(a,c.pk,v.commercial_id,role,'approve','Ordered costing',rev(c))
         d=rfp_documents.draft(a,c.pk,v.pk,t.pk,'client_bid',rev(c))
         with self.assertRaises(ValidationError):reserve_publication(a,c.pk,d.pk,rev(c))
         self.assertFalse(PublicationReceipt.objects.exists())

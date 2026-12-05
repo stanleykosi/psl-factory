@@ -13,7 +13,7 @@ from apps.core.models import Evidence
 from apps.core.services import add_evidence
 from apps.documents.models import Publication,PublicationJob,PublicationReceipt,ControlledReview
 from apps.identity.models import Grant
-from apps.pmo import rfp
+from apps.pmo import commercial, rfp
 from apps.pmo.models import RFPResponse,RFPReview,RFPSubmission,RFPDisposition,CommercialDecision,Baseline
 from apps.workflows import factory,factory_rfp
 from apps.workflows.models import FactoryWork
@@ -112,7 +112,7 @@ class FactoryRFPTests(TestCase):
 
         for role in rfp.REVIEW_ROLES:
             decide('response', response.pk, role)
-        for role in ['PM', 'Head of PMO', 'CEO']:
+        for role in commercial.RFP_ROLES:
             decide('commercial', response.commercial_id, role, paused=role == 'PM')
         factory.run_until_wait(work.pk)
         work.refresh_from_db()

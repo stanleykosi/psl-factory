@@ -1,6 +1,6 @@
 'use client';
 
-// 3 Dec 2026: the commercial approval in its turn (PM, then PMO Lead, then CEO) and the PMO Lead's SOW review, drawn under the
+// 5 Dec 2026: the commercial approval in its turn (PM, then PMO Lead, then Finance, then CEO) and the PMO Lead's SOW review, drawn under the
 // approvals. Only a row the read says the person may decide gets buttons; the others are words. Results come from the re-read.
 import { useState } from 'react';
 

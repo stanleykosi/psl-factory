@@ -11,7 +11,7 @@ margin shrinks:
 * the margin is shown as markup on cost, (price - project cost) / project cost, the way the rate card states its
   margins ("8.00% over cost; PSL's floor is 10% over cost").
 
-Within the floor the discount goes through the normal approvals (PM, then PMO Lead, then CEO); approvals given before
+Within the floor the discount goes through the normal approvals (PM, then PMO Lead, then Finance, then CEO); approvals given before
 the discount do not cover its price. Below the floor the proposal cannot go to the client until the CEO named by the
 project's role assignment separately approves the below-floor discount, and never the person who recorded it. Unknown
 is never zero: without a known cost, price, baseline price or floor price nothing is worked out, nothing is recorded and a below-floor

@@ -11,7 +11,7 @@ from apps.policy.models import Configuration
 from apps.policy.services import register_reference, decision_authority, transition, PolicyHold
 from apps.pmo.models import (Baseline, CommercialCase, CommercialRevision, CommercialDecision, CommercialDocumentBinding,
     BaselineAdoption, ClientResponse, ChangeAssessment, ChangeAuthorization)
-from apps.pmo.commercial import (propose, decide_proposal, draft_submission, capture_response, adopt_signed, valid_approvals, SOURCE_KINDS)
+from apps.pmo.commercial import (propose, decide_proposal, draft_submission, capture_response, adopt_signed, valid_approvals, SOURCE_KINDS, ROLES)
 from apps.pmo.changes import log_change, assess_change, decide_change, authorize_change, CONTRIBUTORS, required_roles
 from apps.pmo.services import prepare_baseline, decide, sign_baseline
 from apps.documents.controlled import register_template, request_review, review_version, reserve_publication, preflight
@@ -42,7 +42,7 @@ def proposal(actor,case,e,context=None):
 
 
 def approvals(actor,case,v):
-    for role in ['PM','PMO Lead','CEO']:
+    for role in ROLES:
         decide_proposal(actor,case.pk,v.pk,role,'approve','Checked exact sources',rev(case))
 
 
@@ -57,7 +57,7 @@ def delivered(actor,case,v,t,*,scoped=False):
 
 def change_roles(actor,case,owner):
     refs=[]
-    for role in ['PM','Head of PMO','CEO','PMO Lead','Product','Engineering','Client','Engineering Lead','Security Manager']:
+    for role in ['PM','Head of PMO','CEO','PMO Lead','Finance','Product','Engineering','Client','Engineering Lead','Security Manager']:
         r=register_reference(actor,case.pk,'expanded:'+role,'schema:psl/role-assignment/v1',{'role':role,'user_id':actor.pk},owner.pk)
         refs.append(r.ref)
     return activate(actor,case,'D05.role_principal_assignments',refs,owner)
@@ -72,7 +72,7 @@ class CommercialTests(TestCase):
         data={k:e[k].pk for k in SOURCE_KINDS};data.update(action='propose',context=e['requirements'].pk,reason='Staff reviewed version',revision=rev(c))
         self.assertEqual(self.client.post(url,data).status_code,302)
         v=CommercialRevision.objects.get()
-        for role in ['PM','PMO Lead','CEO']:
+        for role in ROLES:
             self.assertEqual(self.client.post(url,{'action':'decide','proposal':v.pk,'role':role,'verdict':'approve','note':'Staff checked source','revision':rev(c)}).status_code,302)
         self.assertContains(self.client.get(url),'Current proposal')
         receipt=delivered(a,c,v,t)

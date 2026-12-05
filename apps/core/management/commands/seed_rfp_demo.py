@@ -46,7 +46,7 @@ class Command(BaseCommand):
             def draft_policy(component,value):
                 config=draft_standard_policy(a,c.pk,component,value,owner.pk,timezone.now()-timedelta(days=1));transition(a,config.pk,'validated');transition(a,config.pk,'active')
             roles=[]
-            for role in ['PM','Head of PMO','CEO','PMO Lead','Engineering Lead','Client']:
+            for role in ['PM','Head of PMO','CEO','PMO Lead','Finance','Engineering Lead','Client']:
                 roles.append(register_reference(a,c.pk,'rfp:role:'+role,'schema:psl/role-assignment/v1',{'role':role,'user_id':a.pk},owner.pk).ref)
             activate('D05.role_principal_assignments',roles);draft_policy('D05.decision_action_matrix',fixture['decision_matrix'])
             t=register_template(a,c.pk,'Synthetic RFP client response',DEFINITION,owner.pk,revision())
@@ -60,7 +60,7 @@ class Command(BaseCommand):
             matrix=[dict(fixture['mapping_interface'][0],evidence_id=e['requirements'].pk,response='Synthetic cited requirement coverage',disposition='addressed')]
             v=rfp.prepare_response(a,c.pk,e['rfp_response'].pk,matrix,{k:e[k].pk for k in ['requirements','plan','costing']},revision(),public_terms_id=e['rfp_commercial_terms'].pk)
             for role in reversed(rfp.REVIEW_ROLES):rfp.review(a,c.pk,v.pk,role,'approve',owner.pk,'Synthetic exact-response review',revision())
-            for role in ['PM','Head of PMO','CEO']:commercial.decide_proposal(a,c.pk,v.commercial_id,role,'approve','Synthetic ordered costing review',revision())
+            for role in commercial.RFP_ROLES:commercial.decide_proposal(a,c.pk,v.commercial_id,role,'approve','Synthetic ordered costing review',revision())
             d=rfp_documents.draft(a,c.pk,v.pk,t.pk,route['key'],revision());request_review(a,c.pk,d.pk,revision());review_version(a,c.pk,d.pk,'approve','Synthetic outward document review',revision());reserve_publication(a,c.pk,d.pk,revision())
             if not run_publication_once():raise CommandError('No local publication worker effect')
             s=rfp_documents.capture_submission(a,c.pk,d.pk,revision())

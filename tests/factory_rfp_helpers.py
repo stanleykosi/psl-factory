@@ -54,7 +54,7 @@ def response_review(data,work):
 
 
 def costing_review(data,response):
-    for role in ['PM','Head of PMO','CEO']:
+    for role in commercial.RFP_ROLES:
         commercial.decide_proposal(data['actor'],data['case'].pk,response.commercial_id,role,'approve',
             'Actual synthetic ordered costing review',rev(data['case']))
 

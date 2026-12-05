@@ -559,12 +559,12 @@ class SeedDemoLinesTests(TestCase):
         self.assertEqual(list(PayrollInput.objects.exclude(request__case=december).order_by('pk')
                               .values_list('pk', 'version')), others)
 
-    # -- 3 Dec 2026 design engineer decisions (PM, then PMO Lead, then CEO; staff-recorded steps) --------------------------
+    # -- 3 Dec 2026 design engineer decisions (5 Dec: PM, PMO Lead, Finance, then CEO; staff-recorded steps) ---------------
 
     def post(self, person, url, body):
         return self.client_for(person).post(url, body, content_type='application/json')
 
-    def test_kora_commercial_is_approved_by_tunde_then_kemi_then_folake_through_the_api(self):
+    def test_kora_commercial_is_approved_by_tunde_kemi_ada_then_folake_through_the_api(self):
         from apps.pmo.models import CommercialDecision
         from apps.workflows import factory
         work = FactoryWork.objects.get(definition='commercial/v1', case__title='Kora Logistics · fleet tracker')
@@ -580,7 +580,7 @@ class SeedDemoLinesTests(TestCase):
             return read
 
         read = self.client_for('tunde').get(url).json()
-        self.assertEqual([row['role'] for row in read['approvals']], ['PM', 'PMO Lead', 'CEO'])
+        self.assertEqual([row['role'] for row in read['approvals']], ['PM', 'PMO Lead', 'Finance', 'CEO'])
         pending = [row['role'] for row in read['approvals'] if row['status'] != 'approved']
         if 'PM' in pending:
             turn('tunde', 'PM')
@@ -589,11 +589,16 @@ class SeedDemoLinesTests(TestCase):
         turn('folake', 'CEO', expected=403)
         turn('tunde', 'PMO Lead', expected=403)
         read = turn('kemi', 'PMO Lead')
-        self.assertEqual([row['status'] for row in read['approvals']], ['approved', 'waiting', 'not_yet'])
+        self.assertEqual([row['status'] for row in read['approvals']], ['approved', 'waiting', 'not_yet', 'not_yet'])
+        # 5 Dec 2026: Finance (Ada, the Finance Lead) approves before the CEO.
+        turn('folake', 'CEO', expected=403)
+        read = turn('ada', 'Finance')
+        self.assertEqual([row['status'] for row in read['approvals']], ['approved', 'approved', 'waiting', 'not_yet'])
         turn('folake', 'CEO')
         revision = CommercialDecision.objects.filter(revision__dossier__case=work.case).order_by('-pk').first().revision
         self.assertEqual([(row.role, row.actor.username.split('@')[0]) for row in revision.decisions.order_by('pk')],
-                         [('PM', 'tunde.bello'), ('PMO Lead', 'kemi.adebayo'), ('CEO', 'folake.bello')])
+                         [('PM', 'tunde.bello'), ('PMO Lead', 'kemi.adebayo'), ('Finance', 'ada.okafor'),
+                          ('CEO', 'folake.bello')])
         factory.run_until_wait(work.pk)
         read = self.client_for('kemi').get(url).json()
         self.assertTrue(read['can_review_document'], read)
