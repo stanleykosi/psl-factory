@@ -1730,6 +1730,11 @@ Engineering decisions (proposals, not source-backed; listed for review):
 - **Follow-ups.** Planning should read the milestones; not wired yet. The RFP response line's own screens do not yet pre-fill the bid price; the PM prepares it on the Costing line and selects it.
 
 
+## 5 December 2026 · Templates and PSL's office address belong to the organisation
+
+Business decisions (PSL's design engineer, 5 December): (1) PSL's office address is permanent, **10B Admiralty Way, Lagos**. Nobody types it in Setup; it is PSL's organisation constant (`apps/pmo/sow_document.OFFICE_ADDRESSES`) and is recorded as the organisation's details on its home workspace when a PSL organisation is started, and by `manage.py record_organisation_address --tenant psl [--apply]` for one that exists. The SOW reads the recorded value. (2) Templates are organisation-wide, not per project: Setup → Templates has no workspace picker; loading or replacing a template reaches every project of the organisation, existing and new. Engineering choices: the home workspace is the organisation's one copy; the set-up account copies the current version of each template (with its file) into every project by the same applier mechanism as organisation rules, and a project's own history is kept (versions are added, never replaced). Who may replace a template is unchanged (`document.template`, which no staff role holds); the Admin role gained `document.read` on the home workspace to open the list. The other Setup tabs are unchanged; see the inventory in the pull request.
+
+
 ## 5 December 2026 · Commercial approval adds Finance before the CEO
 
 Design engineer decision of 5 December 2026 (recorded as given): a project's commercial costing approval is **PM → PMO Lead → Finance → CEO**, CEO last. It supersedes the three-approval chain of 3 December (PM → PMO Lead → CEO). PMO Lead and Head of PMO are one role to PSL. "Finance" is the D05 decision role the Finance Lead holds through her staff role (`finance-lead` lead fills it automatically).

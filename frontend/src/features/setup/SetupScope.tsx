@@ -11,7 +11,7 @@ import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 
 import { asApiError } from './read';
-import { loadScopes, resolveCompany, resolveWorkspace, workspaceOptions, type ScopeData } from './scope';
+import { loadScopes, resolveCompany, resolveHome, resolveWorkspace, workspaceOptions, type ScopeData } from './scope';
 import { useSetupRead } from './SetupFrame';
 
 type ScopesState = { status: 'loading' } | { status: 'error'; error: ApiError } | { status: 'ready'; data: ScopeData };
@@ -50,12 +50,14 @@ export function NoAccessNote() {
 export type SetupScope = { caseId: string; canConfigure: boolean; company?: string };
 
 type Props = {
-  /** Templates are per project: they always choose a workspace. Rules and Delegation do so only for a person with no company. */
+  /** Costing rule and Pre-sale decisions are per project: they always choose a workspace. Rules and Delegation do so only for a person with no company. */
   workspaceOnly?: boolean;
+  /** Templates are the organisation's (5 Dec 2026): the organisation's home workspace holds them once, with no workspace to choose. */
+  home?: boolean;
   children: (scope: SetupScope) => ReactNode;
 };
 
-export function ScopedPage({ workspaceOnly = false, children }: Props) {
+export function ScopedPage({ workspaceOnly = false, home = false, children }: Props) {
   const { state, ensure, retry } = useContext(ScopesContext);
   const pathname = usePathname() ?? '/setup/rules';
   const router = useRouter();
@@ -64,7 +66,7 @@ export function ScopedPage({ workspaceOnly = false, children }: Props) {
   useSetupRead(state.status);
 
   const data = state.status === 'ready' ? state.data : undefined;
-  const company = data && !workspaceOnly ? resolveCompany(data, params.get('company')) : undefined;
+  const company = data && !workspaceOnly && !home ? resolveCompany(data, params.get('company')) : undefined;
   const move = (name: string, value: string, how: 'push' | 'replace') => {
     const next = new URLSearchParams(params.toString());
     next.set(name, value);
@@ -89,6 +91,29 @@ export function ScopedPage({ workspaceOnly = false, children }: Props) {
   }
   const scopes = state.data;
   if (scopes.organisations.length === 0 && scopes.workspaces.length === 0) return <EmptyState title={NOTHING}>{null}</EmptyState>;
+
+  const organisation = home ? resolveHome(scopes, params.get('company')) : undefined;
+  if (organisation) {
+    const companies = (scopes.homes ?? []).map((h) => h.organisation);
+    return (
+      <>
+        <div className="setup-scopebar">
+          {companies.length > 1 ? (
+            <Select
+              label="Company"
+              placeholder="Choose a company"
+              options={companies.map((name) => ({ value: name, label: name }))}
+              value={organisation.company}
+              onChange={(name) => move('company', name, 'push')}
+            />
+          ) : (
+            <p className="setup-scopebar__name">{organisation.company}</p>
+          )}
+        </div>
+        <Fragment key={organisation.caseId}>{children({ caseId: organisation.caseId, canConfigure: false, company: organisation.company })}</Fragment>
+      </>
+    );
+  }
 
   if (company) {
     return (

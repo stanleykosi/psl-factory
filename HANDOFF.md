@@ -1,4 +1,8 @@
 
+## 5 December 2026 · Organisation templates and PSL's address
+
+Run on the live database (the design engineer): `manage.py record_organisation_address --tenant psl` (lists), then `--apply`; and `manage.py load_psl_sow_template --tenant psl --apply` (loads PSL's SOW template on the home workspace and copies the organisation's templates to every project). Both are safe to re-run. Next: the other Setup tabs are still per project (see the inventory in the pull request); a project whose template copy was refused is listed on the home workspace's audit (`organisation.templates_not_applied`) and the command copies again.
+
 ## 5 December 2026 · Costing line stations and the client SOW in PSL's layout
 
 Costing work → **Scope, estimates and SOW (PSL layout)** panel, path shown as "Answering a client RFP" or "Direct proposal": 1 scope (Ask Tola, check, save), 2 estimates with proof and milestones (Ask Tola to plan), then the costing runs, 4 billing split before the approvals, 7 SOW overview (Ask Tola, check, save). The factory then drafts the controlled SOW; **Download the SOW (PDF)**. Before using it on psl_fresh: office address on the organisation home (Setup → Templates), `manage.py apply_organisation_rules --tenant <tenant>` (or `load_psl_sow_template`) for existing projects, choose the PSL template in the commercial inputs, list it in the project's D11 storage rule. RFP projects: after the approvals press **Prepare the bid price from the approved proposal** and select it on the RFP response line; after a win the line continues to the SOW. Follow-up: planning reads the milestones.

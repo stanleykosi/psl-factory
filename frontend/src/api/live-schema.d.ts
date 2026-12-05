@@ -1739,7 +1739,7 @@ export interface paths {
         /** Read the organisation's office address printed on every SOW, and whether PSL's SOW template is loaded */
         get: operations["sow_organisation"];
         put?: never;
-        /** Record the organisation's office address, or load PSL's SOW template on this workspace */
+        /** Load PSL's SOW template for the organisation: this workspace and every project of it */
         post: operations["sow_change_organisation"];
         delete?: never;
         options?: never;
@@ -16415,7 +16415,6 @@ export interface operations {
                 content: {
                     "application/json": {
                         office_address: string | null;
-                        can_change: boolean;
                         template_loaded: boolean;
                         can_load_template: boolean;
                         template_label: string;
@@ -16456,10 +16455,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @constant */
-                    action: "office_address";
-                    office_address: string;
-                } | {
                     /** @constant */
                     action: "load_template";
                 };

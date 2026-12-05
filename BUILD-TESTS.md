@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+5 December 2026 (organisation templates and PSL's address). One process at a time on psl_lane_orgtpl: tests.test_organisation_templates (6: the Admin and PMO Lead open the organisation's templates once and a member cannot change them; a replacement on the home reaches every project including one created later; load_psl_sow_template lists then copies; PSL records its address at start; the address command lists then records once; the organisation read has no address to type), plus test_psl_sow. Frontend: setup-live, setup-templates-mock, psl-sow, setup-mock vitest files and tsc.
+
+
+
 5 December 2026 (merge of #247–#250, Finance in the approval chain). One process at a time on psl_lane_sow: test_psl_sow (8), test_factory_commercial (19), test_proposal_discount (7), test_pmo_authority (12), test_commercial_changes (27), test_bid_assignment_work (12), test_costing_contingency (10) all passed. Frontend TypeScript and vitest psl-sow and proposal-discount (21) passed.
 
 5 December 2026 (later). Answering a client RFP on PSL's Costing line, on PostgreSQL with Tola's provider mocked: the RFP path through the approvals, the bid response sent with the approved price (a different price refused), a win continuing to the SOW, and a loss closing with its reason passed. After merging main (contingency #247): test_psl_sow (9), test_proposal_discount and test_factory_commercial passed (34). Targeted run with test_rfp, test_factory_rfp and test_commercial_changes (99): two failures outside this change, test_rfp period-report review ("Open the weekly report work item…") and test_factory_rfp uncertain publication; their comparison run on origin/main was paused by the coordinator for machine load. Frontend: TypeScript, ESLint and vitest psl-sow (10) and proposal-discount passed.

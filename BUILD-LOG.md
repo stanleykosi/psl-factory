@@ -1,5 +1,7 @@
 # Build progress log
 
+5 December 2026. Setup → Templates is the organisation's: one list from the home workspace, no workspace picker, opened by the Admin and the PMO Lead; loading or replacing a template reaches every project, existing and new. PSL's office address (10B Admiralty Way, Lagos) is permanent and recorded for the organisation, not typed. API 1.58.0. [Tests](tests/test_organisation_templates.py)
+
 5 December 2026. The Costing line follows PSL's way of working and ends in a client SOW in PSL's own Scope of Work layout. Stations: scope (Tola proposes deliverables, modules and out of scope from the bid and requirements; the PM confirms), estimates (days per role from the team leads with proof, or the bid's team input; milestones by week, Tola can plan them), costing (unchanged; it reads the days from the estimates), the proposal's billing split (100%, fixed once decisions start), approvals (unchanged), for a project answering an RFP the bid goes out with the approved price and the line waits for the outcome, then the SOW overview Tola drafts and the PM checks. The SOW downloads as a landscape PDF in PSL's sections; the client sees the price only. A changed scope sends the line back to the estimates and a new proposal. The line names its path: "Answering a client RFP" or "Direct proposal"; a client decline or a lost bid shows with its recorded reason. pmo 0094, API 1.57.0. [Tests](tests/test_psl_sow.py)
 
 
