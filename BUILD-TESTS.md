@@ -2,6 +2,8 @@
 
 ## 5 December 2026 · Full release check
 
+OpenRouter’s generation records identified the Wafer route on three separate cutoffs. The withdrawn-approval check, the valid net on an uploaded file and the coordinated trial balance each consumed 5,000 reply tokens there. Other routes completed the same records. The Factory skips Wafer for this exact model and records the serving provider, finish reason and reply token count for each specialist reading.
+
 The integrated Finance trial-balance handoff subsequently passed on Railway design. One separate model chain hit its reply limit. A complete reply at the limit now has to pass the same structure and citation checks. If a reply is incomplete, the Factory can retain a conflict only when it can prove that conflict independently from the original record. Ambiguous and correct records cannot be cleared through this recovery path. Finance also recognises a signed deduction copied into an account name when the cited row identifies the exact amount and its scale.
 
 Further Railway readings exposed an ambiguous comparative control total and a payroll scope error. Finance now selects the printed total from the matching month and year and keeps it for human confirmation. An expressly aggregate-only payroll report cannot supply an individual salary. Both cases passed five focused model readings each. A separate comparison of the bank confirmation against ledger posting count, currency, reference and amount passed 12/12 across the workflow and upload paths. The coordinator's reply form now lists the exact records and source lines available to each reviewer.

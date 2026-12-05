@@ -120,6 +120,9 @@ def completion(model, instructions, data, *, max_tokens=REPLY_TOKENS, timeout=15
     }
     if plugins:
         body['plugins'] = plugins
+    if model == 'deepseek/deepseek-v4.1-flash-1017':
+        # Repeated design readings on this route exhausted 5,000 tokens on short factual checks.
+        body['provider']['ignore'] = ['wafer']
     if response_schema:
         body['response_format'] = {'type':'json_schema','json_schema':response_schema}
         body['provider']['require_parameters'] = True
@@ -135,8 +138,11 @@ def completion(model, instructions, data, *, max_tokens=REPLY_TOKENS, timeout=15
     usage = payload.get('usage') or {}
     details = _RECEIPT.get()
     if details is not None:
-        details.update(generation=payload.get('id'), model=payload.get('model'), total_tokens=usage.get('total_tokens'),
-                       cost=usage.get('cost'), seconds=round(monotonic()-started,2))
+        details.clear()
+        details.update(generation=payload.get('id'), model=payload.get('model'), provider=payload.get('provider'),
+                       finish_reason=payload['choices'][0].get('finish_reason'), total_tokens=usage.get('total_tokens'),
+                       completion_tokens=usage.get('completion_tokens'), cost=usage.get('cost'),
+                       seconds=round(monotonic()-started,2))
         if response_schema:
             details['response_type'] = response_schema['name']
     logging.getLogger(__name__).info('OpenRouter generation=%s model=%s tokens=%s cost=%s seconds=%.2f',

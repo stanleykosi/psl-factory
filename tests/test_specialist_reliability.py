@@ -15,6 +15,22 @@ from apps.agents.specialists import routes
 
 
 class SpecialistEvidenceTests(SimpleTestCase):
+    def test_route_exclusion_and_receipt_belong_to_the_exact_model_call(self):
+        requests = []
+        def respond(request, timeout):
+            requests.append(json.loads(request.data))
+            return BytesIO(json.dumps({'id':str(len(requests)), 'provider':'sample-route',
+                'usage':{'completion_tokens':17}, 'choices':[{'finish_reason':'stop','message':{'content':'{}'}}]}).encode())
+        with patch.dict(os.environ, OPENROUTER_API_KEY='test'), patch.object(openrouter,'open_completion',respond):
+            with openrouter.record_usage() as receipt:
+                openrouter.completion('deepseek/deepseek-v4.1-flash-1017','Check a record','Sample')
+                receipt['finding_source'] = 'earlier_call'
+                openrouter.completion('different-model','Check a record','Sample')
+        self.assertEqual(requests[0]['provider'], {'data_collection':'deny','ignore':['wafer']})
+        self.assertEqual(requests[1]['provider'], {'data_collection':'deny'})
+        self.assertEqual((receipt['generation'],receipt['provider'],receipt['completion_tokens']),('2','sample-route',17))
+        self.assertNotIn('finding_source',receipt)
+
     def test_truncation_accepts_a_complete_checked_reply_or_an_independently_proven_conflict(self):
         records = ('Original submission. East Unit. March. Export BILL-21 has hash aaa and net GBP 900.\n'
                    'Resubmission East Unit March BILL-21 with hash bbb. The net is GBP 905.\n'
