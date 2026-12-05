@@ -2,6 +2,7 @@
 
 import hashlib
 from http.client import HTTPException
+from urllib.error import HTTPError
 import json
 import os
 from dataclasses import asdict
@@ -420,6 +421,7 @@ def run_once():
     if job.status == "uncertain":
         wake_waiting(job.work_id)
         return True
+    receipt = {}
     try:
         lines = current(job, job.actor)
         if job.status == "storing":
@@ -487,23 +489,31 @@ def run_once():
         )
     except (PermissionDenied, ValidationError) as exc:
         finding = "Source permission changed." if isinstance(exc, PermissionDenied) else exc.messages[0][:160]
-        settle(job, "held", staged="", finding=finding)
+        recorded = {'provenance': {'protocol': PROTOCOL, **receipt}} if receipt else {}
+        settle(job, "held", staged="", finding=finding, **recorded)
         wake_waiting(job.work_id)
-    except (OSError, HTTPException, ValueError, KeyError, TypeError, IndexError):
+    except (OSError, HTTPException, ValueError, KeyError, TypeError, IndexError) as exc:
         # An ambiguous model call is never resent. Content-addressed storage
         # retries only the retained bytes, never another paid provider call.
-        if job.status == "storing" and job.storage_attempts < 3:
+        if job.status == "reading":
+            status = "held"
+            if isinstance(exc, openrouter.IncompleteResponse):
+                finding = "OpenRouter reached the reply limit before it finished the reading."
+            elif isinstance(exc, HTTPError):
+                status = "held" if exc.code in (400,401,402,403,404,429,503) else "uncertain"
+                finding = f"OpenRouter returned HTTP {exc.code}. The reading needs review."
+                exc.close()
+            elif receipt.get('generation'):
+                finding = "OpenRouter returned a reading that could not be used. Its generation receipt is recorded."
+            else:
+                status = "uncertain"
+                finding = f"The provider response could not be confirmed ({type(exc).__name__})."
+            settle(job, status, finding=finding, provenance={'protocol': PROTOCOL, **receipt})
+            wake_waiting(job.work_id)
+        elif job.storage_attempts < 3:
             settle(job, "storing")
         else:
-            settle(
-                job,
-                "uncertain" if job.status == "reading" else "held",
-                finding=(
-                    "The provider response could not be confirmed."
-                    if job.status == "reading"
-                    else "Private file receipt could not be confirmed."
-                ),
-            )
+            settle(job, "held", finding="Private file receipt could not be confirmed.")
             wake_waiting(job.work_id)
     return True
 

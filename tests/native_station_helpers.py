@@ -92,6 +92,10 @@ def configure_station(test, process, subject):
             proof = add_evidence(admin, case.pk, "policy_decision", "Synthetic coordinator limits", "synthetic:coordinator")
         profile = json.loads(Path("fixtures/factory-native-station.json").read_text())
         profile.pop("classification")
+        if getattr(test, "live_provider", False):
+            # Keep the fixture's number of funded calls and use the production reply allowance.
+            calls = profile["max_tokens"] // profile["tokens_per_call"]
+            profile.update(tokens_per_call=openrouter.REPLY_TOKENS, max_tokens=calls * openrouter.REPLY_TOKENS)
         if getattr(test, "live_provider", False) or getattr(test, "coordinator_loop", False):
             Grant.objects.update_or_create(user=actor, case=case, action="factory.information", defaults={"active":True})
             profile["information_resolver_id"] = actor.pk

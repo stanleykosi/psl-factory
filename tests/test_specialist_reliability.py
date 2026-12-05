@@ -1,5 +1,6 @@
 import json
 import os
+from io import BytesIO
 from pathlib import Path
 from unittest import skipUnless
 from unittest.mock import patch
@@ -260,9 +261,18 @@ class SpecialistEvidenceTests(SimpleTestCase):
         self.assertEqual(quote_keys(['1: Sales fell.','Sales rose.'], original), ['1','2'])
         self.assertEqual(quote_keys(['2: Sales fell.','Sales'], original), ['2: Sales fell.','Sales'])
         reply=dict(summary='Signed source',quotes=['1: Printed net (20)'],gaps=[],assessment='supported')
-        with patch.object(openrouter,'completion',side_effect=[HTTPError('test',404,'Not found',{},None),reply]) as calls:
-            result=openrouter.review('test','Finance','Printed net (20)')
-        self.assertEqual(calls.call_count,2)
+        payload = json.dumps({'choices':[{'message':{'content':json.dumps(reply)}}]}).encode()
+        for code in (404,429,503):
+            refusal = HTTPError('test',code,'Unavailable',{'Retry-After':'0'},None)
+            with patch.dict(os.environ, OPENROUTER_API_KEY='synthetic'), patch.object(
+                    openrouter,'urlopen',side_effect=[refusal,BytesIO(payload)]) as calls:
+                result=openrouter.review('test','Finance','Printed net (20)')
+            self.assertEqual(calls.call_count,2)
+            self.assertIs(calls.call_args_list[0].args[0],calls.call_args_list[1].args[0])
+        for error in (TimeoutError(), HTTPError('test',429,'Wait',{'Retry-After':'40'},None)):
+            with patch.object(openrouter,'urlopen',side_effect=error) as calls, self.assertRaises(type(error)):
+                openrouter.open_completion(object(),10)
+            calls.assert_called_once()
         self.assertEqual(upload_jobs.checked_upload(result,'Printed net (20)')['quotes'],['Printed net (20)'])
         with self.assertRaises(ValidationError):
             upload_jobs.checked_upload(dict(reply,quotes=['1: Printed net 20']),'Printed net (20)')

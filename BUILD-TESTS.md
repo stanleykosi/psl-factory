@@ -2,6 +2,8 @@
 
 ## 5 December 2026 · Full release check
 
+The live trial-balance workflow stopped once while waiting for its Finance reader. The old finding did not identify the cause. With the production allowance of 5,000 tokens, the same fictional prompt returned cited answers in four of four focused calls. The worker now records a confirmed incomplete reply separately from an uncertain connection and retains the provider receipt when available. OpenRouter explicitly declining a route can be retried once within the original time allowance.
+
 On the next design model run, 127/128 main results and all 12 additional Finance cases matched. One correct split was flagged even though the approved entries of ₦600 and ₦400 accounted for the whole ₦1,000. The source calculation now checks a complete approved list for one currency and period. The correction passed five fresh model readings and 16 local evidence tests, including mixed currencies, other periods and extra records.
 
 The merged statement-of-work and Finance contract has 312 routes. Both published contract files match the running Django schema, and the frontend type check passed. The bid report regression now checks that an unchecked weekly draft cannot be approved or sent. The weekly work-item test covers successful review and recipient download. The uncertain bid delivery test confirmed the original receipt without a second send.

@@ -1,7 +1,7 @@
 import json
 import logging
 import os
-from time import monotonic
+from time import monotonic, sleep
 from contextlib import contextmanager
 from contextvars import ContextVar
 from urllib.error import HTTPError
@@ -47,14 +47,7 @@ def review(model, task, source, *, with_receipt=False):
     kind = comparison_claim(lines) if citable and len(lines) <= 100 else None
     if kind:
         options = reply_options('upload_source_finding', citable)
-    try:
-        return completion(model, instruction, content, with_receipt=with_receipt, **options)
-    except HTTPError as exc:
-        if exc.code != 404:
-            raise
-        # A declined route produced no generation. Keep the same model and privacy settings.
-        exc.close()
-        return completion(model, instruction, content, with_receipt=with_receipt, **options)
+    return completion(model, instruction, content, with_receipt=with_receipt, **options)
 
 
 OPEN_SCOPE = (
@@ -95,6 +88,22 @@ def answer(model, department, question, sources, allowed_next, history, *, image
     return completion(model, instructions, data)
 
 
+def open_completion(request, timeout):
+    """Retry one explicit refusal before generation, within the original time allowance."""
+    deadline = monotonic() + timeout
+    try:
+        return urlopen(request, timeout=timeout)
+    except HTTPError as exc:
+        if exc.code not in (404, 429, 503):
+            raise
+        wait = (exc.headers or {}).get('Retry-After', '1').strip()
+        if wait not in ('0','1','2','3','4','5') or deadline - monotonic() <= int(wait) + 1:
+            raise
+        exc.close()
+    sleep(int(wait))
+    return urlopen(request, timeout=max(1, deadline - monotonic()))
+
+
 def completion(model, instructions, data, *, max_tokens=REPLY_TOKENS, timeout=150, plugins=None, with_receipt=False,
                response_schema=None):
     body = {
@@ -118,7 +127,7 @@ def completion(model, instructions, data, *, max_tokens=REPLY_TOKENS, timeout=15
         'Content-Type': 'application/json',
     })
     started = monotonic()
-    with urlopen(request, timeout=timeout) as response:
+    with open_completion(request, timeout) as response:
         payload = json.loads(response.read(1024 * 1024))
     usage = payload.get('usage') or {}
     details = _RECEIPT.get()
