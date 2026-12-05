@@ -3,6 +3,8 @@
 // /setup/who-does-what: who holds each business role on this workspace's decisions. The list is read as it stands; changes are made to a
 // working copy and sent as one draft with the signed decision it stands on. A draft changes nothing: it is reviewed and put in force in
 // Rules. The people on offer and "can draft" come from the server (real access to the workspace; policy.configure).
+// 4 Dec 2026: a person's staff role decides what they approve. The rows a staff role gives are kept in force by the platform and shown
+// read-only; the editable list holds the exceptions only, and the server adds the automatic rows back to every draft.
 import { Suspense, useId, useMemo, useState } from 'react';
 
 import { Button, Callout, DateField, EmptyState, Select, Table, Tag, useToast } from '@/components';
@@ -10,7 +12,7 @@ import { Button, Callout, DateField, EmptyState, Select, Table, Tag, useToast } 
 import { VersionList } from './VersionList';
 
 import { readAppointments, saveAppointmentDraft, type AppointmentSaved, type AppointmentsRead } from './api';
-import { addProblem, byRole, combined, COMBINED_NOTE, currentRows, currentWindows, dayText, defaultWindow, draftBody, nameOf, NOT_CURRENT, ROLES, windowProblem, type Role, type Row, type Windows } from './appointments';
+import { addProblem, byRole, combined, COMBINED_NOTE, currentRows, currentWindows, dayText, defaultWindow, draftBody, nameOf, NOT_CURRENT, OFFERED, peopleIn, roleLabel, rolesFor, staffRows, windowProblem, type Role, type Row, type Windows } from './appointments';
 import { lagosToday } from './format';
 import { OutcomeNotice, type Notice } from './Notice';
 import { ProofFields, useProof } from './ProofFields';
@@ -62,6 +64,7 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
   const bundles = combined(rows);
   const notCurrent = new Set(read.appointments.filter((a) => a.eligibility === 'eligibility_window_not_current').map((a) => a.user_id));
   const groups = byRole(rows);
+  const automatic = useMemo(() => staffRows(read), [read]);
 
   const loadMore = async () => {
     if (more === null) return;
@@ -85,28 +88,32 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
       return;
     }
     const userId = Number(person);
-    setRows((r) => [...r, { userId, role, origin: 'added' }]);
-    if (rows.some((r) => r.userId === userId)) setWindows((w) => (w[userId] ? w : { ...w, [userId]: defaultWindow() }));
+    const added = rolesFor(role).filter((each) => !rows.some((r) => r.role === each && r.userId === userId)).map((each) => ({ userId, role: each, origin: 'added' as const }));
+    setRows((r) => [...r, ...added]);
+    if (rows.filter((r) => r.userId === userId).length + added.length > 1) setWindows((w) => (w[userId] ? w : { ...w, [userId]: defaultWindow() }));
     setPerson(undefined);
     setAddError(undefined);
     setSaved(null);
   };
 
-  const remove = (row: Row) => {
-    setRows((r) => r.filter((x) => x !== row));
-    if (row.origin === 'current') setRemoved((r) => [...r, row]);
+  // Removing a person from Head of PMO (PMO Lead) removes both rows.
+  const remove = (group: { role: Role; rows: Row[] }, userId: number) => {
+    const gone = group.rows.filter((x) => x.userId === userId);
+    setRows((r) => r.filter((x) => !gone.includes(x)));
+    setRemoved((r) => [...r, ...gone.filter((x) => x.origin === 'current')]);
     setSaved(null);
   };
 
   const undo = (row: Row) => {
-    setRemoved((r) => r.filter((x) => x !== row));
-    setRows((r) => [...r, row]);
+    const back = removed.filter((x) => x.userId === row.userId && rolesFor(x.role).includes(row.role));
+    setRemoved((r) => r.filter((x) => !back.includes(x)));
+    setRows((r) => [...r, ...back]);
   };
 
   const submit = async () => {
     if (busy || unsure) return;
     setNotice(null);
-    if (rows.length === 0) {
+    if (rows.length === 0 && automatic.length === 0) {
       setNotice({ tone: 'problem', text: 'Add at least one person before saving a draft.' });
       return;
     }
@@ -159,26 +166,48 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
     <div className="setup-page setup-appoint">
       <h2 className="cmp-sr">Who does what</h2>
       <p className="setup-plain">
-        Business decisions check this list. Someone can approve a decision for a role only if they are named for it here and the rules allow it. Naming a person does not give them any other access.
+        Business decisions check this list. A person’s staff role already names them for the roles it decides: the PMO Lead as Head of PMO, the Finance Lead for Finance, the HR lead for HR, and the CEO and CTO as themselves. Naming a person does not give them any other access.
       </p>
-      {read.active_id === null && <Callout kind="info">No one is named for any role yet. Add people below and save a draft.</Callout>}
+      {read.active_id === null && automatic.length === 0 && <Callout kind="info">No one is named for any role yet. Department leads and executives appear here when they accept their invitation.</Callout>}
 
-      {groups.length === 0 ? (
-        <EmptyState title="No one is named for a role yet.">{null}</EmptyState>
+      <h3 className="setup-subhead">From staff roles (automatic)</h3>
+      {automatic.length === 0 ? (
+        <p className="setup-help">No department leads or executives have joined yet. They appear here when they accept their invitation.</p>
       ) : (
         <Table
-          caption="Who does what"
+          caption="From staff roles"
           className="setup-table"
           columns={[
-            { key: 'role', header: 'ROLE', cell: (g) => g.role },
-            { key: 'people', header: 'PEOPLE', cell: (g) => g.rows.map((r) => nameOf(people, r.userId) + (r.origin === 'added' ? ' (to add)' : '')).join(', ') },
+            { key: 'role', header: 'DECIDES AS', cell: (r) => r.role },
+            { key: 'name', header: 'PERSON', cell: (r) => r.name },
+            { key: 'staff', header: 'BECAUSE THEY ARE', cell: (r) => r.staffRole },
+          ]}
+          rows={automatic}
+          rowKey={(r) => `${r.userId}-${r.role}`}
+          empty="No department leads or executives have joined yet."
+        />
+      )}
+
+      <h3 className="setup-subhead">Exceptions</h3>
+      <p className="setup-help">
+        A project’s PM, and anyone acting in a role their staff role does not give, for example someone standing in as Head of PMO while the PMO Lead is away. Each change is reviewed and put in force in Rules.
+      </p>
+      {groups.length === 0 ? (
+        <EmptyState title="No exceptions.">{null}</EmptyState>
+      ) : (
+        <Table
+          caption="Exceptions"
+          className="setup-table"
+          columns={[
+            { key: 'role', header: 'ROLE', cell: (g) => roleLabel(g.role) },
+            { key: 'people', header: 'PEOPLE', cell: (g) => peopleIn(g).map((r) => nameOf(people, r.userId) + (r.origin === 'added' ? ' (to add)' : '')).join(', ') },
             {
               key: 'change',
               header: 'CHANGE',
               cell: (g) => (
                 <span className="setup-appoint__actions">
-                  {g.rows.map((r) => (
-                    <Button key={`${r.userId}-${r.role}`} kind="secondary" size="sm" disabled={!read.can_draft || busy} reason={reason} onClick={() => remove(r)}>
+                  {peopleIn(g).map((r) => (
+                    <Button key={`${r.userId}-${r.role}`} kind="secondary" size="sm" disabled={!read.can_draft || busy} reason={reason} onClick={() => remove(g, r.userId)}>
                       Remove {nameOf(people, r.userId)}
                     </Button>
                   ))}
@@ -188,14 +217,14 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
           ]}
           rows={groups}
           rowKey={(g) => g.role}
-          empty="No one is named for a role yet."
+          empty="No exceptions."
         />
       )}
       {removed.length > 0 && (
         <ul className="setup-appoint__removed" aria-label="To remove">
-          {removed.map((r) => (
+          {removed.filter((r, i) => removed.findIndex((x) => x.userId === r.userId && roleLabel(x.role) === roleLabel(r.role)) === i).map((r) => (
             <li key={`${r.userId}-${r.role}`}>
-              <Tag tone="neutral">To remove</Tag> {nameOf(people, r.userId)} · {r.role}
+              <Tag tone="neutral">To remove</Tag> {nameOf(people, r.userId)} · {roleLabel(r.role)}
               <Button kind="secondary" size="sm" disabled={busy} onClick={() => undo(r)}>Keep {nameOf(people, r.userId)}</Button>
             </li>
           ))}
@@ -230,13 +259,13 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
         </section>
       )}
 
-      <section className="setup-appoint__add" aria-label="Add a person to a role">
-        <h3 className="setup-subhead">Add a person to a role</h3>
+      <section className="setup-appoint__add" aria-label="Add an exception">
+        <h3 className="setup-subhead">Add an exception</h3>
         {!read.can_draft ? (
           <p className="setup-help">{reason}</p>
         ) : (
           <>
-            <Select id={`${id}-role`} label="Role" placeholder="Choose a role" options={ROLES.map((r) => ({ value: r, label: r }))} value={role} disabled={busy} onChange={(v) => { setRole(v as Role); setAddError(undefined); }} />
+            <Select id={`${id}-role`} label="Role" placeholder="Choose a role" options={OFFERED.map((r) => ({ value: r, label: roleLabel(r) }))} value={role} disabled={busy} onChange={(v) => { setRole(v as Role); setAddError(undefined); }} />
             <Select id={`${id}-person`} label="Person" placeholder="Choose a person" options={personOptions} value={person} disabled={busy} error={addError} onChange={(v) => { setPerson(v); setAddError(undefined); }} />
             {more !== null && <Button kind="secondary" size="sm" onClick={() => void loadMore()}>Show more people</Button>}
             <Button kind="secondary" disabled={busy} onClick={add}>Add to the list</Button>

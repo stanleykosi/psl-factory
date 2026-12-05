@@ -1,0 +1,312 @@
+"""Who does what follows staff roles (4 Dec 2026): D05 role assignments are kept filled in from staff memberships.
+
+A person's staff role decides what they approve. Rather than teach every Python and SQL check about staff roles, the
+platform keeps each project's "Who does what" (`D05.role_principal_assignments`) filled in from the organisation's
+active staff memberships, so every existing check keeps reading D05 unchanged:
+
+    pmo-lead (lead)        -> PMO Lead and Head of PMO (PSL treats them as one role)
+    finance-lead (lead)    -> Finance
+    hr (lead)              -> HR
+    ceo (standalone)       -> CEO
+    cto (standalone)       -> CTO
+
+Everything else in D05 is kept as it is: a project's PM rows and manual exceptions (a stand-in Head of PMO, say).
+A new version is drafted, validated and put in force through the ordinary policy services, by the organisation's
+technical set-up account (`OrganisationRuleSet.applier`), on a recorded `policy_decision` evidence that names the staff
+memberships the rows come from. The invitation that admitted each person is the human decision.
+
+The D05 reference schema is closed, so automatic rows carry no marker. Which rows are automatic is the union of the
+rows current staff memberships give and the rows the last sync recorded as automatic (audit
+`policy.staff_roles_synced`), so a lead who leaves loses their rows while manual exceptions stay.
+
+A person holding two or more roles needs an explicit eligibility window on every row (synthetic cases are exempt, but
+get one too). For anyone with an automatic row the window runs from now for 365 days; an existing window is kept while
+it is current and has 30 days or more to run, so a sync with nothing else to change writes nothing.
+
+Independence controls are untouched: D05 never grants an action, and a person in two steps of one approval chain is
+still refused by the checks that already refuse it.
+"""
+import json
+import logging
+from datetime import timedelta
+
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from apps.core.models import Audit, Case
+from apps.core.services import add_evidence, event
+
+from .role_assignments import COMPONENT, instant
+
+log = logging.getLogger(__name__)
+
+# (staff role, mode) -> the D05 roles it gives.
+STAFF_ROLES = {
+    ('pmo-lead', 'lead'): ('PMO Lead', 'Head of PMO'),
+    ('finance-lead', 'lead'): ('Finance',),
+    ('hr', 'lead'): ('HR',),
+    ('ceo', 'standalone'): ('CEO',),
+    ('cto', 'standalone'): ('CTO',),
+}
+STAFF_ROLE_NAMES = {'pmo-lead': 'PMO Lead', 'finance-lead': 'Finance Lead', 'hr': 'HR Lead', 'ceo': 'CEO', 'cto': 'CTO'}
+SYNCED = 'policy.staff_roles_synced'
+FAILED = 'policy.staff_roles_sync_failed'
+WINDOW = timedelta(days=365)
+RENEW_BEFORE = timedelta(days=30)
+SOURCE = 'staff-roles:{tenant}'
+
+
+def memberships(tenant, synthetic):
+    """The organisation's active staff memberships that give a D05 role (active accounts only)."""
+    from apps.identity.team_models import StaffMembership
+
+    qualifying = Q()
+    for role, mode in STAFF_ROLES:
+        qualifying |= Q(role=role, mode=mode)
+    return (StaffMembership.objects.filter(qualifying, active=True, user__is_active=True, case__tenant=tenant,
+                                           case__synthetic=synthetic)
+            .select_related('user', 'invitation', 'scope_move').order_by('pk'))
+
+
+def automatic(case):
+    """{(D05 role, user id): membership} that the current staff memberships give this case."""
+    rows = {}
+    for member in memberships(case.tenant, case.synthetic):
+        for role in STAFF_ROLES[(member.role, member.mode)]:
+            rows.setdefault((role, member.user_id), member)
+    return rows
+
+
+def recorded(case):
+    """The rows the last sync of this case recorded as automatic."""
+    last = Audit.objects.filter(case=case, action=SYNCED).order_by('-pk').values_list('data', flat=True).first()
+    return {(role, user_id) for role, user_id in (last or {}).get('automatic', [])}
+
+
+def _key(row):
+    return (row['role'], row['user_id'])
+
+
+def _canonical(values):
+    return sorted(json.dumps(v, sort_keys=True) for v in values)
+
+
+def _kept_window(previous, user_id, roles, now):
+    """The person's stored window when it covers the same roles, is current and has 30 days or more to run."""
+    group = [v for v in previous if v['user_id'] == user_id]
+    if not group or not all('eligibility' in v for v in group):
+        return None
+    window = group[0]['eligibility']
+    if sorted(window['roles']) != roles or any(v['eligibility'] != window for v in group):
+        return None
+    try:
+        start, end = instant(window['valid_from']), instant(window['valid_until'])
+    except ValidationError:
+        return None
+    if start <= now and end - now >= RENEW_BEFORE:
+        return {'roles': roles, 'valid_from': window['valid_from'], 'valid_until': window['valid_until']}
+    return None
+
+
+def compose(manual, automatic_keys, previous, now=None):
+    """Manual rows (kept as given) plus the automatic rows, with one window for anyone with an automatic row and 2+ roles.
+
+    `previous` is the list in force, used only to keep a still-good window instead of writing a new one.
+    """
+    now = now or timezone.now()
+    rows, seen = [], set()
+    for row in manual:
+        if _key(row) not in automatic_keys and _key(row) not in seen:
+            seen.add(_key(row))
+            rows.append(dict(row))
+    for role, user_id in sorted(automatic_keys, key=lambda k: (k[1], k[0])):
+        rows.append({'role': role, 'user_id': user_id})
+    users = {user_id for _, user_id in automatic_keys}
+    out = []
+    for row in rows:
+        roles = sorted({r['role'] for r in rows if r['user_id'] == row['user_id']})
+        bare = {'role': row['role'], 'user_id': row['user_id']}
+        if row['user_id'] not in users:
+            # Manual-only: kept as given, unless an automatic role it shared a window with has just gone.
+            window = row.get('eligibility')
+            if window is None or sorted(window['roles']) == roles:
+                out.append(row)
+            else:
+                out.append(dict(bare, eligibility=dict(window, roles=roles)) if len(roles) > 1 else bare)
+            continue
+        if len(roles) < 2:
+            out.append(bare)
+            continue
+        window = _kept_window(previous, row['user_id'], roles, now) or {
+            'roles': roles, 'valid_from': now.replace(microsecond=0).isoformat(),
+            'valid_until': (now + WINDOW).replace(microsecond=0).isoformat()}
+        out.append(dict(bare, eligibility=window))
+    return out
+
+
+def _current(case):
+    """(configuration in force or None, its values) or None when D05 is in a state a sync must not overwrite."""
+    from .services import _resolution_candidate, reference_values, resolve
+
+    result = resolve(COMPONENT, case, at=timezone.now())
+    if result.status == 'ACTIVE':
+        return result.configuration, reference_values(result.configuration)
+    if result.status in ('REVOKED', 'EXPIRED') or (result.status == 'MISSING' and
+                                                   _resolution_candidate(COMPONENT, case) is None):
+        return None, []
+    return None
+
+
+def _membership_record(member):
+    source = member.invitation or member.scope_move
+    by = getattr(source, 'actor', None)
+    return {'membership_id': member.pk, 'user_id': member.user_id,
+            'person': member.user.get_full_name() or member.user.username,
+            'staff_role': STAFF_ROLE_NAMES.get(member.role, member.role), 'mode': member.mode,
+            'admitted_by': 'invitation' if member.invitation_id else 'scope move',
+            'invitation_id': member.invitation_id, 'scope_move_id': member.scope_move_id,
+            'decided_by': by.pk if by else None,
+            'decided_at': source.created_at.isoformat() if source else None,
+            'joined_at': member.created_at.isoformat()}
+
+
+def explain(case, auto, kept, removed, dropped):
+    """The policy decision text: which staff memberships the automatic rows come from."""
+    used = {}
+    for key, member in sorted(auto.items(), key=lambda item: (item[1].pk, item[0][0])):
+        used.setdefault(member.pk, dict(_membership_record(member), roles=[]))['roles'].append(key[0])
+    lines = ['Who does what follows staff roles. The automatic rows below come from these staff memberships; '
+             'each person was admitted by the invitation (or recorded workspace move) named, which is the human decision.']
+    for row in used.values():
+        lines.append(f"- {row['person']} ({row['staff_role']}, membership {row['membership_id']}): "
+                     f"{' and '.join(row['roles'])}; {row['admitted_by']} by account {row['decided_by']} on "
+                     f"{row['decided_at']}.")
+    if kept:
+        lines.append(f'Kept unchanged (project PM and exception rows): {len(kept)}.')
+    if removed:
+        lines.append('No longer given by a staff role, removed: '
+                     + ', '.join(f'{role} (account {user_id})' for role, user_id in sorted(removed)) + '.')
+    if dropped:
+        lines.append('Rows naming a deactivated account, removed: '
+                     + ', '.join(f'{role} (account {user_id})' for role, user_id in sorted(dropped)) + '.')
+    detail = {'memberships': list(used.values()), 'automatic': sorted([list(k) for k in auto]),
+              'kept': sorted([list(_key(v)) for v in kept]), 'removed': sorted([list(k) for k in removed]),
+              'dropped_inactive': sorted([list(k) for k in dropped])}
+    return '\n'.join(lines) + '\n\n' + json.dumps(detail, sort_keys=True)
+
+
+@transaction.atomic
+def sync(case):
+    """Bring this project's D05 in line with the organisation's staff roles. Returns the new configuration or None."""
+    from django.contrib.auth import get_user_model
+
+    from .organisation_rules import _grant, current_set
+    from .role_assignments import draft
+    from .services import transition
+
+    rule_set = current_set(case.tenant, case.synthetic)
+    if rule_set is None or case.kind != 'project' or not rule_set.applier.is_active:
+        return None
+    case = Case.objects.select_for_update().get(pk=case.pk)
+    state = _current(case)
+    if state is None:
+        event(rule_set.applier, case, FAILED, reason='Who does what is in a state a sync does not overwrite.')
+        return None
+    config, values = state
+    auto = automatic(case)
+    known = recorded(case) | set(auto)
+    manual = [v for v in values if _key(v) not in known]
+    active = set(get_user_model().objects.filter(pk__in={v['user_id'] for v in manual}, is_active=True)
+                 .values_list('pk', flat=True))
+    dropped = {_key(v) for v in manual if v['user_id'] not in active}
+    manual = [v for v in manual if v['user_id'] in active]
+    desired = compose(manual, set(auto), values)
+    removed = {_key(v) for v in values if _key(v) in known and _key(v) not in auto}
+    automatic_list = sorted([list(k) for k in auto])
+    if _canonical(desired) == _canonical(values):
+        if recorded(case) != set(auto):
+            event(rule_set.applier, case, SYNCED, configuration=config.pk if config else None, automatic=automatic_list,
+                  memberships=sorted({m.pk for m in auto.values()}), changed=False)
+        return None
+    applier = rule_set.applier
+    _grant(applier, case)
+    if not desired:
+        transition(applier, config.pk, 'revoked')
+        event(applier, case, SYNCED, configuration=config.pk, automatic=[], memberships=[], changed=True,
+              revoked=True)
+        return None
+    evidence = add_evidence(applier, case.pk, 'policy_decision', explain(case, auto, manual, removed, dropped),
+                            SOURCE.format(tenant=case.tenant))
+    new = draft(applier, case.pk, desired, evidence.pk, timezone.now())
+    transition(applier, new.pk, 'validated')
+    transition(applier, new.pk, 'active')
+    event(applier, case, SYNCED, configuration=new.pk, automatic=automatic_list, evidence=evidence.pk,
+          memberships=sorted({m.pk for m in auto.values()}), changed=True)
+    return new
+
+
+SYNC_ERRORS = (ValidationError, PermissionDenied, ObjectDoesNotExist)
+
+
+def sync_safely(case):
+    """Sync one case in its own savepoint; a failure is recorded on the case and never undoes the caller's change.
+
+    A departed lead's rows stay until a later sync succeeds, but their staff membership (and with it the role's actions
+    on the project) is already gone, so the leftover row alone lets them decide nothing.
+    """
+    try:
+        with transaction.atomic():
+            return sync(case)
+    except SYNC_ERRORS as exc:
+        message = '; '.join(getattr(exc, 'messages', [str(exc)]))[:1000]
+        log.warning('Staff role sync failed for case %s: %s', case.pk, message)
+        from .organisation_rules import current_set
+
+        rule_set = current_set(case.tenant, case.synthetic)
+        if rule_set is not None:
+            event(rule_set.applier, case, FAILED, reason=message)
+        return None
+
+
+def sync_tenant(tenant, synthetic):
+    """Sync every project case of the organisation (and classification). Returns {case id: configuration id or None}."""
+    from .organisation_rules import current_set
+
+    if current_set(tenant, synthetic) is None:
+        return {}
+    results = {}
+    for case in Case.objects.filter(tenant=tenant, synthetic=synthetic, kind='project').order_by('pk'):
+        config = sync_safely(case)
+        results[case.pk] = config.pk if config else None
+    return results
+
+
+def membership_saved(sender, instance, **kwargs):
+    """A staff membership was created, deactivated or changed: bring the organisation's projects in line."""
+    if kwargs.get('raw'):
+        return
+    case = Case.objects.only('tenant', 'synthetic').get(pk=instance.case_id)
+    sync_tenant(case.tenant, case.synthetic)
+
+
+def staff_rows(case, values):
+    """The in-force rows that come from a current staff role, labelled with it (for the Who does what screen)."""
+    auto = automatic(case)
+    out = []
+    for value in values:
+        member = auto.get(_key(value))
+        if member is not None:
+            out.append({'user_id': value['user_id'], 'name': member.user.get_full_name() or member.user.username,
+                        'role': value['role'], 'staff_role': STAFF_ROLE_NAMES.get(member.role, member.role)})
+    return out
+
+
+def with_staff_rows(case, exceptions, now=None):
+    """An edited exceptions list from Who does what, with the automatic rows added back (and their windows)."""
+    from .services import resolve, reference_values
+
+    result = resolve(COMPONENT, case, at=timezone.now())
+    previous = reference_values(result.configuration) if result.status == 'ACTIVE' else []
+    return compose(exceptions, set(automatic(case)), previous, now)

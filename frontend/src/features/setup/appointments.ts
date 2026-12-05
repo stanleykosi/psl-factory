@@ -13,6 +13,13 @@ export const ROLES: readonly Role[] = [
   'Process User', 'Automation Team', 'BaaS',
 ];
 const KNOWN = new Set<string>(ROLES);
+/** 4 Dec 2026: PSL treats PMO Lead and Head of PMO as one role. It is offered once and choosing it names both. */
+export const OFFERED: readonly Role[] = ROLES.filter((r) => r !== 'PMO Lead');
+export const PMO_HEAD = 'Head of PMO (PMO Lead)';
+const LABELS: Partial<Record<string, string>> = { 'Head of PMO': PMO_HEAD, 'PMO Lead': PMO_HEAD };
+export const roleLabel = (role: string) => LABELS[role] ?? role;
+/** The roles one choice in the picker names. */
+export const rolesFor = (role: Role): Role[] => (role === 'Head of PMO' || role === 'PMO Lead' ? ['PMO Lead', 'Head of PMO'] : [role]);
 
 export const NOT_LISTED = 'Person not listed';
 export const DRAFT_SAVED = 'Saved as a draft. It does not take effect until it has been reviewed and put in force in Rules.';
@@ -22,9 +29,24 @@ export const NOT_CURRENT = 'This combined-role window is not current, so they ca
 /** The window a person holding two or more roles carries. Dates are Lagos days; `sent` keeps the exact stored times until a date is edited. */
 export type Window = { from: string; until: string; sent?: { from: string; until: string } };
 export type Windows = Record<number, Window>;
-/** The appointments the server returned as rows, one per person and role. A role this screen does not know is dropped, never guessed. */
+/** Rows that come from a staff role ("person-role"); they are shown read-only and never sent. */
+export const staffKeys = (read: AppointmentsRead) => new Set((read.from_staff ?? []).map((r) => `${r.user_id}-${r.role}`));
+
+/** The exceptions the server returned as rows, one per person and role: every appointment a staff role does not give.
+ * A role this screen does not know is dropped, never guessed. */
 export function currentRows(read: AppointmentsRead): Row[] {
-  return read.appointments.flatMap((a) => a.roles.filter((r): r is Role => KNOWN.has(r)).map((role) => ({ userId: a.user_id, role, origin: 'current' as const })));
+  const automatic = staffKeys(read);
+  return read.appointments.flatMap((a) => a.roles.filter((r): r is Role => KNOWN.has(r) && !automatic.has(`${a.user_id}-${r}`)).map((role) => ({ userId: a.user_id, role, origin: 'current' as const })));
+}
+
+/** The automatic rows, one per person and role, Head of PMO and PMO Lead shown once. */
+export function staffRows(read: AppointmentsRead): { userId: number; name: string; role: string; staffRole: string }[] {
+  const out: { userId: number; name: string; role: string; staffRole: string }[] = [];
+  for (const r of read.from_staff ?? []) {
+    const role = roleLabel(r.role);
+    if (!out.some((o) => o.userId === r.user_id && o.role === role)) out.push({ userId: r.user_id, name: r.name, role, staffRole: r.staff_role });
+  }
+  return out;
 }
 
 /** The window of each person who holds a role bundle on explicit eligibility, as the server stores it. */
@@ -67,14 +89,17 @@ export function windowProblem(w: Window | undefined): string | null {
 
 export const nameOf = (people: { id: number; label: string }[], userId: number) => people.find((p) => p.id === userId)?.label ?? NOT_LISTED;
 
-/** Group by role, in the order of ROLES. */
+/** Group by role, in the order of the picker; PMO Lead rows sit with Head of PMO under one heading. */
 export function byRole(rows: Row[]): { role: Role; rows: Row[] }[] {
-  return ROLES.map((role) => ({ role, rows: rows.filter((r) => r.role === role) })).filter((g) => g.rows.length > 0);
+  return OFFERED.map((role) => ({ role, rows: rows.filter((r) => rolesFor(r.role).includes(role)) })).filter((g) => g.rows.length > 0);
 }
+
+/** One entry per person in a group (Head of PMO and PMO Lead are one person-choice). */
+export const peopleIn = (group: { rows: Row[] }) => group.rows.filter((r, i) => group.rows.findIndex((x) => x.userId === r.userId) === i);
 
 /** An add that repeats a role the person already holds. */
 export const addProblem = (rows: Row[], userId: number, role: Role): string | null =>
-  rows.some((r) => r.role === role && r.userId === userId) ? 'They already hold this role.' : null;
+  rolesFor(role).every((each) => rows.some((r) => r.role === each && r.userId === userId)) ? 'They already hold this role.' : null;
 
 /** The whole list as the draft carries it. `effective` is a day (Lagos), the start of it. A person with two or more roles is sent with one identical window on every row; anyone else as a single role. */
 export function draftBody(rows: Row[], held: { revision: number; latest: number | null; evidence: number; effective: string }, windows: Windows = {}): AppointmentBody {
