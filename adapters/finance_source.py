@@ -1,0 +1,267 @@
+"""Bind proposed figures to numbered lines from the original Finance file."""
+import re
+import calendar
+from decimal import InvalidOperation
+
+from django.core.exceptions import ValidationError
+
+from .amount_evidence import MONEY, decimal_amount, total_spans
+
+FACTORS = {'units': 1, 'thousands': 1000, 'millions': 1000000}
+CELL = re.compile(r'\b([A-Z]{1,3}[1-9]\d*)\b')
+CONTROL = re.compile(r'\b(?:signed\s+net|net\s+(?:control\s+)?total|(?:control|grand|check)\s+total)\b', re.I)
+HEADING_UNIT = re.compile(r'\b(?:figures|table|values|amounts|expressed|presented|stated|shown|printed)'
+                          r'\s+(?:are\s+)?in\s+(thousands|millions|units)\b|'
+                          r'\b(?:NGN|USD|GBP|EUR)\s+(thousands|millions|units)\b', re.I)
+
+
+def signed_control(lines):
+    """Compare an explicitly complete list of labelled values with a separate printed net."""
+    text = ' '.join(lines.values()).lower()
+    if not re.search(r'\b(?:only (?:signed )?entries|no other rows|two entries)\b', text):
+        return None
+    if len(set(re.findall(r'\b(?:ngn|usd|gbp|eur)\b', text))) != 1:
+        return None
+    scales = set(re.findall(r'\b(?:thousands|millions|units)\b', text)) - {'units'}
+    if len(scales) > 1:
+        return None
+    totals = [(n, m) for n, text in lines.items() if CONTROL.search(text) for m in total_spans(text)]
+    if len(totals) != 1:
+        return None
+    for number, line in lines.items():
+        if number == totals[0][0] or not re.search(r'\b(?:and|row)\b', line, re.I):
+            continue
+        entries = list(MONEY.finditer(line))
+        if len(entries) != 2 or any(word in line.lower() for word in ('unavailable','unknown','rate','subtotal','%')):
+            continue
+        if not all(re.search(r'\b[a-z]+\s*$', line[:m.start()], re.I) for m in entries):
+            continue
+        values = [decimal_amount(m.group()) for m in entries]
+        control_line, printed = totals[0]
+        return dict(line=number, control_line=control_line, calculated=sum(values), printed=decimal_amount(printed.group()),
+                    explanation=f'Line {number} gives {values[0]} + ({values[1]}) = {sum(values)} in the printed units. '
+                                f'Line {control_line} gives {printed.group()} as the net.')
+    return None
+
+
+def reconciliation_note(lines):
+    checked = signed_control(lines)
+    return 'Factory arithmetic: ' + checked['explanation'] if checked else ''
+
+
+def guard_control(answer, lines):
+    checked = signed_control(lines)
+    if checked and checked['calculated'] != checked['printed'] and isinstance(answer,dict):
+        return dict(answer, assessment='conflicting',summary=checked['explanation']+' Finance needs to reconcile the difference.',
+                    quotes=[checked['line'],checked['control_line']],gaps=[],facts=[])
+    return answer
+
+
+def bind_row(row, lines, spreadsheet):
+    cite = row['citation']
+    explicit = re.findall(r'\bline\s*#?\s*(\d+)\b', cite, re.I)
+    candidates = list(lines.items())
+    if explicit or cite.strip().isdigit():
+        numbers = explicit or [cite.strip()]
+        if any(number not in lines for number in numbers):
+            raise ValidationError('A proposed figure cites a line outside the source.')
+        candidates = [(n, lines[n]) for n in numbers]
+    cells = CELL.findall(cite) if spreadsheet else []
+    if cells:
+        candidates = [(n, text) for n, text in candidates if any(re.search(r'\b'+c+r':', text) for c in cells)]
+        if '!' in cite:
+            sheet = cite.partition('!')[0].strip(" '")
+            candidates = [(n, text) for n, text in candidates if text.partition(' | ')[0].casefold()==sheet.casefold()]
+    if not candidates:
+        raise ValidationError('The proposed citation is outside the original file.')
+    account = row['account'].strip().casefold()
+    if not account:
+        raise ValidationError('The proposed figure needs a printed account label.')
+    label = re.compile(r'(?<!\w)'+re.escape(account)+r'(?!\w)',re.I)
+    if not row['amount'].strip():
+        if not any(label.search(text) for _, text in candidates):
+            raise ValidationError('The account with a missing amount needs a source line.')
+        return
+    try:
+        expected = decimal_amount(row['amount'])
+    except InvalidOperation as exc:
+        raise ValidationError('A proposed amount is not a signed decimal figure.') from exc
+    for number, text in candidates:
+        if not label.search(text):
+            continue
+        if cells:
+            # Only the named cells can establish a value. Other amounts on the same row cannot.
+            fragments = [segment.split(':', 1)[1] for segment in text.split(' | ')
+                         if ':' in segment and segment.split(':', 1)[0] in cells]
+        else:
+            fragments = [label.sub('',text,count=1)]
+        cell_values = []
+        for value in fragments:
+            if spreadsheet and value.lstrip().startswith('='):
+                value = value.partition('(stored value: ')[2].removesuffix(')')
+            cell_values.append(value)
+        if any(decimal_amount(m.group()) == expected for value in cell_values for m in MONEY.finditer(value)):
+            if len(candidates) == 1 or not any(label.search(other)
+                                               for key, other in candidates if key != number):
+                row['citation'] = f'Line {number}: {text}'[:500]
+                return
+    raise ValidationError(f"The source does not confirm the account, signed amount and citation for {row['account'][:80]}.")
+
+
+def comparative_columns(lines, period, spreadsheet):
+    """Map data lines to the column for the requested month when the header is unambiguous."""
+    names = {name.casefold(): n for n in range(1, 13) for name in (calendar.month_name[n], calendar.month_abbr[n])}
+
+    def months(value):
+        found = {names[word] for word in re.findall(r'[a-z]+', value.lower()) if word in names}
+        found.update(int(m) for m in re.findall(r'\b\d{4}-(0[1-9]|1[0-2])\b', value))
+        return found
+
+    requested = months(period)
+    result, selected = {}, {}
+    for number, text in lines.items():
+        parts = [cell.strip() for cell in text.split('|')]
+        if len(parts) < 3:
+            continue
+        if spreadsheet:
+            sheet = parts[0]
+            cells = {m[1]:m[2] for part in parts[1:] if (m := re.fullmatch(r'([A-Z]+)\d+:\s*(.*)', part))}
+        else:
+            sheet = ''
+            cells = dict(enumerate(parts))
+        headers = {key:months(value) for key,value in cells.items() if months(value)}
+        if len(headers) >= 2:
+            matching = [key for key, values in headers.items() if values == requested and len(requested) == 1]
+            selected[sheet] = matching[0] if len(matching) == 1 else None
+        elif sheet in selected:
+            result[number] = cells.get(selected[sheet], '')
+    return result
+
+
+def review_question(observation):
+    """Give Finance a check to perform without presenting a model's suspicion as a source fact."""
+    topics = (
+        (r'\b(?:tax|VAT)\b', 'Check the tax treatment against the original.'),
+        (r'duplicat', 'Check whether any entries refer to the same transaction.'),
+        (r'classif|account code', 'Check the account classification.'),
+        (r'currenc|exchange rate', 'Confirm the currency and any conversion basis.'),
+        (r'period|comparative|month', 'Confirm the period and the selected column.'),
+        (r'missing|omitt|unavailable|incomplete', 'Check the original for omitted figures or supporting information.'),
+        (r'\bsign\b|\bsigns\b|negative|parenthes|debit|credit', 'Confirm the accounting treatment of the printed signs.'),
+        (r'scale|unit|thousands|millions', 'Confirm the units printed beside the figures.'),
+        (r'total|reconcil|balance', 'Check the control total against its source.'),
+        (r'approval|authori|signature', 'Check the recorded approval against the original.'),
+    )
+    return next((question for pattern, question in topics if re.search(pattern, observation, re.I)),
+                'Check the proposed figures and source wording before approval.')
+
+
+def verify(draft, lines, *, spreadsheet=False, rows_bound=False, paginated=False):
+    observations = list(draft['issues'])
+    draft['reader_observations'] = observations
+    draft['issues'] = []
+    if not rows_bound:
+        for row in draft['rows']:
+            bind_row(row, lines, spreadsheet)
+    headings = {next(v.lower() for v in m.groups() if v) for text in lines.values()
+                for m in HEADING_UNIT.finditer(text) if not CONTROL.search(text)}
+    if len(headings) == 1:
+        file_unit = next(iter(headings))
+        if draft['unit'] != file_unit:
+            draft['issues'].append('Confirm the file unit against the printed heading.')
+        draft['unit'] = file_unit
+    seen = set()
+    details = []
+    columns = comparative_columns(lines, draft.get('period', ''), spreadsheet)
+    for row in draft['rows']:
+        ref = re.match(r'Line (\d+):',row['citation'])
+        text = lines.get(ref[1], '') if ref else ''
+        if CONTROL.fullmatch(row['account'].strip()) or CONTROL.match(text.lstrip()):
+            continue
+        if ref and (ref[1],row['account']) in seen:
+            raise ValidationError('The same source figure was extracted twice. Check the detail rows.')
+        if ref:
+            seen.add((ref[1],row['account']))
+        if ref and ref[1] in columns and row['amount']:
+            figures = list(MONEY.finditer(columns[ref[1]]))
+            if len(figures) == 1 and decimal_amount(figures[0].group()) != decimal_amount(row['amount']):
+                raise ValidationError('A proposed figure differs from the column for the selected reporting period.')
+            if len(figures) != 1:
+                issue = 'Confirm the source column for the reporting period before approving comparative figures.'
+                if issue not in draft['issues']:
+                    draft['issues'].append(issue)
+        explicit = set(re.findall(r'\b(?:millions|thousands|units)\b',text.lower()))
+        if len(explicit)==1:
+            row['unit'] = explicit.pop()
+        elif not explicit and len(headings)==1 and row['unit']=='unknown':
+            row['unit'] = 'file'
+        details.append(row)
+    draft['rows'] = details
+    cited_lines = {number for number, account in seen}
+    labels = re.compile(r'\b(?:service[s]?|income|revenue|expense[s]?|refund|fee[s]?|reserve|provision|travel|cost[s]?)\b', re.I)
+    for number, text in lines.items():
+        if number in cited_lines or CONTROL.search(text) or re.search(r'\b(?:total|subtotal)\b', text, re.I):
+            continue
+        values = re.sub(r'\b[A-Z]{1,3}\d+:', '', text.partition(' | ')[2]) if spreadsheet else text
+        if labels.search(values) and (MONEY.search(values) or re.search(r'amount (?:missing|unavailable)',values,re.I)):
+            draft['issues'].append(f'Line {number} may contain a detail row missing from the reading. Check the original.')
+    if not details:
+        raise ValidationError('Only a control total was found. The individual detail rows are required.')
+    controls = []
+    comparable_totals = []
+    for number, text in lines.items():
+        marker = CONTROL.search(text)
+        if not marker:
+            continue
+        tail = text[marker.end():]
+        # Drop spreadsheet addresses before reading amounts from the values.
+        amounts = list(MONEY.finditer(re.sub(r'\b[A-Z]{1,3}\d+:', '', tail)))
+        if len(amounts) > 1:
+            comparable_totals.extend(decimal_amount(m.group()) for m in amounts)
+        if len(amounts) == 1:
+            unit = next((s for s in FACTORS if re.search(r'\b'+s+r'\b', tail, re.I)), draft['unit'])
+            controls.append((number, amounts[0].group(), unit))
+    if len(controls) == 1 and not comparable_totals:
+        line, printed, unit = controls[0]
+        draft['control_total'] = printed
+        draft['control_unit'] = unit if unit in FACTORS else 'file'
+        draft['control_citation'] = f'Line {line}: {lines[line]}'[:500]
+    elif comparable_totals or len(controls) > 1:
+        choices = comparable_totals + [decimal_amount(value) for _, value, _ in controls]
+        if not draft['control_total'] or decimal_amount(draft['control_total']) not in choices:
+            raise ValidationError('The proposed control total is missing or differs from the printed alternatives.')
+        draft['issues'].append('Confirm which printed control total belongs to the selected period and currency.')
+    draft['source_line_count'] = len(lines)
+    draft['detail_row_count'] = len(details)
+    draft['reconciliation'] = 'unconfirmed'
+    measured = False
+    try:
+        calculated = sum(decimal_amount(row['amount']) * FACTORS[draft['unit'] if row['unit'] == 'file' else row['unit']]
+                         for row in draft['rows'])
+        draft['calculated_total'] = format(calculated, 'f')
+        unit = draft.get('control_unit', draft['unit'])
+        if draft['control_total'] and unit in FACTORS:
+            printed_full = decimal_amount(draft['control_total']) * FACTORS[unit]
+            measured = bool(draft.get('control_citation'))
+            if measured:
+                draft['reconciliation'] = 'matches' if printed_full == calculated else 'difference'
+            if printed_full != calculated:
+                draft['issues'].append(f'The printed total ({printed_full:f}) differs from the sum of the signed rows '
+                                       f'({calculated:f}). Reconcile it before approval.')
+    except (InvalidOperation, KeyError):
+        draft['calculated_total'] = ''
+    # The original model observations stay in the reading history. A source-backed calculation
+    # owns arithmetic in the staff review, including on files where the model double-counted the net.
+    review_notes = []
+    for note in observations:
+        other_concern = re.search(r'\b(?:period|currenc\w*|exchange rate|tax|VAT|duplicate|classification|'
+                                  r'unapproved|unauthori[sz]ed|missing (?:row|entr\w*))\b',note,re.I)
+        if (measured and not other_concern and not note.startswith('Different ')
+                and re.search(r'\b(?:net|total|sum|reconcil\w*|arithmetic|aggregation|conversion|signed amounts)\b',note,re.I)):
+            continue
+        if (not paginated and re.search(r'\bpages?\b',note,re.I)
+                and not any(re.search(r'\bpages?\b',line,re.I) for line in lines.values())):
+            continue
+        review_notes.append(review_question(note))
+    draft['issues'] = list(dict.fromkeys(review_notes + draft['issues']))
+    return draft

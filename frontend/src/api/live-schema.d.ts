@@ -1853,6 +1853,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{case_id}/finance-readings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give a private Finance original to Chidi for a cited reading */
+        post: operations["finance_readings_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/finance-readings/{reading_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the printed total, calculated amount and figures requiring Finance review */
+        get: operations["finance_readings_read"];
+        put?: never;
+        /** Return a Finance reading or retry an interrupted reading */
+        post: operations["finance_readings_resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/finance-readings/{reading_id}/approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record the Finance reviewer’s corrections and approve the current reading */
+        post: operations["finance_readings_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/finance-readings/{reading_id}/handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hand the approved Finance figures to management accounts */
+        post: operations["finance_readings_handoff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{case_id}/accounting-intake": {
         parameters: {
             query?: never;
@@ -17071,6 +17140,388 @@ export interface operations {
             405: components["responses"]["Http405"];
             409: components["responses"]["Http409"];
             422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_readings_upload: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        filename: string;
+                        sha256: string;
+                        status: string;
+                        attempt: string | null;
+                        message: string;
+                        entity: string;
+                        period: string;
+                        currency: string;
+                        unit: string;
+                        unit_evidence: string;
+                        printed_total: string;
+                        printed_unit: string;
+                        printed_source: string;
+                        calculated_total: string;
+                        /** @enum {string} */
+                        source_reconciliation: "matches" | "difference" | "unconfirmed";
+                        issues: string[];
+                        rows: {
+                            account: string;
+                            amount: string;
+                            unit: string;
+                            citation: string;
+                        }[];
+                        reviewed_by: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_readings_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                reading_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        filename: string;
+                        sha256: string;
+                        status: string;
+                        attempt: string | null;
+                        message: string;
+                        entity: string;
+                        period: string;
+                        currency: string;
+                        unit: string;
+                        unit_evidence: string;
+                        printed_total: string;
+                        printed_unit: string;
+                        printed_source: string;
+                        calculated_total: string;
+                        /** @enum {string} */
+                        source_reconciliation: "matches" | "difference" | "unconfirmed";
+                        issues: string[];
+                        rows: {
+                            account: string;
+                            amount: string;
+                            unit: string;
+                            citation: string;
+                        }[];
+                        reviewed_by: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_readings_resolve: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                reading_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    attempt: string;
+                    /** @enum {string} */
+                    action: "return" | "retry";
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        filename: string;
+                        sha256: string;
+                        status: string;
+                        attempt: string | null;
+                        message: string;
+                        entity: string;
+                        period: string;
+                        currency: string;
+                        unit: string;
+                        unit_evidence: string;
+                        printed_total: string;
+                        printed_unit: string;
+                        printed_source: string;
+                        calculated_total: string;
+                        /** @enum {string} */
+                        source_reconciliation: "matches" | "difference" | "unconfirmed";
+                        issues: string[];
+                        rows: {
+                            account: string;
+                            amount: string;
+                            unit: string;
+                            citation: string;
+                        }[];
+                        reviewed_by: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_readings_approve: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                reading_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    attempt: string;
+                    header: {
+                        entity: string;
+                        period: string;
+                        currency: string;
+                        unit: string;
+                        unit_evidence: string;
+                        control_total: string;
+                        control_unit: string;
+                        no_total: boolean;
+                        note: string;
+                        checked: boolean;
+                    };
+                    rows: {
+                        account: string;
+                        amount: string;
+                        unit: string;
+                        citation: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        filename: string;
+                        sha256: string;
+                        status: string;
+                        attempt: string | null;
+                        message: string;
+                        entity: string;
+                        period: string;
+                        currency: string;
+                        unit: string;
+                        unit_evidence: string;
+                        printed_total: string;
+                        printed_unit: string;
+                        printed_source: string;
+                        calculated_total: string;
+                        /** @enum {string} */
+                        source_reconciliation: "matches" | "difference" | "unconfirmed";
+                        issues: string[];
+                        rows: {
+                            account: string;
+                            amount: string;
+                            unit: string;
+                            citation: string;
+                        }[];
+                        reviewed_by: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_readings_handoff: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                reading_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    entity: string;
+                    basis: string;
+                    /** @enum {string} */
+                    completeness: "complete" | "partial" | "unknown";
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        receipt_id: number;
+                        status: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */

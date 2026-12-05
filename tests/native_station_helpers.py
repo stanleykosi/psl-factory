@@ -27,12 +27,17 @@ def _providers(test):
     if getattr(test, "live_provider", False):
         from django.db import connection
         database = connection.settings_dict["NAME"]
-        test.assertEqual(os.getenv("RAILWAY_SERVICE_NAME"), "psl-design-checks")
-        if os.environ.get("PSL_STATION_SUITE") == "roles":
+        if os.environ.get("PSL_STATION_SUITE") == "reliability":
+            test.assertEqual(os.getenv("RAILWAY_SERVICE_NAME"), "psl-design-worker")
+            test.assertEqual(os.getenv("RAILWAY_ENVIRONMENT_NAME"), "design-acceptance")
+            test.assertRegex(database, r"\Atest_factory_reliability_[0-9a-f]{12}\Z")
+        elif os.environ.get("PSL_STATION_SUITE") == "roles":
+            test.assertEqual(os.getenv("RAILWAY_SERVICE_NAME"), "psl-design-checks")
             token = os.environ.get("PSL_STATION_RUN", "")
             test.assertRegex(token, re.compile(r"\A[0-9a-f]{32}\Z"))
             test.assertEqual(database, "test_psl_stations_roles_" + token)
         else:
+            test.assertEqual(os.getenv("RAILWAY_SERVICE_NAME"), "psl-design-checks")
             test.assertEqual(database, "test_psl_specialist_loop")
         test.assertEqual(os.getenv("PSL_STATION_LIVE"), "1")
         test.enterContext(patch.dict(os.environ, OPENROUTER_MODEL=os.environ["PSL_ACCEPTANCE_SOURCE_MODEL"],

@@ -94,7 +94,13 @@ def run_once():
         contents = case_uploads.read(doc)
         authorize(doc.requested_by, doc.case)
         stage = 'document reader'
-        result = finance_documents.read(doc.model, doc.name, contents)
+        def before_request():
+            authorize(doc.requested_by, doc.case)
+            renewed = FinanceDocument.objects.filter(pk=doc.pk,attempt=doc.attempt,status='reading',
+                        updated_at__gt=timezone.now()-LEASE).update(updated_at=timezone.now())
+            if not renewed:
+                raise ValidationError('This Finance reading expired or was replaced. Open the current reading.')
+        result = finance_documents.read(doc.model, doc.name, contents,before_request=before_request)
     except ValidationError as exc:
         message = ' '.join(exc.messages)
     except Exception as exc:
@@ -152,12 +158,21 @@ def approve(actor, case, pk, attempt, values, rows):
         raise ValidationError('Open the current reading before approving it.')
     header = ReviewForm(values)
     if not header.is_valid() or not isinstance(rows, list) or not 1 <= len(rows) <= finance_documents.MAX_ROWS:
-        raise ValidationError('Confirm the reporting details, units, and one to 100 figures against the original.')
+        raise ValidationError('Confirm the reporting details, units, and one to 1,000 figures against the original.')
     values = dict(header.cleaned_data)
     if values['unit'] == 'unknown':
         raise ValidationError('Confirm the file units, or choose separate units for each row.')
     if doc.draft.get('issues') and not values['note']:
         raise ValidationError('Explain how you resolved the questions raised during the reading.')
+    if doc.draft.get('control_citation') and not values['control_total']:
+        raise ValidationError('The original contains a printed total. Review it before approving the figures.')
+    if doc.draft.get('control_citation') and not values['note']:
+        corrected_unit = values['unit'] if values['control_unit'] == 'file' else values['control_unit']
+        printed_unit = doc.draft.get('control_unit', 'file')
+        printed_unit = doc.draft['unit'] if printed_unit == 'file' else printed_unit
+        if (printed_unit in finance_documents.UNITS and decimal(full_amount(values['control_total'],corrected_unit))
+                != decimal(full_amount(doc.draft['control_total'],printed_unit))):
+            raise ValidationError('Explain the correction to the printed control total against its cited source.')
     confirmed = []
     for item in rows:
         form = FigureForm(item)

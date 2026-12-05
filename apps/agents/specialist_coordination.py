@@ -20,6 +20,25 @@ from .specialist_models import SpecialistCoordination, SpecialistPacket
 from .specialists import routes
 
 
+ROUTE_INSTRUCTION = ('Prioritise all the assigned roles for this exact evidence. Return only '
+    '{"order":["ROLE","..."],"focus":{"ROLE":[{"source":"source key","line":"line key"}]}}. '
+    'List each supplied role ID exactly once in order. Put prerequisite and uncertainty checks first. '
+    'Use focus to point each role to at most three relevant source lines, using exact string keys '
+    'or omitting the role when no line should be prioritised. All roles will run.')
+
+
+REVIEW_INSTRUCTION = ('Check the specialists’ interpretations against their cited evidence for unsupported claims '
+    'or inconsistent readings. Return only {"findings":[{"report":"report key",'
+    '"line":"cited line key","issue":"short explanation"}]}. If none, return an empty list. '
+    'Use only supplied report and cited line keys. Assess the business claim separately from how '
+    'well each reader described it. Agreement that a draft is wrong is a correct reading. '
+    'A Finance reader may compare signed amounts; parentheses denote a deduction unless specified otherwise. '
+    'Respect explicit statements of completeness. Use the Factory calculation if provided. A request for '
+    'follow-up or a human decision is not a factual disagreement. '
+    'Report every distinct material finding. '
+    'The workflow separately handles specialist gaps and every business decision.')
+
+
 def source_authorised(work):
     if work.case.synthetic:
         return True
@@ -130,7 +149,9 @@ def validated(phase, answer, payload):
                 return {"order": order, "focus": focus} if focus else {"order": order}
     if phase == "review" and set(answer) == {"findings"}:
         findings = answer["findings"]
-        if isinstance(findings, list) and len(findings) <= 5:
+        if isinstance(findings, list):
+            if len(findings) > sum(len(r["cited_evidence"]) for r in payload["reports"].values()) * 2:
+                raise ValidationError("Too many findings for the supplied evidence. Check for duplicates.")
             for row in findings:
                 if (not isinstance(row, dict) or set(row) != {"report", "line", "issue"}
                         or not all(isinstance(value, str) for value in row.values())
@@ -141,6 +162,17 @@ def validated(phase, answer, payload):
             else:
                 return {"findings": findings}
     raise ValidationError("The coordinator used a role or citation outside the current packet.")
+
+
+def comparison_input(payload):
+    from adapters.finance_source import reconciliation_note
+    payload = dict(payload)
+    reports = {}
+    for key, report in payload['reports'].items():
+        note = reconciliation_note(report['cited_evidence'])
+        reports[key] = {**report, 'factory_arithmetic': note} if note else report
+    payload['reports'] = reports
+    return payload
 
 
 def settle(job, status, result=None, finding="", members=()):
@@ -177,11 +209,7 @@ def run_once():
         payload, members = context(job)
         model_input = payload
         if job.phase == "route":
-            instruction = ('Prioritise all the assigned roles for this exact evidence. Return only '
-                           '{"order":["ROLE","..."],"focus":{"ROLE":[{"source":"source key","line":"line key"}]}}. '
-                           'List each supplied role ID exactly once in order. Put prerequisite and uncertainty checks first. '
-                           'Use focus to point each role to at most three relevant source lines, using exact string keys '
-                           'or omitting the role when no line should be prioritised. All roles will run.')
+            instruction = ROUTE_INSTRUCTION
             if job.packet.process == 'P41':
                 instruction = 'Order all assigned roles for this weekly report. Return only {"order":[...]} containing each supplied role ID once. Each specialist will read the cited report lines.'
         elif weekly:
@@ -191,11 +219,8 @@ def run_once():
                 instruction += weekly_comparison.SECTION_INSTRUCTION
                 model_input.update(sections=payload['record_check']['sections'], agreed_plan=payload['record_check']['agreed_plan'])
         else:
-            instruction = ('Check the specialists’ interpretations against their cited evidence for unsupported claims '
-                           'or inconsistent readings. Return only {"findings":[{"report":"report key",'
-                           '"line":"cited line key","issue":"short explanation"}]}. If none, return an empty list. '
-                           'Report at most five; use only supplied report and cited line keys. '
-                           'The workflow separately handles specialist gaps and every business decision.')
+            instruction = REVIEW_INSTRUCTION
+            model_input = comparison_input(payload)
         stage = 'response'
         booked = job.packet.coordinator_token_limit or members[0].token_limit
         output = openrouter.completion(

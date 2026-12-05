@@ -1,5 +1,7 @@
 # PSL Operations Factory build state
 
+The eight specialists now distinguish a draft claim from its evidence. Finance checks the signed source amount, printed total and calculated total before human approval. Staff search ranks permitted records by reference and wording. [Implementation and design results](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md)
+
 Production agents use a shared 5,000-token reply allowance. Long cited chat answers reach staff in full. [Factory agent roles and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 
 Weekly report approval requires six current section verdicts, including scope and dependencies checked against the confirmed plan file. A change to the project records refreshes the review state in the weekly work list. [PMO report and prompt review](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)

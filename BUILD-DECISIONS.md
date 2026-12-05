@@ -1,5 +1,7 @@
 # Build decisions
 
+5 December 2026. Monetary comparison uses signed values and their printed scale. Shared specialist memory reuses readings from the current prompt protocol after checking the original record and access. Search uses existing PostgreSQL records and full-text ranking. The fictional evaluation cases confer no operating or approval authority.
+
 ## 5 December 2026 · Agent reply allowances
 
 PSL chose 5,000 output tokens per operational model call across PMO, Finance, HR and the embedded specialists. Harbour and other synthetic work can use smaller checking allowances. The amount applies per reply. The project retains its aggregate work budget.

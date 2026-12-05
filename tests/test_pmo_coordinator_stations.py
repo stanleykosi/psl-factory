@@ -201,7 +201,11 @@ class PMONativeStations(TransactionTestCase):
         report = draft_period_report(a,c.pk,"weekly_client",timezone.now()-timedelta(days=7),
                                       timezone.now(),template.pk,"client",rev(c))
         work = self.start("P04",report)
-        finish_station(self,work,self.publish(a,c,report.version))
+        from django.core.exceptions import ValidationError
+        with self.assertRaisesMessage(ValidationError, 'six section checks'):
+            self.publish(a,c,report.version)
+        self.assertFalse(PublicationReceipt.objects.filter(publication__version=report.version).exists())
+        self.assertNotEqual(work.status, 'verified')
 
     def test_sop_and_acceptance_by_independent_owners(self):
         from tests import validation_helpers as h

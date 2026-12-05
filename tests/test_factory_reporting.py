@@ -271,6 +271,13 @@ class FactoryReportingTests(TestCase):
             self.assertGreaterEqual(response.status_code, 400)
             self.assertFalse(version.reviews.filter(verdict='approve').exists())
             return
+        from tests.native_station_helpers import assert_waiting, start_station, finish_station
+        Grant.objects.get_or_create(user=version.created_by, case=self.case, action='document.read')
+        self.coordinator_loop = True
+        with ExitStack() as contexts, patch.object(self, 'enterContext', contexts.enter_context):
+            native = start_station(self, 'P04', MinutesReportBinding.objects.get(version=version))
+            assert_waiting(self, native)
+            objects.update(self._station_artifacts)
         response = self.client.post(review_url, dict(params, source_check=token), content_type='application/json')
         self.assertEqual(response.status_code, 200, response.content)
         after = self.client.get(tracking).json()['facts']
@@ -297,6 +304,7 @@ class FactoryReportingTests(TestCase):
         self.assertNotIn('INTERNAL-ACTION-SECRET',text)
         self.assertNotIn('Why it matters ·', text)
         self.assertNotIn('The records do not establish project health.', text)
+        finish_station(self, native, PublicationReceipt.objects.get(publication__version=version))
 
     @patch.dict('os.environ', {'OPENROUTER_MODEL':'test-weekly-model'})
     def test_writer_deduplicates_requests_and_provider_failure_keeps_report_unpublished(self):

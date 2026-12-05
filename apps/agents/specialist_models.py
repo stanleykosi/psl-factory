@@ -28,6 +28,7 @@ class SpecialistReading(models.Model):
     citation_lines = models.JSONField(default=list)
     disposition = models.CharField(max_length=16, blank=True)
     anchors = models.JSONField(default=list)
+    provenance = models.JSONField(default=dict, blank=True)
     staged = models.TextField(blank=True)
     sha256 = models.CharField(max_length=64, blank=True)
     size = models.PositiveIntegerField(default=0)

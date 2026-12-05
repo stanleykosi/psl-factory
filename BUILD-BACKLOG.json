@@ -1,4 +1,11 @@
 {
+  "factory_specialist_reliability": {
+    "scope": "O01 and A01–A08 across current PMO and Finance work",
+    "implementation": "docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md",
+    "regression_cases": "fixtures/specialist-reliability.json",
+    "separate_finance_cases": "fixtures/finance-reliability-holdout.json",
+    "verification": "See the dated Railway receipts and exceptions in the implementation handoff."
+  },
   "pmo_meeting_20261202": {
     "status": "implemented_in_part_live_acceptance_open",
     "answers": "docs/acceptance/PMO-MEETING-2026-12-02.md",

@@ -157,7 +157,14 @@ class ApprovalScenarios:
         queued = self.client.post(conversation + "/messages", {"text": question,
             "source_keys": [sources[0]["key"]], "idempotency_key": str(uuid4())}, content_type="application/json")
         self.assertEqual(queued.status_code, 202, queued.content)
-        self.assertTrue(assistant.worker_once())
+        if packet.process == 'F02' and not self.live_provider:
+            # Simulate a reader overlooking the receipt the user specifically selected.
+            with patch('adapters.openrouter.answer', return_value={
+                'answer': 'Evidence is missing.', 'citations': [], 'next_work': '',
+            }):
+                self.assertTrue(assistant.worker_once())
+        else:
+            self.assertTrue(assistant.worker_once())
         reply = self.client.get(conversation).json()["messages"][0]
         self.assertEqual(reply["status"], "answered")
         self.assertEqual([row["django_url"] for row in reply["sources"]], [exact_url])

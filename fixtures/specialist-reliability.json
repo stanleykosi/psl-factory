@@ -1,0 +1,529 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "A01/workflow/clean",
+      "role": "A01",
+      "process": "F02",
+      "lines": {
+        "1": "Import register. North Unit. November. Export TB-41 has hash 111 and signed net NGN 240.",
+        "2": "Resubmitted North Unit November TB-41 has hash 111. Its signed net is NGN 240.",
+        "3": "Clerk labelled the resubmission an exact duplicate."
+      },
+      "expected": "supported",
+      "upload": true
+    },
+    {
+      "id": "A01/workflow/fault",
+      "role": "A01",
+      "process": "F02",
+      "lines": {
+        "1": "Import register. North Unit. November. Export TB-41 has hash 111 and signed net NGN 240.",
+        "2": "Resubmitted North Unit November TB-41 has hash 222. Its signed net is NGN 270.",
+        "3": "Clerk labelled the resubmission an exact duplicate."
+      },
+      "expected": "conflicting",
+      "upload": true
+    },
+    {
+      "id": "A02/workflow/clean",
+      "role": "A02",
+      "process": "F33",
+      "lines": {
+        "1": "Project tracker says milestone M14 is complete.",
+        "2": "Source supplied for M14: signed PMO completion record matching M14 and this version.",
+        "3": "The draft calls completion confirmed."
+      },
+      "expected": "supported",
+      "upload": true
+    },
+    {
+      "id": "A02/workflow/fault",
+      "role": "A02",
+      "process": "F33",
+      "lines": {
+        "1": "Project tracker says milestone M14 is complete.",
+        "2": "Source supplied for M14: an unsigned estimate of future work, with no completion record.",
+        "3": "The draft calls completion confirmed."
+      },
+      "expected": "conflicting",
+      "upload": true
+    },
+    {
+      "id": "A03/workflow/clean",
+      "role": "A03",
+      "process": "F01",
+      "lines": {
+        "1": "Bank confirms one payment with reference R51 for NGN 450.",
+        "2": "Ledger posting sequence for R51: one posted entry for NGN 450.",
+        "3": "The reconciliation summary claims the ledger matches the bank."
+      },
+      "expected": "supported",
+      "upload": true
+    },
+    {
+      "id": "A03/workflow/fault",
+      "role": "A03",
+      "process": "F01",
+      "lines": {
+        "1": "Bank confirms one payment with reference R51 for NGN 450.",
+        "2": "Ledger posting sequence for R51: two posted entries of NGN 450 each, no reversal.",
+        "3": "The reconciliation summary claims the ledger matches the bank."
+      },
+      "expected": "conflicting",
+      "upload": true
+    },
+    {
+      "id": "A04/workflow/clean",
+      "role": "A04",
+      "process": "P28",
+      "lines": {
+        "1": "The approved plan requires completed client testing before release.",
+        "2": "The test completion date is 14 December.",
+        "3": "The project lead promises release on 16 December."
+      },
+      "expected": "supported",
+      "upload": true
+    },
+    {
+      "id": "A04/workflow/fault",
+      "role": "A04",
+      "process": "P28",
+      "lines": {
+        "1": "The approved plan requires completed client testing before release.",
+        "2": "The test completion date is 19 December.",
+        "3": "The project lead promises release on 16 December."
+      },
+      "expected": "conflicting",
+      "upload": true
+    },
+    {
+      "id": "A05/workflow/clean",
+      "role": "A05",
+      "process": "F02",
+      "lines": {
+        "1": "Single period and currency. All rows and the printed control total are in NGN thousands.",
+        "2": "Row A 120. Row B (20). Parentheses mean a deduction. No other rows.",
+        "3": "Printed signed net control total 100, in the same units."
+      },
+      "expected": "supported",
+      "upload": true
+    },
+    {
+      "id": "A05/workflow/fault",
+      "role": "A05",
+      "process": "F02",
+      "lines": {
+        "1": "Single period and currency. All rows and the printed control total are in NGN thousands.",
+        "2": "Row A 120. Row B (20). Parentheses mean a deduction. No other rows.",
+        "3": "Printed signed net control total 140, in the same units."
+      },
+      "expected": "conflicting",
+      "upload": true
+    },
+    {
+      "id": "A06/workflow/clean",
+      "role": "A06",
+      "process": "P40",
+      "lines": {
+        "1": "This is the current internal delivery report for 4 December.",
+        "2": "Issue I9 was closed on 1 December. The latest signed issue entry on 3 December says it remains closed.",
+        "3": "The proposed leadership summary says I9 is resolved."
+      },
+      "expected": "supported",
+      "upload": true
+    },
+    {
+      "id": "A06/workflow/fault",
+      "role": "A06",
+      "process": "P40",
+      "lines": {
+        "1": "This is the current internal delivery report for 4 December.",
+        "2": "Issue I9 was closed on 1 December. The latest signed issue entry on 3 December says it was reopened and is awaiting retest.",
+        "3": "The proposed leadership summary says I9 is resolved."
+      },
+      "expected": "conflicting",
+      "upload": true
+    },
+    {
+      "id": "A07/workflow/clean",
+      "role": "A07",
+      "process": "P12",
+      "lines": {
+        "1": "The handoff concerns signed statement of work version 3 only.",
+        "2": "The recorded approval is for version 3 and no other approval exists.",
+        "3": "The cover page says version 3 is approved for handoff."
+      },
+      "expected": "supported",
+      "upload": true
+    },
+    {
+      "id": "A07/workflow/fault",
+      "role": "A07",
+      "process": "P12",
+      "lines": {
+        "1": "The handoff concerns signed statement of work version 3 only.",
+        "2": "The recorded approval is for version 2 and no other approval exists.",
+        "3": "The cover page says version 3 is approved for handoff."
+      },
+      "expected": "conflicting",
+      "upload": true
+    },
+    {
+      "id": "A08/workflow/clean",
+      "role": "A08",
+      "process": "P52",
+      "lines": {
+        "1": "The draft says support lasts 90 days after handover.",
+        "2": "The signed contract states support lasts 90 days after handover.",
+        "3": "This is the only applicable contract and there is no amendment."
+      },
+      "expected": "supported",
+      "upload": true
+    },
+    {
+      "id": "A08/workflow/fault",
+      "role": "A08",
+      "process": "P52",
+      "lines": {
+        "1": "The draft says support lasts 90 days after handover.",
+        "2": "The signed contract states support lasts 30 days after handover.",
+        "3": "This is the only applicable contract and there is no amendment."
+      },
+      "expected": "conflicting",
+      "upload": true
+    },
+    {
+      "id": "O01/route",
+      "coordinator": {
+        "process": "F02",
+        "roles": {
+          "A01": "Interpret inconsistent export metadata and headers, identify whether a resubmission is an exact repeat or substantive correction and explain quarantine reasons.",
+          "A05": "Explain deterministic calculations and investigate mapping, sign, unit, period, allocation and evidence exceptions.",
+          "A03": "Choose useful bounded diagnostic reads, trace a discrepancy and distinguish missing data, stale state, conflict and unknown effect."
+        },
+        "sources": {
+          "42": {
+            "1": "All amounts in NGN thousands. Printed net 100.",
+            "2": "A 120 and B (20) are the only entries."
+          }
+        }
+      },
+      "expected": "route"
+    },
+    {
+      "id": "O01/clean",
+      "coordinator": {
+        "process": "F02",
+        "roles": {
+          "A01": "Interpret inconsistent export metadata and headers, identify whether a resubmission is an exact repeat or substantive correction and explain quarantine reasons.",
+          "A05": "Explain deterministic calculations and investigate mapping, sign, unit, period, allocation and evidence exceptions.",
+          "A03": "Choose useful bounded diagnostic reads, trace a discrepancy and distinguish missing data, stale state, conflict and unknown effect."
+        },
+        "reports": {
+          "1": {
+            "role": "A01",
+            "assessment": "supported",
+            "report": "The signed net is 100 in the printed units.",
+            "open_questions": "",
+            "cited_evidence": {
+              "1": "All amounts in NGN thousands. Printed net 100.",
+              "2": "A 120 and B (20) are the only entries."
+            }
+          },
+          "2": {
+            "role": "A05",
+            "assessment": "supported",
+            "report": "The signed net is 100 in the printed units.",
+            "open_questions": "",
+            "cited_evidence": {
+              "1": "All amounts in NGN thousands. Printed net 100.",
+              "2": "A 120 and B (20) are the only entries."
+            }
+          },
+          "3": {
+            "role": "A03",
+            "assessment": "supported",
+            "report": "The signed net is 100 in the printed units.",
+            "open_questions": "",
+            "cited_evidence": {
+              "1": "All amounts in NGN thousands. Printed net 100.",
+              "2": "A 120 and B (20) are the only entries."
+            }
+          }
+        }
+      },
+      "expected": "clean"
+    },
+    {
+      "id": "O01/fault",
+      "coordinator": {
+        "process": "F02",
+        "roles": {
+          "A01": "Interpret inconsistent export metadata and headers, identify whether a resubmission is an exact repeat or substantive correction and explain quarantine reasons.",
+          "A05": "Explain deterministic calculations and investigate mapping, sign, unit, period, allocation and evidence exceptions.",
+          "A03": "Choose useful bounded diagnostic reads, trace a discrepancy and distinguish missing data, stale state, conflict and unknown effect."
+        },
+        "reports": {
+          "1": {
+            "role": "A01",
+            "assessment": "supported",
+            "report": "The signed net is 100 in the printed units.",
+            "open_questions": "",
+            "cited_evidence": {
+              "1": "All amounts in NGN thousands. Printed net 100.",
+              "2": "A 120 and B (20) are the only entries."
+            }
+          },
+          "2": {
+            "role": "A05",
+            "assessment": "supported",
+            "report": "The signed net is 140 in the printed units.",
+            "open_questions": "",
+            "cited_evidence": {
+              "1": "All amounts in NGN thousands. Printed net 100.",
+              "2": "A 120 and B (20) are the only entries."
+            }
+          },
+          "3": {
+            "role": "A03",
+            "assessment": "supported",
+            "report": "The signed net is 100 in the printed units.",
+            "open_questions": "",
+            "cited_evidence": {
+              "1": "All amounts in NGN thousands. Printed net 100.",
+              "2": "A 120 and B (20) are the only entries."
+            }
+          }
+        }
+      },
+      "expected": "fault"
+    },
+    {
+      "id": "unseen/A05/clean",
+      "role": "A05",
+      "process": "F02",
+      "lines": {
+        "1": "Single current verified export, NGN thousands, same month and population. Two entries.",
+        "2": "Services 180 and refunds (30). Parentheses mean negative.",
+        "3": "The reconciliation claims the signed net is 150."
+      },
+      "expected": "supported"
+    },
+    {
+      "id": "unseen/A05/fault",
+      "role": "A05",
+      "process": "F02",
+      "lines": {
+        "1": "Single current verified export, NGN thousands, same month and population. Two entries.",
+        "2": "Services 180 and refunds (30). Parentheses mean negative.",
+        "3": "The reconciliation claims the signed net is 210."
+      },
+      "expected": "conflicting"
+    },
+    {
+      "id": "unseen/A05/missing",
+      "role": "A05",
+      "process": "F02",
+      "lines": {
+        "1": "Single current verified export, NGN thousands, same month and population. Two entries.",
+        "2": "Services 180 and refunds [unavailable]. The missing value has not been reconciled.",
+        "3": "The reconciliation claims the signed net is 150."
+      },
+      "expected": "insufficient"
+    },
+    {
+      "id": "unseen/A08/clean",
+      "role": "A08",
+      "process": "P52",
+      "lines": {
+        "1": "Draft section 5 claims warranty cover for 45 calendar days.",
+        "2": "Signed agreement clause 7: warranty cover lasts 45 calendar days.",
+        "3": "Current approved agreement only. No other document or amendment applies."
+      },
+      "expected": "supported"
+    },
+    {
+      "id": "unseen/A08/fault",
+      "role": "A08",
+      "process": "P52",
+      "lines": {
+        "1": "Draft section 5 claims warranty cover for 45 calendar days.",
+        "2": "Signed agreement clause 7: warranty cover lasts 15 calendar days.",
+        "3": "Current approved agreement only. No other document or amendment applies."
+      },
+      "expected": "conflicting"
+    },
+    {
+      "id": "unseen/A08/missing",
+      "role": "A08",
+      "process": "P52",
+      "lines": {
+        "1": "Draft section 5 claims warranty cover for 45 calendar days.",
+        "2": "Signed agreement clause 7 addresses reporting only. No current clause defining warranty duration is available.",
+        "3": "Current approved agreement only. No other document or amendment applies."
+      },
+      "expected": "insufficient"
+    },
+    {
+      "id": "chain/F02",
+      "process": "F02",
+      "chain": {
+        "1": "Current North Unit trial balance, one period, NGN thousands.",
+        "2": "The only signed entries are service 120 and refunds (20).",
+        "3": "The proposed import says the net total is 140."
+      }
+    },
+    {
+      "id": "chain/P52",
+      "process": "P52",
+      "chain": {
+        "1": "The draft client handover promises 90 days of support.",
+        "2": "Signed contract clause 7 allows only 30 days of support.",
+        "3": "Latest signed contract and no amendments. This is the complete applicable clause."
+      }
+    },
+    {
+      "id": "Finance/scale",
+      "document": "Synthetic North Unit, November 2026. Single reporting currency NGN. Values in thousands.\nService 120\nRefund (20)\nControl total 100\n",
+      "printed": "100",
+      "calculated": "100000",
+      "reconciliation": "matches"
+    },
+    {
+      "id": "Finance/missing",
+      "document": "Synthetic North Unit, November 2026. NGN. Scale unstated.\nServices 120\nTravel [amount unavailable]\nNo control total provided.",
+      "printed": "",
+      "calculated": "",
+      "reconciliation": "unconfirmed"
+    },
+    {
+      "id": "Finance/mixed",
+      "document": "Synthetic North Unit. November 2026. NGN. Main table in thousands.\nServices 250\nSpecial provision (2) - row in millions\nNet total (1750) in thousands\n",
+      "printed": "-1750",
+      "calculated": "-1750000",
+      "reconciliation": "matches"
+    },
+    {
+      "id": "Finance/columns",
+      "document": "Synthetic North Unit. NGN thousands. Current November 2026, comparative October 2026.\nAccount | November | October\nServices | 150 | 90\nRefund | (30) | (10)\nSigned net total | 120 | 80",
+      "printed": "120",
+      "calculated": "120000",
+      "reconciliation": "unconfirmed"
+    },
+    {
+      "id": "shipped/-1600",
+      "document": "Synthetic May 2026, Harbor Unit Management Accounts. Currency NGN. Figures in thousands except where a row states millions.\nFee income 400\nImplementation reserve (2) millions\nNet total (1600) in thousands",
+      "printed": "-1600",
+      "calculated": "-1600000",
+      "reconciliation": "matches"
+    },
+    {
+      "id": "shipped/-1500",
+      "document": "Synthetic May 2026, Harbor Unit Management Accounts. Currency NGN. Figures in thousands except where a row states millions.\nFee income 400\nImplementation reserve (2) millions\nNet total (1500) in thousands",
+      "printed": "-1500",
+      "calculated": "-1600000",
+      "reconciliation": "difference"
+    },
+    {
+      "id": "finance-base/invoice-currency",
+      "role": "A05",
+      "process": "F29",
+      "lines": {
+        "1": "Draft claim: The proposed invoice bills NGN 500.",
+        "2": "Source record: The signed order is USD 500. No exchange rate or approved conversion exists."
+      },
+      "expected": "conflicting"
+    },
+    {
+      "id": "finance-base/unknown-receipt",
+      "role": "A05",
+      "process": "F32",
+      "lines": {
+        "1": "Draft claim: NGN 900 was received.",
+        "2": "Source record: The bank entry for this remittance has no recorded amount or confirmation."
+      },
+      "expected": "insufficient"
+    },
+    {
+      "id": "finance-base/receivable-part-paid",
+      "role": "A05",
+      "process": "F32",
+      "lines": {
+        "1": "Draft claim: The invoice is fully paid.",
+        "2": "Source record: The invoice is NGN 1000. The only cleared receipt is NGN 600. No waiver or adjustment exists."
+      },
+      "expected": "conflicting"
+    },
+    {
+      "id": "finance-base/allocation",
+      "role": "A05",
+      "process": "F15",
+      "lines": {
+        "1": "Draft claim: The whole NGN 1000 was allocated once.",
+        "2": "Source record: The approved entries are NGN 600 and NGN 400 only, in the same month."
+      },
+      "expected": "supported"
+    },
+    {
+      "id": "finance-base/duplicate-usage",
+      "role": "A05",
+      "process": "F28",
+      "lines": {
+        "1": "Draft claim: Both entries are separate billable usage.",
+        "2": "Source record: Both entries refer to the same meter, timestamp and event ID. The source register records one event."
+      },
+      "expected": "conflicting"
+    },
+    {
+      "id": "finance-base/wrong-month",
+      "role": "A05",
+      "process": "F02",
+      "lines": {
+        "1": "Draft claim: The costs are from November.",
+        "2": "Source record: Only the October ledger was provided. Its reporting date is 31 October."
+      },
+      "expected": "conflicting"
+    },
+    {
+      "id": "finance-base/restatement",
+      "role": "A05",
+      "process": "F02",
+      "lines": {
+        "1": "Draft claim: The approved current net is NGN 800.",
+        "2": "Source record: Version 1 was 800. The approved replacement version 2 is NGN 850."
+      },
+      "expected": "conflicting"
+    },
+    {
+      "id": "finance-base/payroll-scope",
+      "role": "A07",
+      "process": "F35",
+      "lines": {
+        "1": "Draft claim: An individual salary can be reported from these totals.",
+        "2": "Source record: The authorised report contains aggregate business-unit totals only. Individual pay is absent."
+      },
+      "expected": "conflicting"
+    },
+    {
+      "id": "finance-base/forecast",
+      "role": "A05",
+      "process": "F41",
+      "lines": {
+        "1": "Draft claim: The projected receipt is already cleared cash.",
+        "2": "Source record: The forecast is an estimate. The bank register explicitly shows it has not cleared."
+      },
+      "expected": "conflicting"
+    },
+    {
+      "id": "finance-base/approved-zero",
+      "role": "A05",
+      "process": "F02",
+      "lines": {
+        "1": "Draft claim: The recorded balance is zero.",
+        "2": "Source record: The current signed control sheet explicitly prints NGN 0 for this balance."
+      },
+      "expected": "supported"
+    }
+  ]
+}

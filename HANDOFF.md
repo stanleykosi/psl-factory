@@ -1,6 +1,8 @@
 
 ## 5 December 2026 · Factory agents
 
+The eight specialists and the coordinator now check claims against their evidence. Finance retains the amount as printed, the calculated amount and any disagreement for staff review. Older chat answers are rechecked against current access and sources. The repeatable examples include clean records, deliberate mistakes and genuinely unknown figures. [What changed and what Railway design caught](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md)
+
 All three department chats and production model jobs use 5,000 output tokens per call. The worker still checks access and the whole-work budget. [Staff agents, the coordinator and the eight specialists](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 
 ## 4 December 2026 · Tola writes weekly client reports

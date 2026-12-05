@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+## 5 December 2026 · Specialist reliability and Finance uploads
+
+On Railway design the model matched 115/118 expected answers across two runs. All eight planted workflow mistakes were caught each time. Six additional Finance cases kept out of prompt tuning passed twice, and the corrected Finance reader subsequently passed all 12 document trials. The full database run passed 93/94. After correcting the weekly citation format, the final 22/22 follow-up included the previously failing weekly check, the real uploads, Finance review, and the approved recipient download. The final design image build passed ten evidence checks. [Detailed receipts](docs/acceptance/evidence/specialist-reliability-design-2026-12-05.json)
+
+The Railway design worker exercised all eight readers, the coordinator and Chidi using fictional records. The native upload journey sent the two original Finance examples through private storage and the worker and confirmed that the review still required a person. All nine supplied Word, Excel and PowerPoint files opened in a separate local parser check. The executable benchmark retains expected answers, including unknown amounts and genuine zeroes. [Results and remaining limits](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md)
+
 ## 5 December 2026 · Agent reply allowances
 
 Three real OpenRouter requests using the Railway design worker settings and fictional records each requested a 5,000-token reply. Tola finished a 16-project brief in 1,078 output tokens and cited all 16 projects. Chidi finished in 37 tokens and Zainab in 31. All three finished normally. The PostgreSQL chat tests used a simulated provider and verified the full reply and citations through the staff API for all three agents, including replies over 7,000 characters. Six Finance document tests and the weekly comparison, approval and recipient download test passed. The assistant frontend passed 50 data-handling tests and 39 screen tests.

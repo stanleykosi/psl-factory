@@ -1,0 +1,221 @@
+import json
+import os
+from pathlib import Path
+from unittest import skipUnless
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+from django.core.exceptions import ValidationError
+from django.test import SimpleTestCase, TestCase
+
+from adapters import finance_source, openrouter
+from apps.agents import specialist_coordination, specialist_memory, upload_jobs, weekly_comparison
+from apps.agents.specialists import routes
+
+
+class SpecialistEvidenceTests(SimpleTestCase):
+    def test_101_lines_reconcile_to_one_printed_total_across_batches(self):
+        import re
+        from adapters import finance_documents
+        lines=['Synthetic NGN. Amounts in units.']+[f'Account {n} | 1' for n in range(1,102)]+['Control total 101']
+        def read(model, prompt, content, **opts):
+            rows=[]
+            for line in content.splitlines():
+                match=re.fullmatch(r'(\d+): (Account \d+) \| 1',line)
+                if match:
+                    rows.append(dict(account=match[2],amount='1',unit='file',citation='Line '+match[1]))
+            return dict(entity='Demo',period='2026-11',currency='NGN',unit='units',unit_evidence='heading',
+                        rows=rows,issues=[],control_total='101' if 'Control total 101' in content else '')
+        with patch.object(openrouter,'completion',side_effect=read) as provider:
+            draft=finance_documents.read('test','synthetic.txt','\n'.join(lines).encode())
+        self.assertEqual(provider.call_count,3)
+        self.assertEqual((len(draft['rows']),draft['calculated_total'],draft['control_total']),(101,'101','101'))
+
+    def test_signed_amount_is_a_complete_monetary_value(self):
+        for value, line, valid in [('20','Signed total 120',False), ('20','Signed total (20)',False),
+                ('2026','In 2026 the signed total was NGN 120.',False), ('(20)','Signed total (20)',True),
+                ('120','In 2026 the signed total was NGN 120.',True), ('0','Signed total 0',True)]:
+            with self.subTest(value=value,line=line):
+                data = dict(summary='Reviewed',quotes=['1'],gaps=[],assessment='supported',
+                            facts=[dict(field='total',line='1',value=value)])
+                if valid:
+                    _, anchors, _ = specialist_memory.validate_output(data, {'1':line})
+                    self.assertEqual(line[anchors[0]['start']:anchors[0]['end']],value)
+                else:
+                    with self.assertRaises(ValidationError):
+                        specialist_memory.validate_output(data, {'1':line})
+
+    def test_printed_amount_survives_mixed_units_and_wrong_control(self):
+        lines={'1':'Service 250','2':'Reserve (2) millions','3':'Net total (1600) in thousands'}
+        draft=dict(unit='thousands',control_total='',issues=[],rows=[
+            dict(account='Service',amount='250',unit='file',citation='Line 1'),
+            dict(account='Reserve',amount='-2',unit='millions',citation='Line 2')])
+        result=finance_source.verify(draft,lines)
+        self.assertEqual((result['control_total'],result['calculated_total']),('(1600)','-1750000'))
+        self.assertIn('differs',result['issues'][-1])
+
+    def test_original_arithmetic_note_cannot_contradict_checked_figures(self):
+        lines = {'1':'Service 250', '2':'Reserve (2) millions', '3':'Net total (1750) in thousands'}
+        notes = ['Printed net and rows do not reconcile.', 'Three pages are missing.', 'Check the account classification.']
+        draft = dict(unit='thousands',control_total='',issues=notes,rows=[
+            dict(account='Service',amount='250',unit='file',citation='Line 1'),
+            dict(account='Reserve',amount='-2',unit='millions',citation='Line 2')])
+        result = finance_source.verify(draft,lines)
+        self.assertEqual(result['calculated_total'],'-1750000')
+        self.assertEqual(result['issues'],['Check the account classification.'])
+        self.assertEqual(result['reader_observations'],notes)
+
+    def test_visual_pdf_reading_needs_an_existing_page_and_finance_confirmation(self):
+        from copy import deepcopy
+        from io import BytesIO
+        from adapters import finance_documents
+        from pypdf import PdfWriter
+        pdf = PdfWriter()
+        pdf.add_blank_page(width=300,height=300)
+        data = BytesIO()
+        pdf.write(data)
+        reply = dict(entity='Unit',period='May',currency='NGN',unit='units',unit_evidence='Page 1',
+                     control_total='',issues=['The totals appear unusual.'],
+                     rows=[dict(account='Service',amount='10',unit='file',citation='Page 1: Service 10')])
+        with patch.object(openrouter,'completion',side_effect=lambda *args, **kwargs: deepcopy(reply)):
+            reading = finance_documents.read('test','scan.pdf',data.getvalue())
+            self.assertEqual(reading['reconciliation'],'unconfirmed')
+            self.assertEqual(reading['issues'],['Check the control total against its source.'])
+            reply['rows'][0]['citation']='Page 2: Service 10'
+            with self.assertRaisesMessage(ValidationError,'existing page'):
+                finance_documents.read('test','scan.pdf',data.getvalue())
+
+    def test_figure_requires_the_original_cell_and_sign(self):
+        lines={'1':'Ledger | A2: Services | B2: (120) | C2: 20'}
+        for value,cite,valid in [('-120','B2',True), ('120','B2',False), ('20','B2',False), ('20','Z99',False)]:
+            row=dict(account='Services',amount=value,citation=cite,unit='file')
+            if valid:
+                finance_source.bind_row(row,lines,True)
+                self.assertIn('B2: (120)',row['citation'])
+            else:
+                with self.assertRaises(ValidationError):
+                    finance_source.bind_row(row,lines,True)
+
+    def test_comparative_column_and_missing_detail(self):
+        lines = {'1':'Account | November | October','2':'Revenue | 150 | 90',
+                 '3':'Refund | (30) | (10)','4':'Signed net total | 120 | 80'}
+        draft = dict(period='2026-11',unit='units',control_total='120',issues=[],
+                     rows=[dict(account='Revenue',amount='90',unit='file',citation='Line 2')])
+        with self.assertRaisesMessage(ValidationError, 'selected reporting period'):
+            finance_source.verify(draft,lines)
+        draft['rows'][0].update(amount='150',citation='Line 2')
+        result = finance_source.verify(draft,lines)
+        self.assertTrue(any('Line 3' in issue and 'missing' in issue for issue in result['issues']))
+        sheets = {'1':'Plan | A1: Type | B1: November | C1: October',
+                  '2':'Other | A2: Revenue | B2: 888','3':'Plan | A3: Revenue | B3: 150 | C3: 90'}
+        self.assertEqual(finance_source.comparative_columns(sheets,'November 2026',True), {'3':'150'})
+
+    def test_upload_refusal_and_exact_quote_normalisation(self):
+        from adapters.claim_review import quote_keys
+        original = {'1':'Draft claim: Sales fell.', '2':'Source record: Sales rose.'}
+        self.assertEqual(quote_keys(['1: Sales fell.','Sales rose.'], original), ['1','2'])
+        self.assertEqual(quote_keys(['2: Sales fell.','Sales'], original), ['2: Sales fell.','Sales'])
+        reply=dict(summary='Signed source',quotes=['1: Printed net (20)'],gaps=[],assessment='supported')
+        with patch.object(openrouter,'completion',side_effect=[HTTPError('test',404,'Not found',{},None),reply]) as calls:
+            result=openrouter.review('test','Finance','Printed net (20)')
+        self.assertEqual(calls.call_count,2)
+        self.assertEqual(upload_jobs.checked_upload(result,'Printed net (20)')['quotes'],['Printed net (20)'])
+        with self.assertRaises(ValidationError):
+            upload_jobs.checked_upload(dict(reply,quotes=['1: Printed net 20']),'Printed net (20)')
+
+    def test_unrelated_plan_line_and_six_material_findings(self):
+        shape = specialist_memory.source_reply_options('P41',{'3':'Contract','8':'Progress'})
+        fields = shape['response_schema']['schema']['properties']
+        self.assertEqual(fields['quotes']['items']['enum'],['3','8'])
+        self.assertEqual(fields['facts']['maxItems'],0)
+        self.assertEqual(specialist_memory.source_reply_options('P41',{'4':'Approved'}, {'R1':object()})
+                         ['response_schema']['schema']['properties']['facts']['items']['enum'],['R1'])
+        self.assertFalse(weekly_comparison.relevant_plan_line('dependencies','Office opens Monday.',
+                                                              {'draft':'Testing depends on signed acceptance.'}))
+        lines={str(n):'Source line' for n in range(6)}
+        findings=[dict(report='r',line=n,issue='Check this recorded claim.') for n in lines]
+        self.assertEqual(specialist_coordination.validated('review',{'findings':findings},
+                         {'reports':{'r':{'cited_evidence':lines}}})['findings'],findings)
+
+    def test_fictional_suite_uses_real_assignments_and_covers_every_reader(self):
+        cases=json.loads(Path('fixtures/specialist-reliability.json').read_text())['cases']
+        self.assertEqual(len(cases),len({item['id'] for item in cases}))
+        for item in cases:
+            if 'role' in item:
+                self.assertIn(item['role'],{r['id'] for r in routes()[item['process']]['specialist_roles']})
+        self.assertEqual({r['role'] for r in cases if r.get('upload')},set(upload_jobs.ROLES))
+
+
+class RetrievalTests(TestCase):
+    def test_older_match_and_excluded_project(self):
+        from django.db.models import F
+        from apps.agents.department_context import Register
+        from apps.core.models import Evidence
+        from apps.core.services import add_evidence
+        from tests.helpers import setup_case
+        actor, case = setup_case(username='memory-project-reader')
+        other, hidden = setup_case(username='memory-other-project')
+        target = add_evidence(actor,case.pk,'plan','A','Client bank reconciliation')
+        foreign = add_evidence(other,hidden.pk,'plan','B','Private bank reconciliation')
+        for n in range(10):
+            add_evidence(actor,case.pk,'plan','Filed',f'Filing {n}')
+        group = Register('example','Files',Evidence.objects.filter(case=case).annotate(reference=F('source')),
+                         '{reference}','{reference}')
+        for question in ('Client bank reconciliation',f'#{target.pk}',
+                         'Which file checked the customer cash against the bank statement?'):
+            found = list(group.matching_entries(question).values_list('pk',flat=True)[:4])
+            self.assertEqual(found[0],target.pk)
+            self.assertNotIn(foreign.pk,found)
+
+    def test_current_chat_memory_and_revocation(self):
+        from apps.agents.assistant import conversation_history
+        from apps.agents.assistant_models import AssistantConversation, AssistantTurn
+        from tests.helpers import setup_case
+        actor, case = setup_case(username='memory-staff')
+        chat = AssistantConversation.objects.create(actor=actor, case=case, persona='tola')
+        cited = {'label':'Safety check','fact':'Current version'}
+        for n in range(7):
+            AssistantTurn.objects.create(conversation=chat,status='answered',question=f'q{n}',answer=f'a{n}',
+                                         context_hash='same' if n!=5 else 'old',sources=[cited])
+        turn = AssistantTurn.objects.create(conversation=chat, question='Follow up')
+        handles = {'S1':cited}
+        history = conversation_history(turn,handles,'same',report_only=False)
+        self.assertEqual([item['question'] for item in history],['q0','q1','q2','q3','q4','q6'])
+        self.assertEqual(conversation_history(turn,handles,'changed',report_only=False),[{'current_source_references':['S1']}])
+        self.assertEqual(conversation_history(turn,{},'changed',report_only=False),[])
+        self.assertEqual(conversation_history(turn,handles,'same',report_only=True),[])
+
+
+@skipUnless(os.getenv('PSL_STATION_SUITE')=='reliability','Explicit live design worker and isolated private test storage.')
+class HostedFinanceFiles(TestCase):
+    def test_original_uploads_to_the_two_finance_readers(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from adapters import case_uploads
+        from apps.agents import upload_views
+        from apps.finance import document_review
+        from apps.identity.models import Grant
+        from tests.helpers import setup_case
+        actor, case = setup_case(username='synthetic-file-preparer')
+        for action in ('case.read','agent.extract','evidence.add','finance.read','finance.review'):
+            Grant.objects.get_or_create(user=actor,case=case,action=action)
+        with patch.dict(os.environ,OPENROUTER_MODEL=os.environ['PSL_ACCEPTANCE_SOURCE_MODEL'],
+                        OPENROUTER_API_KEY=os.environ['PSL_ACCEPTANCE_SOURCE_KEY']):
+            for expected in ('clean','fault'):
+                cases=json.loads(Path('fixtures/specialist-reliability.json').read_text())['cases']
+                example=next(row for row in cases if row['id']==f'A05/workflow/{expected}')
+                raw='\n'.join(example['lines'].values()).encode()
+                original=upload_views.upload_file(actor,case,SimpleUploadedFile('comparison.txt',raw))
+                self.addCleanup(case_uploads.discard_unbound,original.key)
+                job=upload_views.queue_draft(actor,original,'A05')
+                self.assertTrue(upload_jobs.run_once())
+                job.refresh_from_db()
+                self.assertEqual((job.status,job.result.get('assessment')),('draft',example['expected']))
+                self.assertEqual(original.sha256,job.result['source_sha256'])
+            example=next(row for row in cases if row['id']=='Finance/mixed')
+            doc=document_review.submit(actor,case,SimpleUploadedFile('mixed.txt',example['document'].encode()))
+            self.addCleanup(case_uploads.discard_unbound,doc.key)
+            self.assertTrue(document_review.run_once())
+            doc.refresh_from_db()
+            self.assertEqual(doc.status,'review',doc.message)
+            self.assertEqual(doc.draft['calculated_total'],'-1750000')
+            self.assertFalse(doc.figures.exists())
