@@ -358,7 +358,12 @@ def settle(job, status, **fields):
 
 def reading_request(task, lines, handles=None):
     from adapters.claim_review import instruction as claim_instruction
-    task += ' ' + claim_instruction(lines)
+    if handles is None:
+        task += ' ' + claim_instruction(lines)
+    else:
+        task += (' Read the Factory’s validated import fields. Give one sentence on the assigned check, '
+                 'including the computed amount when relevant. Cite each useful field once. An unavailable '
+                 'field is unknown. Stop after the JSON object.')
     source_data = lines
     if handles is None:
         fact_instruction = (
@@ -395,6 +400,11 @@ def source_reply_options(process, lines, handles=None, *, role=None):
         return {'temperature':0}
     name = 'weekly_source_finding' if process == 'P41' else 'specialist_source_finding'
     options = reply_options(name, lines, facts=handles or ())
+    if handles is not None and process == 'F02':
+        fields = options['response_schema']['schema']['properties']
+        fields['summary']['maxLength'] = 360
+        fields['gaps']['maxItems'] = 3
+        fields['quotes']['maxItems'] = min(5, len(lines))
     if role and handles is None:
         options['on_truncation'] = lambda: conflict_from_source(role, lines)
     return options
