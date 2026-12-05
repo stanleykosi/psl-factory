@@ -49,12 +49,12 @@ export const IMAGE_LIMIT = 'Up to 3 images';
 export const SOURCE_LIMIT = 'Up to 5 sources';
 export const TRANSFER_REFUSED = 'You can’t pass this to that assistant.';
 export const NEW_REFUSED = 'You can’t use this assistant here.';
-export const DEPARTMENT_REFUSED = 'You can’t start a department conversation. Choose a project conversation.';
+export const OPEN_DETAIL = 'Ask about any of your projects. Name a project to look at it closely, or ask across all of them.';
 
 export const tooLong = (length: number) => `Keep it under ${TEXT_LIMIT.toLocaleString('en-GB')} characters (${length.toLocaleString('en-GB')} now).`;
 export const imagesAttached = (n: number) => `${n} ${n === 1 ? 'image' : 'images'} attached`;
 
-export const SCOPE_WORDS: Record<ConversationRow['scope'], string> = { project: 'Project', department: 'Department' };
+export const SCOPE_WORDS: Record<ConversationRow['scope'], string> = { project: 'One project', department: 'All your projects' };
 
 const BADGE_WORDS = { working: 'Working', answered: 'Answered', cant: 'Can’t answer' } as const;
 export const badgeWords = (state: keyof typeof BADGE_WORDS) => BADGE_WORDS[state];

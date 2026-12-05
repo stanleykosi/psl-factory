@@ -50,7 +50,7 @@ function Open({ conversation, refreshFailed, gaveUp, reload }: { conversation: C
         {!phone && <TalkTo agents={agents} onPick={(next) => router.push(`/assistant?agent=${next}`)} />}
         <h1 className="as__title">{conversation.title}</h1>
         <div className="as__scroll" ref={scroller}>
-          <Thread conversation={conversation} agents={agents} pending={send.pending} onAskDifferent={askDifferent} onReload={reload} />
+          <Thread conversation={conversation} agents={agents} pending={send.pending} onAskDifferent={askDifferent} onAskAgain={(question) => void send.askAgain(question)} onReload={reload} />
           {gaveUp && (
             <div className="as-working" role="status">
               <strong>{STILL_WORKING}</strong>

@@ -24,13 +24,17 @@ def workspaces(actor):
     return granted(actor, ['case.read', 'rfp.read']).filter(kind='project')
 
 
-def available(actor, workspace, *, department=False):
+def available(actor, workspace, *, department=False, cases=None):
+    """Bids the reader may open from this workspace. `cases` adds the bids of further projects, and only those the
+    reader reaches as bid workspaces themselves (an open assistant conversation's projects)."""
     if not actor.is_active or not workspaces(actor).filter(pk=workspace.pk).exists():
         raise PermissionDenied
     latest = BidSharingDecision.objects.filter(bid=OuterRef('pk')).order_by('-pk')
     source_scope = Q(case=workspace)
     if department:
         source_scope |= Q(case__in=department_cases(actor, 'pmo-lead', heads_only=True))
+    if cases is not None:
+        source_scope |= Q(case__in=workspaces(actor).filter(pk__in=cases.values('pk')))
     return RFPCase.objects.filter(case__tenant=workspace.tenant, case__synthetic=workspace.synthetic,
         case__kind='project', tenant=workspace.tenant, current_intake__isnull=False).annotate(
             is_public=Subquery(latest.values('public')[:1]), sharing_version=Subquery(latest.values('pk')[:1])
@@ -126,6 +130,9 @@ def visible_attachment(actor, bid):
         return None
 
 
+PRIVATE_COPY_NOTE = 'A private copy of the received bid document was retained with this intake.'
+
+
 def original_document_text(actor, bid):
     from adapters import case_uploads, upload_text
 
@@ -143,12 +150,27 @@ def original_document_text(actor, bid):
     return text
 
 
+DOCUMENT_CHARS = 4000
+DOCUMENT_UNREADABLE = 'The original bid document is retained but its text could not be read here.'
+
+
 def chat_sources(conversation, question=''):
     if conversation.persona != 'tola':
         return []
     actor, workspace = conversation.actor, conversation.case
+    open_scope = getattr(conversation, 'scope', 'project') == 'department'
+    cases = None
+    if open_scope:
+        from apps.agents.department_context import conversation_cases
+
+        cases = conversation_cases(conversation)
+        if not workspaces(actor).filter(pk=workspace.pk).exists():
+            # The anchor may be a project the reader reaches only as its PM; read bids from a bid workspace they hold.
+            workspace = workspaces(actor).filter(pk__in=cases.values('pk')).order_by('created_at', 'pk').first()
+            if workspace is None:
+                return []
     try:
-        bids = available(actor, workspace, department=getattr(conversation, 'scope', 'project') == 'department')
+        bids = available(actor, workspace, cases=cases)
     except PermissionDenied:
         return []
     common = {'about', 'after', 'answer', 'another', 'before', 'client', 'could', 'does', 'from',
@@ -160,17 +182,29 @@ def chat_sources(conversation, question=''):
     for word in words:
         matches |= Q(body__icontains=word)
     bids = bids.annotate(match=StrIndex(Lower(Value(question)), Lower('reference')),
+        named=StrIndex(Lower(Value(question)), Lower('case__title')),
         mentioned=Exists(BidConversationNote.objects.filter(matches, bid=OuterRef('pk'))),
         own=SortCase(When(case=workspace, then=Value(1)), default=Value(0), output_field=IntegerField()))
     sources = []
-    for bid in bids.order_by('-match', '-mentioned', '-own', '-pk')[:5]:
+    for bid in bids.order_by('-match', '-named', '-mentioned', '-own', '-pk')[:5]:
         entries = record_entries(bid)
-        document = original_document_text(actor, bid)
-        if document:
-            entries.insert(0, {'label': 'Original bid document', 'body': document})
         ranked = sorted(reversed(entries), key=lambda row: -sum(w in row['body'].casefold() for w in words))
         parts = []
-        for row in ranked[:10]:
+        # The received document comes first, bounded, so "what is this project about?" can be answered from it.
+        if visible_attachment(actor, bid):
+            document = original_document_text(actor, bid)
+            if document:
+                offsets = [document.casefold().find(w) for w in words if w in document.casefold()]
+                start = max(0, min(offsets) - 250) if offsets else 0
+                excerpt = document[start:start + DOCUMENT_CHARS]
+                more = ' (excerpt)' if start or len(document) > start + DOCUMENT_CHARS else ''
+                parts.append(f'Original bid document{more}: {excerpt}')
+            else:
+                parts.append(DOCUMENT_UNREADABLE)
+            entries = [row for row in ranked if row['body'] != PRIVATE_COPY_NOTE]
+        else:
+            entries = ranked
+        for row in entries[:10]:
             body = row['body']
             offsets = [body.casefold().find(w) for w in words if w in body.casefold()]
             start = max(0, min(offsets) - 250) if offsets else 0

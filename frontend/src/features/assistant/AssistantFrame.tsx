@@ -31,9 +31,9 @@ function AuthorizedAssistant({ me, children }: { me: Me; children: ReactNode }) 
   const phone = useIsPhone();
   const list = useConversationList();
   const [sheet, setSheet] = useState(false);
-  const [creating, setCreating] = useState<{ agent?: AgentName; caseId?: string }>();
+  const [creating, setCreating] = useState<{ agent?: AgentName }>();
   const showList = useCallback(() => setSheet(true), []);
-  const openNew = useCallback((preset?: { agent?: AgentName; caseId?: string }) => setCreating(preset ?? {}), []);
+  const openNew = useCallback((preset?: { agent?: AgentName }) => setCreating(preset ?? {}), []);
   const agents = me.assistant_agents;
   const value = useMemo(() => ({ me, agents: agents ?? [], list, openNew, showList }), [me, agents, list, openNew, showList]);
 

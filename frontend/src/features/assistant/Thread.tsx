@@ -63,11 +63,13 @@ function PassTo({ message, current, agents }: { message: Message; current: Agent
   );
 }
 
-export function Thread({ conversation, agents, pending, onAskDifferent, onReload }: {
+export function Thread({ conversation, agents, pending, onAskDifferent, onAskAgain, onReload }: {
   conversation: Conversation;
   agents: AgentName[];
   pending?: Pending;
   onAskDifferent: () => void;
+  /** Re-asks the same question (records changed since it was answered). */
+  onAskAgain: (question: string) => void;
   onReload: () => Promise<unknown>;
 }) {
   const agent = conversation.agent;
@@ -97,11 +99,16 @@ export function Thread({ conversation, agents, pending, onAskDifferent, onReload
                       Work started. <Link href={workHref(message.started_work_id)}>Open the work item</Link>
                     </p>
                   )}
-                  {state.kind === 'cant' && (
-                    <Button kind="secondary" size="sm" onClick={onAskDifferent}>
-                      Ask a different question
-                    </Button>
-                  )}
+                  {state.kind === 'cant' &&
+                    (state.askAgain ? (
+                      <Button kind="secondary" size="sm" disabled={pending !== undefined} onClick={() => onAskAgain(message.question)}>
+                        Ask again
+                      </Button>
+                    ) : (
+                      <Button kind="secondary" size="sm" onClick={onAskDifferent}>
+                        Ask a different question
+                      </Button>
+                    ))}
                   {(state.kind === 'answered' || state.kind === 'drafted') && message.finished_at && <p className="psl-hint">Answered {watWords(message.finished_at)}</p>}
                   {message.transfer_url && state.kind !== 'working' && <PassTo message={message} current={agent} agents={agents} />}
                 </>
