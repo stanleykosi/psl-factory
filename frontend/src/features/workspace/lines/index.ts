@@ -15,6 +15,7 @@ import '@/features/costing/costingAdapter'; // F-99: self-registers on import
 import '@/features/costing/commercialDecisionsAdapter'; // 3 Dec 2026: commercial approvals, self-registers on import
 import '@/features/costing/projectRatesAdapter'; // 4 Dec 2026: a different rate for one role on one project, self-registers on import
 import '@/features/costing/proposalDiscountAdapter'; // 4 Dec 2026: discount agreed with the client, self-registers on import
+import '@/features/costing/sowAdapter'; // 5 Dec 2026: the client SOW in PSL's layout, self-registers on import
 import '@/features/fixed-assets/assetsAdapter'; // F-102: self-registers on import
 import '../invoiceAdapter'; // F-90: self-registers on import
 import '../incomeSchedulesAdapter'; // F-101: self-registers on import

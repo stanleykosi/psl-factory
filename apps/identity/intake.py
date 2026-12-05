@@ -124,6 +124,9 @@ def create_case(actor,tenant,reference,title,kind):
     # 3 Dec 2026: a new project starts with the organisation's active rules (apps/policy/organisation_rules.py).
     from apps.policy.organisation_rules import apply_to_new_project
     apply_to_new_project(c,cfg)
+    # 5 Dec 2026: and with PSL's SOW template (PSL's Scope of Work layout), loaded by the same set-up account.
+    from apps.policy.organisation_rules import load_sow_template_safely
+    load_sow_template_safely(c)
     # 4 Dec 2026: and with Who does what (D05) filled in from the organisation's staff roles (apps/policy/role_sync.py).
     from apps.policy.role_sync import sync_safely
     sync_safely(c)

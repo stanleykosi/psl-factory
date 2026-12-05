@@ -1,5 +1,7 @@
 # PSL Operations Factory build state
 
+The Costing line runs PSL's stations (scope, estimates and milestones, costing, billing split, approvals, bid outcome for RFP projects, SOW overview) and drafts the client SOW in PSL's own layout as a landscape PDF. Needs PSL's office address in Setup and the PSL template on each project. [Decision](BUILD-DECISIONS.md)
+
 Production agents use a shared 5,000-token reply allowance. Long cited chat answers reach staff in full. [Factory agent roles and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 
 Weekly report approval requires six current section verdicts, including scope and dependencies checked against the confirmed plan file. A change to the project records refreshes the review state in the weekly work list. [PMO report and prompt review](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)

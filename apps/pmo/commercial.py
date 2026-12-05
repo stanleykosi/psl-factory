@@ -139,7 +139,9 @@ def propose(actor, case_id, sources, context_id, reason, expected, reuse=False, 
         raise ValidationError('A project and all six versioned commercial sources are required')
     from .models import RFPCase,RFPDisposition,RFPResponse
     rfp=RFPCase.objects.filter(case=case).first()
-    if rfp and not _rfp and not RFPDisposition.objects.filter(rfp=rfp,kind='route_a').exists():
+    # 5 Dec 2026: on the Costing line in PSL's way of working the price is approved before the bid goes out.
+    from .commercial_stations import uses_psl_line
+    if rfp and not _rfp and not RFPDisposition.objects.filter(rfp=rfp,kind='route_a').exists() and not uses_psl_line(case):
         raise ValidationError('Prepare this pre-engagement proposal through the RFP response workflow')
     if _rfp and not rfp:raise ValidationError('RFP workspace required')
     if _rfp:
@@ -199,7 +201,8 @@ def decide_proposal(actor, case_id, revision_id, role, verdict, note, expected, 
     rfp=RFPResponse.objects.filter(commercial=revision).first()
     from .models import RFPCase,RFPDisposition
     workspace=RFPCase.objects.filter(case=case).first()
-    if workspace and not rfp and not RFPDisposition.objects.filter(rfp=workspace,kind='route_a').exists():
+    from .commercial_stations import uses_psl_line
+    if workspace and not rfp and not RFPDisposition.objects.filter(rfp=workspace,kind='route_a').exists() and not uses_psl_line(case):
         raise ValidationError('Prepare a bound RFP response before commercial decisions')
     roles = RFP_ROLES if rfp else ROLES
     if rfp:
@@ -276,13 +279,22 @@ def draft_submission(actor, case_id, revision_id, template_id, expected, *, temp
     accept(actor,case,revision,"P08","P09")
     if not template:
         raise ValidationError('Select this case controlled SOW template')
-    from adapters.commercial import LocalCommercialAdapter
-    fields = LocalCommercialAdapter().submission_fields(case, revision)
+    # 5 Dec 2026: PSL's own Scope of Work layout drafts from the Costing line's records (apps/pmo/sow_document.py).
+    from . import sow_document
+    psl = sow_document.is_psl_layout(template)
+    if psl:
+        document = sow_document.build(case, revision)
+        fields = sow_document.submission_fields(document, revision)
+    else:
+        from adapters.commercial import LocalCommercialAdapter
+        fields = LocalCommercialAdapter().submission_fields(case, revision)
     previous = _returned_predecessor(actor, case, revision, replaces_version_id) if replaces_version_id is not None else None
     title = previous.document.title if previous else 'Commercial proposal '+str(revision.number)
     version = create_version(actor, case.pk, template.pk, title, 'client', fields, case.revision,
                              previous.document_id if previous else None, template_scope_id=template_scope_id)
     CommercialDocumentBinding.objects.create(version=version, revision=revision, decision_ids=decisions)
+    if psl:
+        sow_document.bind(version, revision, document)
     return version
 
 

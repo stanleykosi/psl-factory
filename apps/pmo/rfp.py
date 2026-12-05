@@ -195,6 +195,8 @@ def prepare_response(actor,case_id,evidence_id,matrix,sources,expected,public_te
     public_terms=subject(case,public_terms_id,'rfp_commercial_terms')
     from .rfp_pricing import QUOTE, read
     read(public_terms, QUOTE)
+    from .commercial_stations import require_bid_terms
+    require_bid_terms(case, public_terms)  # 5 Dec 2026: the Costing line's approved price, on PSL's line
     if not isinstance(sources,dict) or set(sources)!={'requirements','plan','costing'}:raise ValidationError('Select exact requirements, plan and costing sources')
     for kind,pk in sources.items():
         if type(pk) is not int or pk<1:raise ValidationError('Commercial source IDs must be positive integers')
@@ -314,4 +316,8 @@ def dispose(actor,case_id,outcome_id,lessons_id,expected):
     lessons=subject(case,lessons_id,'rfp_lessons') if x.result=='lost' else None
     d=RFPDisposition.objects.create(rfp=r,outcome=x,kind='route_a' if x.result=='won' else 'loss_archive',lessons=lessons,actor=actor,
         snapshot={'response':v.pk,'submission':x.submission_id,'outcome':x.pk,'case':str(case.pk),'route':'A' if x.result=='won' else None,'baseline_imported':False,'sources':v.snapshot,'commercial_sources':v.commercial.sources})
-    event(actor,case,'rfp.disposed',disposition=d.pk,kind=d.kind);bump(case);return d
+    event(actor,case,'rfp.disposed',disposition=d.pk,kind=d.kind)
+    if d.kind=='route_a':
+        from .commercial_stations import after_win
+        after_win(actor,case)  # 5 Dec 2026: the Costing line's approved proposal continues to the SOW
+    bump(case);return d

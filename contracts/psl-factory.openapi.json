@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.51.0",
+    "version": "1.53.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -1058,7 +1058,7 @@
     },
     "/api/v1/accounts/invitations/accept": {
       "post": {
-        "summary": "Set up a staff account under the inviter’s current reviewed authority",
+        "summary": "Set up a staff account under the inviter\u2019s current reviewed authority",
         "operationId": "accounts_accept_invitation",
         "parameters": [
           {
@@ -1819,7 +1819,7 @@
     },
     "/api/v1/staff/{person_id}": {
       "get": {
-        "summary": "Read the staff account’s scoped workspace access",
+        "summary": "Read the staff account\u2019s scoped workspace access",
         "operationId": "staff_access_person",
         "parameters": [
           {
@@ -11780,7 +11780,7 @@
                         "const": ""
                       }
                     ],
-                    "description": "Required for a stated deadline. Otherwise omit it or send the native form’s empty value."
+                    "description": "Required for a stated deadline. Otherwise omit it or send the native form\u2019s empty value."
                   },
                   "prospect_name": {
                     "type": "string",
@@ -29073,7 +29073,7 @@
         }
       },
       "post": {
-        "summary": "Record the current department owner’s exact source observation",
+        "summary": "Record the current department owner\u2019s exact source observation",
         "operationId": "planning_observe",
         "parameters": [
           {
@@ -37431,9 +37431,2373 @@
         }
       }
     },
+    "/api/v1/work/{work_id}/sow": {
+      "get": {
+        "summary": "Read the Costing line's scope, estimates, billing split and SOW overview, what still stops the SOW, and its PDF",
+        "operationId": "sow_detail",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "expected_revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "case_revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "path": {
+                      "type": "string",
+                      "enum": [
+                        "rfp",
+                        "direct"
+                      ]
+                    },
+                    "path_label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "psl_layout": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "waiting": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "can_record": {
+                      "type": "boolean"
+                    },
+                    "record_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "scope": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            },
+                            "recorded_by": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "recorded_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "design_deliverables": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 120
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 400
+                                  }
+                                },
+                                "required": [
+                                  "title",
+                                  "description"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 6
+                            },
+                            "development_deliverables": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 120
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 400
+                                  }
+                                },
+                                "required": [
+                                  "title",
+                                  "description"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 6
+                            },
+                            "modules": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 120
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 400
+                                  }
+                                },
+                                "required": [
+                                  "title",
+                                  "description"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 8
+                            },
+                            "out_of_scope": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              },
+                              "maxItems": 14
+                            },
+                            "source_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              "maxItems": 20
+                            },
+                            "drafted_by_agent": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "recorded_by",
+                            "recorded_at",
+                            "design_deliverables",
+                            "development_deliverables",
+                            "modules",
+                            "out_of_scope",
+                            "source_ids",
+                            "drafted_by_agent"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "estimates": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            },
+                            "recorded_by": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "recorded_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "roles": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "role_key": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "role": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "days": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "proof_evidence_id": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9223372036854775807
+                                  },
+                                  "rfp_contribution_id": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 9223372036854775807
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "source_party": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "role_key",
+                                  "role",
+                                  "days",
+                                  "proof_evidence_id",
+                                  "rfp_contribution_id",
+                                  "source_party"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 20
+                            },
+                            "running_costs": {
+                              "type": "object",
+                              "properties": {
+                                "infrastructure": {
+                                  "type": "string",
+                                  "pattern": "^\\d{1,15}(\\.\\d{1,2})?$"
+                                },
+                                "qa_operations": {
+                                  "type": "string",
+                                  "pattern": "^\\d{1,15}(\\.\\d{1,2})?$"
+                                },
+                                "ai": {
+                                  "type": "string",
+                                  "pattern": "^\\d{1,15}(\\.\\d{1,2})?$"
+                                },
+                                "third_party_apis": {
+                                  "type": "string",
+                                  "pattern": "^\\d{1,15}(\\.\\d{1,2})?$"
+                                },
+                                "security_testing": {
+                                  "type": "string",
+                                  "pattern": "^\\d{1,15}(\\.\\d{1,2})?$"
+                                },
+                                "maintenance": {
+                                  "type": "string",
+                                  "pattern": "^\\d{1,15}(\\.\\d{1,2})?$"
+                                }
+                              },
+                              "required": [
+                                "infrastructure",
+                                "qa_operations",
+                                "ai",
+                                "third_party_apis",
+                                "security_testing",
+                                "maintenance"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "milestones": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  },
+                                  "start_week": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 52
+                                  },
+                                  "end_week": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 52
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "start_week",
+                                  "end_week"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 14
+                            },
+                            "milestones_drafted_by_agent": {
+                              "type": "boolean"
+                            },
+                            "for_current_scope": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "recorded_by",
+                            "recorded_at",
+                            "roles",
+                            "running_costs",
+                            "milestones",
+                            "milestones_drafted_by_agent",
+                            "for_current_scope"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 20
+                    },
+                    "roles_problem": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "running_cost_labels": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "team_inputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 20
+                    },
+                    "proposal_id": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "proposal_number": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "total": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "proposal_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "split": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            },
+                            "recorded_by": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "recorded_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "billing_stages": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  },
+                                  "percent": {
+                                    "type": "string",
+                                    "pattern": "^\\d{1,3}(\\.\\d{1,2})?$"
+                                  },
+                                  "trigger": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "percent",
+                                  "trigger"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 6
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "recorded_by",
+                            "recorded_at",
+                            "billing_stages"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "split_locked": {
+                      "type": "boolean"
+                    },
+                    "overview": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            },
+                            "recorded_by": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "recorded_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "brief": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 300
+                            },
+                            "overview": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 3000
+                            },
+                            "objectives": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 120
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 400
+                                  }
+                                },
+                                "required": [
+                                  "title",
+                                  "description"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 6
+                            },
+                            "source_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              "maxItems": 20
+                            },
+                            "drafted_by_agent": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "recorded_by",
+                            "recorded_at",
+                            "brief",
+                            "overview",
+                            "objectives",
+                            "source_ids",
+                            "drafted_by_agent"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "blockers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "closure": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "bid_lost",
+                                "client_declined"
+                              ]
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "at": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "reason",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "evidence_id": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "evidence_id"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 20
+                    },
+                    "document_version_id": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "pdf_url": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "bid": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "sent": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "approved": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "differs": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "sent",
+                            "approved",
+                            "differs"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "can_prepare_bid_price": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "expected_revision",
+                    "case_revision",
+                    "path",
+                    "path_label",
+                    "psl_layout",
+                    "waiting",
+                    "can_record",
+                    "record_reason",
+                    "scope",
+                    "estimates",
+                    "roles",
+                    "roles_problem",
+                    "running_cost_labels",
+                    "team_inputs",
+                    "proposal_id",
+                    "proposal_number",
+                    "total",
+                    "proposal_reason",
+                    "split",
+                    "split_locked",
+                    "overview",
+                    "blockers",
+                    "closure",
+                    "sources",
+                    "document_version_id",
+                    "pdf_url",
+                    "bid",
+                    "can_prepare_bid_price"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "The PM saves the scope, the estimates and milestones, the billing split or the SOW overview, or prepares the bid price from the approved proposal",
+        "operationId": "sow_save",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "work_id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "waiting",
+                        "action_needed",
+                        "owner_needed",
+                        "setup_needed",
+                        "verified",
+                        "cancelled",
+                        "awaiting_reconciliation",
+                        "followup_needed",
+                        "processing",
+                        "effect_uncertain"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "record_id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    }
+                  },
+                  "required": [
+                    "work_id",
+                    "state",
+                    "revision",
+                    "record_id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "scope"
+                      },
+                      "expected_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "operation_key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "predecessor_id": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "design_deliverables": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            },
+                            "description": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 400
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "description"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 6
+                      },
+                      "development_deliverables": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            },
+                            "description": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 400
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "description"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 6
+                      },
+                      "modules": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            },
+                            "description": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 400
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "description"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 8
+                      },
+                      "out_of_scope": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "maxItems": 14
+                      },
+                      "source_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
+                        "maxItems": 20
+                      },
+                      "drafted_by_agent": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "expected_revision",
+                      "case_revision",
+                      "operation_key",
+                      "predecessor_id",
+                      "design_deliverables",
+                      "development_deliverables",
+                      "modules",
+                      "out_of_scope",
+                      "source_ids",
+                      "drafted_by_agent"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "estimates"
+                      },
+                      "expected_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "operation_key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "predecessor_id": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "roles": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "role_key": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "days": {
+                              "type": "string",
+                              "pattern": "^\\d{1,4}(\\.\\d{1,3})?$"
+                            },
+                            "proof_evidence_id": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9223372036854775807
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "proof_upload_id": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9223372036854775807
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "rfp_contribution_id": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9223372036854775807
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "source_party": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 160
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "role_key",
+                            "days",
+                            "proof_evidence_id",
+                            "rfp_contribution_id",
+                            "source_party"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 20
+                      },
+                      "running_costs": {
+                        "type": "object",
+                        "properties": {
+                          "infrastructure": {
+                            "type": "string",
+                            "pattern": "^\\d{1,15}(\\.\\d{1,2})?$"
+                          },
+                          "qa_operations": {
+                            "type": "string",
+                            "pattern": "^\\d{1,15}(\\.\\d{1,2})?$"
+                          },
+                          "ai": {
+                            "type": "string",
+                            "pattern": "^\\d{1,15}(\\.\\d{1,2})?$"
+                          },
+                          "third_party_apis": {
+                            "type": "string",
+                            "pattern": "^\\d{1,15}(\\.\\d{1,2})?$"
+                          },
+                          "security_testing": {
+                            "type": "string",
+                            "pattern": "^\\d{1,15}(\\.\\d{1,2})?$"
+                          },
+                          "maintenance": {
+                            "type": "string",
+                            "pattern": "^\\d{1,15}(\\.\\d{1,2})?$"
+                          }
+                        },
+                        "required": [
+                          "infrastructure",
+                          "qa_operations",
+                          "ai",
+                          "third_party_apis",
+                          "security_testing",
+                          "maintenance"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "milestones": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160
+                            },
+                            "start_week": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 52
+                            },
+                            "end_week": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 52
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "start_week",
+                            "end_week"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 14
+                      },
+                      "milestones_drafted_by_agent": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "expected_revision",
+                      "case_revision",
+                      "operation_key",
+                      "predecessor_id",
+                      "roles",
+                      "running_costs",
+                      "milestones",
+                      "milestones_drafted_by_agent"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "billing_split"
+                      },
+                      "expected_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "operation_key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "predecessor_id": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "proposal_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      "billing_stages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160
+                            },
+                            "percent": {
+                              "type": "string",
+                              "pattern": "^\\d{1,3}(\\.\\d{1,2})?$"
+                            },
+                            "trigger": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "percent",
+                            "trigger"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 6
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "expected_revision",
+                      "case_revision",
+                      "operation_key",
+                      "predecessor_id",
+                      "proposal_id",
+                      "billing_stages"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "overview"
+                      },
+                      "expected_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "operation_key": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "predecessor_id": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "proposal_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      "brief": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "overview": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 3000
+                      },
+                      "objectives": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            },
+                            "description": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 400
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "description"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 6
+                      },
+                      "source_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
+                        "maxItems": 20
+                      },
+                      "drafted_by_agent": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "expected_revision",
+                      "case_revision",
+                      "operation_key",
+                      "predecessor_id",
+                      "proposal_id",
+                      "brief",
+                      "overview",
+                      "objectives",
+                      "source_ids",
+                      "drafted_by_agent"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "bid_price"
+                      },
+                      "expected_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "expected_revision",
+                      "case_revision"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/work/{work_id}/sow/draft": {
+      "post": {
+        "summary": "Ask Tola to draft the scope, the milestones or the SOW overview for the PM to check (nothing is saved)",
+        "operationId": "sow_draft",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "scope",
+                        "milestones",
+                        "overview"
+                      ]
+                    },
+                    "draft": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "design_deliverables": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 120
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 400
+                                  }
+                                },
+                                "required": [
+                                  "title",
+                                  "description"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 6
+                            },
+                            "development_deliverables": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 120
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 400
+                                  }
+                                },
+                                "required": [
+                                  "title",
+                                  "description"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 6
+                            },
+                            "modules": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 120
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 400
+                                  }
+                                },
+                                "required": [
+                                  "title",
+                                  "description"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 8
+                            },
+                            "out_of_scope": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              },
+                              "maxItems": 14
+                            },
+                            "source_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              "maxItems": 20
+                            },
+                            "drafted_by_agent": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "design_deliverables",
+                            "development_deliverables",
+                            "modules",
+                            "out_of_scope",
+                            "source_ids",
+                            "drafted_by_agent"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "milestones": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  },
+                                  "start_week": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 52
+                                  },
+                                  "end_week": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 52
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "start_week",
+                                  "end_week"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 14
+                            },
+                            "source_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              "maxItems": 20
+                            },
+                            "drafted_by_agent": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "milestones",
+                            "source_ids",
+                            "drafted_by_agent"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "brief": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 300
+                            },
+                            "overview": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 3000
+                            },
+                            "objectives": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 120
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 400
+                                  }
+                                },
+                                "required": [
+                                  "title",
+                                  "description"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 6
+                            },
+                            "source_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              "maxItems": 20
+                            },
+                            "drafted_by_agent": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "brief",
+                            "overview",
+                            "objectives",
+                            "source_ids",
+                            "drafted_by_agent"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "evidence_id": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "evidence_id"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 24
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "draft",
+                    "sources"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "case_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "scope",
+                      "milestones",
+                      "overview"
+                    ]
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "case_revision",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/work/{work_id}/sow/pdf": {
+      "get": {
+        "summary": "Download the SOW in PSL's Scope of Work layout: the drafted client version, or the PM's preview",
+        "operationId": "sow_pdf",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/setup/{case_id}/organisation": {
+      "get": {
+        "summary": "Read the organisation's office address printed on every SOW, and whether PSL's SOW template is loaded",
+        "operationId": "sow_organisation",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "office_address": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "can_change": {
+                      "type": "boolean"
+                    },
+                    "template_loaded": {
+                      "type": "boolean"
+                    },
+                    "can_load_template": {
+                      "type": "boolean"
+                    },
+                    "template_label": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "office_address",
+                    "can_change",
+                    "template_loaded",
+                    "can_load_template",
+                    "template_label"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Record the organisation's office address, or load PSL's SOW template on this workspace",
+        "operationId": "sow_change_organisation",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "record_id": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "record_id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "office_address"
+                      },
+                      "office_address": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "office_address"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "load_template"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{case_id}/sow-billing-stages": {
+      "get": {
+        "summary": "Finance reads the signed SOW's billing split as the source for setting up billing (no invoice is made)",
+        "operationId": "sow_signed_stages",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "stages": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "currency": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "total": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "version_id": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            },
+                            "proposal_number": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            },
+                            "stages": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "percent": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "trigger": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "amount": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "percent",
+                                  "trigger",
+                                  "amount"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "currency",
+                            "total",
+                            "version_id",
+                            "proposal_number",
+                            "stages"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "stages"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/work/{work_id}/project-rates": {
       "get": {
-        "summary": "Read the project’s rates by role: the card rate, any different rate in force and any request waiting",
+        "summary": "Read the project\u2019s rates by role: the card rate, any different rate in force and any request waiting",
         "operationId": "project_rates_detail",
         "parameters": [
           {
@@ -38473,7 +40837,7 @@
     },
     "/api/v1/work/{work_id}/payroll-operations": {
       "get": {
-        "summary": "Read authorised payroll working references and the assigned matcher’s exact HR receipt options",
+        "summary": "Read authorised payroll working references and the assigned matcher\u2019s exact HR receipt options",
         "operationId": "payroll_sources_work_options",
         "parameters": [
           {
@@ -42028,7 +44392,7 @@
     },
     "/api/v1/projects/{case_id}/accounting-intake": {
       "get": {
-        "summary": "Read supplied trial balance and unit proof choices with the actor’s own intake receipts",
+        "summary": "Read supplied trial balance and unit proof choices with the actor\u2019s own intake receipts",
         "operationId": "accounting_intake_options",
         "parameters": [
           {
@@ -47214,7 +49578,7 @@
     },
     "/api/v1/work/{work_id}/forecast/observations/{observation_id}": {
       "get": {
-        "summary": "Read private evidence of the actor’s delivery observation",
+        "summary": "Read private evidence of the actor\u2019s delivery observation",
         "operationId": "forecasting_delivery_proof",
         "parameters": [
           {
@@ -52011,7 +54375,7 @@
         }
       },
       "post": {
-        "summary": "Prepare, review, release or recover this issue’s exact owner message",
+        "summary": "Prepare, review, release or recover this issue\u2019s exact owner message",
         "operationId": "issue_communications_command",
         "parameters": [
           {
@@ -60930,7 +63294,7 @@
     },
     "/api/v1/work/{work_id}/payroll-recovery": {
       "get": {
-        "summary": "Read the caller’s prior payroll receipt or the current profile for a fresh preparation instruction",
+        "summary": "Read the caller\u2019s prior payroll receipt or the current profile for a fresh preparation instruction",
         "operationId": "payroll_sources_recovery",
         "parameters": [
           {
@@ -71520,7 +73884,7 @@
     },
     "/api/v1/work/{work_id}/bid-outcomes/{outcome_id}/followup": {
       "get": {
-        "summary": "Read the assigned project manager’s current follow-up, reviewed routes and receipt history",
+        "summary": "Read the assigned project manager\u2019s current follow-up, reviewed routes and receipt history",
         "operationId": "bid_delivery_followup",
         "parameters": [
           {
@@ -81148,7 +83512,7 @@
         }
       },
       "post": {
-        "summary": "Record the independent proposal verdict or the original author’s withdrawal",
+        "summary": "Record the independent proposal verdict or the original author\u2019s withdrawal",
         "operationId": "costing_decide_proposal",
         "parameters": [
           {
@@ -94872,7 +97236,7 @@
         }
       },
       "post": {
-        "summary": "Assign an exact Planning source clarification or record the currently assigned owner’s evidenced response",
+        "summary": "Assign an exact Planning source clarification or record the currently assigned owner\u2019s evidenced response",
         "operationId": "planning_clarify",
         "parameters": [
           {
@@ -102482,7 +104846,7 @@
     },
     "/api/v1/clients/{case_id}/workspace-link": {
       "get": {
-        "summary": "Read the workspace’s reviewed organisation link and exact pending proposals",
+        "summary": "Read the workspace\u2019s reviewed organisation link and exact pending proposals",
         "operationId": "client_records_workspace_links",
         "parameters": [
           {
@@ -124671,7 +127035,7 @@
         }
       },
       "post": {
-        "summary": "Assign one exact Finance review to a current member of the Finance Lead’s own team, never its preparer",
+        "summary": "Assign one exact Finance review to a current member of the Finance Lead\u2019s own team, never its preparer",
         "operationId": "finance_reviews_assign",
         "parameters": [
           {
@@ -126053,7 +128417,7 @@
     },
     "/api/v1/assistant/conversations": {
       "get": {
-        "summary": "List the current user’s accessible assistant conversations",
+        "summary": "List the current user\u2019s accessible assistant conversations",
         "operationId": "agents_conversations",
         "parameters": [],
         "responses": {
@@ -132633,7 +134997,7 @@
         }
       },
       "Http404": {
-        "description": "The record is unavailable or outside the current user’s access.",
+        "description": "The record is unavailable or outside the current user\u2019s access.",
         "content": {
           "application/json": {
             "schema": {
