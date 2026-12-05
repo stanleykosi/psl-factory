@@ -1,4 +1,8 @@
 
+## 5 December 2026 · Client SOW in PSL's layout
+
+Costing work → **Scope of Work (PSL layout)** panel: the PM asks Tola to draft, checks the narrative, enters billing stages, milestones and out of scope, and saves before approving. After the approvals the factory drafts the controlled SOW in PSL's layout; **Download the SOW (PDF)** gives the client file. Before using it on psl_fresh: set the office address on the organisation home (Setup → Templates), run `manage.py load_psl_sow_template --tenant <tenant> --apply` for existing projects, pick the PSL template in the commercial inputs and list it in the project's D11 storage rule. Finance reads `GET /api/v1/projects/{case_id}/sow-billing-stages` after signature; nothing makes invoices.
+
 ## 4 December 2026 · Tola writes weekly client reports
 
 The PMO lead sees a result for every weekly section. Staff can inspect the cited record, explanation and plan line for a conflict. The plan and findings stay private. A returned draft can be prepared again with corrected scope or dependencies. The weekly work list refreshes after a project record changes. Previously delivered Harbour work 2 identifies its original comparison and retains its receipt. [Tola’s prompts and test results](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
