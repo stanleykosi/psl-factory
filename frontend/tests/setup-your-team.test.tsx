@@ -105,7 +105,7 @@ describe('Your team', () => {
 describe('the Setup tabs', () => {
   const pos = (role: string, mode: string) => ({ role, mode, name: '', area: '', focus: '', workspace: '', team: null, invite_url: null, manage_url: null });
   it('gives a lead who is not an administrator their own team and the rules tabs, and an administrator the usual tabs', () => {
-    expect(tabsFor({ positions: [pos('pmo-lead', 'lead')] as never }).map((t) => t.key)).toEqual(['rules', 'costing-rule', 'who-does-what', 'your-team']);
+    expect(tabsFor({ positions: [pos('pmo-lead', 'lead')] as never }).map((t) => t.key)).toEqual(['rules', 'costing-rule', 'pre-sale', 'who-does-what', 'your-team']);
     expect(tabsFor({ positions: [pos('admin', 'administrator')] as never }).map((t) => t.key)).not.toContain('your-team');
     expect(tabsFor({ positions: [pos('pmo-lead', 'member')] as never }).map((t) => t.key)).not.toContain('your-team');
   });

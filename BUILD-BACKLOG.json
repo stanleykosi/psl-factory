@@ -7,6 +7,20 @@
     "correct_record_followup": "Verify identical filings, current version approvals and signed net amounts against changed, withdrawn and incomplete records on both reading paths.",
     "verification": "See the dated Railway receipts and exceptions in the implementation handoff."
   },
+  "costing_contingency_20261205": {
+    "status": "implemented_awaiting_psl_contingency_percentage",
+    "decision": "BUILD-DECISIONS.md#5-december-2026--contingency-in-the-costing-rule",
+    "implemented": [
+      "cost breakdown: resource cost, operational and third-party costs, contingency, total cost, then standard, baseline and floor prices",
+      "contingency percentage and its base (resource cost by default) required in Setup costing rule; price-check examples state the expected contingency",
+      "rate card without contingency cannot be confirmed; versions confirmed before keep pricing unchanged",
+      "operational lines for third-party API integrations, security assessments and penetration testing, maintenance and post-deployment support",
+      "breakdown on the costing sheet and the proposal discount panel; client statement states the price only"
+    ],
+    "awaiting_source": [
+      "PSL contingency percentage, then a new rate card version confirmed by the rule owner and the price-check owner"
+    ]
+  },
   "pmo_meeting_20261202": {
     "status": "implemented_in_part_live_acceptance_open",
     "answers": "docs/acceptance/PMO-MEETING-2026-12-02.md",

@@ -739,10 +739,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read current bid, assignment and eligible nominees and evidence */
+        /** Read current bid, assignment and eligible nominees */
         get: operations["bid_assignments_detail"];
         put?: never;
-        /** Assign an eligible project manager to an exact received bid */
+        /** Assign an eligible project manager to an exact received bid and start its costing work */
         post: operations["bid_assignments_assign"];
         delete?: never;
         options?: never;
@@ -1648,7 +1648,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the commercial approvals (PM, then PMO Lead, then CEO), who gave each and what the reader may decide */
+        /** Read the commercial approvals (PM, then PMO Lead, then Finance, then CEO), who gave each and what the reader may decide */
         get: operations["commercial_decisions_detail"];
         put?: never;
         /** Record your commercial approval in its turn, or the PMO Lead review of the exact SOW */
@@ -4616,6 +4616,24 @@ export interface paths {
         put?: never;
         /** Enter the rate card or price check, confirm them, or use the rule for the organisation */
         post: operations["costing_setup_command"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/{case_id}/pre-sale-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read who assigns received bids and who records bid outcomes, and their use for the organisation */
+        get: operations["presale_setup_presale_decisions"];
+        put?: never;
+        /** Draft, review or put in force the pre-sale decisions, or use the version in force for every project */
+        post: operations["presale_setup_presale_command"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9181,6 +9199,7 @@ export interface operations {
                             case_id: string;
                             intake_id: number;
                             revision: number;
+                            title: string;
                             reference: string;
                             /** Format: date-time */
                             received_at: string;
@@ -9236,6 +9255,7 @@ export interface operations {
                             case_id: string;
                             intake_id: number;
                             revision: number;
+                            title: string;
                             reference: string;
                             /** Format: date-time */
                             received_at: string;
@@ -9252,10 +9272,6 @@ export interface operations {
                         } | null;
                         roles: string[];
                         nominees: {
-                            id: number;
-                            label: string;
-                        }[];
-                        proofs: {
                             id: number;
                             label: string;
                         }[];
@@ -9306,16 +9322,6 @@ export interface operations {
                     candidate: number;
                     role: string;
                     reason: string;
-                    evidence: number;
-                } | {
-                    intake: number;
-                    revision: number;
-                    candidate: number;
-                    role: string;
-                    reason: string;
-                    upload_id: number;
-                    /** @constant */
-                    checked: true;
                 };
             };
         };
@@ -15625,7 +15631,7 @@ export interface operations {
                         proposal_number: number | null;
                         approvals: {
                             /** @enum {string} */
-                            role: "PM" | "PMO Lead" | "CEO";
+                            role: "PM" | "PMO Lead" | "Finance" | "CEO";
                             /** @enum {string} */
                             status: "approved" | "waiting" | "not_yet" | "closed";
                             by: string | null;
@@ -15677,7 +15683,7 @@ export interface operations {
                     expected_revision: number;
                     case_revision: number;
                     /** @enum {string} */
-                    role: "PM" | "PMO Lead" | "CEO";
+                    role: "PM" | "PMO Lead" | "Finance" | "CEO";
                     /** @enum {string} */
                     verdict: "approve" | "return" | "reject" | "withdraw";
                     note: string;
@@ -15771,6 +15777,14 @@ export interface operations {
                                 baseline: string;
                                 floor: string;
                             } | null;
+                            breakdown: {
+                                resource_cost: string | null;
+                                operational_cost: string | null;
+                                contingency: string | null;
+                                contingency_percent: string | null;
+                                /** @enum {string} */
+                                contingency_base: "resource_cost" | "resource_and_operational_cost";
+                            } | null;
                         } | null;
                         discount: {
                             id: number;
@@ -15796,6 +15810,14 @@ export interface operations {
                                     standard: string;
                                     baseline: string;
                                     floor: string;
+                                } | null;
+                                breakdown: {
+                                    resource_cost: string | null;
+                                    operational_cost: string | null;
+                                    contingency: string | null;
+                                    contingency_percent: string | null;
+                                    /** @enum {string} */
+                                    contingency_base: "resource_cost" | "resource_and_operational_cost";
                                 } | null;
                             } | null;
                             files: {
@@ -34375,6 +34397,11 @@ export interface operations {
                                 floor: string;
                             };
                             currency: string;
+                            contingency?: {
+                                rate: string;
+                                /** @enum {string} */
+                                base: "resource_cost" | "resource_and_operational_cost";
+                            };
                         } | null;
                         rule: {
                             id: number;
@@ -34393,6 +34420,7 @@ export interface operations {
                             };
                             /** @enum {string} */
                             status: "waiting" | "confirmed" | "disputed" | "withdrawn";
+                            has_contingency: boolean;
                         } | null;
                         examples: {
                             id: number;
@@ -34454,6 +34482,10 @@ export interface operations {
                             key: string;
                             label: string;
                         }[];
+                        contingency_bases: {
+                            key: string;
+                            label: string;
+                        }[];
                     };
                 };
             };
@@ -34507,6 +34539,11 @@ export interface operations {
                             floor: string;
                         };
                         currency: string;
+                        contingency: {
+                            rate: string;
+                            /** @enum {string} */
+                            base: "resource_cost" | "resource_and_operational_cost";
+                        };
                     };
                     predecessor_id: number | null;
                     evidence_id: number;
@@ -34582,6 +34619,154 @@ export interface operations {
                     "application/json": {
                         id: number;
                         revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    presale_setup_presale_decisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        revision: number;
+                        organisation: string;
+                        is_home: boolean;
+                        roles: string[];
+                        suggested: {
+                            assignment_roles: ("HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team")[];
+                            outcome_roles: ("HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team")[];
+                        };
+                        in_force: {
+                            id: number;
+                            version: number;
+                            assignment_roles: string[];
+                            outcome_roles: string[];
+                        } | null;
+                        /** @enum {string} */
+                        publication: "not_used" | "current" | "older";
+                        can: {
+                            draft: boolean;
+                            share: boolean;
+                        };
+                        proofs: {
+                            id: number;
+                            version: number;
+                        }[];
+                        versions: {
+                            id: number;
+                            component: string;
+                            version: number;
+                            state_id: number;
+                            /** @enum {string} */
+                            state: "draft" | "validated" | "active" | "revoked" | "superseded";
+                            actions: ("validated" | "active" | "revoked")[];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    presale_setup_presale_command: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    action: "draft";
+                    revision: number;
+                    assignment_roles: ("HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team")[];
+                    outcome_roles: ("HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team")[];
+                    evidence_id: number;
+                } | {
+                    /** @constant */
+                    action: "share";
+                    revision: number;
+                    configuration_id: number;
+                } | {
+                    /** @constant */
+                    action: "review";
+                    revision: number;
+                    configuration_id: number;
+                    state_id: number;
+                    /** @enum {string} */
+                    transition: "validated" | "active" | "revoked";
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        revision: number;
+                        projects_given: number;
+                        projects_refused: number;
                     };
                 };
             };

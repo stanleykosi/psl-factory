@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.50.0",
+    "version": "1.56.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -1058,7 +1058,7 @@
     },
     "/api/v1/accounts/invitations/accept": {
       "post": {
-        "summary": "Set up a staff account under the inviter\u2019s current reviewed authority",
+        "summary": "Set up a staff account under the inviter’s current reviewed authority",
         "operationId": "accounts_accept_invitation",
         "parameters": [
           {
@@ -1819,7 +1819,7 @@
     },
     "/api/v1/staff/{person_id}": {
       "get": {
-        "summary": "Read the staff account\u2019s scoped workspace access",
+        "summary": "Read the staff account’s scoped workspace access",
         "operationId": "staff_access_person",
         "parameters": [
           {
@@ -11780,7 +11780,7 @@
                         "const": ""
                       }
                     ],
-                    "description": "Required for a stated deadline. Otherwise omit it or send the native form\u2019s empty value."
+                    "description": "Required for a stated deadline. Otherwise omit it or send the native form’s empty value."
                   },
                   "prospect_name": {
                     "type": "string",
@@ -12114,6 +12114,10 @@
                             "minimum": 1,
                             "maximum": 2147483647
                           },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1
+                          },
                           "reference": {
                             "type": "string",
                             "minLength": 1
@@ -12145,6 +12149,7 @@
                           "case_id",
                           "intake_id",
                           "revision",
+                          "title",
                           "reference",
                           "received_at",
                           "deadline_status",
@@ -12225,7 +12230,7 @@
     },
     "/api/v1/received-bids/{case_id}/assignment": {
       "get": {
-        "summary": "Read current bid, assignment and eligible nominees and evidence",
+        "summary": "Read current bid, assignment and eligible nominees",
         "operationId": "bid_assignments_detail",
         "parameters": [
           {
@@ -12263,6 +12268,10 @@
                           "minimum": 1,
                           "maximum": 2147483647
                         },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
                         "reference": {
                           "type": "string",
                           "minLength": 1
@@ -12294,6 +12303,7 @@
                         "case_id",
                         "intake_id",
                         "revision",
+                        "title",
                         "reference",
                         "received_at",
                         "deadline_status",
@@ -12372,29 +12382,6 @@
                         "additionalProperties": false
                       }
                     },
-                    "proofs": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 9223372036854775807
-                          },
-                          "label": {
-                            "type": "string",
-                            "minLength": 1
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "label"
-                        ],
-                        "additionalProperties": false
-                      },
-                      "maxItems": 26
-                    },
                     "next_steps": {
                       "type": "array",
                       "items": {
@@ -12435,7 +12422,6 @@
                     "assignment",
                     "roles",
                     "nominees",
-                    "proofs",
                     "next_steps"
                   ],
                   "additionalProperties": false
@@ -12483,7 +12469,7 @@
         }
       },
       "post": {
-        "summary": "Assign an eligible project manager to an exact received bid",
+        "summary": "Assign an eligible project manager to an exact received bid and start its costing work",
         "operationId": "bid_assignments_assign",
         "parameters": [
           {
@@ -12596,98 +12582,41 @@
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "intake": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
-                      },
-                      "revision": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 2147483647
-                      },
-                      "candidate": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
-                      },
-                      "role": {
-                        "type": "string",
-                        "minLength": 1
-                      },
-                      "reason": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 4000
-                      },
-                      "evidence": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
-                      }
-                    },
-                    "required": [
-                      "intake",
-                      "revision",
-                      "candidate",
-                      "role",
-                      "reason",
-                      "evidence"
-                    ],
-                    "additionalProperties": false
+                "type": "object",
+                "properties": {
+                  "intake": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9223372036854775807
                   },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "intake": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
-                      },
-                      "revision": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 2147483647
-                      },
-                      "candidate": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
-                      },
-                      "role": {
-                        "type": "string",
-                        "minLength": 1
-                      },
-                      "reason": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 4000
-                      },
-                      "upload_id": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
-                      },
-                      "checked": {
-                        "const": true
-                      }
-                    },
-                    "required": [
-                      "intake",
-                      "revision",
-                      "candidate",
-                      "role",
-                      "reason",
-                      "upload_id",
-                      "checked"
-                    ],
-                    "additionalProperties": false
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "candidate": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9223372036854775807
+                  },
+                  "role": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
                   }
-                ]
+                },
+                "required": [
+                  "intake",
+                  "revision",
+                  "candidate",
+                  "role",
+                  "reason"
+                ],
+                "additionalProperties": false
               }
             }
           }
@@ -29073,7 +29002,7 @@
         }
       },
       "post": {
-        "summary": "Record the current department owner\u2019s exact source observation",
+        "summary": "Record the current department owner’s exact source observation",
         "operationId": "planning_observe",
         "parameters": [
           {
@@ -36052,7 +35981,7 @@
     },
     "/api/v1/work/{work_id}/commercial-decisions": {
       "get": {
-        "summary": "Read the commercial approvals (PM, then PMO Lead, then CEO), who gave each and what the reader may decide",
+        "summary": "Read the commercial approvals (PM, then PMO Lead, then Finance, then CEO), who gave each and what the reader may decide",
         "operationId": "commercial_decisions_detail",
         "parameters": [
           {
@@ -36106,6 +36035,7 @@
                             "enum": [
                               "PM",
                               "PMO Lead",
+                              "Finance",
                               "CEO"
                             ]
                           },
@@ -36153,7 +36083,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "maxItems": 3
+                      "maxItems": 4
                     },
                     "verdicts": {
                       "type": "array",
@@ -36385,6 +36315,7 @@
                         "enum": [
                           "PM",
                           "PMO Lead",
+                          "Finance",
                           "CEO"
                         ]
                       },
@@ -36657,6 +36588,77 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "breakdown": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "resource_cost": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "operational_cost": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "contingency": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "contingency_percent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "contingency_base": {
+                                      "type": "string",
+                                      "enum": [
+                                        "resource_cost",
+                                        "resource_and_operational_cost"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "resource_cost",
+                                    "operational_cost",
+                                    "contingency",
+                                    "contingency_percent",
+                                    "contingency_base"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -36669,7 +36671,8 @@
                             "price_floor",
                             "margin_percent",
                             "label",
-                            "bands"
+                            "bands",
+                            "breakdown"
                           ],
                           "additionalProperties": false
                         },
@@ -36842,6 +36845,77 @@
                                           "type": "null"
                                         }
                                       ]
+                                    },
+                                    "breakdown": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "resource_cost": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "operational_cost": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "contingency": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "contingency_percent": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "contingency_base": {
+                                              "type": "string",
+                                              "enum": [
+                                                "resource_cost",
+                                                "resource_and_operational_cost"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "resource_cost",
+                                            "operational_cost",
+                                            "contingency",
+                                            "contingency_percent",
+                                            "contingency_base"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     }
                                   },
                                   "required": [
@@ -36854,7 +36928,8 @@
                                     "price_floor",
                                     "margin_percent",
                                     "label",
-                                    "bands"
+                                    "bands",
+                                    "breakdown"
                                   ],
                                   "additionalProperties": false
                                 },
@@ -37289,7 +37364,7 @@
     },
     "/api/v1/work/{work_id}/project-rates": {
       "get": {
-        "summary": "Read the project\u2019s rates by role: the card rate, any different rate in force and any request waiting",
+        "summary": "Read the project’s rates by role: the card rate, any different rate in force and any request waiting",
         "operationId": "project_rates_detail",
         "parameters": [
           {
@@ -38329,7 +38404,7 @@
     },
     "/api/v1/work/{work_id}/payroll-operations": {
       "get": {
-        "summary": "Read authorised payroll working references and the assigned matcher\u2019s exact HR receipt options",
+        "summary": "Read authorised payroll working references and the assigned matcher’s exact HR receipt options",
         "operationId": "payroll_sources_work_options",
         "parameters": [
           {
@@ -43070,7 +43145,7 @@
     },
     "/api/v1/projects/{case_id}/accounting-intake": {
       "get": {
-        "summary": "Read supplied trial balance and unit proof choices with the actor\u2019s own intake receipts",
+        "summary": "Read supplied trial balance and unit proof choices with the actor’s own intake receipts",
         "operationId": "accounting_intake_options",
         "parameters": [
           {
@@ -48256,7 +48331,7 @@
     },
     "/api/v1/work/{work_id}/forecast/observations/{observation_id}": {
       "get": {
-        "summary": "Read private evidence of the actor\u2019s delivery observation",
+        "summary": "Read private evidence of the actor’s delivery observation",
         "operationId": "forecasting_delivery_proof",
         "parameters": [
           {
@@ -53053,7 +53128,7 @@
         }
       },
       "post": {
-        "summary": "Prepare, review, release or recover this issue\u2019s exact owner message",
+        "summary": "Prepare, review, release or recover this issue’s exact owner message",
         "operationId": "issue_communications_command",
         "parameters": [
           {
@@ -61972,7 +62047,7 @@
     },
     "/api/v1/work/{work_id}/payroll-recovery": {
       "get": {
-        "summary": "Read the caller\u2019s prior payroll receipt or the current profile for a fresh preparation instruction",
+        "summary": "Read the caller’s prior payroll receipt or the current profile for a fresh preparation instruction",
         "operationId": "payroll_sources_recovery",
         "parameters": [
           {
@@ -72562,7 +72637,7 @@
     },
     "/api/v1/work/{work_id}/bid-outcomes/{outcome_id}/followup": {
       "get": {
-        "summary": "Read the assigned project manager\u2019s current follow-up, reviewed routes and receipt history",
+        "summary": "Read the assigned project manager’s current follow-up, reviewed routes and receipt history",
         "operationId": "bid_delivery_followup",
         "parameters": [
           {
@@ -82190,7 +82265,7 @@
         }
       },
       "post": {
-        "summary": "Record the independent proposal verdict or the original author\u2019s withdrawal",
+        "summary": "Record the independent proposal verdict or the original author’s withdrawal",
         "operationId": "costing_decide_proposal",
         "parameters": [
           {
@@ -95914,7 +95989,7 @@
         }
       },
       "post": {
-        "summary": "Assign an exact Planning source clarification or record the currently assigned owner\u2019s evidenced response",
+        "summary": "Assign an exact Planning source clarification or record the currently assigned owner’s evidenced response",
         "operationId": "planning_clarify",
         "parameters": [
           {
@@ -103524,7 +103599,7 @@
     },
     "/api/v1/clients/{case_id}/workspace-link": {
       "get": {
-        "summary": "Read the workspace\u2019s reviewed organisation link and exact pending proposals",
+        "summary": "Read the workspace’s reviewed organisation link and exact pending proposals",
         "operationId": "client_records_workspace_links",
         "parameters": [
           {
@@ -105036,6 +105111,28 @@
                               "type": "string",
                               "minLength": 3,
                               "maxLength": 3
+                            },
+                            "contingency": {
+                              "type": "object",
+                              "properties": {
+                                "rate": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40
+                                },
+                                "base": {
+                                  "type": "string",
+                                  "enum": [
+                                    "resource_cost",
+                                    "resource_and_operational_cost"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "rate",
+                                "base"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
@@ -105129,6 +105226,9 @@
                                 "disputed",
                                 "withdrawn"
                               ]
+                            },
+                            "has_contingency": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -105136,7 +105236,8 @@
                             "version",
                             "owner",
                             "price_check_owner",
-                            "status"
+                            "status",
+                            "has_contingency"
                           ],
                           "additionalProperties": false
                         },
@@ -105492,6 +105593,28 @@
                         "additionalProperties": false
                       },
                       "maxItems": 10
+                    },
+                    "contingency_bases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 5
                     }
                   },
                   "required": [
@@ -105508,7 +105631,8 @@
                     "roles",
                     "proofs",
                     "outputs",
-                    "running"
+                    "running",
+                    "contingency_bases"
                   ],
                   "additionalProperties": false
                 }
@@ -105737,13 +105861,36 @@
                             "type": "string",
                             "minLength": 3,
                             "maxLength": 3
+                          },
+                          "contingency": {
+                            "type": "object",
+                            "properties": {
+                              "rate": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 40
+                              },
+                              "base": {
+                                "type": "string",
+                                "enum": [
+                                  "resource_cost",
+                                  "resource_and_operational_cost"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "rate",
+                              "base"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
                           "roles",
                           "working_days",
                           "margins",
-                          "currency"
+                          "currency",
+                          "contingency"
                         ],
                         "additionalProperties": false
                       },
@@ -106130,6 +106277,610 @@
                       "rule_id",
                       "oracle_id",
                       "evidence_id"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/setup/{case_id}/pre-sale-decisions": {
+      "get": {
+        "summary": "Read who assigns received bids and who records bid outcomes, and their use for the organisation",
+        "operationId": "presale_setup_presale_decisions",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "organisation": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "is_home": {
+                      "type": "boolean"
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "maxItems": 23
+                    },
+                    "suggested": {
+                      "type": "object",
+                      "properties": {
+                        "assignment_roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "HR",
+                              "PM",
+                              "Head of PMO",
+                              "CEO",
+                              "PMO Lead",
+                              "Product",
+                              "Product Owner",
+                              "Engineering",
+                              "Engineering Lead",
+                              "Security Manager",
+                              "Client",
+                              "QA",
+                              "PMO",
+                              "CTO",
+                              "Security Lead",
+                              "Finance",
+                              "BaaS",
+                              "Data",
+                              "Legal",
+                              "Support",
+                              "Reconciliation",
+                              "Process User",
+                              "Automation Team"
+                            ]
+                          },
+                          "maxItems": 23
+                        },
+                        "outcome_roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "HR",
+                              "PM",
+                              "Head of PMO",
+                              "CEO",
+                              "PMO Lead",
+                              "Product",
+                              "Product Owner",
+                              "Engineering",
+                              "Engineering Lead",
+                              "Security Manager",
+                              "Client",
+                              "QA",
+                              "PMO",
+                              "CTO",
+                              "Security Lead",
+                              "Finance",
+                              "BaaS",
+                              "Data",
+                              "Legal",
+                              "Support",
+                              "Reconciliation",
+                              "Process User",
+                              "Automation Team"
+                            ]
+                          },
+                          "maxItems": 23
+                        }
+                      },
+                      "required": [
+                        "assignment_roles",
+                        "outcome_roles"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "in_force": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            },
+                            "version": {
+                              "type": "integer",
+                              "minimum": 1
+                            },
+                            "assignment_roles": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "maxItems": 23
+                            },
+                            "outcome_roles": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "maxItems": 23
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "version",
+                            "assignment_roles",
+                            "outcome_roles"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "publication": {
+                      "type": "string",
+                      "enum": [
+                        "not_used",
+                        "current",
+                        "older"
+                      ]
+                    },
+                    "can": {
+                      "type": "object",
+                      "properties": {
+                        "draft": {
+                          "type": "boolean"
+                        },
+                        "share": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "draft",
+                        "share"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "proofs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "version"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 25
+                    },
+                    "versions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "component": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                          },
+                          "state_id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "draft",
+                              "validated",
+                              "active",
+                              "revoked",
+                              "superseded"
+                            ]
+                          },
+                          "actions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "validated",
+                                "active",
+                                "revoked"
+                              ]
+                            },
+                            "maxItems": 1
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "component",
+                          "version",
+                          "state_id",
+                          "state",
+                          "actions"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 10
+                    }
+                  },
+                  "required": [
+                    "revision",
+                    "organisation",
+                    "is_home",
+                    "roles",
+                    "suggested",
+                    "in_force",
+                    "publication",
+                    "can",
+                    "proofs",
+                    "versions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Draft, review or put in force the pre-sale decisions, or use the version in force for every project",
+        "operationId": "presale_setup_presale_command",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "projects_given": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "projects_refused": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "revision",
+                    "projects_given",
+                    "projects_refused"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "draft"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "assignment_roles": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "HR",
+                            "PM",
+                            "Head of PMO",
+                            "CEO",
+                            "PMO Lead",
+                            "Product",
+                            "Product Owner",
+                            "Engineering",
+                            "Engineering Lead",
+                            "Security Manager",
+                            "Client",
+                            "QA",
+                            "PMO",
+                            "CTO",
+                            "Security Lead",
+                            "Finance",
+                            "BaaS",
+                            "Data",
+                            "Legal",
+                            "Support",
+                            "Reconciliation",
+                            "Process User",
+                            "Automation Team"
+                          ]
+                        },
+                        "maxItems": 23,
+                        "minItems": 1,
+                        "uniqueItems": true
+                      },
+                      "outcome_roles": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "HR",
+                            "PM",
+                            "Head of PMO",
+                            "CEO",
+                            "PMO Lead",
+                            "Product",
+                            "Product Owner",
+                            "Engineering",
+                            "Engineering Lead",
+                            "Security Manager",
+                            "Client",
+                            "QA",
+                            "PMO",
+                            "CTO",
+                            "Security Lead",
+                            "Finance",
+                            "BaaS",
+                            "Data",
+                            "Legal",
+                            "Support",
+                            "Reconciliation",
+                            "Process User",
+                            "Automation Team"
+                          ]
+                        },
+                        "maxItems": 23,
+                        "minItems": 1,
+                        "uniqueItems": true
+                      },
+                      "evidence_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "revision",
+                      "assignment_roles",
+                      "outcome_roles",
+                      "evidence_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "share"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "configuration_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "revision",
+                      "configuration_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "review"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "configuration_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      "state_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      "transition": {
+                        "type": "string",
+                        "enum": [
+                          "validated",
+                          "active",
+                          "revoked"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "revision",
+                      "configuration_id",
+                      "state_id",
+                      "transition"
                     ],
                     "additionalProperties": false
                   }
@@ -125037,7 +125788,7 @@
         }
       },
       "post": {
-        "summary": "Assign one exact Finance review to a current member of the Finance Lead\u2019s own team, never its preparer",
+        "summary": "Assign one exact Finance review to a current member of the Finance Lead’s own team, never its preparer",
         "operationId": "finance_reviews_assign",
         "parameters": [
           {
@@ -126419,7 +127170,7 @@
     },
     "/api/v1/assistant/conversations": {
       "get": {
-        "summary": "List the current user\u2019s accessible assistant conversations",
+        "summary": "List the current user’s accessible assistant conversations",
         "operationId": "agents_conversations",
         "parameters": [],
         "responses": {
@@ -132999,7 +133750,7 @@
         }
       },
       "Http404": {
-        "description": "The record is unavailable or outside the current user\u2019s access.",
+        "description": "The record is unavailable or outside the current user’s access.",
         "content": {
           "application/json": {
             "schema": {

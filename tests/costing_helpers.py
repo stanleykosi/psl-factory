@@ -29,7 +29,7 @@ def fixture(configured=True, *, context=None, sources=None, adjustable=False, va
     f={'actor':a,'case':c,'sources':sources,**people}
     refs=list(active_component('D05.role_principal_assignments',c).envelope['value']) if context else []
     assignments=[(people['owner'],'PMO'),(people['tester'],'Finance')]
-    if not context:assignments.extend((a,role) for role in ['PM','Head of PMO','CEO','PMO Lead'])
+    if not context:assignments.extend((a,role) for role in ['PM','Head of PMO','CEO','PMO Lead','Finance'])
     assignments.extend((people[name],role) for name,role in extra)
     for u,role in assignments:refs.append(register_reference(a,c.pk,'cost-role:'+str(u.pk)+':'+role.replace(' ','-'),'schema:psl/role-assignment/v1',{'role':role,'user_id':u.pk},sources['policy_decision'].pk).ref)
     activate(a,c,'D05.role_principal_assignments',refs,sources['policy_decision'])

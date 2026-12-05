@@ -7,6 +7,7 @@ from apps.agents.models import AgentRun
 from apps.documents.models import Publication,PublicationReceipt,ControlledReview
 from apps.pmo.models import (RFPResponse,RFPReview,RFPSubmission,RFPOutcome,RFPDisposition,
     CommercialDecision,Baseline)
+from apps.pmo import commercial
 from apps.workflows import factory_rfp
 from apps.workflows.models import FactoryWork
 from tests import factory_rfp_helpers as helpers
@@ -75,11 +76,11 @@ class FactoryRFPConsoleFlowTests(TestCase):
             'target':response.commercial_id,'role':'CEO','verdict':'approve','note':'Premature decision must not bypass PM and Head of PMO'})
         self.assertEqual(premature.status_code,200)
         self.assertEqual(CommercialDecision.objects.filter(revision=response.commercial).count(),0)
-        for role in ['PM','Head of PMO','CEO']:
+        for role in commercial.RFP_ROLES:
             post('commercial',target=response.commercial_id,role=role,verdict='approve',
                 note='Actual configured costing decision in the required order')
         self.assertEqual(list(CommercialDecision.objects.filter(revision=response.commercial).order_by('pk').values_list('role',flat=True)),
-            ['PM','Head of PMO','CEO'])
+            commercial.RFP_ROLES)
 
         post('advance')
         document=factory_rfp.document_for(work,f['value'])

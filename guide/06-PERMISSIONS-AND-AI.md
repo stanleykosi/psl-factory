@@ -3,7 +3,7 @@
 These are application requirements grounded in PSL workflows, not personalized instructions for a coding assistant.
 
 ## Human and deterministic ownership
-PMO owns milestone completion; Finance owns invoicing and receipt records. Preserve PM → Head of PMO → CEO costing order and the distinct PMO Lead document-quality review. Engineering, Security, Product, QA, client and GLPI decisions remain their source-defined responsibilities. Role-to-person/delegation configuration is separate from role descriptions. A system administrator is not automatically a business approver.
+PMO owns milestone completion; Finance owns invoicing and receipt records. Preserve the PM → PMO Lead (Head of PMO) → Finance → CEO costing order (design engineer decision, 5 December 2026) and the distinct PMO Lead document-quality review. Engineering, Security, Product, QA, client and GLPI decisions remain their source-defined responsibilities. Role-to-person/delegation configuration is separate from role descriptions. A system administrator is not automatically a business approver.
 
 Implement decision inboxes, exact subject/version/hash binding, reject/return/withdraw where configured, delegation, expiry/revocation and audit. A cost revision cannot reuse prior cost approval. Missing non-cost invalidation rules hold only affected decision reuse. Do not introduce new approvals where source processes explicitly have none. Payment-exception decisions require a configured human role; their release use separately validates release controls and does not alter debt.
 

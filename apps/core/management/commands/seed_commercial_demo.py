@@ -10,7 +10,7 @@ from apps.policy.registry import components
 from apps.policy.services import save_draft, transition, register_reference
 from apps.documents.controlled import register_template, request_review, review_version, reserve_publication
 from apps.pmo.services import prepare_baseline, decide, sign_baseline
-from apps.pmo.commercial import propose, decide_proposal, draft_submission
+from apps.pmo.commercial import ROLES, propose, decide_proposal, draft_submission
 from apps.pmo.changes import log_change, assess_change, decide_change, authorize_change, CONTRIBUTORS
 from apps.agents.commercial import investigate_proposal
 from .seed_demo import ACTIONS
@@ -40,7 +40,7 @@ class Command(BaseCommand):
                 'fixture_scope':'synthetic_test','value':value})
             transition(actor,config.pk,'validated');transition(actor,config.pk,'active')
         refs=[]
-        for role in ['PM','Head of PMO','CEO','PMO Lead','Product','Engineering','Client','Engineering Lead','Security Manager']:
+        for role in ['PM','Head of PMO','CEO','PMO Lead','Finance','Product','Engineering','Client','Engineering Lead','Security Manager']:
             r=register_reference(actor,case.pk,'synthetic:role:'+role,'schema:psl/role-assignment/v1',{'role':role,'user_id':actor.pk},owner.pk);refs.append(r.ref)
         activate('D05.role_principal_assignments',refs)
         prepare_baseline(actor,case.pk,e['plan'].pk,e['costing'].pk,e['sow'].pk,revision())
@@ -54,7 +54,7 @@ class Command(BaseCommand):
         for k in ['plan','costing','sow','signature']:
             e[k]=add_evidence(actor,case.pk,k,'Synthetic revised '+k+'. Not operational policy or a genuine signature.','synthetic:revised')
         v=propose(actor,case.pk,{k:e[k].pk for k in ['requirements','engineering_estimate','security_estimate','plan','costing','sow']},source.pk,'Synthetic controlled scope revision',revision())
-        for role in ['PM','Head of PMO','CEO','PMO Lead']:decide_proposal(actor,case.pk,v.pk,role,'approve','Synthetic exact-source decision',revision())
+        for role in ROLES:decide_proposal(actor,case.pk,v.pk,role,'approve','Synthetic exact-source decision',revision())
         authorize_change(actor,case.pk,cv.pk,v.pk,revision())
         template=register_template(actor,case.pk,'Synthetic revised SOW',{'document_type':'sow','required_fields':['executive_summary','scope','timeline'],
             'audience_fields':{'client':['executive_summary','scope','timeline']}},owner.pk,revision())

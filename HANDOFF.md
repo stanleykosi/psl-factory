@@ -1,4 +1,18 @@
 
+## 5 December 2026 · Commercial approval PM → PMO Lead → Finance → CEO
+
+The project commercial costing approval is now four approvals: PM, then PMO Lead, then Finance (the Finance Lead, through her D05 "Finance" assignment), then CEO last (design engineer, BUILD-DECISIONS 5 December). One chain in `apps/pmo/commercial.py` (`ROLES`; bids use `RFP_ROLES`, the same chain with the PMO step named Head of PMO) feeds the costing line, the bid line, bid documents and outcomes, the bid agent and the bid pricing page. Finance decides only after the PM and PMO Lead approved the same revision, the CEO only after Finance; Finance's return or refusal closes the revision like the others; Finance is an independent approval. The Finance Lead's role now reads and decides commercial proposals. Revisions the CEO approved under the three-approval chain before workflows 0116 was applied stay approved; partly approved ones need Finance before the CEO. Workflows 0116 updates the bid verification guard (four approvals, or three only where the CEO approved before it). API 1.50.0 (`commercial-decisions`: role "Finance", up to four rows). Demo seed: Ada gives the Finance approval on Delta, Lagoon and their bids. Not done: no demo database was migrated or re-seeded; Kora on psl_demo6 (PM approved only) will need Ada's Finance approval before Folake's once migrated.
+## 5 December 2026 · Assign PM offers the PMO team
+The PMO Lead can assign a received bid to any active PMO team member, or to themselves; the assignment names the PM in Who does what and gives them the project access they need. No Who does what step is needed first. The organisation needs its set-up account (OrganisationRuleSet) and the pre-sale decisions in force on the project.
+
+## 5 December 2026 · Assigning a bid starts its costing work
+Assign PM no longer asks for proof and now starts the bid's costing work for the PM (see BUILD-STATE). On the live PSL run `manage.py start_assigned_bid_work --tenant psl` to list, then add `--apply`, to start the work for bids already assigned (Anchoria to Camala). Open: the assigner has no Waiting on others entry; that needs a queue rule for the starter-on-behalf case.
+
+## 5 December 2026 · Contingency in the costing rule
+
+Setup → Costing rule now asks for PSL's contingency percentage and whether it applies to the resource cost (default) or to resource and operational costs. Costings show resource cost, operational and third-party costs, contingency and total cost, then the three prices. Three operational lines were added: third-party API integrations, security assessments and penetration testing, maintenance and post-deployment support. **PSL must supply the contingency percentage**; until then a new rate card cannot be confirmed, and the rule already in use keeps pricing without a contingency line. The client statement shows the price only. [Decision](BUILD-DECISIONS.md#5-december-2026--contingency-in-the-costing-rule)
+## 4 December 2026 · Pre-sale decisions
+Setup → Pre-sale decisions sets who assigns bids and who records outcomes for the organisation. On the fresh PSL: draft, mark reviewed, put in force, then **Use for every project** (or `manage.py apply_organisation_rules --tenant psl`) to give Bvndle App the rule. For a PMO Lead to take a bid as PM, Who does what must name them PM and PMO Lead with one eligibility window.
 ## 5 December 2026 · Factory agents
 
 For the three earlier false alarms, see the [correct-record follow-up](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md#follow-up-on-three-correct-records). Staff can inspect the filing details, approval version or signed amounts behind each reading.
