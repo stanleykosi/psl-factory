@@ -52,7 +52,7 @@ class IntakeCommercialClauses(TestCase):
         self.assertEqual(response.revision_id,v.pk);self.assertEqual(response.receipt_id,receipt.pk)
         self.assertEqual(v2.context_id,feedback.pk);self.assertFalse(v2.decisions.exists())
         with self.assertRaises(ValidationError):commercial.draft_submission(a,c.pk,v2.pk,t.pk,rev(c))
-        for role in ['PM','PMO Lead']:
+        for role in ['PM','PMO Lead','Finance']:
             commercial.decide_proposal(a,c.pk,v2.pk,role,'approve','Current changed-cost version',rev(c))
         with self.assertRaises(ValidationError):commercial.draft_submission(a,c.pk,v2.pk,t.pk,rev(c))
         commercial.decide_proposal(a,c.pk,v2.pk,'CEO','approve','Current changed-cost version, CEO last',rev(c))

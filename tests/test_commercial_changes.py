@@ -97,7 +97,7 @@ class CommercialTests(TestCase):
         with self.assertRaises(ValidationError):draft_submission(a,c.pk,v.pk,t.pk,rev(c))
         self.assertEqual(v.decisions.count(),0)
         # Missing optional reuse/return/delegation components never hold direct prescribed approvals.
-        approvals(a,c,v);self.assertEqual(len(valid_approvals(v)),3)
+        approvals(a,c,v);self.assertEqual(len(valid_approvals(v)),4)
 
     def test_return_reject_and_withdraw_require_config_and_new_revision(self):
         a,c,e,t=self.actor,self.case,self.e,self.t
@@ -110,7 +110,7 @@ class CommercialTests(TestCase):
         e=dict(e,sow=add_evidence(a,c.pk,'sow','Revised SOW','synthetic:revision'))
         v2=proposal(a,c,e)
         approvals(a,c,v2)
-        self.assertEqual(v2.decisions.count(),3)
+        self.assertEqual(v2.decisions.count(),4)
 
     def test_changed_cost_never_inherits_cost_chain(self):
         a,c,e,t=self.actor,self.case,self.e,self.t
@@ -128,10 +128,10 @@ class CommercialTests(TestCase):
         with self.assertRaises(PolicyHold):propose(a,c.pk,sources,e['requirements'].pk,'Revise',rev(c),True)
         self.assertEqual(CommercialRevision.objects.count(),1)
         cfg=artifact(a,c,'D05.revision_invalidation_rules','schema:psl/commercial-revision/v1',
-            {'unchanged_subject_reuse_roles':['PM','PMO Lead','CEO'],'changed_cost_requires_full_chain':True},e['policy_decision'])
+            {'unchanged_subject_reuse_roles':['PM','PMO Lead','Finance','CEO'],'changed_cost_requires_full_chain':True},e['policy_decision'])
         v2=propose(a,c.pk,sources,e['requirements'].pk,'Non-cost clauses',rev(c),True)
-        # 3 Dec 2026: all three approvals are of the costing chain, so unchanged costing and plan reuse all of them.
-        self.assertEqual(v2.decisions.count(),3)
+        # 5 Dec 2026: all four approvals are of the costing chain, so unchanged costing and plan reuse all of them.
+        self.assertEqual(v2.decisions.count(),4)
         valid_approvals(v2)
         transition(a,cfg.pk,'revoked')
         with self.assertRaises(PolicyHold):valid_approvals(v2)

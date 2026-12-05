@@ -84,7 +84,7 @@ def final_costing_wait(reference='SAMPLE-FINAL-COSTING', *, context=None, adjust
     work = start(data, key='SAMPLE-FINAL-COSTING')
     factory.run_until_wait(work.pk)
     response = response_review(data, work)
-    for role in ('PM', 'Head of PMO'):
+    for role in ('PM', 'Head of PMO', 'Finance'):
         commercial.decide_proposal(actor, case.pk, response.commercial_id, role, 'approve',
                                    'Reviewed the exact synthetic proposal and calculation.', rev(case))
     work.refresh_from_db()
