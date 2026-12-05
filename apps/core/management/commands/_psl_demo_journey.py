@@ -59,7 +59,8 @@ JOURNEY_PMO_LEAD = [
     'document.read', 'planning.read', 'planning.compare', 'meeting.read', 'factory.read',
 ]
 JOURNEY_FOLAKE = ['commercial.decide', 'commercial.read', 'factory.read']
-JOURNEY_ADA = ['costing.read', 'costing.source.read', 'costing.oracle.review']
+# 5 Dec 2026: Ada (Finance Lead) gives the Finance commercial approval.
+JOURNEY_ADA = ['costing.read', 'costing.source.read', 'costing.oracle.review', 'commercial.read', 'commercial.decide']
 
 
 class JourneyMixin:
@@ -153,7 +154,7 @@ class JourneyMixin:
                    'The PMO Lead reviewed the exact response', self.rev(case))
         rfp.review(pm, case.pk, response.pk, 'Engineering Lead', 'approve', e['policy_decision'].pk,
                    f'Engineering decision logged by the PM for the {PLACEHOLDER_ENGINEERING_LEAD}', self.rev(case))
-        for role, person in [('PM', pm), ('Head of PMO', kemi), ('CEO', folake)]:
+        for role, person in [('PM', pm), ('Head of PMO', kemi), ('Finance', self.users['ada']), ('CEO', folake)]:
             commercial.decide_proposal(person, case.pk, response.commercial_id, role, 'approve',
                                        'Reviewed the exact costing and proposal for the bid', self.rev(case))
         self.run(work)
@@ -246,7 +247,7 @@ class JourneyMixin:
         self.run(work)
         revision = factory_commercial.proposal(work)
         assert revision is not None, work.finding
-        who = {'PM': pm, 'CEO': self.users['folake'], 'PMO Lead': self.users['kemi']}
+        who = {'PM': pm, 'CEO': self.users['folake'], 'PMO Lead': self.users['kemi'], 'Finance': self.users['ada']}
         for role in approvals:
             commercial.decide_proposal(who[role], case.pk, revision.pk, role, 'approve',
                                        f'{role} reviewed the exact costing on the {TEMPLATE_RULE}', self.rev(case))

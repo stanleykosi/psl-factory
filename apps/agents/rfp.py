@@ -3,7 +3,7 @@ from django.db import transaction
 from apps.core.services import lock_case,event
 from apps.identity.services import require
 from apps.pmo.rfp import root,source_snapshot,reviewed
-from apps.pmo.commercial import valid_approvals
+from apps.pmo.commercial import RFP_ROLES, valid_approvals
 from adapters.rfp import LocalRFPAdapter
 from .models import AgentRun
 
@@ -62,7 +62,7 @@ def investigate_rfp(actor,case_id,expected):
     disposition=RFPDisposition.objects.filter(rfp=r).first()
     v=r.current_response
     if v and not disposition:
-        for check in [lambda:reviewed(v),lambda:valid_approvals(v.commercial,['PM','Head of PMO','CEO'])]:
+        for check in [lambda:reviewed(v),lambda:valid_approvals(v.commercial,RFP_ROLES)]:
             try:check()
             except (ValidationError,PermissionDenied) as exc:findings.append(str(exc))
         findings.extend('Requirement '+row['key']+' needs explicit follow-up: '+row['disposition'] for row in v.matrix if row['disposition']!='addressed')

@@ -1,5 +1,6 @@
 # Build progress log
 
+5 December 2026. Commercial costing approval is PM → PMO Lead → Finance → CEO (design engineer decision), from one chain shared by project costing and bids. The Finance Lead reads and decides commercial proposals and finds the costing work of her projects; proposals the CEO approved before the change stay approved, partly approved ones need Finance before the CEO. Workflows 0116 updates the bid verification guard; API 1.50.0.
 5 December 2026. Added contingency to PSL's costing rule: a required percentage in Setup with its base (resource cost by default), a cost breakdown of resource, operational and third-party, contingency and total cost, three new operational lines, a refusal to confirm a rate card without contingency, and the breakdown on the costing sheet and proposal panel but never in the client statement. API 1.50.0. [Decision](BUILD-DECISIONS.md#5-december-2026--contingency-in-the-costing-rule)
 ## 5 December 2026 · Assigning a bid starts its costing work
 Removed the proof choice from Assign PM (the bid's document is the evidence); assigning starts the costing line for the PM through the factory start service, with the assigner in the audit; added `start_assigned_bid_work` for bids assigned before; API 1.54.0.

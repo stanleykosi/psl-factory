@@ -117,7 +117,7 @@ def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     commercial.current_revision(work.case,revision.pk)
     if commercial.terminal(revision):return [],'Commercial proposal was returned, rejected or withdrawn; record revised intake sources'
     try:commercial.valid_approvals(revision,discount_hold=False)
-    except (ValidationError,PermissionDenied):return [],'Waiting for the commercial approvals: PM, then PMO Lead, then CEO'
+    except (ValidationError,PermissionDenied):return [],'Waiting for the commercial approvals: PM, then PMO Lead, then Finance, then CEO'
     # 4 Dec 2026: a below-floor client discount holds the proposal until the CEO's separate approval of it.
     from apps.pmo.proposal_discount import hold as discount_hold
     held=discount_hold(revision)
@@ -264,7 +264,7 @@ def projection(actor,work):
             for role in commercial.ROLES:
                 try:
                     decision_authority(actor,work.case,role)
-                    commercial.valid_approvals(revision,commercial.ROLES[:commercial.ROLES.index(role)])
+                    commercial.valid_approvals(revision,commercial.ROLES[:commercial.ROLES.index(role)],legacy=False)
                     old=decisions.get(role)
                     if old and old.verdict=='approve' and not commercial.stale_approval(revision,old):commercial.check_decision(old);continue
                     commercial.independence(actor,revision,role)

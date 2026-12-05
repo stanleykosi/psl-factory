@@ -26,7 +26,7 @@ from apps.finance import billing
 from apps.identity import intake, role_factory_decisions, scope_moves, teams
 from apps.identity.actions import ACTIONS
 from apps.identity.team_models import StaffMembership
-from apps.pmo import rfp
+from apps.pmo import commercial, rfp
 from apps.pmo.delivery import open_dossier
 from apps.pmo.gates import register_candidate
 from apps.pmo.issues import log_issue
@@ -172,15 +172,14 @@ class Command(JourneyMixin, BaseCommand):
         for key in PROJECTS:
             self.start_project(key)
         # Each project's history runs the real journey; Kora stops at its costing approval, Delta and Lagoon are signed.
-        # 3 Dec 2026: the commercial approvals are PM, then PMO Lead, then CEO.
-        for key, approvals in (('kora', ['PM']), ('delta', ['PM', 'PMO Lead', 'CEO']),
-                               ('lagoon', ['PM', 'PMO Lead', 'CEO'])):
+        # 5 Dec 2026: the commercial approvals are PM, then PMO Lead, then Finance, then CEO.
+        for key, approvals in (('kora', ['PM']), ('delta', commercial.ROLES), ('lagoon', commercial.ROLES)):
             self.documents_setup(key)
             self.rfp_history(key)
             self.engagement_history(key)
-            self.planning_history(key, handoff=len(approvals) < 3)
+            self.planning_history(key, handoff=len(approvals) < len(commercial.ROLES))
             work, revision = self.costing_history(key, approvals)
-            if len(approvals) == 3:
+            if len(approvals) == len(commercial.ROLES):
                 self.sign_sow(key, revision)
                 self.planning_handoff(key)
         self.rfp_received('sabi')

@@ -22,13 +22,13 @@ class IntakeCommercialClauses(TestCase):
         with self.assertRaises(ValidationError):commercial.draft_submission(a,c.pk,v.pk,t.pk,rev(c))
         with self.assertRaises(ValidationError):commercial.decide_proposal(a,c.pk,v.pk,'CEO','approve','Premature CEO',rev(c))
         self.assertEqual(list(Audit.objects.filter(case=c).values_list('pk',flat=True)),retained)
-        for role in ['PM','PMO Lead']:
+        for role in ['PM','PMO Lead','Finance']:
             commercial.decide_proposal(a,c.pk,v.pk,role,'approve','Exact current cost',rev(c))
         with self.assertRaises(ValidationError):commercial.valid_approvals(v)
         commercial.decide_proposal(a,c.pk,v.pk,'CEO','approve','The CEO approves last',rev(c))
         decisions=list(v.decisions.order_by('pk'))
         self.assertEqual(commercial.valid_approvals(v),[d.pk for d in decisions])
-        self.assertEqual([d.role for d in decisions],['PM','PMO Lead','CEO'])
+        self.assertEqual([d.role for d in decisions],['PM','PMO Lead','Finance','CEO'])
         self.assertEqual(v.sources,{k:e[k].pk for k in commercial.SOURCE_KINDS})
         draft=commercial.draft_submission(a,c.pk,v.pk,t.pk,rev(c))
         self.assertEqual(draft.commercialdocumentbinding.revision_id,v.pk)
@@ -52,7 +52,7 @@ class IntakeCommercialClauses(TestCase):
         self.assertEqual(response.revision_id,v.pk);self.assertEqual(response.receipt_id,receipt.pk)
         self.assertEqual(v2.context_id,feedback.pk);self.assertFalse(v2.decisions.exists())
         with self.assertRaises(ValidationError):commercial.draft_submission(a,c.pk,v2.pk,t.pk,rev(c))
-        for role in ['PM','PMO Lead']:
+        for role in ['PM','PMO Lead','Finance']:
             commercial.decide_proposal(a,c.pk,v2.pk,role,'approve','Current changed-cost version',rev(c))
         with self.assertRaises(ValidationError):commercial.draft_submission(a,c.pk,v2.pk,t.pk,rev(c))
         commercial.decide_proposal(a,c.pk,v2.pk,'CEO','approve','Current changed-cost version, CEO last',rev(c))

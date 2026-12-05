@@ -152,12 +152,13 @@ describe('3 Dec 2026: steps recorded through their own subject (planning departm
   });
 });
 
-describe('3 Dec 2026: commercial approvals, PM then PMO Lead then CEO', () => {
+describe('5 Dec 2026: commercial approvals, PM then PMO Lead then Finance then CEO', () => {
   const read = (patch: Partial<Decisions> = {}): Decisions => ({
     expected_revision: 8, case_revision: 121, proposal_number: 3, verdicts: ['approve', 'return', 'reject'], document_version_id: null, can_review_document: false,
     approvals: [
       { role: 'PM', status: 'approved', by: 'Tunde Bello', at: '2026-12-03T09:00:00Z', can_decide: false },
       { role: 'PMO Lead', status: 'waiting', by: null, at: null, can_decide: true },
+      { role: 'Finance', status: 'not_yet', by: null, at: null, can_decide: false },
       { role: 'CEO', status: 'not_yet', by: null, at: null, can_decide: false },
     ],
     ...patch,
@@ -167,6 +168,7 @@ describe('3 Dec 2026: commercial approvals, PM then PMO Lead then CEO', () => {
     expect(approvalLine(d.approvals[0], d.approvals)).toMatch(/^Approved by Tunde Bello/);
     expect(approvalLine(d.approvals[1], d.approvals)).toBe('Waiting for your approval');
     expect(approvalLine(d.approvals[2], d.approvals)).toBe('After the PMO Lead');
+    expect(approvalLine(d.approvals[3], d.approvals)).toBe('After Finance');
     expect(decisionSections(d)[0].title).toBe('Commercial approvals · proposal 3');
     expect(decisionSections(read({ approvals: [] }))[0].items[0].text).toBe('No proposal is ready for approval yet.');
   });
