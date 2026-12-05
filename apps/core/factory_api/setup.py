@@ -46,11 +46,11 @@ def scope_options(request):
         'ref', 'configuration__component', '-pk').distinct('ref', 'configuration__component').values(
         'id', 'ref', 'configuration_id', 'configuration__case_id', 'configuration__component')[:26])
     # 4 Dec 2026: each organisation's home workspace (where its organisation-wide rules are kept), so a new
-    # organisation's company settings open before any organisation rule is published.
+    # organisation's company settings open before any organisation rule is published. 5 Dec 2026: also each one the person
+    # may read without managing it (a PMO Lead), where the organisation's templates are kept.
     from apps.policy.models import OrganisationRuleSet
 
-    homes = {row.tenant: row.home_id for row in OrganisationRuleSet.objects.filter(
-        tenant__in=organisations, home__in=readable).order_by('pk')}
+    homes = {row.tenant: row.home_id for row in OrganisationRuleSet.objects.filter(home__in=readable).order_by('pk')}
     return {'organisation_homes': [{'organisation': tenant, 'case_id': case_id} for tenant, case_id in sorted(homes.items())][:25],
             'organisations': sorted(organisations), 'workspaces': [
         {'case_id': case.pk, 'organisation': case.tenant, 'name': workspace_name(case), 'revision': case.revision,

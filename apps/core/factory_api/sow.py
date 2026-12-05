@@ -3,8 +3,8 @@
 The panel shows the line's path ("Answering a client RFP" or "Direct proposal") and its records: the scope (station 1),
 the estimates and milestones (station 2), the billing split on the proposal (station 4) and the SOW overview (station 7),
 with what still stops the SOW, how the line closed if it did, and the PDF. The PM saves each record; Tola drafts the
-scope, the milestones and the overview for the PM to check. Setup records the organisation's office address and loads
-PSL's SOW template; Finance reads the signed SOW's billing split. Every rule is the service's
+scope, the milestones and the overview for the PM to check. The organisation's office address is recorded for it (PSL's is
+permanent) and Setup loads PSL's SOW template for every project; Finance reads the signed SOW's billing split. Every rule is the service's
 (apps/pmo/commercial_stations.py, apps/pmo/sow_document.py); the PDF is adapters/sow_pdf.py.
 """
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -231,44 +231,40 @@ def pdf(request, work_id):
     return response
 
 
-# Setup: the organisation's office address and PSL's SOW template.
+# Setup: the organisation's office address (read only; PSL's is permanent) and PSL's SOW template.
 
 def home_case(actor, case_id):
-    return get_object_or_404(visible_cases(actor), pk=case_id)
+    from apps.identity.factory_access import readable_cases
+
+    return get_object_or_404(readable_cases(actor), pk=case_id)
 
 
-@endpoint(response=obj({'office_address': nullable(TEXT), 'can_change': BOOLEAN, 'template_loaded': BOOLEAN,
-                        'can_load_template': BOOLEAN, 'template_label': TEXT}),
+@endpoint(response=obj({'office_address': nullable(TEXT), 'template_loaded': BOOLEAN, 'can_load_template': BOOLEAN,
+                        'template_label': TEXT}),
           summary="Read the organisation's office address printed on every SOW, and whether PSL's SOW template is loaded")
 def organisation(request, case_id):
     actor = request.user
     case = home_case(actor, case_id)
     require(actor, case, 'policy.read')
-    from apps.policy.organisation_rules import current_set
-    rule_set = current_set(case.tenant, case.synthetic)
     return {'office_address': native.office_address(case),
-            'can_change': bool(rule_set and rule_set.home_id == case.pk and allowed(require, actor, case, 'policy.configure')),
             'template_loaded': Template.objects.filter(case=case, definition__layout=native.LAYOUT).exists(),
             'can_load_template': allowed(require, actor, case, 'document.template') and allowed(require, actor, case, 'evidence.add'),
             'template_label': native.TEMPLATE_LABEL}
 
 
-@endpoint(method='POST', request={'oneOf': [
-    obj({'action': {'const': 'office_address'}, 'office_address': {**TEXT, 'maxLength': 300}}),
-    obj({'action': {'const': 'load_template'}}),
-]}, response=obj({'record_id': nullable(ID)}), status=201,
-    summary="Record the organisation's office address, or load PSL's SOW template on this workspace")
+@endpoint(method='POST', request=obj({'action': {'const': 'load_template'}}), response=obj({'record_id': nullable(ID)}), status=201,
+    summary="Load PSL's SOW template for the organisation: this workspace and every project of it")
 @transaction.atomic
 def change_organisation(request, case_id, *, body):
+    from apps.policy.organisation_rules import apply_templates_from
+
     actor = request.user
     case = home_case(actor, case_id)
-    if body['action'] == 'office_address':
-        row = native.set_office_address(actor, case.pk, body['office_address'])
-    else:
-        require(actor, case, 'document.template')
-        row = native.load_template(actor, case)
-        if row is None:
-            raise Problem(409, 'conflict', "PSL's SOW template is already loaded on this workspace.")
+    require(actor, case, 'document.template')
+    row = native.load_template(actor, case)
+    if row is None:
+        raise Problem(409, 'conflict', "PSL's SOW template is already loaded for the organisation.")
+    apply_templates_from(case)
     return {'record_id': row.pk}
 
 
