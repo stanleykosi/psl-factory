@@ -114,6 +114,8 @@ def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     needed=[k for k in ['requirements','sow'] if data[k] is None]
     if needed or missing:return [],'Commercial preparation awaits source information: '+', '.join(needed+missing)
     revision=proposal(work)
+    held=None if revision else stations.before_proposal(work,data)  # 5 Dec 2026: an RFP project's proposal waits for the win
+    if held:return [],held
     if not revision:return ['ACT11'],'Bind native costing and prepare a source-referenced commercial proposal'
     if not CostingBinding.objects.filter(run=row,costing_id=revision.sources['costing']).exists():return ['ACT11'],'Prepare a genuinely revised proposal from the changed native costing contract'
     commercial.current_revision(work.case,revision.pk)

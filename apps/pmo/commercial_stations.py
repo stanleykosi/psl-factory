@@ -281,6 +281,23 @@ def before_costing(work, data):
     return None
 
 
+def before_proposal(work, data):
+    """Station 6 for a project answering an RFP, before its project proposal.
+
+    The existing rule (apps/pmo/commercial.propose) keeps a pre-engagement proposal on the RFP response line, so on this
+    line the proposal, its billing split and the SOW follow the win.
+    """
+    if not psl_line(work.case, data):
+        return None
+    state = bid_state(work.case)
+    if state == 'open':
+        return ('Bid outcome: the bid is priced and sent through the RFP response line; the proposal, its billing split '
+                'and the SOW are prepared here once the bid is won.')
+    if state == 'lost':
+        return 'The bid was lost, so no proposal or SOW is prepared.'
+    return None
+
+
 def before_approval(work, data, revision):
     """Station 4: the billing split on the proposal before its approvals."""
     if not psl_line(work.case, data) or current_split(revision) is not None:
@@ -403,8 +420,11 @@ def record_estimates(actor, case_id, value, operation_key, expected, predecessor
                                           sha256=digest(payload), operation_key=operation_key, actor=actor, predecessor=in_force)
     if not same:
         case.refresh_from_db(fields=['revision'])
+        from .commercial_models import CommercialCase
         sources = intake.read(actor, case, head)
-        intake.capture(actor, case.pk, dict(sources, inputs=inputs.pk), head.pk, case.revision)
+        # The proposal in force is the predecessor of the re-priced one (a changed scope prepares a revised proposal).
+        current = CommercialCase.objects.filter(case=case).values_list('current_id', flat=True).first()
+        intake.capture(actor, case.pk, dict(sources, inputs=inputs.pk, predecessor_id=current), head.pk, case.revision)
     event(actor, case, 'commercial.estimates_recorded', estimates=row.pk, scope=scope.pk, inputs=inputs.pk, replaces=row.predecessor_id)
     case.refresh_from_db(fields=['revision'])
     bump(case)

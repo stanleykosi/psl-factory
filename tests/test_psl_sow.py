@@ -27,6 +27,7 @@ from apps.workflows import factory, factory_commercial
 from tests import test_factory_commercial
 from tests.helpers import rev
 from tests.test_proposal_discount import DAYS, rate_card_values
+from apps.pmo.rate_card import checked
 from tests.test_rate_card import CARD
 
 STAGES = [{'name': 'Upfront', 'percent': '30', 'trigger': 'Before commencement'},
@@ -61,7 +62,7 @@ class PslLineTests(TestCase):
         a, c = f['actor'], f['case']
         a.first_name, a.last_name, a.email = 'Ada', 'Obi', 'ada.obi@example.test'
         a.save()
-        add_evidence(a, c.pk, 'p14_rate_card', json.dumps(CARD), 'test:rate-card')   # the card's plain role names
+        add_evidence(a, c.pk, 'p14_rate_card', json.dumps(checked(CARD)), 'test:rate-card')   # the card's plain role names
         if rfp:
             RFPCase.objects.create(case=c, tenant=c.tenant, reference='RFP-SOW-1')
         return f
@@ -191,8 +192,16 @@ class PslLineTests(TestCase):
     def test_answering_a_client_rfp_waits_for_the_bid_outcome_before_any_sow(self):
         f = self.make(rfp=True)
         self.assertEqual(stations.path(f['case']), ('rfp', 'Answering a client RFP'))
-        self.through_approvals(f)
-        self.assertEqual(self.run_line(f), 'Bid outcome: the SOW is prepared once the bid is won.')
+        self.run_line(f)
+        self.scope(f)
+        self.run_line(f)
+        row = self.estimates(f)
+        self.run_line(f)
+        self.estimates(f, MILESTONES_REPLY['milestones'][:3], predecessor=row.pk)
+        # Scope, estimates and costing run; the existing RFP rule keeps the proposal until the bid is won.
+        self.assertTrue(self.run_line(f).startswith('Bid outcome: the bid is priced and sent through the RFP response line'))
+        self.assertIsNotNone(factory_commercial.calculation(f['work']))
+        self.assertIsNone(self.proposal(f))
         self.assertIsNone(factory_commercial.document(f['work']))
 
     def test_a_changed_scope_goes_back_to_the_estimates_and_a_new_unapproved_proposal(self):
