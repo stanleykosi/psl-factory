@@ -739,10 +739,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read current bid, assignment and eligible nominees and evidence */
+        /** Read current bid, assignment and eligible nominees */
         get: operations["bid_assignments_detail"];
         put?: never;
-        /** Assign an eligible project manager to an exact received bid */
+        /** Assign an eligible project manager to an exact received bid and start its costing work */
         post: operations["bid_assignments_assign"];
         delete?: never;
         options?: never;
@@ -9206,10 +9206,6 @@ export interface operations {
                             id: number;
                             label: string;
                         }[];
-                        proofs: {
-                            id: number;
-                            label: string;
-                        }[];
                         next_steps: {
                             key: string;
                             label: string;
@@ -9257,16 +9253,6 @@ export interface operations {
                     candidate: number;
                     role: string;
                     reason: string;
-                    evidence: number;
-                } | {
-                    intake: number;
-                    revision: number;
-                    candidate: number;
-                    role: string;
-                    reason: string;
-                    upload_id: number;
-                    /** @constant */
-                    checked: true;
                 };
             };
         };

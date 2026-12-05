@@ -6,7 +6,7 @@
 // with fields), rb_denied (403 on the POST), rb_orgs_denied (403 on the organisations), rb_too_large (413), rb_unsupported (415),
 // rb_receipt_down (500 on the receipt read). Assign: assign_stale (409 once, the revision moves on), assign_lost_reply (503 but the
 // assignment is stored), assign_uncertain (503, nothing stored), assign_invalid (422 with fields), assign_denied (403),
-// assign_missing (404). Reads: rb_setup, rb_no_nominees, rb_no_proofs, rb_no_steps, rb_one_role, rb_assigned.
+// assign_missing (404). Reads: rb_setup, rb_no_nominees, rb_no_steps, rb_one_role, rb_assigned.
 export const RECEIVED_BIDS_PATH = /^\/api\/v1\/received-bids(\/.*)?$/;
 
 const BODIES = {
@@ -43,7 +43,6 @@ const BIDS = Array.from({ length: 13 }, (_, i) => ({
 }));
 const PAGE = 12;
 const NOMINEES = [{ id: 301, label: 'Amara Okoye' }, { id: 302, label: 'Tunde Bello' }];
-const PROOFS = [{ id: 901, label: 'Delegation email, 18 Nov' }];
 const STEPS = [{ key: 'prepare_rfp', label: 'The PM prepares the RFP response', api_url: null }];
 
 let logged = [];
@@ -185,7 +184,6 @@ function detail(bid, scenario) {
     assignment: existing,
     roles: scenario === 'rb_one_role' ? ['Head of PMO'] : ['Head of PMO', 'PMO Lead'],
     nominees: scenario === 'rb_no_nominees' ? [] : NOMINEES,
-    proofs: scenario === 'rb_no_proofs' ? [] : PROOFS,
     next_steps: scenario === 'rb_no_steps' ? [] : STEPS,
   };
 }
@@ -206,14 +204,12 @@ function assign({ bid, raw, scenario, csrfOk }) {
   if (scenario === 'csrf_failed' || !csrfOk) return reply(403, CSRF_FAILED);
   if (scenario === 'assign_denied') return reply(403, BODIES[403]);
   if (scenario === 'assign_missing') return reply(404, BODIES[404]);
-  if (scenario === 'assign_invalid') return reply(422, { ...BODIES[422], fields: [{ name: 'reason', message: 'Say why this person was chosen.' }, { name: 'evidence', message: 'This proof is not available.' }] });
+  if (scenario === 'assign_invalid') return reply(422, { ...BODIES[422], fields: [{ name: 'reason', message: 'Say why this person was chosen.' }] });
   const problems = [];
   const problem = (name, message) => problems.push({ name, message });
-  const upload = 'upload_id' in body;
-  const allowed = ['intake', 'revision', 'candidate', 'role', 'reason', upload ? 'upload_id' : 'evidence', ...(upload ? ['checked'] : [])];
+  const allowed = ['intake', 'revision', 'candidate', 'role', 'reason'];
   for (const k of Object.keys(body)) if (!allowed.includes(k)) problem(k, 'This field is not accepted.');
   for (const k of ['intake', 'revision', 'candidate']) if (!isInt(body[k])) problem(k, 'This must be a whole number.');
-  if (upload ? !isInt(body.upload_id) || body.checked !== true : !isInt(body.evidence)) problem(upload ? 'upload_id' : 'evidence', 'Give one proof.');
   if (typeof body.role !== 'string' || !body.role) problem('role', 'This field is required.');
   if (typeof body.reason !== 'string' || body.reason.length < 1 || body.reason.length > 4000) problem('reason', 'Use 1 to 4000 characters.');
   if (problems.length > 0) return reply(422, { ...BODIES[422], fields: problems });

@@ -1,19 +1,18 @@
 'use client';
 
 // SCR-24 "Assign accountable PM" (F-88, contract 1.26.0): the shared Drawer over the Unassigned list. It reads
-// `GET /received-bids/{case_id}/assignment` and draws only what that read carries: its nominees, roles, proofs and next steps,
-// with nothing chosen ahead and nothing filtered here. Proof and a reason are required (LC-Q7). "PM assigned" waits for the
+// `GET /received-bids/{case_id}/assignment` and draws only what that read carries: its nominees, roles and next steps,
+// with nothing chosen ahead and nothing filtered here. A reason is required; the bid's own received document is the assignment's
+// evidence, set by the server (5 Dec 2026). "PM assigned" waits for the
 // assignment and the list to be read again; a failed or uncertain write never says it and is never repeated by itself
-// (useReceivedBidAssign). Nothing here calls the v7 assignment or the base64 evidence upload.
+// (useReceivedBidAssign). Nothing here calls the v7 assignment.
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { Button, Callout, Drawer, ErrorState, Icon, Loading, Segmented, Select, TextArea, Checkbox, formatDateTime, useIsPhone, ValidationSummary } from '@/components';
-import { EvidencePicker } from '@/features/workspace/EvidencePicker';
-import type { UploadedFile } from '@/features/workspace/evidence';
+import { Button, Callout, Drawer, ErrorState, Loading, Select, TextArea, formatDateTime, useIsPhone, ValidationSummary } from '@/components';
 import { SignedOutState } from '@/shell/FrameStates';
 
 import { REASON_MAX, type AssignmentRead } from './receivedBids';
-import { FORBIDDEN, GONE, useReceivedBidAssign, type AssignInput } from './useReceivedBidAssign';
+import { FORBIDDEN, GONE, useReceivedBidAssign } from './useReceivedBidAssign';
 
 import '@/features/response/response.css';
 import '@/features/workspace/workspace.css';
@@ -25,16 +24,11 @@ export const ASSIGN_PM_TEXT = {
   submit: 'Assign PM',
   owner: 'Accountable PM',
   choose: 'Choose a PM',
-  intro: 'The PMO team is listed. The person you assign becomes this bid’s PM and can start work on it. Who may assign is set by PSL in Setup.',
+  intro: 'The PMO team is listed. The person you assign becomes this bid’s PM, and the bid’s scope, estimates and costing work starts for them. Who may assign is set by PSL in Setup.',
   count: (n: number) => `${n} ${n === 1 ? 'person' : 'people'} can be PM on this bid`,
   roleLabel: 'You are assigning as',
   roleHelp: 'One of the roles PSL allows to assign RFPs',
   chooseRole: 'Choose a role',
-  proof: 'Proof',
-  listedProof: 'Use a recorded proof',
-  uploadProof: 'Upload a file',
-  chooseProof: 'Choose a proof',
-  checked: 'I checked this file is the right proof.',
   reason: 'Reason for choosing this PM',
   nextHead: 'What happens next:',
   setup: 'Nobody is set up to assign yet. Ask a PSL admin to finish setup.',
@@ -54,23 +48,19 @@ export const ASSIGN_PM_TEXT = {
 const without = (messages: Record<string, string>, control: string) => Object.fromEntries(Object.entries(messages).filter(([name]) => name !== control));
 
 const FORM_ID = 'assign-pm-form';
-const ids = { candidate: 'ap-candidate', role: 'ap-role', proof: 'ap-proof', reason: 'ap-reason', checked: 'ap-checked' } as const;
+const ids = { candidate: 'ap-candidate', role: 'ap-role', reason: 'ap-reason' } as const;
 
-type Route = 'listed' | 'upload';
-type Draft = { candidate: string | undefined; role: string | undefined; route: Route | undefined; evidence: string | undefined; upload: UploadedFile | null; checked: boolean; reason: string };
-const EMPTY: Draft = { candidate: undefined, role: undefined, route: undefined, evidence: undefined, upload: null, checked: false, reason: '' };
+type Draft = { candidate: string | undefined; role: string | undefined; reason: string };
+const EMPTY: Draft = { candidate: undefined, role: undefined, reason: '' };
 
 /** The role to send: the only one served, or the one the person chose. */
 const roleOf = (data: AssignmentRead, draft: Draft) => (data.roles.length === 1 ? data.roles[0] : draft.role);
 
-/** What is missing, by control, in the order drawn: PM, role, proof, reason. */
+/** What is missing, by control, in the order drawn: PM, role, reason. */
 export function assignProblems(data: AssignmentRead, draft: Draft): Record<string, string> {
   const out: Record<string, string> = {};
   if (!draft.candidate) out.candidate = 'Choose a PM to continue.';
   if (!roleOf(data, draft)) out.role = 'Choose a role to continue.';
-  const route = data.proofs.length === 0 ? 'upload' : draft.route;
-  if (route === 'listed' ? !draft.evidence : route === 'upload' ? !draft.upload : true) out.proof = 'Add proof to continue.';
-  else if (route === 'upload' && !draft.checked) out.proof = 'Confirm you checked the file.';
   if (!draft.reason.trim()) out.reason = 'Give a reason to continue.';
   else if (draft.reason.length > REASON_MAX) out.reason = `Use ${REASON_MAX} characters or fewer.`;
   return out;
@@ -135,14 +125,11 @@ export function AssignPmDrawer({ caseId, reloadList, onClose, pathname }: Props)
       return;
     }
     setLocal({});
-    const route = data.proofs.length === 0 ? 'upload' : draft.route;
-    const proof: AssignInput['proof'] = route === 'listed' ? { evidence: Number.parseInt(draft.evidence ?? '', 10) } : { uploadId: draft.upload?.upload_id ?? 0 };
     void flow.submit(data, {
       candidate: Number.parseInt(draft.candidate ?? '', 10),
       candidateLabel: data.nominees.find((n) => String(n.id) === draft.candidate)?.label ?? '',
       role: roleOf(data, draft) ?? '',
       reason: draft.reason.trim(),
-      proof,
     });
   };
 
@@ -207,7 +194,6 @@ export function AssignPmDrawer({ caseId, reloadList, onClose, pathname }: Props)
         </>
       );
     } else {
-      const route: Route | undefined = data.proofs.length === 0 ? 'upload' : draft.route;
       const locked = busy || unconfirmed;
       body = (
         <form
@@ -279,46 +265,6 @@ export function AssignPmDrawer({ caseId, reloadList, onClose, pathname }: Props)
               />
             </div>
           )}
-          <div className="resp-field" id={ids.proof} tabIndex={-1}>
-            <span className="resp-label" id="ap-proof-label">
-              {ASSIGN_PM_TEXT.proof}
-            </span>
-            {data.proofs.length > 0 && (
-              <Segmented
-                phone={phone}
-                labelledBy="ap-proof-label"
-                options={[
-                  { value: 'listed' as Route, label: ASSIGN_PM_TEXT.listedProof, disabled: locked },
-                  { value: 'upload' as Route, label: ASSIGN_PM_TEXT.uploadProof, disabled: locked },
-                ]}
-                value={draft.route}
-                onChange={(next) => !locked && set({ route: next, evidence: undefined, upload: null, checked: false }, 'proof')}
-              />
-            )}
-            {route === 'listed' && (
-              <Select
-                label={ASSIGN_PM_TEXT.listedProof}
-                hideLabel
-                options={data.proofs.map((p) => ({ value: String(p.id), label: p.label }))}
-                value={draft.evidence}
-                placeholder={ASSIGN_PM_TEXT.chooseProof}
-                disabled={locked}
-                onChange={(evidence) => set({ evidence }, 'proof')}
-              />
-            )}
-            {route === 'upload' && (
-              <>
-                <EvidencePicker caseId={caseId} value={draft.upload} onChange={(upload) => set({ upload, checked: false }, 'proof')} disabledReason={locked ? 'The form is locked while it is checked.' : undefined} />
-                {draft.upload && <Checkbox id={ids.checked} label={ASSIGN_PM_TEXT.checked} checked={draft.checked} disabled={locked} onChange={(event) => set({ checked: event.target.checked }, 'proof')} />}
-              </>
-            )}
-            {shown.proof && (
-              <span className="psl-error">
-                <Icon name="warn" />
-                <span>{shown.proof}</span>
-              </span>
-            )}
-          </div>
           <div className="resp-field">
             <TextArea id={ids.reason} label={ASSIGN_PM_TEXT.reason} limit={REASON_MAX} value={draft.reason} readOnly={locked} error={shown.reason} onChange={(event) => set({ reason: event.target.value }, 'reason')} />
           </div>
