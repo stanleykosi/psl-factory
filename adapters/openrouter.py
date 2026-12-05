@@ -3,6 +3,7 @@ import os
 from urllib.request import Request, urlopen
 
 URL = 'https://openrouter.ai/api/v1/chat/completions'
+REPLY_TOKENS = 5_000
 
 
 class IncompleteResponse(ValueError):
@@ -54,7 +55,7 @@ def answer(model, department, question, sources, allowed_next, history, *, image
     return completion(model, instructions, data)
 
 
-def completion(model, instructions, data, *, max_tokens=700, timeout=45, plugins=None, with_receipt=False):
+def completion(model, instructions, data, *, max_tokens=REPLY_TOKENS, timeout=150, plugins=None, with_receipt=False):
     body = {
         'model': model,
         'provider': {'data_collection': 'deny'},

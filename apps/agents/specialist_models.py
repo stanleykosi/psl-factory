@@ -57,6 +57,8 @@ class SpecialistPacket(models.Model):
     review_reason = models.TextField(blank=True)
     reviewed_at = models.DateTimeField(null=True)
     coordinator_model = models.CharField(max_length=160, blank=True)
+    # Earlier packets booked the same per-call amount as their original readings.
+    coordinator_token_limit = models.PositiveIntegerField(null=True)
 
 
 class SpecialistCoordination(models.Model):

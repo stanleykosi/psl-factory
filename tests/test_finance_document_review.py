@@ -1,3 +1,4 @@
+import json
 import os
 from datetime import timedelta
 from io import BytesIO
@@ -54,11 +55,14 @@ class FinanceDocumentTests(TestCase):
 
     def extract(self):
         self.upload()
+        response = {'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(self.proposal)}}]}
         with patch.dict(os.environ, {'OPENROUTER_API_KEY':'test', 'OPENROUTER_MODEL':'test-reader'}), \
                 patch('adapters.case_uploads.read', return_value=self.pdf), \
-                patch('adapters.openrouter.completion', return_value=self.proposal) as model:
+                patch('adapters.openrouter.urlopen', return_value=BytesIO(json.dumps(response).encode())) as model:
             self.assertTrue(service.run_once())
-            content = model.call_args.args[2]
+            request = json.loads(model.call_args.args[0].data)
+            self.assertEqual(request['max_tokens'], 5_000)
+            content = request['messages'][1]['content']
             self.assertTrue(content[1]['file']['file_data'].startswith('data:application/pdf;base64,'))
         self.doc.refresh_from_db()
         self.assertEqual(self.doc.status, 'review')

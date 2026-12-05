@@ -2,6 +2,10 @@
 
 ## 4 December 2026 · Pre-sale decisions
 Business decisions (PSL's design engineer, 4 December): the PMO Lead assigns a received bid to a PM; the PM and the PMO Lead record the outcome; the PMO Lead may stand in as PM on any project, with independence unchanged. Engineering choices: the organisation source is an identical reviewed copy of the version in force on the home, because a configuration that becomes a scoped source stays at Reviewed; existing projects get the organisation version only where they never had one of their own; the PMO Lead's role gains `rfp.prepare` and `rfp.outcome`, and every PM step still needs the bid's assignment and the Who does what entry.
+## 5 December 2026 · Agent reply allowances
+
+PSL chose 5,000 output tokens per operational model call across PMO, Finance, HR and the embedded specialists. Harbour and other synthetic work can use smaller checking allowances. The amount applies per reply. The project retains its aggregate work budget.
+
 ## 4 December 2026 · Six weekly sections before PMO approval
 
 PSL requires all six weekly sections checked against current project records, including scope and dependencies against the agreed plan. The weekly model check can recognise an explicitly documented unknown. Missing or contradictory evidence for a positive claim requires a correction before approval.
