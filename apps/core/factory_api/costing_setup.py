@@ -1,6 +1,6 @@
 """Setup: PSL's costing rule from its rate card, its price check, their confirmations and use for the organisation.
 
-The rate card (roles with monthly rates, working days, three margins) becomes the declared calculation of
+The rate card (roles with monthly rates, working days, three margins and, from 5 Dec 2026, the contingency) becomes the declared calculation of
 `apps/pmo/rate_card.py`; each parameter cites the signed decision the person attaches. The price check is a normal and an
 unknown-value example entered by the price-check owner. The rule's owner and the price-check owner confirm through the
 existing costing review. Publishing runs the existing policy and scope steps, each under its own permission check. Nothing
@@ -25,7 +25,8 @@ from apps.identity.services import require
 from apps.identity.team_models import StaffMembership
 from apps.pmo import costing as native
 from apps.pmo.costing_models import CostingOracle, CostingReview, CostingRule
-from apps.pmo.rate_card import MARGINS, RUNNING_COSTS, checked, inputs_for, rule_from_rate_card
+from apps.pmo.rate_card import (CONTINGENCY_BASES, MARGINS, RUNNING_COSTS, checked, has_contingency, inputs_for,
+                                 running_lines, rule_from_rate_card)
 from apps.policy import organisation_rules, scopes
 from apps.policy.costing_drafts import draft_costing_policy
 from apps.policy.costing_validators import COMPONENT
@@ -38,14 +39,19 @@ from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, array, choice, en
 OWNER_ROLES = list(ROLES)   # every decision role name, e.g. "PMO Lead", "Head of PMO", "Finance"
 RULE_REFERENCE = 'psl-rate-card'
 CHECK_REFERENCE = 'psl-price-check'
-OUTPUTS = (('project_cost', 'Project cost'), ('price:standard', 'Standard price'), ('price:baseline', 'Baseline price'),
-           ('price:floor', 'Floor price'))
+# 5 Dec 2026: the cost breakdown (resource, operational and third-party, contingency, total) before the three prices.
+OUTPUTS = (('resource_cost', 'Resource cost'), ('operational_cost', 'Operational and third-party costs'),
+           ('contingency', 'Contingency'), ('project_cost', 'Total cost'), ('price:standard', 'Standard price'),
+           ('price:baseline', 'Baseline price'), ('price:floor', 'Floor price'))
 AMOUNT = {**TEXT, 'maxLength': 40}
 KEYED = obj({'key': TEXT, 'value': AMOUNT})
 ROLE_ROW = obj({'key': {**TEXT, 'maxLength': 60}, 'name': {**TEXT, 'maxLength': 80}, 'monthly_rate': AMOUNT})
-CARD = obj({'roles': array(ROLE_ROW, limit=20), 'working_days': {'type': 'integer', 'minimum': 1, 'maximum': 31},
-            'margins': obj({'standard': AMOUNT, 'baseline': AMOUNT, 'floor': AMOUNT}),
-            'currency': {'type': 'string', 'minLength': 3, 'maxLength': 3}})
+CONTINGENCY = obj({'rate': AMOUNT, 'base': choice(*(key for key, _ in CONTINGENCY_BASES))})
+CARD_FIELDS = {'roles': array(ROLE_ROW, limit=20), 'working_days': {'type': 'integer', 'minimum': 1, 'maximum': 31},
+               'margins': obj({'standard': AMOUNT, 'baseline': AMOUNT, 'floor': AMOUNT}),
+               'currency': {'type': 'string', 'minLength': 3, 'maxLength': 3}, 'contingency': CONTINGENCY}
+CARD = obj(CARD_FIELDS)   # a new rate card always carries its contingency
+STORED_CARD = obj(CARD_FIELDS, optional=('contingency',))   # a card saved before 5 Dec 2026 has none
 STATUS = choice('waiting', 'confirmed', 'disputed', 'withdrawn')
 PERSON = obj({'id': ID, 'name': TEXT, 'role': TEXT, 'appointed': BOOLEAN})
 LINE = obj({'key': TEXT, 'label': TEXT, 'value': nullable(TEXT)})
@@ -119,8 +125,14 @@ def named(case, user_id, role, directory):
 
 def labelled(card):
     labels = {f'days:{row["key"]}': f'{row["name"]} (days)' for row in card['roles']}
-    labels.update({f'running:{key}': label for key, label in RUNNING_COSTS})
+    labels.update({f'running:{key}': label for key, label in running_lines(card)})
     return labels
+
+
+def outputs_of(rule):
+    """[(key, label)] of the rule's outputs in order; today's full breakdown when there is no rule yet."""
+    names = dict(OUTPUTS)
+    return [(key, names.get(key, key)) for key in rule.payload['outputs']] if rule else list(OUTPUTS)
 
 
 def example_rows(card, rule, scenario, oracle):
@@ -173,8 +185,8 @@ def proofs(case):
 
 READ = obj({
     'revision': REVISION, 'organisation': TEXT, 'is_home': BOOLEAN, 'home_case_id': nullable(UUID),
-    'card': nullable(CARD), 'rule': nullable(obj({'id': ID, 'version': {'type': 'integer', 'minimum': 1},
-        'owner': PERSON, 'price_check_owner': PERSON, 'status': STATUS})),
+    'card': nullable(STORED_CARD), 'rule': nullable(obj({'id': ID, 'version': {'type': 'integer', 'minimum': 1},
+        'owner': PERSON, 'price_check_owner': PERSON, 'status': STATUS, 'has_contingency': BOOLEAN})),
     'examples': nullable(obj({'id': ID, 'version': {'type': 'integer', 'minimum': 1}, 'status': STATUS,
         'items': array(EXAMPLE, limit=2)})),
     'publication': obj({'state': choice('not_published', 'current', 'older'), 'source_id': nullable(ID)}),
@@ -183,6 +195,7 @@ READ = obj({
     'proofs': array(obj({'id': ID, 'version': ID}), limit=25),
     'outputs': array(obj({'key': TEXT, 'label': TEXT}), limit=10),
     'running': array(obj({'key': TEXT, 'label': TEXT}), limit=10),
+    'contingency_bases': array(obj({'key': TEXT, 'label': TEXT}), limit=5),
 })
 
 
@@ -198,10 +211,12 @@ def costing_rule(request, case_id):
     owner = rule.payload if rule else {}
     rule_status = review_status(rule) if rule else None
     oracle_status = review_status(rule, oracle) if oracle else None
-    can_review = rule is not None and allowed(native.authority, actor, rule) and rule_status != 'confirmed'
+    # 5 Dec 2026: a rate card without contingency is never confirmed; a version confirmed before stays confirmed.
+    contingent = rule is not None and has_contingency(rule.payload)
+    can_review = contingent and allowed(native.authority, actor, rule) and rule_status != 'confirmed'
     # 4 Dec 2026: the examples are confirmed against a confirmed rule, so the rule owner goes first.
-    can_check = (oracle is not None and rule_status == 'confirmed' and allowed(native.authority, actor, rule, oracle)
-                 and oracle_status != 'confirmed')
+    can_check = (contingent and oracle is not None and rule_status == 'confirmed'
+                 and allowed(native.authority, actor, rule, oracle) and oracle_status != 'confirmed')
     publication = published(case, rule, oracle)
     can = {
         'rate_card': all(allowed(require, actor, case, a) for a in ('costing.capture', 'evidence.add')),
@@ -217,13 +232,14 @@ def costing_rule(request, case_id):
         'home_case_id': rule_set.home_id if rule_set else None, 'card': card,
         'rule': {'id': rule.pk, 'version': rule.version, 'owner': named(case, owner['owner_id'], owner['owner_role'], directory),
                  'price_check_owner': named(case, owner['oracle_owner_id'], owner['oracle_role'], directory),
-                 'status': rule_status} if rule else None,
+                 'status': rule_status, 'has_contingency': contingent} if rule else None,
         'examples': {'id': oracle.pk, 'version': oracle.version, 'status': oracle_status,
                      'items': [example_rows(card, rule, row, oracle) for row in oracle.payload['scenarios']]}
                     if oracle and card else None,
         'publication': publication, 'can': can, 'people': [{'id': pk, 'name': person_name(u)} for pk, u in directory.items()],
-        'roles': OWNER_ROLES, 'proofs': proofs(case), 'outputs': [{'key': k, 'label': v} for k, v in OUTPUTS],
-        'running': [{'key': k, 'label': v} for k, v in RUNNING_COSTS],
+        'roles': OWNER_ROLES, 'proofs': proofs(case), 'outputs': [{'key': k, 'label': v} for k, v in outputs_of(rule)],
+        'running': [{'key': k, 'label': v} for k, v in (running_lines(card) if card else RUNNING_COSTS)],
+        'contingency_bases': [{'key': k, 'label': v} for k, v in CONTINGENCY_BASES],
     }
 
 
@@ -264,6 +280,8 @@ def parameter_proofs(actor, case, card, proof):
     out = {}
     names = {f'rate:{row["key"]}': row['name'] for row in card['roles']}
     names.update({f'margin:{key}': label for key, label in MARGINS})
+    if 'contingency' in card:
+        names['contingency:rate'] = 'Contingency'
     for key, name in names.items():
         body = json.dumps({'parameter': key, 'label': name, 'decision_evidence_id': proof.pk}, sort_keys=True)
         out[key] = add_evidence(actor, case.pk, 'p14_parameter', body, 'rate-card/v1').pk
@@ -272,7 +290,7 @@ def parameter_proofs(actor, case, card, proof):
 
 @transaction.atomic
 def enter_rate_card(actor, case, body):
-    card = checked(body['card'])
+    card = checked(body['card'], require_contingency=True)
     native.locked(actor, case.pk, 'costing.capture', body['revision'])
     directory = people(case)
     owner_id, check_id = body['owner_id'], body['price_check_owner_id']
@@ -315,14 +333,16 @@ def enter_examples(actor, case, body):
         raise ValidationError('The rate card for this rule is not available.')
     normal, exception = body['normal'], body['exception']
     expected = {row['key']: row['value'] for row in normal['expected']}
-    if set(expected) != {key for key, _ in OUTPUTS}:
-        raise ValidationError('Enter the expected project cost and the three prices for the normal example.')
+    outputs = [key for key, _ in outputs_of(rule)]
+    if set(expected) != set(outputs):
+        raise ValidationError('Enter every expected amount for the normal example: '
+                              + ', '.join(label.lower() for _, label in outputs_of(rule)) + '.')
     normal_inputs = scenario_inputs(card, normal)
     exception_inputs = scenario_inputs(card, exception, exception['unknown'])
     currency = rule.payload['currency']
     try:
         values = [{'key': key, 'unit': currency, 'value': format(number(expected[key]).normalize(), 'f')}
-                  for key, _ in OUTPUTS]
+                  for key in outputs]
     except Exception:
         raise ValidationError('Expected amounts must be numbers.') from None
     held = calculate(rule.payload, exception_inputs)
@@ -337,7 +357,7 @@ def enter_examples(actor, case, body):
              'expected': {'status': 'known', 'values': values, 'findings': []}},
             {'key': 'exception', 'scenario': 'exception', 'inputs': exception_inputs,
              'expected': {'status': 'held', 'findings': held['findings'],
-                          'values': [{'key': key, 'unit': currency, 'value': None} for key, _ in OUTPUTS]}}]}
+                          'values': [{'key': key, 'unit': currency, 'value': None} for key in outputs]}}]}
     evidence = add_evidence(actor, case.pk, 'p14_oracle', json.dumps(proof, sort_keys=True), 'price-check/v1')
     return native.capture_oracle(actor, case.pk, rule.pk, CHECK_REFERENCE, evidence.pk, None, body['predecessor_id'])
 

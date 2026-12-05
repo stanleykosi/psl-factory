@@ -1,5 +1,7 @@
 # Build progress log
 
+5 December 2026. Added contingency to PSL's costing rule: a required percentage in Setup with its base (resource cost by default), a cost breakdown of resource, operational and third-party, contingency and total cost, three new operational lines, a refusal to confirm a rate card without contingency, and the breakdown on the costing sheet and proposal panel but never in the client statement. API 1.50.0. [Decision](BUILD-DECISIONS.md#5-december-2026--contingency-in-the-costing-rule)
+
 4 December 2026. An Assistant conversation no longer asks for a project. It reads every project the person may ask that assistant about (members their assignments, leads their department), leaves out the organisation home, and asks which project when a question means one and names none. A just-finished answer is no longer shown as “records changed” because of a context remembered while it ran; a really changed one offers Ask again. Tola reads the received bid document first, bounded to 4,000 characters, or says it could not be read. API 1.48.0: `case_id` is optional when opening a conversation. [Tests](tests/test_assistant_open_conversation.py)
 
 4 December 2026. Bound weekly approval to six named verdicts and the current project records and plan. Weekly work-list rows refresh when a project record changes. Verified the provider’s supported and conflicting cases and measured two real chat replies using fictional inputs. [Prompt and allowance evidence](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)

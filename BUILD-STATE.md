@@ -8,6 +8,10 @@ Harbour work 2 completed the final comparison of three source reviews before the
 
 On Railway design, the PMO lead approved Tola’s Harbour weekly report. Factory recorded delivery and the recipient downloaded the approved eleven-slide PowerPoint. [Railway browser check](docs/acceptance/PMO-MEETING-2026-12-02.md#hosted-weekly-report-check-on-4-december)
 
+## 5 December 2026 · Contingency in the costing rule
+
+Costing is broken down into resource cost, operational and third-party costs, contingency and total cost before the 20/15/10% prices. The contingency percentage is a required part of the organisation's costing rule and waits on PSL; a rule without it cannot be confirmed, and the rule already confirmed keeps working. The breakdown stays internal. [Decision](BUILD-DECISIONS.md#5-december-2026--contingency-in-the-costing-rule)
+
 ## 4 December 2026 · Weekly report writing
 
 The API queues Tola’s draft and the worker uses OpenRouter. The report keeps its source references, the model and generation receipt. The PMO review still controls release.

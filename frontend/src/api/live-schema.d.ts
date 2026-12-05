@@ -15702,6 +15702,14 @@ export interface operations {
                                 baseline: string;
                                 floor: string;
                             } | null;
+                            breakdown: {
+                                resource_cost: string | null;
+                                operational_cost: string | null;
+                                contingency: string | null;
+                                contingency_percent: string | null;
+                                /** @enum {string} */
+                                contingency_base: "resource_cost" | "resource_and_operational_cost";
+                            } | null;
                         } | null;
                         discount: {
                             id: number;
@@ -15727,6 +15735,14 @@ export interface operations {
                                     standard: string;
                                     baseline: string;
                                     floor: string;
+                                } | null;
+                                breakdown: {
+                                    resource_cost: string | null;
+                                    operational_cost: string | null;
+                                    contingency: string | null;
+                                    contingency_percent: string | null;
+                                    /** @enum {string} */
+                                    contingency_base: "resource_cost" | "resource_and_operational_cost";
                                 } | null;
                             } | null;
                             files: {
@@ -33924,6 +33940,11 @@ export interface operations {
                                 floor: string;
                             };
                             currency: string;
+                            contingency?: {
+                                rate: string;
+                                /** @enum {string} */
+                                base: "resource_cost" | "resource_and_operational_cost";
+                            };
                         } | null;
                         rule: {
                             id: number;
@@ -33942,6 +33963,7 @@ export interface operations {
                             };
                             /** @enum {string} */
                             status: "waiting" | "confirmed" | "disputed" | "withdrawn";
+                            has_contingency: boolean;
                         } | null;
                         examples: {
                             id: number;
@@ -34003,6 +34025,10 @@ export interface operations {
                             key: string;
                             label: string;
                         }[];
+                        contingency_bases: {
+                            key: string;
+                            label: string;
+                        }[];
                     };
                 };
             };
@@ -34056,6 +34082,11 @@ export interface operations {
                             floor: string;
                         };
                         currency: string;
+                        contingency: {
+                            rate: string;
+                            /** @enum {string} */
+                            base: "resource_cost" | "resource_and_operational_cost";
+                        };
                     };
                     predecessor_id: number | null;
                     evidence_id: number;

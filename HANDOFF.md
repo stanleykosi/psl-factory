@@ -1,4 +1,8 @@
 
+## 5 December 2026 · Contingency in the costing rule
+
+Setup → Costing rule now asks for PSL's contingency percentage and whether it applies to the resource cost (default) or to resource and operational costs. Costings show resource cost, operational and third-party costs, contingency and total cost, then the three prices. Three operational lines were added: third-party API integrations, security assessments and penetration testing, maintenance and post-deployment support. **PSL must supply the contingency percentage**; until then a new rate card cannot be confirmed, and the rule already in use keeps pricing without a contingency line. The client statement shows the price only. [Decision](BUILD-DECISIONS.md#5-december-2026--contingency-in-the-costing-rule)
+
 ## 4 December 2026 · Tola writes weekly client reports
 
 The PMO lead sees a result for every weekly section. Staff can inspect the cited record, explanation and plan line for a conflict. The plan and findings stay private. A returned draft can be prepared again with corrected scope or dependencies. The weekly work list refreshes after a project record changes. Previously delivered Harbour work 2 identifies its original comparison and retains its receipt. [Tola’s prompts and test results](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
