@@ -36,7 +36,7 @@ const panel = (key, url) => ({ key, url, contract_path: null });
 const ITEMS = {
   4730: { line: 'pmo-minutes/v1', title: 'Minutes: weekly sync, Lagoon Health', reference: 'MIN-0141', current: 'confirm',
     next: step('Confirm the meeting’s decisions and actions.', true) },
-  4731: { line: 'pmo-weekly-report/v1', title: 'Weekly update for Lagoon Health', reference: 'WR-0212', current: 'review',
+  4731: { line: 'pmo-weekly-report/v1', title: 'Weekly update for Lagoon Health', reference: 'WR-0212', current: 'review', skipped: ['check'],
     panels: [panel('weekly-report', '/api/v1/work/4130/weekly-report')],
     next: step('Review the report, then approve, return or refuse it.', true, 'weekly-report', 'Go to the review') },
   4732: { line: 'pmo-change/v1', title: 'Add SMS appointment reminders', reference: 'CR-0031', current: 'decide',

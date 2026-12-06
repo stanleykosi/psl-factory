@@ -6,6 +6,23 @@ Finance transcribes printed amounts before the Factory compares them. Scanned ro
 
 5 December 2026. Monetary comparison uses signed values and their printed scale. Shared specialist memory reuses readings from the current prompt protocol after checking the original record and access. Search uses existing PostgreSQL records and full-text ranking. The fictional evaluation cases confer no operating or approval authority.
 
+## 6 December 2026 · Every line's own stations (D-219)
+Business decision (the design engineer, 6 Dec 2026: "Yes, all lines"): every line's work page shows its own stations and real next step instead of the generic bar. Engineering choices, proposed for the design engineer's OK:
+- Each line's stations are the steps on its LINE board, in order. Investigation, automatic and agent steps are stations too, because the board draws them.
+- A station counts as done only when its record exists. If the record can't be read, the station is not done, and no later station shows done before an earlier one. The Verify station (or the last station on a line with none) is done only when the work is verified and nothing it relied on has changed.
+- Steps on a conditional path show "Not on this path" when the path doesn't take them:
+  - the review of internal minutes
+  - the review of a Tuesday leadership report
+  - the group review of an internal forecast
+  - the delivery check when nothing is uncertain
+  - "Supply missing evidence" when nothing was asked
+  - the steps after a decision not to escalate
+  - the document steps of a handover routed by contract
+  - the optional schedule export
+- The forecast's "record and match actuals" comes after verification.
+- The next step is "for you" exactly when the line's presentation already says the reader must act (`needs_me`). Its button goes to the station's panel only when the page has that panel.
+- The SOW review on the Costing line uses the reviewer role that the controlled review checks (PMO Lead).
+
 ## 4 December 2026 · Pre-sale decisions
 Business decisions (PSL's design engineer, 4 December): the PMO Lead assigns a received bid to a PM; the PM and the PMO Lead record the outcome; the PMO Lead may stand in as PM on any project, with independence unchanged. Engineering choices: the organisation source is an identical reviewed copy of the version in force on the home, because a configuration that becomes a scoped source stays at Reviewed; existing projects get the organisation version only where they never had one of their own; the PMO Lead's role gains `rfp.prepare` and `rfp.outcome`, and every PM step still needs the bid's assignment and the Who does what entry.
 

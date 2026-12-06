@@ -1,5 +1,10 @@
 # PSL Operations Factory build state
 
+## 6 December 2026 · Every line's work page shows its own stations and the real next step (D-219)
+
+Every line now shows its own stations and one real next step for the reader on its work page. This replaces the generic five-step bar and the Drafted/Reviewed figures. The stations follow each line's board (LINE-* boards on both canvases). The work tracking read serves them for every line (`line`, API 1.65.0), read from the line's own records through the registry in `apps/workflows/line_stations.py`. On the Costing line, the SOW review is now its own station (SOW → SOW review → Client signs). Department evidence handoffs have no work page bar, so they are unchanged. The Costing stations were agreed earlier. Every other line's stations are proposed from its board and wait for the design engineer's OK.
+
+
 ## 6 December 2026 · Execution settings are the organisation's, for every line
 
 Every line's execution setting and the governed coordinator are set once for the organisation and used by every project, existing and new: the governed coordinator and the platform's limits, recorded as engineering defaults (D-218). No person is named; each line takes its person from the project's Who does what at every run (the PM for project lines, Finance for the invoice publisher, forecast and accounts, the PMO Lead for the leadership report). A project with no PM waits with a plain "Waiting for a project manager" message. Setup → Execution settings shows what is in force (read only). On the live PSL run `manage.py apply_execution_settings --tenant psl`, then `--apply`. Escalation's people stay per project (database guard). API 1.62.0. [Tests](tests/test_execution_settings.py)
