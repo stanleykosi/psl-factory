@@ -2244,3 +2244,6 @@ Independent current work: payroll699111-test actual0066 composition running; sep
 A PMO Lead who assigned a bid now sees the PM's open costing work under Waiting on others (and in its count) until it is verified or cancelled. A reassigned bid moves it to the new assigner.
 
 6 December 2026 · Organisation-wide Costing rule and Pre-sale decisions (fix/org-costing-presale): both tabs open the organisation's home with no workspace picker; putting a pre-sale version in force reaches existing and new projects automatically.
+
+## 6 December 2026 · Bid work opens on PSL's Costing line (fix/bid-work-on-psl-line)
+Assigning a bid now records the first commercial inputs with the project's PSL SOW template selected (nothing else filled in), so the PM's work opens at Scope instead of the old "awaits source information" flow. A project with no PSL template keeps the old flow and the waiting text says so. `manage.py put_bid_work_on_psl_line --tenant psl [--apply]` does the same for existing bids (a new version of the inputs, recorded by the bid's PM, audited as `rfp.bid_work_put_on_psl_line`; safe to re-run).

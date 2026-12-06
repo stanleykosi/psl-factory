@@ -717,3 +717,7 @@ The assigner of a received bid sees the PM's costing work in Waiting on others (
 
 ## 6 December 2026 · Organisation-wide Costing rule and Pre-sale decisions
 Both Setup tabs read the organisation's home (no workspace picker). Putting a pre-sale version in force also applies it to existing and new projects; the catch-up "Use for every project" shows only for a version already in force but not yet used by projects. For the live organisation, if the current version predates this: open Setup, Pre-sale decisions, and use the catch-up button once.
+
+## 6 December 2026 · Put existing bids on PSL's line
+
+Run on the live database (the design engineer): `manage.py put_bid_work_on_psl_line --tenant psl` (lists), then `--apply`. It records a new version of the commercial inputs, adding only PSL's SOW template, for bids whose work exists but whose inputs select no template; re-running changes nothing.

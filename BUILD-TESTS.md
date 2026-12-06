@@ -3527,3 +3527,5 @@ On the merged head (fresh test database through workflows 0112): tests.test_pmo_
 5 December 2026 · Assigner waiting (fix/assigner-waiting): tests.test_bid_assignment_work 17 (5 new: assigner waits and counts, PM does not, self-assigned, cancelled drops out, reassignment, lost access).
 
 6 December 2026 · Organisation-wide Setup (fix/org-costing-presale): tests.test_presale_decisions 5 (1 new: newer version replaces an earlier organisation copy, a project's own is kept), tests.test_costing_setup (1 new: home read, no rule yet, plain person refused); vitest setup-presale, setup-costing, setup-live pass; tsc clean.
+
+6 December 2026 · Bid work on PSL's line (fix/bid-work-on-psl-line): tests.test_bid_assignment_work (3 new: template selected and Scope first, no template keeps the old flow with a plain note, backfill lists / applies once / changes only the template).
