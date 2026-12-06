@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 6 December 2026 · Every line's work page shows its own stations and the real next step (D-219)
+
+Every line now shows its own stations and one real next step for the reader on its work page. This replaces the generic five-step bar and the Drafted/Reviewed figures. The stations follow each line's board (LINE-* boards on both canvases). The work tracking read serves them for every line (`line`, API 1.65.0), read from the line's own records through the registry in `apps/workflows/line_stations.py`. On the Costing line, the SOW review is now its own station (SOW → SOW review → Client signs). Department evidence handoffs have no work page bar, so they are unchanged. The Costing stations were agreed earlier. Every other line's stations are proposed from its board and wait for the design engineer's OK.
+
 ## 6 December 2026 · Tola proposes the estimate
 
 On the Costing line's Estimates station the PM asks Tola to propose the estimate from the confirmed scope: per role of PSL's rate card the people, the days each and a one-line reason, plus a running cost only where the scope clearly needs it (never an invented amount). The PM adjusts and confirms; total days = people × days each goes to Costing as before, and the confirmation (who, when) is the record; no proof upload is asked (design engineer, 6 December: internal records need none), and an older estimate that carries proof still reads. An empty running cost blocks the confirmation ("enter 0 if there is none"). The form shows an indicative duration beside the milestones as a planning hint. API 1.67.0. [Decision D-225](BUILD-DECISIONS.md) [Tests](tests/test_psl_sow.py)

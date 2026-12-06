@@ -84,6 +84,7 @@ import { SETUP_LIVE_PATH, resetSetupLive, setupLive, setupLiveReplacements } fro
 import { LEADERSHIP_PATH, leadershipLive, resetLeadershipLive } from './leadership-live.mjs';
 import { COSTING_PATH, costingLive, resetCostingLive } from './costing-live.mjs';
 import { PSL_COSTING_PATH, pslCostingLive } from './psl-costing-live.mjs';
+import { LINE_STATIONS_PATH, lineStationsLive } from './line-stations-live.mjs';
 import { INCOME_SCHEDULES_PATH, incomeSchedulesLive, resetIncomeSchedulesLive } from './income-schedules-live.mjs';
 import { SCHEDULE_ACTIONS_PATH, scheduleActionsLive, resetScheduleActionsLive } from './income-schedules-actions-live.mjs';
 import { INVOICE_RELEASE_PATH, invoiceReleaseLive, resetInvoiceRelease } from './invoice-release-live.mjs';
@@ -709,6 +710,12 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const cookies = parseCookies(req.headers.cookie);
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
         return send(res, ...pslCostingLive({ method, url, persona }));
+      }
+      // 6 Dec 2026: work items with their line's own stations on the tracking read (ids 4730 to 4749, line-stations-live.mjs).
+      if (LINE_STATIONS_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        return send(res, ...lineStationsLive({ method, url, persona }));
       }
       // F-102B: the fixed asset reads and writes (ids 8301 to 8312, assets-reviews-live.mjs); every other id falls through.
       if (method === 'get' && url.pathname === '/__mock/assets-log') return send(res, 200, assetsLog());

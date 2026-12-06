@@ -10429,6 +10429,24 @@ export interface operations {
                             status: "recorded" | "current" | "pending" | "unknown";
                             owner: string | null;
                         }[];
+                        line: {
+                            stations: {
+                                key: string;
+                                label: string;
+                                role: string;
+                                agent: boolean;
+                                /** @enum {string} */
+                                status: "done" | "current" | "todo" | "skipped";
+                            }[];
+                            current_station: string | null;
+                            closed: boolean;
+                            next_step: {
+                                text: string;
+                                for_you: boolean;
+                                target: string | null;
+                                button: string | null;
+                            };
+                        } | null;
                         /** Format: date-time */
                         started_at: string;
                         started_by: string;
@@ -16064,12 +16082,12 @@ export interface operations {
                         psl_layout: boolean | null;
                         stations: {
                             /** @enum {string} */
-                            key: "scope" | "estimates" | "costing" | "split" | "approvals" | "bid" | "sow" | "signs";
+                            key: "scope" | "estimates" | "costing" | "split" | "approvals" | "bid" | "sow" | "review" | "signs";
                             label: string;
                             /** @enum {string} */
                             status: "done" | "current" | "todo";
                         }[];
-                        current_station: ("scope" | "estimates" | "costing" | "split" | "approvals" | "bid" | "sow" | "signs") | null;
+                        current_station: ("scope" | "estimates" | "costing" | "split" | "approvals" | "bid" | "sow" | "review" | "signs") | null;
                         next_step: {
                             text: string;
                             for_you: boolean;
