@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.59.0",
+    "version": "1.60.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -109223,6 +109223,234 @@
                     "additionalProperties": false
                   }
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/setup/{case_id}/execution-settings": {
+      "get": {
+        "summary": "Read the organisation's execution settings for every line (read only)",
+        "operationId": "execution_settings_execution_settings_view",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "organisation": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "editable": {
+                      "type": "boolean"
+                    },
+                    "note": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "component": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "in_force": {
+                            "type": "boolean"
+                          },
+                          "version": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "coordinator": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "limits": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "max_steps": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "max_tokens": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "tokens_per_call": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "max_children": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "max_depth": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "lease_seconds": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "max_age_seconds": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  }
+                                },
+                                "required": [
+                                  "max_steps",
+                                  "max_tokens",
+                                  "tokens_per_call",
+                                  "max_children",
+                                  "max_depth",
+                                  "lease_seconds",
+                                  "max_age_seconds"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "required_evidence": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "maxItems": 16
+                          },
+                          "people": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "field": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "role": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "field",
+                                "role"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 3
+                          }
+                        },
+                        "required": [
+                          "component",
+                          "line",
+                          "title",
+                          "in_force",
+                          "version",
+                          "coordinator",
+                          "enabled",
+                          "limits",
+                          "required_evidence",
+                          "people"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 27
+                    }
+                  },
+                  "required": [
+                    "organisation",
+                    "editable",
+                    "note",
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
               }
             }
           }

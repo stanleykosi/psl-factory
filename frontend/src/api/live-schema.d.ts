@@ -4727,6 +4727,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/{case_id}/execution-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the organisation's execution settings for every line (read only) */
+        get: operations["execution_settings_execution_settings_view"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup/{case_id}/decision-proofs": {
         parameters: {
             query?: never;
@@ -35463,6 +35480,73 @@ export interface operations {
             415: components["responses"]["Http415"];
             422: components["responses"]["Http422"];
             429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    execution_settings_execution_settings_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        organisation: string;
+                        editable: boolean;
+                        note: string;
+                        items: {
+                            component: string;
+                            line: string | null;
+                            title: string;
+                            in_force: boolean;
+                            version: number | null;
+                            coordinator: string;
+                            enabled: boolean;
+                            limits: {
+                                max_steps: number;
+                                max_tokens: number;
+                                tokens_per_call: number;
+                                max_children: number;
+                                max_depth: number;
+                                lease_seconds: number;
+                                max_age_seconds: number;
+                            } | null;
+                            required_evidence: string[];
+                            people: {
+                                field: string;
+                                role: string;
+                            }[];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */
