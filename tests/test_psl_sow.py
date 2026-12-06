@@ -253,10 +253,19 @@ class PslLineTests(TestCase):
             self.assertNotIn(internal, client)
         self.assertEqual([s['heading'] for s in version.payload['sections']], sow.SECTIONS)
 
+        # 6 Dec 2026: the SOW review is its own station; the reviewer (the PMO Lead, here the test's PM) is sent to the review form
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, dict(rows)['sow']), ('review', 'done'))
+        self.assertEqual((step['for_you'], step['target'], step['button']), (True, 'approvals', 'Go to the SOW review'))
+        self.assertTrue(step['text'].startswith('Review the SOW before it goes to the client'), step)
         w.refresh_from_db()
         factory_commercial.decide(f['actor'], w.pk, w.revision, 'document', version.pk, 'approve', 0, 'Checked the PSL layout')
         self.run_line(f)
         self.assertEqual(w.status, 'verified', w.finding)
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, dict(rows)['review']), ('signs', 'done'))
+        tracked = self.client.get(f'/api/v1/work/{w.pk}/tracking').json()['line']      # the shared read walks the same stations
+        self.assertEqual((tracked['current_station'], [s['key'] for s in tracked['stations']][-2:]), ('signs', ['review', 'signs']))
         # The client declines the delivered SOW: the recorded response (reason and proof) closes the line; nothing is erased.
         receipt = PublicationReceipt.objects.get(publication__version=version)
         reason = add_evidence(f['actor'], f['case'].pk, 'client_feedback', 'Client email: budget moved to next year.', 'test:decline')
@@ -392,7 +401,7 @@ class PslLineTests(TestCase):
         f = self.make()
         self.run_line(f)
         rows, current, step = self.read_stations(f)
-        self.assertEqual([k for k, _ in rows], ['scope', 'estimates', 'costing', 'split', 'approvals', 'sow', 'signs'])   # no bid on the direct path
+        self.assertEqual([k for k, _ in rows], ['scope', 'estimates', 'costing', 'split', 'approvals', 'sow', 'review', 'signs'])   # no bid on the direct path
         self.assertEqual((current, rows[0][1], rows[1][1]), ('scope', 'current', 'todo'))
         self.assertEqual((step['for_you'], step['target']), (True, 'scope'))
         self.assertIn('Ask Tola to propose the scope', step['text'])
@@ -406,7 +415,7 @@ class PslLineTests(TestCase):
         self.run_line(f)
         rows, current, step = self.read_stations(f)
         self.assertEqual((current, step['target']), ('split', 'split'))
-        self.assertEqual([s for _, s in rows], ['done', 'done', 'done', 'current', 'todo', 'todo', 'todo'])
+        self.assertEqual([s for _, s in rows], ['done', 'done', 'done', 'current', 'todo', 'todo', 'todo', 'todo'])
         revision = self.proposal(f)
         stations.record_split(f['actor'], f['case'].pk, revision.pk, {'billing_stages': STAGES}, self.key(), rev(f['case']))
         self.run_line(f)
@@ -421,7 +430,7 @@ class PslLineTests(TestCase):
         scope = stations.current_scope(f['case'])
         stations.record_scope(f['actor'], f['case'].pk, dict(scope.payload, out_of_scope=['Real-money trading']), self.key(), rev(f['case']), scope.pk)
         rows, current, _ = self.read_stations(f)
-        self.assertEqual((current, [s for _, s in rows][2:]), ('estimates', ['todo'] * 5))
+        self.assertEqual((current, [s for _, s in rows][2:]), ('estimates', ['todo'] * 6))
         # a reader who is not the PM is told who the line waits for, with no button
         step = sow_read.next_step('scope', False, {'closure': None, 'bid': None, 'blockers': [], 'overview': None, 'can_prepare_bid_price': False}, [])
         self.assertEqual((step['for_you'], step['target'], step['button']), (False, None, None))
@@ -430,6 +439,8 @@ class PslLineTests(TestCase):
         step = sow_read.next_step('approvals', False, {'closure': None}, waiting)
         self.assertEqual((step['for_you'], step['target']), (False, None))
         self.assertEqual(step['text'], 'Waiting for the PMO Lead to approve the price and billing split.')
+        step = sow_read.next_step('review', False, {'closure': None, 'can_review_sow': False}, [])
+        self.assertEqual((step['for_you'], step['target'], step['text']), (False, None, 'Waiting for the PMO Lead to review the SOW.'))
 
     def test_the_rfp_path_has_a_bid_outcome_station_and_a_lost_bid_closes_the_line(self):
         f = self.make(rfp=True)

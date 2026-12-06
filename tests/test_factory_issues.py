@@ -104,6 +104,20 @@ class FactoryIssueTests(TestCase):
         proof=domain.verify(self.work,self.a);self.assertFalse(proof['issue_resolution_verified'])
         self.state.issue.refresh_from_db();self.assertEqual(self.state.issue.current.status,'Open')
         self.assertEqual(HumanTask.objects.get().kind,'issue_followup')
+    def test_line_stations_walk_from_the_issue_records(self):
+        """6 Dec 2026: the work page's own stations (LINE-pmo-issues) from fresh to verified, and the next step per reader."""
+        from .line_station_helpers import walk
+        current, rows, _, other = walk(self, self.a, self.work)
+        self.assertEqual((current, rows), ('investigate', {'investigate': 'current', 'owner': 'todo', 'verify': 'todo'}))
+        self.assertEqual(other['text'], 'Tola is investigating the issue. Nothing is needed from you now.')
+        self.advance()
+        current, rows, mine, other = walk(self, self.a, self.work)
+        self.assertEqual((current, rows['investigate']), ('owner', 'done'))
+        self.assertEqual((mine['for_you'], mine['target'], mine['button']), (True, 'issue-followup', 'Go to the issue'))
+        self.assertEqual(other['text'], 'Waiting for the issue’s owner to acknowledge the issue and report progress.')
+        self.respond();self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
+        current, rows, mine, _ = walk(self, self.a, self.work)
+        self.assertEqual((current, set(rows.values()), mine['text']), (None, {'done'}, 'Done. Nothing more is needed on this line.'))
     def test_stale_source_requires_explicit_refresh_and_shared_budget_is_retained(self):
         self.advance();spent=self.work.budget_used
         update_issue(self.a,self.c.pk,self.state.issue_id,self.state.pk,'manage',self.e['requirements'].pk,'New next action',rev(self.c),next_action='New source action')

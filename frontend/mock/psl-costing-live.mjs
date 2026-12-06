@@ -19,6 +19,7 @@ const KEYS = [
   ['split', 'Price & billing split'],
   ['approvals', 'Approvals'],
   ['sow', 'SOW'],
+  ['review', 'SOW review'],
   ['signs', 'Client signs'],
 ];
 const stations = (current) => {

@@ -87,6 +87,25 @@ class FactoryMinutesTests(TestCase):
         self.assertContains(self.client.get('/?queue=exceptions'),'FORMAL-1')
         self.assertContains(self.client.get('/?queue=needs_me'),'FORMAL-1')
         self.assertNotContains(self.client.get('/?queue=verified'),'FORMAL-1')
+    def test_line_stations_walk_from_the_minutes_records(self):
+        """6 Dec 2026: the work page's own stations (LINE-pmo-minutes) from fresh to verified, and the next step per reader."""
+        from .line_station_helpers import walk
+        self.start()
+        current, rows, _, other = walk(self, self.actor, self.work)
+        self.assertEqual((current, rows['confirm']), ('suggest', 'todo'))
+        self.assertEqual(other['text'], 'Tola is suggesting decisions and actions from the notes. Nothing is needed from you now.')
+        self.advance()
+        current, rows, mine, other = walk(self, self.actor, self.work)
+        self.assertEqual((current, rows['suggest']), ('confirm', 'done'))
+        self.assertEqual((mine['for_you'], mine['text']), (True, 'Confirm the meeting’s decisions and actions.'))
+        self.assertEqual((mine['target'], mine['button']), ('minutes', 'Go to the minutes'))
+        self.assertEqual((other['for_you'], other['target']), (False, None))
+        self.assertEqual(other['text'], 'Waiting for the person who records meetings to confirm the decisions and actions.')
+        self.confirm();self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
+        current, rows, mine, _ = walk(self, self.actor, self.work)
+        self.assertIsNone(current)
+        self.assertEqual(rows, {'suggest': 'done', 'confirm': 'done', 'draft': 'done', 'review': 'skipped', 'publish': 'skipped', 'verify': 'done'})
+        self.assertEqual((mine['for_you'], mine['text']), (False, 'Done. Nothing more is needed on this line.'))
     def test_missing_owner_deadline_remain_explicit_and_do_not_invent_approval_chain(self):
         self.start();self.confirm(False);self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
         body=str(flow.document(self.work).version.payload);self.assertIn('Owner unassigned',body);self.assertIn('Deadline unknown',body);self.assertIsNone(ActionItem.objects.get().current.owner_id)

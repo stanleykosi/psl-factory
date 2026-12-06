@@ -60,9 +60,9 @@ const headings = () => [...document.querySelectorAll('h2, h3')].map((h) => h.tex
 describe('the stations and the next step', () => {
   it('at Scope the PM sees PSL’s stations, the real next step and its button; the generic bar and figures are gone', async () => {
     await open(4720);
-    expect(names()).toEqual(['Scope', 'Estimates', 'Costing', 'Price & billing split', 'Approvals', 'SOW', 'Client signs']);
+    expect(names()).toEqual(['Scope', 'Estimates', 'Costing', 'Price & billing split', 'Approvals', 'SOW', 'SOW review', 'Client signs']);
     expect(document.querySelector('.psl-station--person strong')?.textContent).toBe('Scope');
-    expect(document.querySelectorAll('.psl-station--todo')).toHaveLength(6);
+    expect(document.querySelectorAll('.psl-station--todo')).toHaveLength(7);
     expect(screen.getByText('Ask Tola to propose the scope, then check and confirm it.')).toBeTruthy();
     expect(screen.queryByText('Continue eligible work or wait for the current owner')).toBeNull();
     expect(document.querySelector('.work-facts')).toBeNull();

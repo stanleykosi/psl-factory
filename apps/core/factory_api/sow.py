@@ -125,12 +125,16 @@ def next_step(key, mine, d, rows):
             return (step('Ask Tola to draft the SOW overview and objectives, then check and save them.', True, 'overview', 'Go to the SOW overview') if mine
                     else step('Waiting for the project’s PM to save the SOW overview.'))
         return step('The SOW is being drafted in PSL’s layout. What still stops it is listed below.' if d['blockers'] else 'The SOW is being drafted in PSL’s layout.')
-    return step('Waiting for the SOW to be reviewed, sent and signed by the client.')
+    if key == 'review':
+        # the controlled-document review of the exact SOW version (the review form sits in the approvals panel)
+        return (step('Review the SOW before it goes to the client: approve, return or refuse it.', True, 'approvals', 'Go to the SOW review') if d.get('can_review_sow')
+                else step(f'Waiting for {WHO[stations.SOW_REVIEWER]} to review the SOW.'))
+    return step('Waiting for the SOW to be sent and signed by the client.')
 
 
 @endpoint(response=obj({
     **VERSIONS, 'path': choice('rfp', 'direct'), 'path_label': TEXT, 'psl_layout': nullable(BOOLEAN),
-    'stations': array(STATION, limit=8), 'current_station': nullable(choice(*STATION_KEYS)), 'next_step': nullable(NEXT_STEP), 'waiting': nullable(TEXT),
+    'stations': array(STATION, limit=10), 'current_station': nullable(choice(*STATION_KEYS)), 'next_step': nullable(NEXT_STEP), 'waiting': nullable(TEXT),
     'can_record': BOOLEAN, 'record_reason': nullable(TEXT),
     'scope': nullable(obj({**RECORDED, **SCOPE})),
     'estimates': nullable(obj({**RECORDED, 'roles': array(ROLE_OUT, limit=20), 'running_costs': RUNNING,
@@ -196,8 +200,9 @@ def detail(request, work_id):
     if layout:
         # the line's own proposal, even after the bid response has moved the case's current proposal on
         rows, current = stations.progress(case, data, factory_commercial.proposal(work), version)
-        approvals = approval_rows(actor, work, factory_commercial.projection(actor, work)) if current == 'approvals' else []
-        step = next_step(current, blocker is None, out, approvals)
+        projection = factory_commercial.projection(actor, work) if current in ('approvals', 'review') else None
+        approvals = approval_rows(actor, work, projection) if current == 'approvals' else []
+        step = next_step(current, blocker is None, {**out, 'can_review_sow': bool(projection and projection['can_document_review'])}, approvals)
     return {**out, 'stations': rows, 'current_station': current, 'next_step': step}
 
 

@@ -269,7 +269,18 @@ def bid_state(case):
 # Where the line stands, station by station (6 Dec 2026): what the work page shows as PSL's stations.
 
 STATIONS = [('scope', 'Scope'), ('estimates', 'Estimates'), ('costing', 'Costing'), ('split', 'Price & billing split'),
-            ('approvals', 'Approvals'), ('bid', 'Bid outcome'), ('sow', 'SOW'), ('signs', 'Client signs')]
+            ('approvals', 'Approvals'), ('bid', 'Bid outcome'), ('sow', 'SOW'), ('review', 'SOW review'), ('signs', 'Client signs')]
+# 6 Dec 2026: the SOW review is its own station, as the line's board draws it (LINE-commercial: "Review the SOW", PMO Lead). It is the
+# controlled-document review the line already waits for (factory_commercial.eligible: validate_review of the exact SOW version).
+SOW_REVIEWER = 'PMO Lead'
+
+
+def _reviewed(case, version):
+    from apps.documents.controlled import validate_review
+    try:
+        return validate_review(case, version) is not None
+    except (ValidationError, PermissionDenied):
+        return False
 
 
 def _approved(revision):
@@ -298,6 +309,7 @@ def progress(case, data, revision, version):
         'approvals': revision is not None and _approved(revision),
         'bid': bid_state(case) == 'won',
         'sow': version is not None,
+        'review': version is not None and _reviewed(case, version),
         'signs': revision is not None and revision.responses.filter(kind='signed').exists(),
     }
     keys = [(k, label) for k, label in STATIONS if k != 'bid' or bid_state(case) != 'none']

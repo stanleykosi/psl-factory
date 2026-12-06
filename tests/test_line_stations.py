@@ -1,0 +1,207 @@
+"""Each line's own stations and the reader's next step (6 Dec 2026, apps/workflows/line_stations).
+
+The walks here read each line's presentation row in the shapes its projection builds (fresh, in the middle, done), with stand-ins
+for the records the row carries. The lines' own test modules walk the same stations from real records (test_psl_sow,
+test_factory_minutes, test_factory_issues, test_factory_escalation)."""
+from types import SimpleNamespace
+
+from django.test import TestCase
+from django.utils import timezone
+
+from apps.workflows import line_stations as ls
+
+
+class Found:
+    def __init__(self, found):
+        self.found = found
+
+    def filter(self, **_):
+        return self
+
+    def exists(self):
+        return self.found
+
+
+class Version:
+    """A document version whose latest review has `verdict` (None: not reviewed)."""
+    def __init__(self, verdict=None):
+        self.verdict = verdict
+        self.reviews = self
+
+    def order_by(self, *_):
+        return self
+
+    def values_list(self, *_, **__):
+        return self
+
+    def first(self):
+        return self.verdict
+
+
+def work(definition, status='waiting', investigated=False, **request):
+    return SimpleNamespace(definition=definition, status=status, request=request, case=None, created_at=timezone.now(),
+                           activities=Found(investigated), pk=1)
+
+
+def walk(w, row):
+    rows, current = ls.progress(w, row)
+    return current, {r['key']: r['status'] for r in rows}
+
+
+def steps(w, row, panels=()):
+    """The next step for the acting reader (needs_me) and for a reader with nothing to do."""
+    _, current = ls.progress(w, {**row, 'needs_me': True})
+    return ls.next_step(w, {**row, 'needs_me': True}, current, set(panels)), ls.next_step(w, {**row, 'needs_me': False}, current, set(panels))
+
+
+class Job(SimpleNamespace):
+    lease_until = None
+
+
+class TheWalk(TestCase):
+    def test_every_registered_line_has_board_stations_with_unique_keys_and_plain_words(self):
+        for definition, (stations, _) in ls.LINES.items():
+            keys = [s.key for s in stations]
+            self.assertEqual(len(keys), len(set(keys)), definition)
+            self.assertLessEqual(len(keys), 12, definition)
+            for s in stations:
+                self.assertIn(s.kind, (ls.AGENT, ls.PERSON, ls.AUTO), (definition, s.key))
+                self.assertTrue(s.label and s.role and s.act and s.wait, (definition, s.key))
+                self.assertFalse(s.panel is None and s.button, (definition, s.key))
+
+    def test_an_unreadable_record_is_never_done_and_a_later_record_never_shows_done_before_an_earlier_station(self):
+        w = work('pmo-weekly-report/v1', status='verified')
+        current, rows = walk(w, {})                     # the row has no report panel: nothing can be read
+        self.assertEqual(current, 'collect')
+        self.assertNotIn('done', rows.values())
+        version = Version('approve')
+        row = {'reporting': {'data': {'inputs': {}, 'manifest': None}, 'document': version, 'receipts': [], 'jobs': []}}
+        current, rows = walk(work('pmo-weekly-report/v1'), row)
+        self.assertEqual(current, 'publish')            # a version exists, so the earlier stations count; the send has not run
+        row['reporting']['document'] = None
+        current, rows = walk(work('pmo-weekly-report/v1'), row)
+        self.assertEqual((current, rows['review']), ('collect', 'todo'))
+
+    def test_stopped_changed_and_uncertain_work_say_so_instead_of_a_station_step(self):
+        row = {'reporting': {'data': {'inputs': {'content_id': 4}, 'manifest': {'a': 1}}, 'document': None, 'receipts': [], 'jobs': []}}
+        w = work('pmo-weekly-report/v1', status='cancelled')
+        self.assertEqual(ls.next_step(w, row, 'assemble', set())['text'], 'This work was stopped. Its history is kept below.')
+        w = work('pmo-weekly-report/v1')
+        step = ls.next_step(w, {**row, 'readiness_changed': True, 'can_reassess': True}, 'assemble', set())
+        self.assertEqual((step['for_you'], step['text']), (True, 'A record this work relied on has changed. Check the change before the work goes on.'))
+        step = ls.next_step(w, {**row, 'can_reconcile': False}, 'assemble', set())
+        self.assertEqual(step['text'], 'Tola is assembling the report on the client template. Nothing is needed from you now.')
+        w.status = 'waiting_effect'
+        step = ls.next_step(w, row, 'publish', set())
+        self.assertEqual((step['for_you'], step['text']), (False, 'We don’t know whether the last send arrived. Waiting for it to be checked.'))
+
+    def test_a_target_is_given_only_when_the_page_has_the_stations_panel(self):
+        row = {'reporting': {'data': {'inputs': {'content_id': 4}, 'manifest': {'a': 1}}, 'document': Version(), 'receipts': [], 'jobs': []}}
+        w = work('pmo-weekly-report/v1')
+        mine, _ = steps(w, row, panels=())
+        self.assertEqual((mine['for_you'], mine['target'], mine['button']), (True, None, None))
+        mine, _ = steps(w, row, panels=('weekly-report',))
+        self.assertEqual((mine['target'], mine['button']), ('weekly-report', 'Go to the review'))
+
+
+class PreSaleLines(TestCase):
+    def test_rfp_response(self):
+        rfp = {'response': None, 'document': None, 'submission': None, 'outcome': None, 'state': None}
+        current, rows = walk(work('rfp-response/v1'), {'rfp': rfp})
+        self.assertEqual((current, rows['prepare']), ('investigate', 'todo'))
+        current, _ = walk(work('rfp-response/v1', investigated=True), {'rfp': rfp})
+        self.assertEqual(current, 'prepare')
+        submitted = dict(rfp, response=SimpleNamespace(commercial=None), document=Version(), submission=object(),
+                         outcome=SimpleNamespace(result='pending'))
+        current, rows = walk(work('rfp-response/v1', investigated=True), {'rfp': submitted})
+        self.assertEqual((current, rows['submit']), ('outcome', 'done'))   # a pending outcome is not the client's decision
+        mine, other = steps(work('rfp-response/v1', investigated=True), {'rfp': submitted}, panels=('bid-outcomes',))
+        self.assertEqual((mine['target'], mine['button']), ('bid-outcomes', 'Go to the outcome'))
+        self.assertEqual(other['text'], 'Waiting for the PM to record the client’s decision.')
+        won = dict(submitted, outcome=SimpleNamespace(result='won'), disposition=object())
+        current, rows = walk(work('rfp-response/v1', status='verified', investigated=True), {'rfp': won})
+        self.assertEqual((current, set(rows.values())), (None, {'done'}))
+
+    def test_engagement(self):
+        state = {'changed': False, 'planning_packet': None, 'assignment': None, 'planning_work': None, 'registration': None}
+        self.assertEqual(walk(work('engagement/v1'), {'engagement': state})[0], 'investigate')
+        middle = dict(state, planning_packet=3)
+        current, rows = walk(work('engagement/v1'), {'engagement': middle})
+        self.assertEqual((current, rows['packet']), ('assign', 'done'))
+        _, other = steps(work('engagement/v1'), {'engagement': middle})
+        self.assertEqual(other['text'], 'Waiting for the engagement assigner to assign the PM.')
+        done = dict(middle, assignment=1, planning_work=2, registration=4)
+        self.assertEqual(walk(work('engagement/v1', status='verified'), {'engagement': done})[0], None)
+        self.assertEqual(walk(work('engagement/v1'), {'engagement': done})[0], 'verify')
+        self.assertEqual(walk(work('engagement/v1', status='verified'), {'engagement': dict(done, changed=True)})[0], 'investigate')
+
+
+class PmoLines(TestCase):
+    def report(self, version=None, receipts=(), jobs=(), **inputs):
+        return {'data': {'inputs': inputs, 'manifest': {'meetings': []} if inputs else None}, 'document': version,
+                'receipts': list(receipts), 'jobs': list(jobs)}
+
+    def test_weekly_report(self):
+        self.assertEqual(walk(work('pmo-weekly-report/v1'), {'reporting': self.report()})[0], 'collect')
+        row = {'reporting': self.report(content_id=None, template_id=3)}
+        self.assertEqual(walk(work('pmo-weekly-report/v1'), row)[0], 'write')
+        row = {'reporting': self.report(Version(), content_id=4, template_id=3)}
+        self.assertEqual(walk(work('pmo-weekly-report/v1'), row)[0], 'review')
+        _, other = steps(work('pmo-weekly-report/v1'), row)
+        self.assertEqual(other['text'], 'Waiting for the PMO Lead to review the report.')
+        row = {'reporting': self.report(Version('return'), content_id=4, template_id=3)}
+        self.assertEqual(walk(work('pmo-weekly-report/v1'), row)[0], 'review')        # a returned report is not approved
+        unknown = Job(status='unknown')
+        current, rows = walk(work('pmo-weekly-report/v1'), {'reporting': self.report(Version('approve'), jobs=[unknown], content_id=4)})
+        self.assertEqual((current, rows['check']), ('publish', 'todo'))
+        sent = {'reporting': self.report(Version('approve'), receipts=[1], jobs=[Job(status='confirmed')], content_id=4)}
+        current, rows = walk(work('pmo-weekly-report/v1'), sent)
+        self.assertEqual((current, rows['check']), ('verify', 'skipped'))
+        self.assertIsNone(walk(work('pmo-weekly-report/v1', status='verified'), sent)[0])
+
+    def test_leadership_report_reviews_monthly_reports_only(self):
+        row = {'reporting': self.report(Version())}
+        self.assertEqual(walk(work('pmo-leadership-report/v1', kind='monthly_executive'), row)[0], 'review')
+        current, rows = walk(work('pmo-leadership-report/v1', kind='internal_tuesday'), row)
+        self.assertEqual((current, rows['review']), ('publish', 'skipped'))
+        self.assertEqual(walk(work('pmo-leadership-report/v1', kind='monthly_executive'), {'reporting': self.report()})[0], 'gather')
+
+    def test_change_request(self):
+        def row(stage):
+            return {'change': {'status': {'stage': stage}, 'version': None}}
+        current, rows = walk(work('pmo-change/v1'), row('impact'))
+        self.assertEqual((current, rows['decide']), ('impact', 'todo'))
+        _, other = steps(work('pmo-change/v1'), row('impact'))
+        self.assertEqual(other['text'], 'Waiting for Engineering, QA, Infra and Security (recorded by the PM) to record their impact.')
+        self.assertEqual(walk(work('pmo-change/v1'), row('authorization'))[0], 'decide')   # the decisions cannot be read here: not done
+        self.assertEqual(walk(work('pmo-change/v1'), row('execution'))[0], 'execution')
+        self.assertEqual(walk(work('pmo-change/v1'), row('signatures'))[0], 'close')
+        self.assertEqual(walk(work('pmo-change/v1'), row('complete'))[0], 'verify')
+        self.assertIsNone(walk(work('pmo-change/v1', status='verified'), row('complete'))[0])
+        self.assertEqual(walk(work('pmo-change/v1'), row('source'))[0], 'impact')
+
+    def test_emergency_change(self):
+        def row(stage, document=None):
+            return {'emergency': {'status': {'stage': stage, 'outcome': None}, 'document': document}}
+        self.assertEqual(walk(work('pmo-emergency/v1'), row('preauthorization'))[0], 'investigate')
+        self.assertEqual(walk(work('pmo-emergency/v1', investigated=True), row('preauthorization'))[0], 'preauth')
+        self.assertEqual(walk(work('pmo-emergency/v1', investigated=True), row('refused'))[0], 'preauth')
+        _, other = steps(work('pmo-emergency/v1', investigated=True), row('preauthorization'))
+        self.assertEqual(other['text'], 'Waiting for the Incident Lead, Engineering Lead or CTO to decide on the emergency change.')
+        self.assertEqual(walk(work('pmo-emergency/v1'), row('implementation'))[0], 'outcome')
+        self.assertEqual(walk(work('pmo-emergency/v1'), row('retrospective'))[0], 'review')     # no recorded review yet
+        self.assertEqual(walk(work('pmo-emergency/v1'), row('report'))[0], 'report')
+        self.assertEqual(walk(work('pmo-emergency/v1'), row('complete', Version()))[0], 'verify')
+        self.assertIsNone(walk(work('pmo-emergency/v1', status='verified'), row('complete', Version()))[0])
+
+    def test_planning(self):
+        self.assertEqual(walk(work('planning/v1'), {})[0], 'investigate')
+        waiting = {'department_requests': [{'status': 'referenced_accepted'}, {'status': 'awaiting_source'}]}
+        current, rows = walk(work('planning/v1'), waiting)
+        self.assertEqual((current, rows['ask']), ('record', 'done'))
+        mine, other = steps(work('planning/v1'), waiting, panels=('planning-owner-requests',))
+        self.assertEqual((mine['target'], mine['button']), ('planning-owner-requests', 'Go to your request'))
+        self.assertEqual(other['text'], 'Waiting for the department owners to record their input.')
+        answered = {'department_requests': [{'status': 'referenced_accepted'}]}
+        self.assertEqual(walk(work('planning/v1'), answered)[0], 'readiness')
+

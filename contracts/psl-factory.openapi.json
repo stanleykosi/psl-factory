@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.64.0",
+    "version": "1.65.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -17106,6 +17106,121 @@
                         "additionalProperties": false
                       }
                     },
+                    "line": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "stations": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "role": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "agent": {
+                                    "type": "boolean"
+                                  },
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "done",
+                                      "current",
+                                      "todo",
+                                      "skipped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "label",
+                                  "role",
+                                  "agent",
+                                  "status"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 12
+                            },
+                            "current_station": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "closed": {
+                              "type": "boolean"
+                            },
+                            "next_step": {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "for_you": {
+                                  "type": "boolean"
+                                },
+                                "target": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "button": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "for_you",
+                                "target",
+                                "button"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "stations",
+                            "current_station",
+                            "closed",
+                            "next_step"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "started_at": {
                       "type": "string",
                       "format": "date-time"
@@ -17311,6 +17426,7 @@
                     "owner",
                     "station",
                     "stations",
+                    "line",
                     "started_at",
                     "started_by",
                     "verified_at",
@@ -37426,6 +37542,7 @@
                               "approvals",
                               "bid",
                               "sow",
+                              "review",
                               "signs"
                             ]
                           },
@@ -37449,7 +37566,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "maxItems": 8
+                      "maxItems": 10
                     },
                     "current_station": {
                       "anyOf": [
@@ -37463,6 +37580,7 @@
                             "approvals",
                             "bid",
                             "sow",
+                            "review",
                             "signs"
                           ]
                         },

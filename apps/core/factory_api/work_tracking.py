@@ -15,11 +15,12 @@ from apps.core.templatetags.studio_ui import readable
 from apps.documents.models import PublicationReceipt
 from apps.documents.controlled import validate_review
 from apps.finance.models import InvoiceDelivery, InvoiceReview
+from apps.workflows import line_stations
 from apps.workflows.factory import uncertain_job
 from apps.workflows.models import FactoryAttempt, FactoryWork, HumanTask, TaskEvent
 
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, Problem, array, choice, endpoint, nullable, obj
-from .work import FINANCE_INVOICE, observed_work
+from .work import FINANCE_INVOICE, observed_work, panels_for
 from .work_proofs import KIND
 
 
@@ -34,12 +35,17 @@ STEPS = {
 }
 STATION = obj({'key': choice(*STEPS), 'name': TEXT, 'position': ID,
                'status': choice('recorded', 'current', 'pending', 'unknown'), 'owner': nullable(TEXT)})
+# 6 Dec 2026: the line's own stations (apps/workflows/line_stations) and this reader's next step; the page draws these
+# instead of the generic five steps above, which stay for older readers.
+LINE_STATION = obj({'key': TEXT, 'label': TEXT, 'role': TEXT, 'agent': BOOLEAN, 'status': choice('done', 'current', 'todo', 'skipped')})
+NEXT_STEP = obj({'text': TEXT, 'for_you': BOOLEAN, 'target': nullable(TEXT), 'button': nullable(TEXT)})
+LINE = obj({'stations': array(LINE_STATION, limit=12), 'current_station': nullable(TEXT), 'closed': BOOLEAN, 'next_step': NEXT_STEP})
 
 
 @endpoint(response=obj({
     'work_id': ID, 'as_of': DATETIME, 'next_step': TEXT, 'blocker': {'type': 'string'},
     'owner': nullable(TEXT),
-    'station': STATION, 'stations': array(STATION),
+    'station': STATION, 'stations': array(STATION), 'line': nullable(LINE),
     'started_at': DATETIME, 'started_by': TEXT, 'verified_at': nullable(DATETIME),
     'facts': obj(dict.fromkeys(FACTS, nullable(BOOLEAN))),
     'worker_history_url': TEXT, 'decision_history_url': TEXT, 'evidence_history_url': TEXT,
@@ -142,6 +148,7 @@ def tracking(request, work_id):
                  else 'unknown' if position < index else 'pending',
                  'owner': owner if key == station else station_actors.get(key)} for position, key in enumerate(names)]
     return {'work_id': work.pk, 'as_of': timezone.now(), 'next_step': row.get('next_action') or 'Review the current work.',
+            'line': line_read(work, row),
             'blocker': row.get('blocker') or '', 'owner': owner,
             'started_at': work.created_at, 'started_by': initiator,
             'verified_at': work.last_verification_at if facts['verified'] else None,
@@ -150,6 +157,17 @@ def tracking(request, work_id):
             'delivery_observation_url': f'/api/v1/work/{work.pk}/delivery-observations',
             'worker_history_url': history + 'worker', 'decision_history_url': history + 'decision',
             'evidence_history_url': history + 'evidence'}
+
+
+def line_read(work, row):
+    """The line's own stations and this reader's next step, or None for a line with none registered."""
+    walked = line_stations.progress(work, row)
+    if walked is None:
+        return None
+    rows, current = walked
+    panels = {panel['key'] for panel in panels_for(work, row)[0]}
+    return {'stations': rows, 'current_station': current, 'closed': work.status == 'cancelled',
+            'next_step': line_stations.next_step(work, row, current, panels)}
 
 
 def delivery_work(actor, work_id):
