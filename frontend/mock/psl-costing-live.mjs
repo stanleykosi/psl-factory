@@ -1,11 +1,11 @@
-// 6 Dec 2026: the Costing line in PSL's way of working in the live shapes of contract 1.64.x: GET /work/{id} (line commercial/v1) and its four
+// 6 Dec 2026: the Costing line in PSL's way of working in the live shapes of contract 1.67.x: GET /work/{id} (line commercial/v1) and its four
 // panels (project-rates, proposal-discount, sow, commercial-decisions), with the stations and the next step the SOW read now carries.
-// Integer ids 4720 to 4723 only; every other id falls through. Sample data; no business rules, no real amounts. Reads only: a write answers 409.
+// Integer ids 4720 to 4723 only; every other id falls through. Sample data; no business rules, no real amounts. Reads only (and Tola's draft): any other write answers 409.
 // 4720 at Scope, the PM's turn; 4721 at Approvals, the PMO Lead's turn; 4722 at Approvals, waiting for someone else (a viewer with no action);
-// 4723 at Estimates, the PM's turn, with the background work paused.
+// 4723 at Estimates, the PM's turn, with the background work paused; its draft endpoint answers Tola's estimate proposal (6 Dec 2026).
 import { workLive } from './work-live.mjs';
 
-export const PSL_COSTING_PATH = /^\/api\/v1\/work\/(472[0-3])(\/project-rates|\/proposal-discount|\/sow|\/commercial-decisions)?$/;
+export const PSL_COSTING_PATH = /^\/api\/v1\/work\/(472[0-3])(\/project-rates|\/proposal-discount|\/sow\/draft|\/sow|\/commercial-decisions)?$/;
 
 const NOW = '2026-12-06T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -31,8 +31,8 @@ const BY = { recorded_by: 'Ada Obi', recorded_at: '2026-12-05T09:00:00Z' };
 const SCOPE = { id: 3, ...BY, design_deliverables: [T('Brand and UX')], development_deliverables: [T('Learning app')], modules: [T('Learning'), T('Payments')], out_of_scope: ['Native apps'], source_ids: [], drafted_by_agent: true };
 const RUNNING = { infrastructure: '0', qa_operations: '0', ai: '0', third_party_apis: '0', security_testing: '0', maintenance: '0' };
 const ESTIMATES = {
-  id: 5, ...BY, for_current_scope: true, milestones_drafted_by_agent: false,
-  roles: [{ role_key: 'pm_ba', role: 'PM / BA', days: '100', proof_evidence_id: 8, rfp_contribution_id: null, source_party: 'Engineering lead' }],
+  id: 5, ...BY, for_current_scope: true, milestones_drafted_by_agent: false, confirmed_by: 'Ada Obi', confirmed_at: '2026-12-05T09:00:00Z', indicative_weeks: 20,
+  roles: [{ role_key: 'pm_ba', role: 'PM / BA', people: 1, days_each: '100', total_days: '100', reason: 'Runs the project from kickoff to go-live', proposed_by: 'tola', proof_evidence_id: null, rfp_contribution_id: null, source_party: null }],
   running_costs: RUNNING,
   milestones: [{ name: 'Design', start_week: 1, end_week: 3 }, { name: 'Build', start_week: 3, end_week: 12 }],
 };
@@ -41,9 +41,9 @@ const SPLIT = { id: 6, ...BY, billing_stages: [{ name: 'Upfront', percent: '30',
 const sow = (patch) => ({
   expected_revision: 9, case_revision: 89, path: 'direct', path_label: 'Direct proposal', psl_layout: true, waiting: null,
   can_record: false, record_reason: 'Only the project’s PM records the scope, estimates, billing split and SOW overview.',
-  scope: null, estimates: null, roles: [{ key: 'pm_ba', name: 'PM / BA' }, { key: 'qa', name: 'QA' }], roles_problem: null,
-  running_cost_labels: [{ key: 'infrastructure', label: 'Infrastructure running cost' }, { key: 'qa_operations', label: 'QA running cost' }],
-  team_inputs: [], proposal_id: null, proposal_number: null, total: null, proposal_reason: 'No proposal is ready yet.', split: null, split_locked: false,
+  scope: null, estimates: null, roles: [{ key: 'pm_ba', name: 'PM / BA' }, { key: 'developer', name: 'Developer' }, { key: 'qa', name: 'QA' }], roles_problem: null, working_days: 20,
+  running_cost_labels: [{ key: 'infrastructure', label: 'Cloud infrastructure and hosting' }, { key: 'qa_operations', label: 'QA running cost' }, { key: 'ai', label: 'AI cost' }],
+  proposal_id: null, proposal_number: null, total: null, proposal_reason: 'No proposal is ready yet.', split: null, split_locked: false,
   overview: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false,
   stations: [], current_station: null, next_step: null, ...patch,
 });
@@ -54,7 +54,7 @@ const atScope = sow({
 });
 const atEstimates = sow({
   can_record: true, record_reason: null, scope: SCOPE, stations: stations('estimates'), current_station: 'estimates',
-  next_step: { text: 'Record the team leads’ days per role with proof, then the milestones by week.', for_you: true, target: 'estimates', button: 'Go to the estimates' },
+  next_step: { text: 'Ask Tola to propose the estimate, adjust people and days, then confirm it', for_you: true, target: 'estimates', button: 'Go to the estimates' },
 });
 const atApprovals = (next) => sow({
   scope: SCOPE, estimates: ESTIMATES, split: SPLIT, proposal_id: 2, proposal_number: 1, total: '₦20,790,000', proposal_reason: null, split_locked: true,
@@ -72,6 +72,17 @@ const rates = {
 const discount = {
   expected_revision: 9, case_revision: 89, proposal_id: null, proposal_number: null, figures_visible: false, standard: null, discount: null,
   below_floor: { status: 'not_needed', by: null, at: null, note: 'The discount is not below the floor.', can_approve: false }, hold: null, can_record: false, record_reason: null,
+};
+
+// Tola's proposal for the Estimates form: rows for rate-card roles with a reason each, and only the running cost the scope clearly needs.
+const ESTIMATE_DRAFT = {
+  roles: [
+    { role_key: 'pm_ba', people: 1, days_each: '60', reason: 'One PM / BA from kickoff to go-live' },
+    { role_key: 'developer', people: 2, days_each: '45', reason: 'Two developers for the learning and payments modules' },
+    { role_key: 'qa', people: 1, days_each: '25.5', reason: 'Testing the two modules before UAT' },
+  ],
+  running_costs: { infrastructure: '250000', qa_operations: '', ai: '' },
+  source_ids: [], drafted_by_agent: true,
 };
 
 const START = {
@@ -115,6 +126,7 @@ export function pslCostingLive({ method, url, persona }) {
   const found = PSL_COSTING_PATH.exec(url.pathname);
   const id = Number(found[1]);
   if (persona === 'none') return [404, BODY_404];
+  if (found[2] === '/sow/draft' && method === 'post' && id === 4723) return [200, { kind: 'estimates', draft: ESTIMATE_DRAFT, sources: [] }];
   if (method !== 'get') return [409, BODY_409];
   const start = START[id];
   switch (found[2]) {

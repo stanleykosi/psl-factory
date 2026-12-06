@@ -34,6 +34,7 @@ SHORT = {**TEXT, 'maxLength': 400}
 ITEM = {**TEXT, 'maxLength': 160}
 TITLED = obj({'title': {**TEXT, 'maxLength': 120}, 'description': SHORT})
 WEEK = {'type': 'integer', 'minimum': 1, 'maximum': stations.MAX_WEEKS}
+WEEKS = {'type': 'integer', 'minimum': 1, 'maximum': 3000}
 MILESTONE = obj({'name': ITEM, 'start_week': WEEK, 'end_week': WEEK})
 STAGE = obj({'name': ITEM, 'percent': {'type': 'string', 'pattern': r'^\d{1,3}(\.\d{1,2})?$'}, 'trigger': ITEM})
 DAYS = {'type': 'string', 'pattern': r'^\d{1,4}(\.\d{1,3})?$'}
@@ -41,18 +42,25 @@ AMOUNT = {'type': 'string', 'pattern': r'^\d{1,15}(\.\d{1,2})?$'}
 SOURCES = {'source_ids': array(ID, limit=20), 'drafted_by_agent': BOOLEAN}
 SCOPE = {'design_deliverables': array(TITLED, limit=6), 'development_deliverables': array(TITLED, limit=6),
          'modules': array(TITLED, limit=8), 'out_of_scope': array(ITEM, limit=14), **SOURCES}
-ROLE_IN = obj({'role_key': TEXT, 'days': DAYS, 'proof_evidence_id': nullable(ID), 'proof_upload_id': nullable(ID),
-               'rfp_contribution_id': nullable(ID), 'source_party': nullable(ITEM)}, optional=('proof_upload_id',))
-ROLE_OUT = obj({'role_key': TEXT, 'role': TEXT, 'days': TEXT, 'proof_evidence_id': ID, 'rfp_contribution_id': nullable(ID),
-                'source_party': TEXT})
+PEOPLE = {'type': 'integer', 'minimum': 1, 'maximum': stations.PEOPLE_MOST}
+REASON = {'type': 'string', 'maxLength': 160}
+BY = choice('tola', 'person')
+# The confirming person and time are the record (6 Dec 2026): a row takes no proof upload.
+ROLE_IN = obj({'role_key': TEXT, 'people': PEOPLE, 'days_each': DAYS, 'reason': REASON, 'proposed_by': BY}, optional=('reason', 'proposed_by'))
+ROLE_OUT = obj({'role_key': TEXT, 'role': TEXT, 'people': PEOPLE, 'days_each': TEXT, 'total_days': TEXT, 'reason': REASON, 'proposed_by': BY,
+                'proof_evidence_id': nullable(ID), 'rfp_contribution_id': nullable(ID), 'source_party': nullable(TEXT)})
+MAYBE_AMOUNT = {'type': 'string', 'pattern': r'^(\d{1,15}(\.\d{1,2})?)?$'}
 RUNNING = obj({key: AMOUNT for key, _ in RUNNING_COSTS})
-ESTIMATES = {'roles': array(ROLE_IN, limit=20), 'running_costs': RUNNING, 'milestones': array(MILESTONE, limit=14),
+# An empty running cost is allowed on the wire so the service can say "enter 0 if there is none" (unknown is never zero).
+RUNNING_IN = obj({key: MAYBE_AMOUNT for key, _ in RUNNING_COSTS})
+ESTIMATES = {'roles': array(ROLE_IN, limit=20), 'running_costs': RUNNING_IN, 'milestones': array(MILESTONE, limit=14),
              'milestones_drafted_by_agent': BOOLEAN}
+ESTIMATE_DRAFT = {'roles': array(obj({'role_key': TEXT, 'people': PEOPLE, 'days_each': DAYS, 'reason': REASON}), limit=20),
+                  'running_costs': RUNNING_IN, **SOURCES}
 SPLIT = {'billing_stages': array(STAGE, limit=6)}
 OVERVIEW = {'brief': {**TEXT, 'maxLength': 300}, 'overview': {**TEXT, 'maxLength': 3000}, 'objectives': array(TITLED, limit=6), **SOURCES}
 RECORDED = {'id': ID, 'recorded_by': TEXT, 'recorded_at': DATETIME}
 SOURCE = obj({'key': TEXT, 'label': TEXT, 'evidence_id': nullable(ID)})
-OPTION = obj({'id': ID, 'label': TEXT})
 STATION_KEYS = [key for key, _ in stations.STATIONS]
 STATION = obj({'key': choice(*STATION_KEYS), 'label': TEXT, 'status': choice('done', 'current', 'todo')})
 NEXT_STEP = obj({'text': TEXT, 'for_you': BOOLEAN, 'target': nullable(choice('scope', 'estimates', 'split', 'approvals', 'bid', 'overview')),
@@ -62,6 +70,15 @@ WHO = {'PM': 'the project’s PM', 'PMO Lead': 'the PMO Lead', 'Head of PMO': 't
 
 def _row(row, **more):
     return {'id': row.pk, 'recorded_by': person(row.actor), 'recorded_at': row.created_at, **row.payload, **more} if row else None
+
+
+def _estimates(row, scope, working_days):
+    """The saved estimates as people x days each (an older estimate of days only reads as one person), with who confirmed and when."""
+    payload = dict(row.payload, roles=stations.role_rows(row.payload))
+    return _row(row, **{**payload, 'for_current_scope': bool(scope and row.scope_id == scope.pk),
+                        'confirmed_by': payload.get('confirmed_by') or person(row.actor),
+                        'confirmed_at': payload.get('confirmed_at') or row.created_at,
+                        'indicative_weeks': stations.indicative_weeks(payload, working_days) if working_days else None})
 
 
 def record_blocker(actor, case):
@@ -100,8 +117,8 @@ def next_step(key, mine, d, rows):
         return (step('Ask Tola to propose the scope, then check and confirm it.', True, 'scope', 'Go to the scope') if mine
                 else step('Waiting for the project’s PM to confirm the scope.'))
     if key == 'estimates':
-        return (step('Record the team leads’ days per role with proof, then the milestones by week.', True, 'estimates', 'Go to the estimates') if mine
-                else step('Waiting for the project’s PM to record the team leads’ estimates.'))
+        return (step('Ask Tola to propose the estimate, adjust people and days, then confirm it', True, 'estimates', 'Go to the estimates') if mine
+                else step('Waiting for the project’s PM to confirm the estimates.'))
     if key == 'costing':
         return step('The cost is being calculated from PSL’s rate card. Nothing is needed from you now.')
     if key == 'split':
@@ -138,9 +155,11 @@ def next_step(key, mine, d, rows):
     'can_record': BOOLEAN, 'record_reason': nullable(TEXT),
     'scope': nullable(obj({**RECORDED, **SCOPE})),
     'estimates': nullable(obj({**RECORDED, 'roles': array(ROLE_OUT, limit=20), 'running_costs': RUNNING,
-                               'milestones': array(MILESTONE, limit=14), 'milestones_drafted_by_agent': BOOLEAN, 'for_current_scope': BOOLEAN})),
+                               'milestones': array(MILESTONE, limit=14), 'milestones_drafted_by_agent': BOOLEAN, 'for_current_scope': BOOLEAN,
+                               'confirmed_by': TEXT, 'confirmed_at': DATETIME, 'indicative_weeks': nullable(WEEKS)})),
+    'working_days': nullable(WEEKS),
     'roles': array(obj({'key': TEXT, 'name': TEXT}), limit=20), 'roles_problem': nullable(TEXT),
-    'running_cost_labels': array(obj({'key': TEXT, 'label': TEXT})), 'team_inputs': array(OPTION, limit=20),
+    'running_cost_labels': array(obj({'key': TEXT, 'label': TEXT})),
     'proposal_id': nullable(ID), 'proposal_number': nullable(ID), 'total': nullable(TEXT), 'proposal_reason': nullable(TEXT),
     'split': nullable(obj({**RECORDED, **SPLIT})), 'split_locked': BOOLEAN,
     'overview': nullable(obj({**RECORDED, **OVERVIEW})),
@@ -149,8 +168,6 @@ def next_step(key, mine, d, rows):
     'bid': nullable(obj({'sent': TEXT, 'approved': nullable(TEXT), 'differs': BOOLEAN})), 'can_prepare_bid_price': BOOLEAN}),
     summary="Read the Costing line's scope, estimates, billing split and SOW overview, what still stops the SOW, and its PDF")
 def detail(request, work_id):
-    from apps.pmo.rfp_models import RFPContribution
-
     actor = request.user
     work = require_line(actor, work_id, factory_commercial.DEFINITION)
     case = work.case
@@ -162,6 +179,7 @@ def detail(request, work_id):
         roles, problem = [{'key': k, 'name': n} for k, n in stations.card(case, actor)[0]], None
     except ValidationError as exc:
         roles, problem = [], exc.messages[0]
+    working_days = stations.card(case, actor)[1]['working_days'] if not problem else None
     total = None
     if revision is not None and allowed(require, actor, case, 'commercial.prepare'):
         price = native.price(revision)
@@ -170,7 +188,6 @@ def detail(request, work_id):
     pinned = native.for_version(version)
     found = native.blockers(case, revision) if not pinned else []
     key, label = stations.path(case)
-    team = RFPContribution.objects.filter(intake__rfp__case=case, person_days__isnull=False).order_by('-pk')[:20]
     layout = stations.psl_line(case, data) if data is not None else None
     rows, current, step = [], None, None
     out = {
@@ -179,11 +196,9 @@ def detail(request, work_id):
         'waiting': work.finding or None if work.status == 'waiting' else None,
         'can_record': blocker is None, 'record_reason': blocker,
         'scope': _row(scope),
-        'estimates': _row(estimates, for_current_scope=bool(scope and estimates.scope_id == scope.pk)) if estimates else None,
+        'estimates': _estimates(estimates, scope, working_days) if estimates else None, 'working_days': working_days,
         'roles': roles, 'roles_problem': problem,
         'running_cost_labels': [{'key': k, 'label': v} for k, v in RUNNING_COSTS],
-        'team_inputs': [{'id': row.pk, 'label': f'{row.team}: {row.person_days.normalize():f} days'
-                         + (f' from {row.source_party}' if row.source_party else '')} for row in team],
         'proposal_id': revision.pk if revision else None, 'proposal_number': revision.number if revision else None,
         'total': total, 'proposal_reason': proposal_blocker(revision),
         'split': _row(stations.current_split(revision)), 'split_locked': bool(revision and revision.decisions.exists()),
@@ -251,12 +266,12 @@ def save(request, work_id, *, body):
     return recorded(work, row)
 
 
-DRAFTS = {'anyOf': [obj(SCOPE), obj({'milestones': array(MILESTONE, limit=14), **SOURCES}), obj(OVERVIEW)]}
+DRAFTS = {'anyOf': [obj(SCOPE), obj(ESTIMATE_DRAFT), obj({'milestones': array(MILESTONE, limit=14), **SOURCES}), obj(OVERVIEW)]}
 
 
-@endpoint(method='POST', request=obj({**VERSIONS, 'kind': choice('scope', 'milestones', 'overview')}),
-          response=obj({'kind': choice('scope', 'milestones', 'overview'), 'draft': DRAFTS, 'sources': array(SOURCE, limit=24)}),
-          summary="Ask Tola to draft the scope, the milestones or the SOW overview for the PM to check (nothing is saved)")
+@endpoint(method='POST', request=obj({**VERSIONS, 'kind': choice('scope', 'estimates', 'milestones', 'overview')}),
+          response=obj({'kind': choice('scope', 'estimates', 'milestones', 'overview'), 'draft': DRAFTS, 'sources': array(SOURCE, limit=24)}),
+          summary="Ask Tola to draft the scope, the estimates, the milestones or the SOW overview for the PM to check (nothing is saved)")
 def draft(request, work_id, *, body):
     actor = request.user
     work = require_line(actor, work_id, factory_commercial.DEFINITION)

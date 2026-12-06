@@ -151,8 +151,8 @@ def next_step(work, row, current, panels):
 # own station as LINE-commercial draws it ("Review the SOW", PMO Lead). A line in PSL's layout reads them richer from its SOW read.
 @line('commercial/v1',
       Station('scope', 'Scope', PERSON, 'the project’s PM', 'Ask Tola to propose the scope, then check and confirm it.', 'confirm the scope', 'sow', 'Go to the scope'),
-      Station('estimates', 'Estimates', PERSON, 'the project’s PM', 'Record the team leads’ days per role with proof, then the milestones by week.',
-              'record the team leads’ estimates', 'sow', 'Go to the estimates'),
+      Station('estimates', 'Estimates', PERSON, 'the project’s PM', 'Ask Tola to propose the estimate, adjust people and days, then confirm it.',
+              'confirm the estimates', 'sow', 'Go to the estimates'),
       auto('costing', 'Costing', 'calculating the cost from PSL’s rate card'),
       Station('split', 'Price & billing split', PERSON, 'the project’s PM', 'Propose the billing split: the stages and when each is billed, adding up to 100%.',
               'propose the billing split', 'sow', 'Go to the billing split'),
