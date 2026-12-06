@@ -14,7 +14,10 @@ needing the project's own values.
 Projects that existed before a rule was set (4 Dec 2026) get the current organisation version through
 `apply_to_existing_projects` (putting a pre-sale version in force, Setup's catch-up "Use for every project", or `manage.py apply_organisation_rules --tenant <key>`),
 only where the project never had a version of that rule in force (for components named in `refresh`, also where it only
-ever had an earlier organisation copy: pre-sale decisions follow the organisation's version, 6 Dec 2026).
+ever had an earlier organisation copy: pre-sale decisions follow the organisation's version, 6 Dec 2026). The costing
+rule refreshes the same way when the organisation puts a new version in use (Setup's "Use for the organisation", or
+`manage.py follow_organisation_costing_rule --tenant <key> --apply`), except on a project that has priced work with its
+rule (apps/pmo/costing_studio.priced): that project keeps its rule and figures.
 """
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -159,19 +162,21 @@ def has_own(case, component, refresh=()):
     """Whether the project has ever had a version of this rule in force (its own, or an earlier organisation copy).
 
     For a component in `refresh` (6 Dec 2026), a version that was only an earlier organisation copy is not the project's
-    own: the organisation's newer version replaces it. A version the project drafted itself is always kept.
+    own: the organisation's newer version replaces it. A version the project drafted itself is always kept, and so is
+    the costing rule of a project that has priced work with it (apps/pmo/costing_studio.priced): its figures stay.
     """
-    from apps.core.models import Audit
-
+    from .costing_validators import COMPONENT as COSTING
     from .models import PolicyState
 
     active = PolicyState.objects.filter(configuration__case=case, configuration__component=component, state='active')
     if component not in refresh:
         return active.exists()
-    configurations = set(active.values_list('configuration_id', flat=True))
-    copies = {row.data.get('configuration') for row in Audit.objects.filter(
-        case=case, action='policy.organisation_rule_copied', data__component=component)}
-    return bool(configurations - copies)
+    if _drafted(case, component):
+        return True
+    if component == COSTING and active.exists():
+        from apps.pmo.costing_studio import priced
+        return priced(case)
+    return False
 
 
 def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=None, refresh=()):
@@ -199,7 +204,7 @@ def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=
             continue
         try:
             with transaction.atomic():
-                applied, needing = _apply(rule_set, case, missing, 'Organisation rules applied to this existing project')
+                applied, needing = _apply(rule_set, case, missing, _reason(case, missing))
                 if requested_by is not None:
                     event(requested_by, case, 'policy.organisation_rules_requested', applied=[c.pk for c in applied])
         except (ValidationError, PermissionDenied) as exc:
@@ -207,6 +212,69 @@ def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=
             continue
         results.append((case, [c.component for c in applied], needing, None))
     return results
+
+
+def _reason(case, sources):
+    """The human decision the copy rests on: for a project following a newer organisation version, the organisation's
+    own change (who put it in use, and when); otherwise the organisation's rules for an existing project."""
+    from .models import PolicyState
+
+    following = [s for s in sources if PolicyState.objects.filter(
+        configuration__case=case, configuration__component=s.configuration.component, state='active').exists()]
+    if not following:
+        return 'Organisation rules applied to this existing project'
+    changes = []
+    for source in following:
+        used = source.states.filter(state='active').select_related('actor').latest('pk')
+        who = (used.actor.get_full_name() or used.actor.username).strip()
+        changes.append(f'{source.configuration.component} v{source.revision} put in use for the organisation by {who} '
+                       f'on {used.created_at:%d %b %Y}')
+    from .costing_validators import COMPONENT as COSTING
+
+    why = (' as it has not priced any work with the earlier one'
+           if any(s.configuration.component == COSTING for s in following) else '')
+    return 'The organisation changed its rule (' + '; '.join(changes) + '); this project follows the organisation’s ' \
+           'version' + why
+
+
+def costing_plan(tenant, synthetic):
+    """What following the organisation's current costing rule would do to each project (6 Dec 2026), without changing
+    anything: [(case, outcome)] where outcome is 'follows', 'keeps' (priced work stays on its rule), 'own' (the project's
+    own rule) or 'current' (already on it). Projects with no costing rule at all are filled by `apply_to_existing_projects`
+    and listed as 'follows'."""
+    from apps.pmo.costing_studio import priced
+
+    from .costing_validators import COMPONENT as COSTING
+
+    rule_set = current_set(tenant, synthetic)
+    if rule_set is None:
+        raise ValidationError('This organisation has no home workspace for organisation rules.')
+    source = next((s for s in active_sources(tenant, synthetic) if s.configuration.component == COSTING), None)
+    if source is None:
+        return []
+    out = []
+    for case in Case.objects.filter(tenant=tenant, synthetic=synthetic, kind='project').exclude(
+            pk=rule_set.home_id).order_by('created_at', 'pk'):
+        if _holds(case, source):
+            out.append((case, 'current'))
+        elif not has_own(case, COSTING, [COSTING]):
+            out.append((case, 'follows'))
+        else:
+            out.append((case, 'keeps' if priced(case) and not _drafted(case, COSTING) else 'own'))
+    return out
+
+
+def _drafted(case, component):
+    """Whether the project has switched on a version of this rule of its own (not an organisation copy)."""
+    from apps.core.models import Audit
+
+    from .models import PolicyState
+
+    configurations = set(PolicyState.objects.filter(configuration__case=case, configuration__component=component,
+                                                    state='active').values_list('configuration_id', flat=True))
+    copies = {row.data.get('configuration') for row in Audit.objects.filter(
+        case=case, action='policy.organisation_rule_copied', data__component=component)}
+    return bool(configurations - copies)
 
 
 def _holds(case, source):
