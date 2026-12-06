@@ -21,7 +21,7 @@ from . import (
     validation_intake, visibility_settings, weekly_reports, work, work_access, work_information, work_proofs,
     work_tracking, workspaces,
 )
-from . import jira, commercial_decisions, finance_reviews, preparers, project_rates, proposal_discount, sow, staff_records
+from . import execution_settings, jira, commercial_decisions, finance_reviews, preparers, project_rates, proposal_discount, sow, staff_records
 from .http import ID, TEXT, UUID, array, error, missing, nullable, obj
 from .refusal_codes import START_REFUSAL_CODES
 
@@ -301,6 +301,7 @@ ROUTES = (
     ('setup/<uuid:case_id>/rules', setup.rules),
     ('setup/<uuid:case_id>/costing-rule', costing_setup.costing_rule, costing_setup.command),
     ('setup/<uuid:case_id>/pre-sale-decisions', presale_setup.presale_decisions, presale_setup.presale_command),
+    ('setup/<uuid:case_id>/execution-settings', execution_settings.execution_settings_view),
     ('setup/<uuid:case_id>/decision-proofs', setup.decision_proof),
     ('setup/<uuid:case_id>/decision-appointments', policy_reviews.appointments, policy_reviews.draft_appointments),
     ('setup/<uuid:case_id>/policy-configurations', policy_reviews.versions, visibility_settings.draft_envelope),
@@ -435,7 +436,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.61.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.62.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

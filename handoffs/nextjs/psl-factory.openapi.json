@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.61.0",
+    "version": "1.62.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -1058,7 +1058,7 @@
     },
     "/api/v1/accounts/invitations/accept": {
       "post": {
-        "summary": "Set up a staff account under the inviter\u2019s current reviewed authority",
+        "summary": "Set up a staff account under the inviter’s current reviewed authority",
         "operationId": "accounts_accept_invitation",
         "parameters": [
           {
@@ -1819,7 +1819,7 @@
     },
     "/api/v1/staff/{person_id}": {
       "get": {
-        "summary": "Read the staff account\u2019s scoped workspace access",
+        "summary": "Read the staff account’s scoped workspace access",
         "operationId": "staff_access_person",
         "parameters": [
           {
@@ -11780,7 +11780,7 @@
                         "const": ""
                       }
                     ],
-                    "description": "Required for a stated deadline. Otherwise omit it or send the native form\u2019s empty value."
+                    "description": "Required for a stated deadline. Otherwise omit it or send the native form’s empty value."
                   },
                   "prospect_name": {
                     "type": "string",
@@ -29002,7 +29002,7 @@
         }
       },
       "post": {
-        "summary": "Record the current department owner\u2019s exact source observation",
+        "summary": "Record the current department owner’s exact source observation",
         "operationId": "planning_observe",
         "parameters": [
           {
@@ -39696,7 +39696,7 @@
     },
     "/api/v1/work/{work_id}/project-rates": {
       "get": {
-        "summary": "Read the project\u2019s rates by role: the card rate, any different rate in force and any request waiting",
+        "summary": "Read the project’s rates by role: the card rate, any different rate in force and any request waiting",
         "operationId": "project_rates_detail",
         "parameters": [
           {
@@ -40736,7 +40736,7 @@
     },
     "/api/v1/work/{work_id}/payroll-operations": {
       "get": {
-        "summary": "Read authorised payroll working references and the assigned matcher\u2019s exact HR receipt options",
+        "summary": "Read authorised payroll working references and the assigned matcher’s exact HR receipt options",
         "operationId": "payroll_sources_work_options",
         "parameters": [
           {
@@ -45000,7 +45000,7 @@
     },
     "/api/v1/projects/{case_id}/finance-readings/{reading_id}/approval": {
       "post": {
-        "summary": "Record the Finance reviewer\u2019s corrections and approve the current reading",
+        "summary": "Record the Finance reviewer’s corrections and approve the current reading",
         "operationId": "finance_readings_approve",
         "parameters": [
           {
@@ -45477,7 +45477,7 @@
     },
     "/api/v1/projects/{case_id}/accounting-intake": {
       "get": {
-        "summary": "Read supplied trial balance and unit proof choices with the actor\u2019s own intake receipts",
+        "summary": "Read supplied trial balance and unit proof choices with the actor’s own intake receipts",
         "operationId": "accounting_intake_options",
         "parameters": [
           {
@@ -50663,7 +50663,7 @@
     },
     "/api/v1/work/{work_id}/forecast/observations/{observation_id}": {
       "get": {
-        "summary": "Read private evidence of the actor\u2019s delivery observation",
+        "summary": "Read private evidence of the actor’s delivery observation",
         "operationId": "forecasting_delivery_proof",
         "parameters": [
           {
@@ -55460,7 +55460,7 @@
         }
       },
       "post": {
-        "summary": "Prepare, review, release or recover this issue\u2019s exact owner message",
+        "summary": "Prepare, review, release or recover this issue’s exact owner message",
         "operationId": "issue_communications_command",
         "parameters": [
           {
@@ -64379,7 +64379,7 @@
     },
     "/api/v1/work/{work_id}/payroll-recovery": {
       "get": {
-        "summary": "Read the caller\u2019s prior payroll receipt or the current profile for a fresh preparation instruction",
+        "summary": "Read the caller’s prior payroll receipt or the current profile for a fresh preparation instruction",
         "operationId": "payroll_sources_recovery",
         "parameters": [
           {
@@ -74969,7 +74969,7 @@
     },
     "/api/v1/work/{work_id}/bid-outcomes/{outcome_id}/followup": {
       "get": {
-        "summary": "Read the assigned project manager\u2019s current follow-up, reviewed routes and receipt history",
+        "summary": "Read the assigned project manager’s current follow-up, reviewed routes and receipt history",
         "operationId": "bid_delivery_followup",
         "parameters": [
           {
@@ -84597,7 +84597,7 @@
         }
       },
       "post": {
-        "summary": "Record the independent proposal verdict or the original author\u2019s withdrawal",
+        "summary": "Record the independent proposal verdict or the original author’s withdrawal",
         "operationId": "costing_decide_proposal",
         "parameters": [
           {
@@ -98321,7 +98321,7 @@
         }
       },
       "post": {
-        "summary": "Assign an exact Planning source clarification or record the currently assigned owner\u2019s evidenced response",
+        "summary": "Assign an exact Planning source clarification or record the currently assigned owner’s evidenced response",
         "operationId": "planning_clarify",
         "parameters": [
           {
@@ -105931,7 +105931,7 @@
     },
     "/api/v1/clients/{case_id}/workspace-link": {
       "get": {
-        "summary": "Read the workspace\u2019s reviewed organisation link and exact pending proposals",
+        "summary": "Read the workspace’s reviewed organisation link and exact pending proposals",
         "operationId": "client_records_workspace_links",
         "parameters": [
           {
@@ -109239,6 +109239,234 @@
                     "additionalProperties": false
                   }
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/setup/{case_id}/execution-settings": {
+      "get": {
+        "summary": "Read the organisation's execution settings for every line (read only)",
+        "operationId": "execution_settings_execution_settings_view",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "organisation": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "editable": {
+                      "type": "boolean"
+                    },
+                    "note": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "component": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "in_force": {
+                            "type": "boolean"
+                          },
+                          "version": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "coordinator": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "limits": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "max_steps": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "max_tokens": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "tokens_per_call": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "max_children": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "max_depth": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "lease_seconds": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "max_age_seconds": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  }
+                                },
+                                "required": [
+                                  "max_steps",
+                                  "max_tokens",
+                                  "tokens_per_call",
+                                  "max_children",
+                                  "max_depth",
+                                  "lease_seconds",
+                                  "max_age_seconds"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "required_evidence": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "maxItems": 16
+                          },
+                          "people": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "field": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "role": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "field",
+                                "role"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 3
+                          }
+                        },
+                        "required": [
+                          "component",
+                          "line",
+                          "title",
+                          "in_force",
+                          "version",
+                          "coordinator",
+                          "enabled",
+                          "limits",
+                          "required_evidence",
+                          "people"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 27
+                    }
+                  },
+                  "required": [
+                    "organisation",
+                    "editable",
+                    "note",
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
               }
             }
           }
@@ -128142,7 +128370,7 @@
         }
       },
       "post": {
-        "summary": "Assign one exact Finance review to a current member of the Finance Lead\u2019s own team, never its preparer",
+        "summary": "Assign one exact Finance review to a current member of the Finance Lead’s own team, never its preparer",
         "operationId": "finance_reviews_assign",
         "parameters": [
           {
@@ -129524,7 +129752,7 @@
     },
     "/api/v1/assistant/conversations": {
       "get": {
-        "summary": "List the current user\u2019s accessible assistant conversations",
+        "summary": "List the current user’s accessible assistant conversations",
         "operationId": "agents_conversations",
         "parameters": [],
         "responses": {
@@ -136104,7 +136332,7 @@
         }
       },
       "Http404": {
-        "description": "The record is unavailable or outside the current user\u2019s access.",
+        "description": "The record is unavailable or outside the current user’s access.",
         "content": {
           "application/json": {
             "schema": {

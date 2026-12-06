@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 6 December 2026 · Execution settings are the organisation's, for every line
+
+Every line's execution setting and the governed coordinator are set once for the organisation and used by every project, existing and new: the governed coordinator and the platform's limits, recorded as engineering defaults (D-218). No person is named; each line takes its person from the project's Who does what at every run (the PM for project lines, Finance for the invoice publisher, forecast and accounts, the PMO Lead for the leadership report). A project with no PM waits with a plain "Waiting for a project manager" message. Setup → Execution settings shows what is in force (read only). On the live PSL run `manage.py apply_execution_settings --tenant psl`, then `--apply`. Escalation's people stay per project (database guard). API 1.62.0. [Tests](tests/test_execution_settings.py)
+
 The Costing line runs PSL's stations (scope, estimates and milestones, costing, billing split, approvals, bid outcome for RFP projects, SOW overview) and drafts the client SOW in PSL's own layout as a landscape PDF. Needs PSL's office address recorded for the organisation and PSL's template loaded on the organisation's home workspace (every project copies it). [Decision](BUILD-DECISIONS.md)
 
 

@@ -18,6 +18,8 @@ def configured(work):
     from apps.workflows.factory import access
     access(work.execution_actor,work.case,'factory.execute',work.definition)
     policy=active_component(COMPONENT,work.case);value=reference_values(policy)[0]
+    from apps.policy.execution_settings import planner
+    value=planner(work,policy,value)
     from apps.policy.models import ScopeApplication
     application=ScopeApplication.objects.select_related('source__configuration__case').filter(configuration=policy).first()
     if application:
