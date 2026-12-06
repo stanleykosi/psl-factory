@@ -50,14 +50,12 @@ export function NoAccessNote() {
 export type SetupScope = { caseId: string; canConfigure: boolean; company?: string };
 
 type Props = {
-  /** Costing rule and Pre-sale decisions are per project: they always choose a workspace. Rules and Delegation do so only for a person with no company. */
-  workspaceOnly?: boolean;
-  /** Templates are the organisation's (5 Dec 2026): the organisation's home workspace holds them once, with no workspace to choose. */
+  /** Templates, Costing rule and Pre-sale decisions are the organisation's (5–6 Dec 2026): its home workspace holds them once, with no workspace to choose. */
   home?: boolean;
   children: (scope: SetupScope) => ReactNode;
 };
 
-export function ScopedPage({ workspaceOnly = false, home = false, children }: Props) {
+export function ScopedPage({ home = false, children }: Props) {
   const { state, ensure, retry } = useContext(ScopesContext);
   const pathname = usePathname() ?? '/setup/rules';
   const router = useRouter();
@@ -66,7 +64,7 @@ export function ScopedPage({ workspaceOnly = false, home = false, children }: Pr
   useSetupRead(state.status);
 
   const data = state.status === 'ready' ? state.data : undefined;
-  const company = data && !workspaceOnly && !home ? resolveCompany(data, params.get('company')) : undefined;
+  const company = data && !home ? resolveCompany(data, params.get('company')) : undefined;
   const move = (name: string, value: string, how: 'push' | 'replace') => {
     const next = new URLSearchParams(params.toString());
     next.set(name, value);

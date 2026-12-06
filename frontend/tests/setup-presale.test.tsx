@@ -25,7 +25,7 @@ const CASE = '11111111-1111-4111-8111-111111111111';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const problem = (status: number, code: string, message: string) => json(status, { code, message });
 
-const scopes = { organisations: ['PSL Nigeria'], workspaces: [{ case_id: CASE, organisation: 'PSL Nigeria', name: 'PSL organisation', revision: 4, can_configure: true, rules_url: '', policy_scopes_url: '' }],
+const scopes = { organisations: ['PSL Nigeria'], organisation_homes: [{ organisation: 'PSL Nigeria', case_id: CASE }], workspaces: [{ case_id: CASE, organisation: 'PSL Nigeria', name: 'PSL organisation', revision: 4, can_configure: true, rules_url: '', policy_scopes_url: '' }],
   organisation_policies: [], organisation_policies_limited: false, next_page: null };
 const suggested = { assignment_roles: ['PMO Lead'], outcome_roles: ['PM', 'PMO Lead'] };
 const read = {
@@ -68,7 +68,7 @@ describe('the pre-sale decisions', () => {
   it('shows who assigns bids and who records outcomes, with no component ids', async () => {
     open();
     expect(await screen.findByText('1. In force')).toBeTruthy();
-    expect(screen.getByText('Set here only')).toBeTruthy();
+    expect(screen.getByText('Not yet used by projects')).toBeTruthy();
     expect(screen.getByText('PM, PMO Lead')).toBeTruthy();
     expect(screen.queryByText(/D05|decision_action_matrix/)).toBeNull();
   });
@@ -81,6 +81,14 @@ describe('the pre-sale decisions', () => {
     expect((within(assign).getByRole('checkbox', { name: 'PMO Lead' }) as HTMLInputElement).checked).toBe(true);
     expect((within(assign).getByRole('checkbox', { name: 'PM' }) as HTMLInputElement).checked).toBe(false);
     expect(screen.queryByRole('button', { name: 'Use for every project' })).toBeNull();
+  });
+
+  it('has no workspace to choose and shows a version used for every project without the catch-up step', async () => {
+    current = { ...read, publication: 'current', can: { draft: true, share: false } };
+    open();
+    expect(await screen.findByText('Used for every project')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Use for every project' })).toBeNull();
+    expect(screen.queryByText('Workspace')).toBeNull();
   });
 
   it('asks for a role and a proof before saving a draft and sends nothing', async () => {

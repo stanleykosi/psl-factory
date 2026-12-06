@@ -12,8 +12,9 @@ configure it. Rules that need project-specific values (a source with binding pat
 needing the project's own values.
 
 Projects that existed before a rule was set (4 Dec 2026) get the current organisation version through
-`apply_to_existing_projects` (Setup's "Use for every project", or `manage.py apply_organisation_rules --tenant <key>`),
-only where the project never had a version of that rule in force.
+`apply_to_existing_projects` (putting a pre-sale version in force, Setup's catch-up "Use for every project", or `manage.py apply_organisation_rules --tenant <key>`),
+only where the project never had a version of that rule in force (for components named in `refresh`, also where it only
+ever had an earlier organisation copy: pre-sale decisions follow the organisation's version, 6 Dec 2026).
 """
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -154,15 +155,26 @@ def _apply(rule_set, case, sources, reason):
     return applied, needing
 
 
-def has_own(case, component):
-    """Whether the project has ever had a version of this rule in force (its own, or an earlier organisation copy)."""
+def has_own(case, component, refresh=()):
+    """Whether the project has ever had a version of this rule in force (its own, or an earlier organisation copy).
+
+    For a component in `refresh` (6 Dec 2026), a version that was only an earlier organisation copy is not the project's
+    own: the organisation's newer version replaces it. A version the project drafted itself is always kept.
+    """
+    from apps.core.models import Audit
+
     from .models import PolicyState
 
-    return PolicyState.objects.filter(configuration__case=case, configuration__component=component,
-                                      state='active').exists()
+    active = PolicyState.objects.filter(configuration__case=case, configuration__component=component, state='active')
+    if component not in refresh:
+        return active.exists()
+    configurations = set(active.values_list('configuration_id', flat=True))
+    copies = {row.data.get('configuration') for row in Audit.objects.filter(
+        case=case, action='policy.organisation_rule_copied', data__component=component)}
+    return bool(configurations - copies)
 
 
-def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=None):
+def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=None, refresh=()):
     """Give projects created before an organisation rule existed the current organisation version (4 Dec 2026).
 
     Only where a project has never had a version of that rule in force: a project's own rule, or the version it started
@@ -181,7 +193,8 @@ def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=
     projects = Case.objects.filter(tenant=tenant, synthetic=synthetic, kind='project').exclude(
         pk=rule_set.home_id).order_by('created_at', 'pk')
     for case in projects:
-        missing = [s for s in sources if not has_own(case, s.configuration.component)]
+        missing = [s for s in sources if not has_own(case, s.configuration.component, refresh)
+                   and not _holds(case, s)]
         if not missing:
             continue
         try:
@@ -194,6 +207,13 @@ def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=
             continue
         results.append((case, [c.component for c in applied], needing, None))
     return results
+
+
+def _holds(case, source):
+    """Whether the project already runs this very organisation version (a copy of this source)."""
+    from apps.core.models import Audit
+
+    return Audit.objects.filter(case=case, action='policy.organisation_rule_copied', data__source=source.pk).exists()
 
 
 def report(case):

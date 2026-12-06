@@ -1,11 +1,13 @@
 'use client';
 
 // /setup/pre-sale: who assigns a received bid to a project manager and who records a bid's outcome, set once for the organisation
-// (4 Dec 2026). Three steps: what is in force, a new version (two role pickers and the signed decision, then Mark reviewed and Put in
-// force), and use for every project. Every value is the server's; who may press what is the server's `can`; refusals show as they come.
+// (4 Dec 2026), read and written on the organisation's home workspace with no workspace to choose (6 Dec 2026). Two steps: what is in
+// force, and a new version (two role pickers and the signed decision, then Mark reviewed and Put in force). Putting a version in force
+// gives it to every project, existing and new; a catch-up step shows only for a version that is in force but not yet used by projects.
+// Every value is the server's; who may press what is the server's `can`; refusals show as they come.
 import { Suspense, useState } from 'react';
 
-import { Button, Callout, Checkbox, Dialog, Panel, Tag, useToastWhen, type TagTone } from '@/components';
+import { Button, Checkbox, Dialog, Panel, Tag, useToastWhen, type TagTone } from '@/components';
 
 import { OutcomeNotice, type Notice } from '../Notice';
 import { ProofFields, useProof } from '../ProofFields';
@@ -36,7 +38,7 @@ type Roles = Record<Field, string[]>;
 export function PresalePageView() {
   return (
     <Suspense>
-      <ScopedPage workspaceOnly>{({ caseId }) => <PresaleBody caseId={caseId} />}</ScopedPage>
+      <ScopedPage home>{({ caseId }) => <PresaleBody caseId={caseId} />}</ScopedPage>
     </Suspense>
   );
 }
@@ -54,7 +56,7 @@ const isSet = (read: PresaleRead) => Boolean(read.in_force && read.in_force.assi
 export function stepStatus(read: PresaleRead): { tone: TagTone; label: string } {
   if (!isSet(read)) return { tone: 'waiting', label: 'Not set' };
   if (read.publication === 'current') return { tone: 'done', label: 'Used for every project' };
-  return { tone: 'person', label: 'Set here only' };
+  return { tone: 'person', label: 'Not yet used by projects' };
 }
 
 function Steps({ caseId, read, refresh }: { caseId: string; read: PresaleRead; refresh: () => Promise<void> }) {
@@ -69,13 +71,7 @@ function Steps({ caseId, read, refresh }: { caseId: string; read: PresaleRead; r
   return (
     <div className="setup-page presale-page">
       <h2 className="people-title">Pre-sale decisions</h2>
-      <p className="setup-help">Who hands a received bid to a project manager, and who records whether the bid was won or lost. Set once for the organisation; each new project starts with them.</p>
-      {!read.is_home && (
-        <Callout kind="warning">
-          The organisation’s pre-sale decisions are set on its home workspace. You are looking at another workspace, so nothing here changes them.
-        </Callout>
-      )}
-
+      <p className="setup-help">Who hands a received bid to a project manager, and who records whether the bid was won or lost. Set once for the organisation: when a version is put in force, every project uses it, existing and new.</p>
       <Panel head={<span className="presale-head"><span>1. In force</span><Tag tone={status.tone}>{status.label}</Tag></span>} headingLevel={2} className="presale-step">
         <dl className="presale-facts">
           <div><dt>{ASSIGN}</dt><dd>{set ? read.in_force!.assignment_roles.join(', ') : 'Not set'}</dd></div>
@@ -88,12 +84,12 @@ function Steps({ caseId, read, refresh }: { caseId: string; read: PresaleRead; r
       {read.can.draft && (
         <Panel head={<span className="presale-head"><span>2. New version</span></span>} headingLevel={2} className="presale-step">
           <DraftForm caseId={caseId} read={read} onDone={done} />
-          <p className="setup-help">A saved draft changes nothing until it is marked reviewed and put in force.</p>
+          <p className="setup-help">A saved draft changes nothing until it is marked reviewed and put in force. Putting it in force gives it to every project.</p>
           <VersionList caseId={caseId} label="the pre-sale decisions" source={versionSource(caseId)} onChanged={() => void refresh()} />
         </Panel>
       )}
 
-      {read.is_home && (
+      {read.can.share && (
         <Panel head={<span className="presale-head"><span>3. Use for every project</span></span>} headingLevel={2} className="presale-step">
           <Publication caseId={caseId} read={read} onDone={done} />
         </Panel>
@@ -188,10 +184,9 @@ function Publication({ caseId, read, onDone }: { caseId: string; read: PresaleRe
 
   return (
     <>
-      {read.publication === 'current' && <p className="setup-plain">New projects in {read.organisation} start with these decisions.</p>}
       {read.publication === 'older' && <p className="setup-plain">New projects start with an earlier version. Use the version in force to change that.</p>}
-      {read.publication === 'not_used' && <p className="setup-plain">New projects do not get these decisions yet.</p>}
-      <p className="setup-help">Projects that already have pre-sale decisions of their own keep them.</p>
+      {read.publication === 'not_used' && <p className="setup-plain">Projects in {read.organisation} do not use these decisions yet. They were put in force before projects followed them automatically.</p>}
+      <p className="setup-help">Projects that chose their own pre-sale decisions keep them.</p>
       {notice && <OutcomeNotice notice={notice} />}
       {read.can.share && (
         <div>

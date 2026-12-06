@@ -714,3 +714,6 @@ Use `login:false` and `.venv\Scripts\python.exe -X utf8`. Specify the exact Rail
 
 ## 5 December 2026 · Assigner waiting
 The assigner of a received bid sees the PM's costing work in Waiting on others (latest RFPAssignment actor; no stored field). Nothing to run; no migration.
+
+## 6 December 2026 · Organisation-wide Costing rule and Pre-sale decisions
+Both Setup tabs read the organisation's home (no workspace picker). Putting a pre-sale version in force also applies it to existing and new projects; the catch-up "Use for every project" shows only for a version already in force but not yet used by projects. For the live organisation, if the current version predates this: open Setup, Pre-sale decisions, and use the catch-up button once.

@@ -24,7 +24,7 @@ import './costing.css';
 export function CostingRulePageView() {
   return (
     <Suspense>
-      <ScopedPage workspaceOnly>{({ caseId }) => <CostingBody caseId={caseId} />}</ScopedPage>
+      <ScopedPage home>{({ caseId }) => <CostingBody caseId={caseId} />}</ScopedPage>
     </Suspense>
   );
 }
@@ -60,12 +60,6 @@ function Steps({ caseId, read, refresh }: { caseId: string; read: CostingRuleRea
     <div className="setup-page costing-page">
       <h2 className="people-title">Costing rule</h2>
       <p className="setup-help">Projects are priced from the roles, days, operational costs and contingency below, then the margins. Each step shows who it waits on.</p>
-      {!read.is_home && (
-        <Callout kind="warning">
-          The organisation’s costing rule is set on its home workspace. You are looking at another workspace, so nothing here is used for the organisation.
-        </Callout>
-      )}
-
       <Step n={1} title="Rate card" state={states[0]}>
         {card ? <CardTable card={card} bases={read.contingency_bases} /> : <p className="setup-plain">No rate card has been entered yet.</p>}
         {rule && !rule.has_contingency && (

@@ -25,7 +25,7 @@ const CASE = '11111111-1111-4111-8111-111111111111';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const problem = (status: number, code: string, message: string) => json(status, { code, message });
 
-const scopes = { organisations: ['PSL Nigeria'], workspaces: [{ case_id: CASE, organisation: 'PSL Nigeria', name: 'PSL organisation', revision: 4, can_configure: true, rules_url: '', policy_scopes_url: '' }],
+const scopes = { organisations: ['PSL Nigeria'], organisation_homes: [{ organisation: 'PSL Nigeria', case_id: CASE }], workspaces: [{ case_id: CASE, organisation: 'PSL Nigeria', name: 'PSL organisation', revision: 4, can_configure: true, rules_url: '', policy_scopes_url: '' }],
   organisation_policies: [], organisation_policies_limited: false, next_page: null };
 const person = (id: number, name: string, role: string, appointed = true) => ({ id, name, role, appointed });
 const line = (key: string, label: string, value: string | null) => ({ key, label, value });
@@ -85,6 +85,13 @@ describe('the costing rule steps', () => {
     expect(screen.getAllByText(/Kemi Lead confirms the rule/).length).toBeGreaterThan(0);
     expect(screen.getByText('Not named for this role yet')).toBeTruthy();
     expect(screen.queryByText('₦0.00')).toBeNull();
+  });
+
+  it('reads the organisation’s rule without a workspace to choose', async () => {
+    open();
+    expect(await screen.findByText('1. Rate card')).toBeTruthy();
+    expect(screen.queryByText('Workspace')).toBeNull();
+    expect(screen.queryByText(/another workspace/)).toBeNull();
   });
 
   it('confirms the rule with the exact body and thanks with a toast', async () => {

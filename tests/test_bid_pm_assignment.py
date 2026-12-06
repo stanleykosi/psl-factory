@@ -55,7 +55,7 @@ class BidPmAssignmentTests(TestCase):
 
     def setUp(self):
         self.setUp_organisation()
-        self.send(self.ada, {'action': 'share', 'configuration_id': self.in_force_rules()})
+        self.in_force_rules()
         users = get_user_model().objects
         # Camala joins the PMO Lead's team as a member, by the PMO Lead's invitation.
         lead = StaffMembership.objects.get(user=self.pat, active=True)

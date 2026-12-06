@@ -2240,3 +2240,5 @@ Independent current work: payroll699111-test actual0066 composition running; sep
 
 ## 5 December 2026 · Assigner waits on bid costing work
 A PMO Lead who assigned a bid now sees the PM's open costing work under Waiting on others (and in its count) until it is verified or cancelled. A reassigned bid moves it to the new assigner.
+
+6 December 2026 · Organisation-wide Costing rule and Pre-sale decisions (fix/org-costing-presale): both tabs open the organisation's home with no workspace picker; putting a pre-sale version in force reaches existing and new projects automatically.

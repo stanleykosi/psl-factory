@@ -132,13 +132,10 @@ class PresaleDecisionsTests(TestCase):
         self.assertEqual((assign['status'], assign['roles']), ('ACTIVE', ['PMO Lead']))
         self.assertEqual((outcome['status'], outcome['roles']), ('ACTIVE', ['PM', 'PMO Lead']))
 
+        # Put in force on the home is all it takes (6 Dec 2026): no separate "Use for every project" step.
         read = self.read(self.ada)
         self.assertEqual(read['in_force']['id'], draft_id)
-        self.assertEqual((read['publication'], read['can']['share']), ('not_used', True))
-        self.assertEqual(matrix(self.earlier)[0], 'MISSING')
-
-        shared = self.send(self.ada, {'action': 'share', 'configuration_id': draft_id})
-        self.assertEqual((shared['projects_given'], shared['projects_refused']), (1, 0))
+        self.assertEqual((read['publication'], read['can']['share']), ('current', False))
         read = self.read(self.ada)
         self.assertEqual((read['publication'], read['can']['share']), ('current', False))
         self.send(self.ada, {'action': 'share', 'configuration_id': draft_id}, 422)  # already used
@@ -151,6 +148,25 @@ class PresaleDecisionsTests(TestCase):
             self.assertEqual((content['finance'], content['rules']), (FINANCE, RULES))
             row = self.rules_page(project)['Who may record a bid outcome']
             self.assertEqual((row['status'], row['roles']), ('ACTIVE', ['PM', 'PMO Lead']))
+
+    def test_a_newer_version_reaches_existing_projects_and_their_own_choice_is_kept(self):
+        first = self.in_force()
+        own = intake.create_case(self.ada, 'acme', 'ACME-OWN', 'Own choice', 'project')
+        self.assertEqual(matrix(self.earlier)[1]['rfp']['assignment_roles'], ['PMO Lead'])
+        # Own choice: a project that drafted and put in force its own version before the organisation's newer one.
+        self.assertEqual(matrix(own)[1]['rfp']['assignment_roles'], ['PMO Lead'])
+        proof = add_evidence(self.setup, own.pk, 'policy_decision', 'Its own.', 'synthetic:test')
+        artifact(self.setup, own, MATRIX, 'schema:psl/decision-actions/v4',
+                 {'rfp': {'assignment_roles': ['PM'], 'outcome_roles': ['PM']}}, proof)
+        second = self.draft(assignment_roles=['PM', 'PMO Lead'])['id']
+        self.review(second, 'validated')
+        self.review(second, 'active')
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.read(self.ada)['publication'], 'current')
+        self.assertEqual(matrix(self.earlier)[1]['rfp']['assignment_roles'], ['PM', 'PMO Lead'])  # replaced the earlier copy
+        self.assertEqual(matrix(own)[1]['rfp']['assignment_roles'], ['PM'])                       # its own is kept
+        new = intake.create_case(self.ada, 'acme', 'ACME-NEW', 'After both', 'project')
+        self.assertEqual(matrix(new)[1]['rfp']['assignment_roles'], ['PM', 'PMO Lead'])
 
     def test_only_an_administrator_on_the_home_drafts_and_shares(self):
         self.client.force_login(self.pat)
@@ -166,6 +182,7 @@ class PresaleDecisionsTests(TestCase):
         self.review(draft_id, 'validated')
         self.review(draft_id, 'active')
         self.send(self.pat, {'action': 'share', 'configuration_id': draft_id}, 403)
+        self.send(self.pat, {'action': 'review', 'configuration_id': draft_id, 'state_id': 1, 'transition': 'revoked'}, 403)
         self.client.force_login(self.ada)
         response = self.client.post(self.url(self.earlier), {'action': 'draft', 'revision': rev(self.earlier),
                                                              'assignment_roles': ['PMO Lead'], 'outcome_roles': ['PM'],
@@ -174,7 +191,6 @@ class PresaleDecisionsTests(TestCase):
 
     def test_apply_command_gives_existing_projects_the_rule_and_keeps_their_own(self):
         draft_id = self.in_force()
-        self.send(self.ada, {'action': 'share', 'configuration_id': draft_id})
         # A project that slipped in without the copy (as one created before the rule existed).
         missed = Case.objects.create(tenant='acme', title='Missed project', kind='project')
         before = matrix(self.earlier)[1]
@@ -190,8 +206,7 @@ class PresaleDecisionsTests(TestCase):
         self.assertEqual(organisation_rules.apply_to_existing_projects('acme', False), [])
 
     def test_pmo_lead_assigns_a_bid_to_themselves_and_pm_and_pmo_lead_record_outcomes(self):
-        draft_id = self.in_force()
-        self.send(self.ada, {'action': 'share', 'configuration_id': draft_id})
+        self.in_force()
         project = intake.create_case(self.ada, 'acme', 'ACME-BID', 'Received bid', 'project')
         Grant.objects.bulk_create([Grant(case=project, user=self.mo, action=action)
                                    for action in ('case.read', 'rfp.read', 'rfp.prepare', 'rfp.outcome')])

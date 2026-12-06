@@ -3,9 +3,10 @@
 The roles are PSL's decisions, entered by a person with a signed decision as proof (apps/policy/presale_rules.py). The
 draft is reviewed and put in force through the generic policy lifecycle (Mark reviewed, Put in force: `services.transition`),
 offered here with the shared permission check so an administrator whose access comes through a staff role sees the
-buttons (the generic version list reads stored grants only); "Use for every
-project" then makes the version in force the organisation's rule, copied into each new project, and gives it to existing
-projects that never had one. Every permission is the server's; `can` only says which buttons may be shown.
+buttons (the generic version list reads stored grants only). Putting a version in force on the home workspace also makes
+it the organisation's rule (6 Dec 2026): copied into each new project, and given to existing projects that never had one
+of their own. "Use for every project" stays only as a catch-up for a version put in force before that or by someone who
+could not share it. Every permission is the server's; `can` only says which buttons may be shown.
 """
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -122,6 +123,36 @@ def review(actor, case, body):
     return transition(actor, config.pk, action)
 
 
+def put_in_force_for_everyone(actor, case, config_id):
+    """6 Dec 2026: a version put in force on the home is the organisation's: new projects start with it and existing
+    projects get it now. Done only for a person who may also prepare the organisation's rule; otherwise the version stays
+    in force on the home and the catch-up step stays available. Returns (projects given, projects refused)."""
+    case.refresh_from_db(fields=['revision'])
+    if not presale_rules.home_of(case)[1] or not allowed(actor, case, 'policy.configure', 'policy.activate'):
+        return 0, 0
+    current = presale_rules.in_force(case)
+    if current is None or current.pk != config_id or presale_rules.publication(case, current)[0] == 'current':
+        return 0, 0
+    if not all(presale_rules.roles_of(current).values()):
+        return 0, 0
+    return share(actor, case, config_id)
+
+
+def share(actor, case, config_id):
+    presale_rules.share(actor, case.pk, config_id, case.revision)
+    return apply_existing(actor, case)
+
+
+def apply_existing(actor, case):
+    try:
+        results = organisation_rules.apply_to_existing_projects(case.tenant, case.synthetic, [presale_rules.COMPONENT],
+                                                                requested_by=actor, refresh=[presale_rules.COMPONENT])
+    except ValidationError:
+        results = []
+    given = sum(1 for *_, problem in results if problem is None)
+    return given, len(results) - given
+
+
 @endpoint(method='POST', request={'oneOf': [DRAFT, SHARE, REVIEW]},
           response=obj({'id': ID, 'revision': REVISION, 'projects_given': {'type': 'integer', 'minimum': 0},
                         'projects_refused': {'type': 'integer', 'minimum': 0}}),
@@ -135,14 +166,14 @@ def presale_command(request, case_id, *, body):
                                   body['revision'])
     elif body['action'] == 'review':
         row = review(actor, case, body)
+        if body['transition'] == 'active':
+            try:
+                with transaction.atomic():
+                    given, refused = put_in_force_for_everyone(actor, case, body['configuration_id'])
+            except (ValidationError, PermissionDenied):
+                given = refused = 0  # in force on the home; "Use for every project" stays available as the catch-up
     else:
         row = presale_rules.share(actor, case.pk, body['configuration_id'], body['revision'])
-        try:
-            results = organisation_rules.apply_to_existing_projects(case.tenant, case.synthetic,
-                                                                    [presale_rules.COMPONENT], requested_by=actor)
-        except ValidationError:
-            results = []
-        given = sum(1 for *_, problem in results if problem is None)
-        refused = len(results) - given
+        given, refused = apply_existing(actor, case)
     case.refresh_from_db(fields=['revision'])
     return {'id': row.pk, 'revision': case.revision, 'projects_given': given, 'projects_refused': refused}
