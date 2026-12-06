@@ -4040,6 +4040,15 @@
       "w": 390,
       "x": 1520,
       "y": 0
+    },
+    "STATION-f-scope-add-concepts.dc.html": {
+      "expand": "fill",
+      "h": 3200,
+      "page": "station-f-scope",
+      "title": "Scope · where to add a line · 4 options",
+      "w": 1440,
+      "x": 0,
+      "y": 1550
     }
   },
   "createdOnFiles": {
@@ -5393,7 +5402,8 @@
     "STATION-f-sowreview-desktop.dc.html",
     "STATION-f-sowreview-phone.dc.html",
     "SETUP-costing-f-desktop.dc.html",
-    "SETUP-costing-f-phone.dc.html"
+    "SETUP-costing-f-phone.dc.html",
+    "STATION-f-scope-add-concepts.dc.html"
   ],
   "pages": [
     {
