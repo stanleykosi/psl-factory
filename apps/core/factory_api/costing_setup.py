@@ -1,6 +1,8 @@
 """Setup: PSL's costing rule from its rate card, its price check, their confirmations and use for the organisation.
 
-The rate card (roles with monthly rates, working days, three margins and, from 5 Dec 2026, the contingency) becomes the declared calculation of
+Using a rule for the organisation also moves every project that has not priced work yet onto it (6 Dec 2026).
+
+The rate card (roles with monthly rates, working days, three margins and an optional contingency) becomes the declared calculation of
 `apps/pmo/rate_card.py`; each parameter cites the signed decision the person attaches. The price check is a normal and an
 unknown-value example entered by the price-check owner. The rule's owner and the price-check owner confirm through the
 existing costing review. Publishing runs the existing policy and scope steps, each under its own permission check. Nothing
@@ -403,4 +405,8 @@ def publish(actor, case, body):
     source = scopes.create(actor, draft.pk, 'organization', case.tenant, [])
     scopes.transition(actor, source.pk, 'validated')
     scopes.transition(actor, source.pk, 'active')
+    # 6 Dec 2026: the organisation's rule prices every project. Projects that have priced nothing yet follow this version
+    # now; a project with priced work keeps its rule and figures (apps/policy/organisation_rules.has_own).
+    organisation_rules.apply_to_existing_projects(case.tenant, case.synthetic, [COMPONENT], requested_by=actor,
+                                                  refresh=[COMPONENT])
     return source
