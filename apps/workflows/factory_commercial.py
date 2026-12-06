@@ -96,7 +96,7 @@ def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     held=stations.before_costing(work,data)  # 5 Dec 2026: scope and estimates (PSL's line)
     if held:return [],held
     needed=[k for k in CALC if data[k] is None]
-    if needed:return [],'Costing awaits source information: '+', '.join(needed)
+    if needed:return [],'Costing awaits source information: '+', '.join(needed)+stations.no_template_note(work.case)
     if observed_state['model']['status']!='configured':return ['ACT10'],'Resolve native rule/oracle confirmation and configuration'
     row=calculation(work)
     if not row:return ['ACT08'],'Calculate through the reviewed native costing rule'

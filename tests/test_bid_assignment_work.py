@@ -9,7 +9,7 @@ from django.test import TestCase
 from apps.core.models import Audit
 from apps.identity.models import Grant
 from apps.identity.team_models import StaffMembership
-from apps.pmo import rfp_assignment_queue as queue
+from apps.pmo import commercial_intake, commercial_stations as stations, rfp_assignment_queue as queue
 from apps.pmo.models import RFPAssignment
 from apps.workflows import factory_views
 from apps.workflows.models import FactoryWork
@@ -116,6 +116,60 @@ class BidAssignmentWorkTests(TestCase):
     def test_the_backfill_ignores_a_bid_with_no_assignment(self):
         self.assertIn('Bids needing costing work: 0', self.run_backfill())
         self.assertFalse(FactoryWork.objects.filter(case=self.project).exists())
+
+    def inputs(self):
+        work = FactoryWork.objects.get(case=self.project)
+        return work, commercial_intake.read(self.camala, self.project, commercial_intake.latest(self.project))
+
+    def test_with_psl_template_the_work_opens_at_scope(self):
+        template = commercial_intake.psl_template(self.project)   # the organisation's setup loaded it on every project
+        self.assertIsNotNone(template)
+        self.post(self.camala)
+        work, data = self.inputs()
+        self.assertEqual(data['template_id'], template.pk)
+        self.assertEqual([k for k, v in data.items() if v is not None], ['template_id'])
+        self.assertTrue(stations.psl_line(self.project, data))
+        self.assertTrue(stations.before_costing(work, data).startswith('Scope:'))
+        self.client.force_login(self.camala)
+        read = self.client.get(f'/api/v1/work/{work.pk}/sow').json()
+        self.assertTrue(read['psl_layout'])
+
+    def without_psl_template(self):
+        return patch.object(commercial_intake, 'psl_template', return_value=None)
+
+    def test_without_psl_template_the_old_flow_says_so(self):
+        with self.without_psl_template():
+            self.post(self.camala)
+            work, data = self.inputs()
+            self.assertIsNone(data['template_id'])
+            self.assertFalse(stations.psl_line(self.project, data))
+            self.assertIn('no PSL SOW template', stations.no_template_note(self.project))
+            self.client.force_login(self.camala)
+            self.assertFalse(self.client.get(f'/api/v1/work/{work.pk}/sow').json()['psl_layout'])
+        self.assertEqual(stations.no_template_note(self.project), '')
+
+    def run_psl_line(self, *flags):
+        out = StringIO()
+        call_command('put_bid_work_on_psl_line', '--tenant', self.project.tenant, *flags, stdout=out)
+        return out.getvalue()
+
+    def test_the_psl_line_backfill_lists_applies_once_and_changes_only_the_template(self):
+        with self.without_psl_template():
+            self.post(self.camala)
+            self.assertIn('Bids to put on the PSL line: 0', self.run_psl_line())   # no template on the project yet
+        template = commercial_intake.psl_template(self.project)
+        listing = self.run_psl_line()
+        self.assertIn('Would put on the PSL line', listing)
+        self.assertIsNone(self.inputs()[1]['template_id'])
+        applied = self.run_psl_line('--apply')
+        self.assertIn('Changed: 1', applied)
+        work, data = self.inputs()
+        self.assertEqual(data['template_id'], template.pk)
+        self.assertEqual([k for k, v in data.items() if v is not None], ['template_id'])
+        audit = Audit.objects.get(case=self.project, action='rfp.bid_work_put_on_psl_line')
+        self.assertEqual(audit.actor_id, self.camala.pk)
+        self.assertIn('Changed: 0', self.run_psl_line('--apply'))
+        self.assertEqual(Audit.objects.filter(case=self.project, action='rfp.bid_work_put_on_psl_line').count(), 1)
 
     def waiting_count(self, user):
         self.client.force_login(user)

@@ -17,6 +17,11 @@ PUBLIC={'requirements':'requirements','plan':'plan','engineering_estimate':'engi
 
 def latest(case):return Evidence.objects.filter(case=case,kind=KIND).order_by('-version').first()
 
+def psl_template(case):
+    """The project's current PSL-layout SOW template (PSL's way of working), or None."""
+    from .sow_document import LAYOUT
+    return Template.objects.filter(case=case,definition__layout=LAYOUT).order_by('-version').first()
+
 def validate_sources(actor,case,value):
     validate(VALUE,value);costing.readable(actor,case,True)
     for key,kind in PUBLIC.items():
