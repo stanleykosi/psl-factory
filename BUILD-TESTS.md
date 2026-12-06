@@ -1,5 +1,7 @@
 # Actual test execution ledger
 
+6 December 2026 (line stations merged with main's estimate proposal, API 1.68.0). One process on psl_lane_lstations (`--keepdb`): tests.test_line_stations, tests.test_psl_sow, tests.test_factory_minutes and tests.test_factory_escalation ran 107 tests, all passing. Vitest line-stations, psl-stations and psl-sow ran 37 tests, all passing. tsc is clean.
+
 6 December 2026 (line stations for every line, D-219, API 1.65.0). One process at a time on psl_lane_lstations (`--keepdb`). The run covered tests.test_line_stations, tests.test_psl_sow, tests.test_factory_minutes, tests.test_factory_issues, tests.test_factory_escalation and tests.test_handover_publish: 123 tests, of which 120 passed and 3 failed.
 - The 3 failures are in tests.test_factory_issues: real_mock_planner_lost_response, staff_intake_detail_get_preservation and stop_during_unknown_planning. All 3 also fail with main's runtime files (1921803a) on the same database, so this change did not cause them.
 - New tests, all passing:
