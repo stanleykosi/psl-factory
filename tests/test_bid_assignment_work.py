@@ -72,6 +72,18 @@ class BidAssignmentWorkTests(TestCase):
         self.assertEqual((caused.actor_id, caused.data['pm'], caused.data['work']), (self.pat.pk, self.camala.pk, work.pk))
         self.assertTrue(Audit.objects.filter(case=self.project, action='factory.started', actor=self.camala).exists())
 
+    def test_the_assigned_pm_reads_the_bid_so_tola_can_draft_the_scope_from_it(self):
+        """6 Dec 2026: a PMO member reads the bid of a project they manage (the live 'no records for Tola' error)."""
+        from apps.pmo import bid_sharing, sow_document
+        with self.assertRaises(Exception):
+            bid_sharing.available(self.camala, self.project)   # not her project yet
+        self.post(self.camala)
+        from django.contrib.auth import get_user_model
+        camala = get_user_model().objects.get(pk=self.camala.pk)   # a fresh request's user (the PM projects are cached per object)
+        self.assertTrue(bid_sharing.available(camala, self.project).filter(case=self.project).exists())
+        keys = [row['key'] for row in sow_document.carried_forward(camala, self.project, None)]
+        self.assertTrue({'bid_document', 'bid_intake'} & set(keys), keys)
+
     def test_the_work_is_not_started_twice(self):
         self.post(self.camala)
         self.assertIsNone(queue.start_bid_work(self.pat, self.fresh(self.camala), self.project,

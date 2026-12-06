@@ -53,3 +53,70 @@ def draft_application(actor, case_id, source_id, evidence_id, effective_from):
     costing.readable(actor, source.configuration.case, True)
     return draft_costing_policy(actor, case.pk, dict(value, studio_source_id=source.pk),
                                 evidence_id, effective_from)
+
+
+# 6 Dec 2026: the organisation's rule prices every project. When the organisation puts a new costing rule version in
+# use, a project that has priced nothing yet follows it; a project that has priced work keeps the version it priced with.
+
+def priced(case):
+    """Whether this project has priced work bound to its costing rule.
+
+    Priced work is any of: a costing calculation on the project (CostingRun, known or held), costing evidence for the
+    commercial decisions (Evidence of kind "costing", including supplied legacy costing), a proposed new version of a rule
+    held on the project (CostingProposal), a request for a different rate on the project (ProjectRate, waiting or decided),
+    or a signed statement of work (Baseline). Any one of them keeps the project on the rule it priced with.
+    """
+    from apps.core.models import Evidence
+    from .costing_models import CostingRun
+    from .costing_proposal_models import CostingProposal
+    from .models import Baseline
+    from .project_rate_models import ProjectRate
+
+    return (CostingRun.objects.filter(case=case).exists()
+            or Evidence.objects.filter(case=case, kind='costing').exists()
+            or CostingProposal.objects.filter(base__case=case).exists()
+            or ProjectRate.objects.filter(case=case).exists()
+            or Baseline.objects.filter(case=case, signed__isnull=False).exists())
+
+
+def pinned(case):
+    """The organisation calculator source the project's latest switched-on costing rule pins, or None."""
+    from apps.policy.costing_validators import COMPONENT
+    from apps.policy.models import PolicyState
+
+    row = PolicyState.objects.filter(configuration__case=case, configuration__component=COMPONENT,
+                                     state='active').select_related('configuration').order_by('-pk').first()
+    if row is None:
+        return None
+    value = reference_values(row.configuration)[0]
+    if 'studio_source_id' not in value:
+        return None
+    return ScopeVersion.objects.filter(pk=value['studio_source_id'], kind='organization').first()
+
+
+def organisation_source(case):
+    """The organisation's costing rule version in use now (its ACTIVE head), or None."""
+    from apps.policy.costing_validators import COMPONENT
+    from apps.policy.organisation_rules import active_sources
+
+    return next((s for s in active_sources(case.tenant, case.synthetic) if s.configuration.component == COMPONENT), None)
+
+
+def changed_on(case):
+    """When the organisation put in use a costing rule newer than the one this project still uses, or None."""
+    old = pinned(case)
+    head = organisation_source(case) if old is not None else None
+    if head is None or head.pk == old.pk or head.configuration.case_id != old.configuration.case_id:
+        return None
+    return head.states.filter(state='active').latest('pk').created_at
+
+
+def earlier_rule_note(case):
+    """The plain note for a project still on an earlier organisation costing rule, or None."""
+    from django.utils import timezone
+
+    changed = changed_on(case)
+    if changed is None:
+        return None
+    changed = timezone.localtime(changed)
+    return f'PSL’s costing rule changed on {changed.day} {changed:%B %Y}; this project still uses the earlier rule.'
