@@ -27,9 +27,9 @@ from .reviews import VERSIONS
 
 LABEL = choice(*native.LABELS)
 MONEY = nullable(TEXT)
-# 5 Dec 2026: the internal cost breakdown, null for a calculation from a rule version without contingency.
 BREAKDOWN = obj({'resource_cost': MONEY, 'operational_cost': MONEY, 'contingency': MONEY, 'contingency_percent': MONEY,
-                 'contingency_base': choice('resource_cost', 'resource_and_operational_cost')})
+                 'contingency_base': choice('resource_cost', 'resource_and_operational_cost')},
+                optional=('contingency', 'contingency_percent', 'contingency_base'))
 FIGURES = obj({'currency': nullable(TEXT), 'price_before': MONEY, 'discount_amount': MONEY, 'price_after': MONEY,
                'project_cost': MONEY, 'price_baseline': MONEY, 'price_floor': MONEY, 'margin_percent': MONEY, 'label': LABEL,
                'bands': nullable(obj({'standard': TEXT, 'baseline': TEXT, 'floor': TEXT})),

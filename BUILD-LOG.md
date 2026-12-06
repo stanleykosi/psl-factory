@@ -1,5 +1,7 @@
 # Build progress log
 
+6 December 2026. Removed the contingency field and approval condition from rate-card setup after checking PSL's supplied calculator. Price checks use the saved rule's input and output list. Older rates keep their declared calculation.
+
 5 December 2026. Setup → Templates is the organisation's: one list from the home workspace, no workspace picker, opened by the Admin and the PMO Lead; loading or replacing a template reaches every project, existing and new. PSL's office address (10B Admiralty Way, Lagos) is permanent and recorded for the organisation, not typed. API 1.58.0. [Tests](tests/test_organisation_templates.py)
 ## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
 

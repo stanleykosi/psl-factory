@@ -13,7 +13,6 @@ NGN 23,700,600. On resource and operational costs it is NGN 1,801,800; total NGN
 """
 import json
 import uuid
-from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
 from django.db import connection
@@ -74,14 +73,12 @@ class ContingencyCalculationTests(SimpleTestCase):
         status, values = priced(CONTINGENT, unknown='running:security_testing')   # resource-only base stays known
         self.assertEqual((status, values['contingency'], values['project_cost']), ('held', '1732500.00', None))
 
-    def test_a_missing_or_wrong_contingency_is_refused(self):
-        with self.assertRaisesMessage(ValidationError, 'contingency'):
-            checked(LEGACY_CARD, require_contingency=True)
+    def test_an_incomplete_explicit_contingency_is_refused(self):
         for value in ({'rate': '', 'base': 'resource_cost'}, {'rate': None, 'base': 'resource_cost'},
                       {'rate': '1', 'base': 'resource_cost'}, {'rate': '-0.05', 'base': 'resource_cost'},
                       {'rate': '0.1', 'base': 'price'}, {'base': 'resource_cost'}):
             with self.assertRaises(ValidationError):
-                checked({**CARD, 'contingency': value}, require_contingency=True)
+                checked({**CARD, 'contingency': value})
         self.assertEqual(checked({**CARD, 'contingency': {'rate': '0.10'}})['contingency'],
                          {'rate': '0.1', 'base': 'resource_cost'})   # resource cost is the default base
         self.assertEqual(checked(CARD)['contingency'], {'rate': '0', 'base': 'resource_cost'})   # recorded 0 stays 0
@@ -98,14 +95,10 @@ class ContingencyCalculationTests(SimpleTestCase):
 
 
 class ContingencyOnProjectsTests(TestCase):
-    def make(self, card, legacy=False):
+    def make(self, card):
         self.assertEqual(connection.vendor, 'postgresql')
         values = rate_card_values(card)
-        if legacy:   # a rule version confirmed before contingency existed
-            with patch('apps.pmo.rate_card.require_contingency'):
-                f = setup(costing={'values': values})
-        else:
-            f = setup(costing={'values': values})
+        f = setup(costing={'values': values})
         factory.run_until_wait(f['work'].pk)
         f['work'].refresh_from_db()
         f['run'] = factory_commercial.calculation(f['work'])
@@ -113,12 +106,8 @@ class ContingencyOnProjectsTests(TestCase):
         self.assertIsNotNone(f['revision'], f['work'].finding)
         return f
 
-    def test_a_rule_without_contingency_cannot_be_confirmed(self):
-        with self.assertRaisesMessage(ValidationError, 'contingency'):
-            setup(costing={'values': rate_card_values(LEGACY_CARD)})
-
-    def test_a_version_confirmed_before_contingency_keeps_its_figures_and_shows_no_breakdown(self):
-        f = self.make(LEGACY_CARD, legacy=True)
+    def test_a_legacy_rule_can_be_confirmed_and_keeps_its_original_figures(self):
+        f = self.make(LEGACY_CARD)
         costing.current_run(f['run'])   # still a usable costing
         figures = discount.figures(f['revision'])
         self.assertEqual((figures['project_cost'], figures['price_before'], figures['label']),

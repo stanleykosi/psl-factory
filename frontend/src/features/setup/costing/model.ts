@@ -35,12 +35,9 @@ const personWord = (p: { name: string }) => p.name;
 
 export function stepStates(read: CostingRuleRead): [StepState, StepState, StepState, StepState] {
   const { rule, examples, publication } = read;
-  // 5 Dec 2026: a rate card without contingency is never confirmed; one confirmed before contingency stays confirmed.
   const card: StepState = !rule
     ? { tone: 'person', label: 'Needs entering', waiting: 'Waiting for someone who may enter the rate card.' }
-    : !rule.has_contingency && rule.status !== 'confirmed'
-      ? { tone: 'person', label: 'Needs contingency', waiting: 'Waiting for someone who may enter the rate card to add PSL’s contingency percentage.' }
-      : { tone: 'done', label: 'Entered', waiting: '' };
+    : { tone: 'done', label: 'Entered', waiting: '' };
   const checkOwner = rule ? personWord(rule.price_check_owner) : '';
   const check: StepState = !rule
     ? { tone: 'waiting', label: 'After step 1', waiting: 'Needs the rate card first.' }

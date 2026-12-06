@@ -115,8 +115,6 @@ def review(a,case_id,rule_id,oracle_id,verdict,operation_key,evidence_id,expecte
         return old
     if verdict=='confirm':
         current_source(r,o)
-        from .rate_card import require_contingency
-        require_contingency(r.payload)  # 5 Dec 2026: a rate card without contingency is never confirmed
         if o:confirmed(r);oracle_results(r,o,True)
     row=CostingReview.objects.create(rule=r,oracle=o,verdict=verdict,operation_key=operation_key,authority=auth,snapshot=pins,evidence=e,actor=a);event(a,c,'costing.evidence_reviewed',review=row.pk,case_cost_approved=False);bump(c);return row
 

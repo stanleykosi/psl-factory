@@ -155,7 +155,7 @@ def checked_narrative(value):
 # The costing rule's roles (PSL's rate card).
 
 def card(case, actor=None):
-    """(role rows [(key, name)], card) of the line's costing rule from PSL's rate card; a ValidationError otherwise."""
+    """Read the role choices, rate card and exact costing rule for this project."""
     from . import costing
     from .project_rates import card_roles
     try:
@@ -165,7 +165,7 @@ def card(case, actor=None):
     roles, value = card_roles(rule)
     if value is None:
         raise ValidationError('The estimates need the costing rule built from PSL’s rate card (Setup → Costing rule).')
-    return [(key, name) for key, name, _ in roles], value
+    return [(key, name) for key, name, _ in roles], value, rule
 
 
 def checked_estimates(case, value, actor):
@@ -174,7 +174,7 @@ def checked_estimates(case, value, actor):
 
     if not isinstance(value, dict):
         raise ValidationError('Enter the estimates.')
-    roles, _ = card(case, actor)
+    roles, _, _ = card(case, actor)
     names = dict(roles)
     rows, seen = [], set()
     for index, row in enumerate(_list(value, 'roles', 'roles with days'), 1):
@@ -410,8 +410,9 @@ def record_estimates(actor, case_id, value, operation_key, expected, predecessor
         inputs = in_force.inputs
     else:
         # New days, running costs or scope: new costing inputs, so a new calculation and a new proposal to approve.
-        _, rate_card = card(case, actor)
-        rows = inputs_for(rate_card, {r['role_key']: r['days'] for r in payload['roles']}, payload['running_costs'])
+        _, rate_card, rule = card(case, actor)
+        rows = inputs_for(rate_card, {r['role_key']: r['days'] for r in payload['roles']}, payload['running_costs'],
+                          rule=rule.payload)
         inputs = add_evidence(actor, case.pk, 'p14_inputs', json.dumps(rows, separators=(',', ':')), 'psl-estimates/v1')
     for row in payload['roles']:
         if isinstance(row['proof_evidence_id'], dict):

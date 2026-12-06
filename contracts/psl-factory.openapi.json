@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.59.0",
+    "version": "1.60.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -1058,7 +1058,7 @@
     },
     "/api/v1/accounts/invitations/accept": {
       "post": {
-        "summary": "Set up a staff account under the inviter’s current reviewed authority",
+        "summary": "Set up a staff account under the inviter\u2019s current reviewed authority",
         "operationId": "accounts_accept_invitation",
         "parameters": [
           {
@@ -1819,7 +1819,7 @@
     },
     "/api/v1/staff/{person_id}": {
       "get": {
-        "summary": "Read the staff account’s scoped workspace access",
+        "summary": "Read the staff account\u2019s scoped workspace access",
         "operationId": "staff_access_person",
         "parameters": [
           {
@@ -11780,7 +11780,7 @@
                         "const": ""
                       }
                     ],
-                    "description": "Required for a stated deadline. Otherwise omit it or send the native form’s empty value."
+                    "description": "Required for a stated deadline. Otherwise omit it or send the native form\u2019s empty value."
                   },
                   "prospect_name": {
                     "type": "string",
@@ -29002,7 +29002,7 @@
         }
       },
       "post": {
-        "summary": "Record the current department owner’s exact source observation",
+        "summary": "Record the current department owner\u2019s exact source observation",
         "operationId": "planning_observe",
         "parameters": [
           {
@@ -36648,10 +36648,7 @@
                                   },
                                   "required": [
                                     "resource_cost",
-                                    "operational_cost",
-                                    "contingency",
-                                    "contingency_percent",
-                                    "contingency_base"
+                                    "operational_cost"
                                   ],
                                   "additionalProperties": false
                                 },
@@ -36905,10 +36902,7 @@
                                           },
                                           "required": [
                                             "resource_cost",
-                                            "operational_cost",
-                                            "contingency",
-                                            "contingency_percent",
-                                            "contingency_base"
+                                            "operational_cost"
                                           ],
                                           "additionalProperties": false
                                         },
@@ -39702,7 +39696,7 @@
     },
     "/api/v1/work/{work_id}/project-rates": {
       "get": {
-        "summary": "Read the project’s rates by role: the card rate, any different rate in force and any request waiting",
+        "summary": "Read the project\u2019s rates by role: the card rate, any different rate in force and any request waiting",
         "operationId": "project_rates_detail",
         "parameters": [
           {
@@ -40742,7 +40736,7 @@
     },
     "/api/v1/work/{work_id}/payroll-operations": {
       "get": {
-        "summary": "Read authorised payroll working references and the assigned matcher’s exact HR receipt options",
+        "summary": "Read authorised payroll working references and the assigned matcher\u2019s exact HR receipt options",
         "operationId": "payroll_sources_work_options",
         "parameters": [
           {
@@ -45006,7 +45000,7 @@
     },
     "/api/v1/projects/{case_id}/finance-readings/{reading_id}/approval": {
       "post": {
-        "summary": "Record the Finance reviewer’s corrections and approve the current reading",
+        "summary": "Record the Finance reviewer\u2019s corrections and approve the current reading",
         "operationId": "finance_readings_approve",
         "parameters": [
           {
@@ -45483,7 +45477,7 @@
     },
     "/api/v1/projects/{case_id}/accounting-intake": {
       "get": {
-        "summary": "Read supplied trial balance and unit proof choices with the actor’s own intake receipts",
+        "summary": "Read supplied trial balance and unit proof choices with the actor\u2019s own intake receipts",
         "operationId": "accounting_intake_options",
         "parameters": [
           {
@@ -50669,7 +50663,7 @@
     },
     "/api/v1/work/{work_id}/forecast/observations/{observation_id}": {
       "get": {
-        "summary": "Read private evidence of the actor’s delivery observation",
+        "summary": "Read private evidence of the actor\u2019s delivery observation",
         "operationId": "forecasting_delivery_proof",
         "parameters": [
           {
@@ -55466,7 +55460,7 @@
         }
       },
       "post": {
-        "summary": "Prepare, review, release or recover this issue’s exact owner message",
+        "summary": "Prepare, review, release or recover this issue\u2019s exact owner message",
         "operationId": "issue_communications_command",
         "parameters": [
           {
@@ -64385,7 +64379,7 @@
     },
     "/api/v1/work/{work_id}/payroll-recovery": {
       "get": {
-        "summary": "Read the caller’s prior payroll receipt or the current profile for a fresh preparation instruction",
+        "summary": "Read the caller\u2019s prior payroll receipt or the current profile for a fresh preparation instruction",
         "operationId": "payroll_sources_recovery",
         "parameters": [
           {
@@ -74975,7 +74969,7 @@
     },
     "/api/v1/work/{work_id}/bid-outcomes/{outcome_id}/followup": {
       "get": {
-        "summary": "Read the assigned project manager’s current follow-up, reviewed routes and receipt history",
+        "summary": "Read the assigned project manager\u2019s current follow-up, reviewed routes and receipt history",
         "operationId": "bid_delivery_followup",
         "parameters": [
           {
@@ -84603,7 +84597,7 @@
         }
       },
       "post": {
-        "summary": "Record the independent proposal verdict or the original author’s withdrawal",
+        "summary": "Record the independent proposal verdict or the original author\u2019s withdrawal",
         "operationId": "costing_decide_proposal",
         "parameters": [
           {
@@ -98327,7 +98321,7 @@
         }
       },
       "post": {
-        "summary": "Assign an exact Planning source clarification or record the currently assigned owner’s evidenced response",
+        "summary": "Assign an exact Planning source clarification or record the currently assigned owner\u2019s evidenced response",
         "operationId": "planning_clarify",
         "parameters": [
           {
@@ -105937,7 +105931,7 @@
     },
     "/api/v1/clients/{case_id}/workspace-link": {
       "get": {
-        "summary": "Read the workspace’s reviewed organisation link and exact pending proposals",
+        "summary": "Read the workspace\u2019s reviewed organisation link and exact pending proposals",
         "operationId": "client_records_workspace_links",
         "parameters": [
           {
@@ -108227,8 +108221,7 @@
                           "roles",
                           "working_days",
                           "margins",
-                          "currency",
-                          "contingency"
+                          "currency"
                         ],
                         "additionalProperties": false
                       },
@@ -128126,7 +128119,7 @@
         }
       },
       "post": {
-        "summary": "Assign one exact Finance review to a current member of the Finance Lead’s own team, never its preparer",
+        "summary": "Assign one exact Finance review to a current member of the Finance Lead\u2019s own team, never its preparer",
         "operationId": "finance_reviews_assign",
         "parameters": [
           {
@@ -129508,7 +129501,7 @@
     },
     "/api/v1/assistant/conversations": {
       "get": {
-        "summary": "List the current user’s accessible assistant conversations",
+        "summary": "List the current user\u2019s accessible assistant conversations",
         "operationId": "agents_conversations",
         "parameters": [],
         "responses": {
@@ -136088,7 +136081,7 @@
         }
       },
       "Http404": {
-        "description": "The record is unavailable or outside the current user’s access.",
+        "description": "The record is unavailable or outside the current user\u2019s access.",
         "content": {
           "application/json": {
             "schema": {
