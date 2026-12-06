@@ -27,9 +27,24 @@ export function initials(name: string): string {
 type Size = 20 | 32 | 40;
 const sizeClass = (size: Size) => (size === 32 ? undefined : `psl-avatar--${size}`);
 
-export function AgentAvatar({ agent, size = 32, working = false, className }: { agent: AgentKey; size?: Size; working?: boolean; className?: string }) {
+/** `state` (agent states storyboard): working turns a blue ring, waiting holds a still orange ring, verified adds a
+ *  green corner tick (`pop` when it arrived on screen, so it pops once). Can't, done and idle change nothing. */
+export function AgentAvatar({ agent, size = 32, working = false, state, pop = false, className }: { agent: AgentKey; size?: Size; working?: boolean; state?: 'working' | 'waiting' | 'verified'; pop?: boolean; className?: string }) {
   const img = <img className={cx('psl-avatar', `psl-avatar--${agent}`, sizeClass(size), className)} src={`/agents/${agent}.png`} alt="" width={size} height={size} />;
-  return working ? <span className="psl-avatar-wrap is-working">{img}</span> : img;
+  const ring = state ?? (working ? 'working' : undefined);
+  if (!ring) return img;
+  return (
+    <span className={cx('psl-avatar-wrap', `is-${ring}`)}>
+      {img}
+      {ring === 'verified' && (
+        <span className={cx('cmp-avatar-tick', pop && 'is-arrived')} aria-hidden="true">
+          <svg viewBox="0 0 16 16">
+            <path d="M4.5 8.2l2.3 2.3 4.7-4.9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+      )}
+    </span>
+  );
 }
 
 export function PersonAvatar({ name, photo, size = 32, onDark = false, className }: { name: string; photo?: string; size?: Size; onDark?: boolean; className?: string }) {

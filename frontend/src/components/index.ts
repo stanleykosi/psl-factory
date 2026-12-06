@@ -7,6 +7,7 @@ export { Breadcrumb } from './Breadcrumb';
 export { BusySquares, Button, buttonClass, type ButtonKind, type ButtonProps, type ButtonSize } from './Button';
 export { Callout, type CalloutKind } from './Callout';
 export { Checkbox, type CheckboxProps } from './Checkbox';
+export { AGENT_STATE_WORDS, AgentStage, AgentStateLine, agentPose, TickMark, useArrived, type AgentState } from './AgentStage';
 export { ChatMessage, type ChatMessageProps } from './ChatMessage';
 export { Composer, type ComposerChip, type ComposerImage } from './Composer';
 export { CountBadge } from './CountBadge';

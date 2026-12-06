@@ -17,6 +17,25 @@
   --t-drawer: 400ms;
   --t-exit: 200ms;
   --t-toast: 350ms;
+  /* agent states (design/concepts/agent-states-storyboard.html); enters use --ease-out-strong, the storyboard's ease-out */
+  --ease-pose-out: cubic-bezier(0.55, 0, 1, 0.45);
+  --ease-inout: cubic-bezier(0.65, 0, 0.35, 1);
+  --t-pose-in: 320ms;
+  --t-pose-out: 140ms;
+  --t-rise: 450ms;
+  --t-roll: 380ms;
+  --t-nudge: 520ms;
+  --t-settle: 420ms;
+  --t-lamp: 1.4s;
+  --t-bob: 2.4s;
+  --t-think: 1.2s;
+  --t-think-gap: 150ms;
+  --t-dots-in: 300ms;
+  --t-dots-delay: 180ms;
+  --t-verify: 600ms;
+  --t-tick-draw: 320ms;
+  --t-burst: 560ms;
+  --t-agent-fade: 120ms;
 }
 
 @keyframes psl-m-fade-in { from { opacity: 0; } }
@@ -67,6 +86,47 @@
 .psl-btn, .psl-iconbtn { transition: background-color 120ms ease-out, box-shadow 120ms ease-out, transform var(--t-press) var(--ease-press); }
 .psl-btn:active:not(:disabled):not([aria-disabled="true"]), .psl-iconbtn:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(0.97); }
 
+/*
+  Agent states (design/concepts/agent-states-storyboard.html, approved). Motion only when something changes: the
+  one-shot moves (pose swap, nudge, settle, lamp, rise, roll, verified pop) need .is-arrived / .is-entering / .is-rolled,
+  which the components set only for a change seen on screen. Only working loops (bob, thinking dots), quietly. Waiting
+  holds still after its lamp. The green pop is drawn only for a verified record from the server.
+*/
+@keyframes psl-a-pose-in { 0% { opacity: 0; transform: translateY(5px) scale(0.965); } 60% { opacity: 1; transform: translateY(0) scale(1.012); } 100% { opacity: 1; transform: none; } }
+@keyframes psl-a-pose-out { 0% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(0.985); } }
+@keyframes psl-a-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes psl-a-shadow { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.92); opacity: 0.8; } }
+@keyframes psl-a-nudge { 0% { transform: none; } 35% { transform: translateY(-5px); } 70% { transform: translateY(1px); } 100% { transform: none; } }
+@keyframes psl-a-settle { 0% { transform: translateY(-2px); } 45% { transform: translateY(3px) scaleY(0.985); } 100% { transform: none; } }
+@keyframes psl-a-think { 0%, 60%, 100% { opacity: 0.35; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+@keyframes psl-a-dots-in { from { opacity: 0; transform: scale(0.6); } }
+@keyframes psl-a-rise { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes psl-a-roll { from { opacity: 0; filter: blur(2px); transform: translateY(90%); } }
+@keyframes psl-a-lamp { 0% { opacity: 0; transform: scale(0.4); } 18% { opacity: 1; transform: scale(1.15); } 30% { transform: scale(1); } 45% { opacity: 0.35; } 60% { opacity: 1; } 75% { opacity: 0.35; } 100% { opacity: 1; transform: scale(1); } }
+@keyframes psl-a-verify { 0% { opacity: 0; transform: scale(0.6); } 55% { opacity: 1; transform: scale(1.08); } 80% { transform: scale(0.97); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes psl-a-draw { from { stroke-dashoffset: 20; } to { stroke-dashoffset: 0; } }
+@keyframes psl-a-spark { 0% { opacity: 0; transform: translate(0, 0) scale(0.6); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1); } }
+@keyframes psl-a-fade-in { from { opacity: 0; } }
+@keyframes psl-a-fade-out { to { opacity: 0; } }
+
+.cmp-stage__pose.is-entering { animation: psl-a-pose-in var(--t-pose-in) var(--ease-out-strong) both; }
+.cmp-stage__pose.is-leaving { animation: psl-a-pose-out var(--t-pose-out) var(--ease-pose-out) both; }
+.cmp-stage[data-state="working"] .cmp-stage__fig { animation: psl-a-bob var(--t-bob) var(--ease-inout) 400ms infinite; }
+.cmp-stage[data-state="working"] .cmp-stage__shadow { animation: psl-a-shadow var(--t-bob) var(--ease-inout) 400ms infinite; }
+.cmp-stage.is-arrived[data-state="waiting"] .cmp-stage__fig { animation: psl-a-nudge var(--t-nudge) var(--ease-out-strong) both; }
+.cmp-stage.is-arrived[data-state="cant"] .cmp-stage__fig { animation: psl-a-settle var(--t-settle) var(--ease-out-strong) both; }
+.cmp-stage.is-arrived .cmp-stage__dots { animation: psl-a-dots-in var(--t-dots-in) var(--ease-out-strong) var(--t-dots-delay) both; }
+.cmp-stage__dots i, .cmp-agentstate__dots i { animation: psl-a-think var(--t-think) ease-in-out infinite; }
+.cmp-stage__dots i:nth-child(2), .cmp-agentstate__dots i:nth-child(2) { animation-delay: var(--t-think-gap); }
+.cmp-stage__dots i:nth-child(3), .cmp-agentstate__dots i:nth-child(3) { animation-delay: calc(var(--t-think-gap) * 2); }
+.cmp-stage.is-arrived .cmp-stage__lamp { animation: psl-a-lamp var(--t-lamp) var(--ease-out-strong) 200ms both; }
+.cmp-stage.is-arrived .cmp-stage__badge, .cmp-avatar-tick.is-arrived { animation: psl-a-verify var(--t-verify) var(--ease-out-strong) both; }
+.cmp-stage.is-arrived .cmp-stage__badge path { animation: psl-a-draw var(--t-tick-draw) var(--ease-out-strong) 260ms both; }
+.cmp-stage__burst i { animation: psl-a-spark var(--t-burst) var(--ease-out-strong) 120ms both; }
+.cmp-agentstate.is-arrived { animation: psl-a-rise var(--t-rise) var(--ease-out-strong) both; }
+.cmp-agentstate__detail.is-rolled { animation: psl-a-roll var(--t-roll) var(--ease-out-strong) both; }
+.cmp-agentstate--person.is-arrived .cmp-agentstate__sq { animation: psl-a-lamp var(--t-lamp) var(--ease-out-strong) 200ms both; }
+
 @media (prefers-reduced-motion: reduce) {
   .cmp-layer--drawer > .psl-drawer, .cmp-layer--sheet > .psl-sheet, .cmp-layer--center > .psl-dialog,
   .psl-pop.cmp-pop, .psl-tip.cmp-tip, .cmp-toasts > .psl-toast,
@@ -75,6 +135,16 @@
   .cmp-layer.is-closing > .psl-drawer, .cmp-layer.is-closing > .psl-sheet, .cmp-layer.is-closing > .psl-dialog,
   .cmp-toasts > .psl-toast.is-leaving { animation: psl-m-fade-out 150ms ease both; }
   .psl-btn:active, .psl-iconbtn:active { transform: none !important; }
+
+  /* agent states: pose swaps and tags become a 120ms fade; nothing loops, nudges, settles, blinks, rolls or bursts. */
+  .cmp-stage__pose.is-entering, .cmp-agentstate.is-arrived,
+  .cmp-stage.is-arrived .cmp-stage__lamp, .cmp-agentstate--person.is-arrived .cmp-agentstate__sq,
+  .cmp-stage.is-arrived .cmp-stage__badge, .cmp-avatar-tick.is-arrived { animation: psl-a-fade-in var(--t-agent-fade) linear both; }
+  .cmp-stage__pose.is-leaving { animation: psl-a-fade-out var(--t-agent-fade) linear both; }
+  .cmp-stage__fig, .cmp-stage__shadow, .cmp-stage__dots, .cmp-stage__dots i, .cmp-agentstate__dots i,
+  .cmp-agentstate__detail.is-rolled, .cmp-stage.is-arrived .cmp-stage__badge path { animation: none !important; }
+  .cmp-stage__burst { display: none; }
+  .psl-avatar-wrap.is-working::after { border-color: var(--action); }
 }
 
 /* Tabs and segmented choices: the ink fill slides to the chosen option (components/SlidingFill.tsx). A copy of the row,

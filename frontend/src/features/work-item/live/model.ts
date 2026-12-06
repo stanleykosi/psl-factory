@@ -22,6 +22,18 @@ export const HISTORY_FILTERS: readonly { kind: LiveHistoryKind; label: string }[
  *  we sent is still offered at the revision it was sent with: the page waits for the server and never sends again. */
 export const needsPolling = (item: LiveWorkItem) => item.current_activity?.watching === true || item.state === 'processing' || heldMark(item) !== null;
 
+/** The agent card's ring (agent states storyboard), only from what the server says: an agent at work on it
+ *  (current_activity.watching) or a processing item is working; a verified item is verified (the service's record);
+ *  a state the shared table gives to a person (ready, owner/setup/action needed, follow-up), or an open task (a
+ *  person's review or approval), needs a person. Anything else draws no ring. */
+export function workAgentRing(item: Pick<LiveWorkItem, 'state' | 'current_activity' | 'tasks'>): 'working' | 'waiting' | 'verified' | undefined {
+  if (item.current_activity?.watching === true || item.state === 'processing') return 'working';
+  if (item.state === 'verified') return 'verified';
+  if (item.state === 'cancelled') return undefined;
+  return PERSON_STATES.has(item.state) || (item.tasks ?? []).some((t) => t.status === 'open') ? 'waiting' : undefined;
+}
+const PERSON_STATES = new Set<string>(['ready', 'owner_needed', 'setup_needed', 'action_needed', 'followup_needed']);
+
 /** The activity line: the agent's own label, else the progress status with its time. Nothing when the item carries neither. */
 export function activityOf(item: LiveWorkItem): { text: string; updatedAt?: string } | null {
   if (item.current_activity?.label) return { text: item.current_activity.label };
