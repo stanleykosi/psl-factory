@@ -9,6 +9,7 @@ import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
 import { IDS, myTurn, NOTE_LIMIT, noteHeld, VERDICT_WORDS, type Decisions, type Verdict } from './commercialDecisions';
+import { stationFormId } from './stationPage';
 
 const VERDICTS: Verdict[] = ['approve', 'return', 'reject'];
 
@@ -45,7 +46,7 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
     </div>
   );
   return (
-    <section className="wr-block" aria-label="Your decision">
+    <section id={stationFormId('approvals')} className="wr-block" aria-label="Your decision">
       <h3 className="wr-head">{decide && turn ? `Your approval as ${turn.role}` : 'Review the SOW'}</h3>
       <TextArea label="Note" limit={NOTE_LIMIT} value={note} onChange={(e) => setNote(e.target.value)} />
       {decide && turn && buttons(decide, `${turn.role} approval`)}

@@ -379,6 +379,70 @@ class PslLineTests(TestCase):
         self.assertEqual(read['scope']['modules'], SCOPE_REPLY['modules'])
         self.assertNotEqual(self.client.post(url, body, content_type='application/json').status_code, 201)
 
+    def read_stations(self, f):
+        """The work's SOW read as the PM sees it: the stations, the current one and the next step."""
+        f['work'].refresh_from_db()
+        self.client.force_login(f['actor'])
+        read = self.client.get(f'/api/v1/work/{f["work"].pk}/sow').json()
+        self.assertIn('stations', read, read)
+        return [(s['key'], s['status']) for s in read['stations']], read['current_station'], read['next_step']
+
+    def test_the_read_names_the_current_station_and_the_next_step_for_the_reader(self):
+        from apps.core.factory_api import sow as sow_read
+        f = self.make()
+        self.run_line(f)
+        rows, current, step = self.read_stations(f)
+        self.assertEqual([k for k, _ in rows], ['scope', 'estimates', 'costing', 'split', 'approvals', 'sow', 'signs'])   # no bid on the direct path
+        self.assertEqual((current, rows[0][1], rows[1][1]), ('scope', 'current', 'todo'))
+        self.assertEqual((step['for_you'], step['target']), (True, 'scope'))
+        self.assertIn('Ask Tola to propose the scope', step['text'])
+        self.scope(f)
+        self.run_line(f)
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, rows[0], step['target']), ('estimates', ('scope', 'done'), 'estimates'))
+        row = self.estimates(f)
+        draft, _ = self.tola(f, 'milestones', MILESTONES_REPLY)
+        self.estimates(f, draft['milestones'], predecessor=row.pk)
+        self.run_line(f)
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, step['target']), ('split', 'split'))
+        self.assertEqual([s for _, s in rows], ['done', 'done', 'done', 'current', 'todo', 'todo', 'todo'])
+        revision = self.proposal(f)
+        stations.record_split(f['actor'], f['case'].pk, revision.pk, {'billing_stages': STAGES}, self.key(), rev(f['case']))
+        self.run_line(f)
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, step['for_you'], step['target']), ('approvals', True, 'approvals'))   # the test's PM also holds the PM approval
+        self.assertTrue(step['text'].startswith('Your approval is needed'), step)
+        self.approve_all(f)
+        self.run_line(f)
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, step['target']), ('sow', 'overview'))
+        # a changed scope sends the line back to the estimates; later stations are not done
+        scope = stations.current_scope(f['case'])
+        stations.record_scope(f['actor'], f['case'].pk, dict(scope.payload, out_of_scope=['Real-money trading']), self.key(), rev(f['case']), scope.pk)
+        rows, current, _ = self.read_stations(f)
+        self.assertEqual((current, [s for _, s in rows][2:]), ('estimates', ['todo'] * 5))
+        # a reader who is not the PM is told who the line waits for, with no button
+        step = sow_read.next_step('scope', False, {'closure': None, 'bid': None, 'blockers': [], 'overview': None, 'can_prepare_bid_price': False}, [])
+        self.assertEqual((step['for_you'], step['target'], step['button']), (False, None, None))
+        self.assertIn('Waiting for the project’s PM', step['text'])
+        waiting = [{'role': 'PM', 'status': 'approved', 'can_decide': False}, {'role': 'PMO Lead', 'status': 'waiting', 'can_decide': False}]
+        step = sow_read.next_step('approvals', False, {'closure': None}, waiting)
+        self.assertEqual((step['for_you'], step['target']), (False, None))
+        self.assertEqual(step['text'], 'Waiting for the PMO Lead to approve the price and billing split.')
+
+    def test_the_rfp_path_has_a_bid_outcome_station_and_a_lost_bid_closes_the_line(self):
+        f = self.make(rfp=True)
+        revision, submission = self.rfp_through_bid(f)
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, [k for k, _ in rows][5]), ('bid', 'bid'))
+        self.assertIn('bid response is out', step['text'])
+        self.outcome(f, submission, 'lost')
+        self.run_line(f)
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, step['text']), ('bid', 'This line is closed. The reason is below.'))
+        self.assertEqual(dict(rows)['approvals'], 'done')
+
     @skipUnless(find_spec('reportlab'), 'reportlab is a deployment dependency (requirements.deploy.txt)')
     def test_the_pdf_has_a_landscape_page_for_each_psl_section(self):
         from io import BytesIO
