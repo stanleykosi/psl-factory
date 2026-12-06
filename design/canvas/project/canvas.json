@@ -3833,6 +3833,24 @@
       "w": 1440,
       "x": 11200,
       "y": 0
+    },
+    "STATION-page-concepts.dc.html": {
+      "expand": "fill",
+      "h": 11300,
+      "page": "open",
+      "title": "Station page · 4 concepts",
+      "w": 1440,
+      "x": 14240,
+      "y": 0
+    },
+    "SETUP-costing-rule-simple.dc.html": {
+      "expand": "fill",
+      "h": 3300,
+      "page": "open",
+      "title": "Setup · Costing rule (simplified)",
+      "w": 1440,
+      "x": 15840,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -5085,7 +5103,9 @@
     "SCR-02-desktop-history.dc.html",
     "SCR-02-mobile-history.dc.html",
     "SCR-03-done-concepts.dc.html",
-    "UPLOAD-concepts.dc.html"
+    "UPLOAD-concepts.dc.html",
+    "STATION-page-concepts.dc.html",
+    "SETUP-costing-rule-simple.dc.html"
   ],
   "pages": [
     {
