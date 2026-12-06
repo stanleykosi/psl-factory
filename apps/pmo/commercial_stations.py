@@ -266,6 +266,49 @@ def bid_state(case):
     return 'won' if row.kind == 'route_a' else 'lost'
 
 
+# Where the line stands, station by station (6 Dec 2026): what the work page shows as PSL's stations.
+
+STATIONS = [('scope', 'Scope'), ('estimates', 'Estimates'), ('costing', 'Costing'), ('split', 'Price & billing split'),
+            ('approvals', 'Approvals'), ('bid', 'Bid outcome'), ('sow', 'SOW'), ('signs', 'Client signs')]
+
+
+def _approved(revision):
+    from . import commercial
+    try:
+        commercial.valid_approvals(revision, discount_hold=False)
+    except (ValidationError, PermissionDenied):
+        return False
+    return True
+
+
+def progress(case, data, revision, version):
+    """The stations in order, each 'done', 'current' or 'todo', and the current key (None: all done).
+
+    The first station not done is the current one; a later station never shows done before it (a new scope sends the line
+    back to the estimates, so the old proposal's records do not count). The bid outcome is a station of the RFP path only.
+    A lost bid stays at the bid outcome, a closed line shows where it closed.
+    """
+    scope, estimates = current_scope(case), current_estimates(case)
+    done = {
+        'scope': scope is not None,
+        'estimates': bool(scope and estimates and estimates.scope_id == scope.pk and estimates.payload['milestones']
+                          and data.get('inputs') == estimates.inputs_id),
+        'costing': revision is not None,
+        'split': revision is not None and current_split(revision) is not None,
+        'approvals': revision is not None and _approved(revision),
+        'bid': bid_state(case) == 'won',
+        'sow': version is not None,
+        'signs': revision is not None and revision.responses.filter(kind='signed').exists(),
+    }
+    keys = [(k, label) for k, label in STATIONS if k != 'bid' or bid_state(case) != 'none']
+    current, rows = None, []
+    for key, label in keys:
+        if current is None and not done[key]:
+            current = key
+        rows.append({'key': key, 'label': label, 'status': 'done' if done[key] and current is None else 'current' if key == current else 'todo'})
+    return rows, current
+
+
 # What the line waits for, in words (None: go on).
 
 def before_costing(work, data):

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.62.0",
+    "version": "1.64.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -37411,6 +37411,121 @@
                         }
                       ]
                     },
+                    "stations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "scope",
+                              "estimates",
+                              "costing",
+                              "split",
+                              "approvals",
+                              "bid",
+                              "sow",
+                              "signs"
+                            ]
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "done",
+                              "current",
+                              "todo"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "status"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 8
+                    },
+                    "current_station": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "scope",
+                            "estimates",
+                            "costing",
+                            "split",
+                            "approvals",
+                            "bid",
+                            "sow",
+                            "signs"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "next_step": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "for_you": {
+                              "type": "boolean"
+                            },
+                            "target": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "scope",
+                                    "estimates",
+                                    "split",
+                                    "approvals",
+                                    "bid",
+                                    "overview"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "button": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "text",
+                            "for_you",
+                            "target",
+                            "button"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "waiting": {
                       "anyOf": [
                         {
@@ -38140,6 +38255,9 @@
                     "path",
                     "path_label",
                     "psl_layout",
+                    "stations",
+                    "current_station",
+                    "next_step",
                     "waiting",
                     "can_record",
                     "record_reason",

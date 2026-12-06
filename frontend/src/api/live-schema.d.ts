@@ -16062,6 +16062,20 @@ export interface operations {
                         path: "rfp" | "direct";
                         path_label: string;
                         psl_layout: boolean | null;
+                        stations: {
+                            /** @enum {string} */
+                            key: "scope" | "estimates" | "costing" | "split" | "approvals" | "bid" | "sow" | "signs";
+                            label: string;
+                            /** @enum {string} */
+                            status: "done" | "current" | "todo";
+                        }[];
+                        current_station: ("scope" | "estimates" | "costing" | "split" | "approvals" | "bid" | "sow" | "signs") | null;
+                        next_step: {
+                            text: string;
+                            for_you: boolean;
+                            target: ("scope" | "estimates" | "split" | "approvals" | "bid" | "overview") | null;
+                            button: string | null;
+                        } | null;
                         waiting: string | null;
                         can_record: boolean;
                         record_reason: string | null;

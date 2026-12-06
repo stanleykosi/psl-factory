@@ -24,6 +24,7 @@ from apps.workflows.factory_progress import wake_waiting
 from apps.workflows.models import FactoryWork
 
 from .commands import require_line
+from .commercial_decisions import approvals as approval_rows
 from .delivery import RESPONSE, recorded
 from .http import BOOLEAN, DATETIME, ID, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 from .proposal_discount import allowed, current_proposal, person
@@ -52,6 +53,11 @@ OVERVIEW = {'brief': {**TEXT, 'maxLength': 300}, 'overview': {**TEXT, 'maxLength
 RECORDED = {'id': ID, 'recorded_by': TEXT, 'recorded_at': DATETIME}
 SOURCE = obj({'key': TEXT, 'label': TEXT, 'evidence_id': nullable(ID)})
 OPTION = obj({'id': ID, 'label': TEXT})
+STATION_KEYS = [key for key, _ in stations.STATIONS]
+STATION = obj({'key': choice(*STATION_KEYS), 'label': TEXT, 'status': choice('done', 'current', 'todo')})
+NEXT_STEP = obj({'text': TEXT, 'for_you': BOOLEAN, 'target': nullable(choice('scope', 'estimates', 'split', 'approvals', 'bid', 'overview')),
+                 'button': nullable(TEXT)})
+WHO = {'PM': 'the project’s PM', 'PMO Lead': 'the PMO Lead', 'Head of PMO': 'the Head of PMO', 'Finance': 'Finance', 'CEO': 'the CEO'}
 
 
 def _row(row, **more):
@@ -82,8 +88,49 @@ def intake_data(actor, work):
         return None
 
 
+def next_step(key, mine, d, rows):
+    """What this reader does at the current station, in plain words: {text, for_you, target, button}. Presentation of the stations' own rules."""
+    def step(text, for_you=False, target=None, button=None):
+        return {'text': text, 'for_you': for_you, 'target': target, 'button': button}
+    if d['closure']:
+        return step('This line is closed. The reason is below.')
+    if key is None:
+        return step('The SOW is signed. Nothing more is needed on this line.')
+    if key == 'scope':
+        return (step('Ask Tola to propose the scope, then check and confirm it.', True, 'scope', 'Go to the scope') if mine
+                else step('Waiting for the project’s PM to confirm the scope.'))
+    if key == 'estimates':
+        return (step('Record the team leads’ days per role with proof, then the milestones by week.', True, 'estimates', 'Go to the estimates') if mine
+                else step('Waiting for the project’s PM to record the team leads’ estimates.'))
+    if key == 'costing':
+        return step('The cost is being calculated from PSL’s rate card. Nothing is needed from you now.')
+    if key == 'split':
+        return (step('Propose the billing split: the stages and when each is billed, adding up to 100%.', True, 'split', 'Go to the billing split') if mine
+                else step('Waiting for the project’s PM to propose the billing split.'))
+    if key == 'approvals':
+        waiting = next((row for row in rows if row['status'] == 'waiting'), None)
+        if waiting is None:
+            return step('The proposal was returned or refused. The PM records a revised scope or estimates.')
+        if waiting['can_decide']:
+            return step('Your approval is needed: check the price and billing split, then approve, return or refuse.', True, 'approvals', 'Go to the approval')
+        return step(f'Waiting for {WHO.get(waiting["role"], waiting["role"])} to approve the price and billing split.')
+    if key == 'bid':
+        if d['bid']:
+            return step('The bid response is out. Waiting for the client’s decision on the bid.')
+        return (step('The approvals are in. Prepare the bid price from the approved proposal, then send the bid response on the RFP response line.',
+                     True, 'bid', 'Go to the bid price') if d['can_prepare_bid_price']
+                else step('Waiting for the project’s PM to prepare the bid price from the approved proposal.'))
+    if key == 'sow':
+        if d['overview'] is None:
+            return (step('Ask Tola to draft the SOW overview and objectives, then check and save them.', True, 'overview', 'Go to the SOW overview') if mine
+                    else step('Waiting for the project’s PM to save the SOW overview.'))
+        return step('The SOW is being drafted in PSL’s layout. What still stops it is listed below.' if d['blockers'] else 'The SOW is being drafted in PSL’s layout.')
+    return step('Waiting for the SOW to be reviewed, sent and signed by the client.')
+
+
 @endpoint(response=obj({
-    **VERSIONS, 'path': choice('rfp', 'direct'), 'path_label': TEXT, 'psl_layout': nullable(BOOLEAN), 'waiting': nullable(TEXT),
+    **VERSIONS, 'path': choice('rfp', 'direct'), 'path_label': TEXT, 'psl_layout': nullable(BOOLEAN),
+    'stations': array(STATION, limit=8), 'current_station': nullable(choice(*STATION_KEYS)), 'next_step': nullable(NEXT_STEP), 'waiting': nullable(TEXT),
     'can_record': BOOLEAN, 'record_reason': nullable(TEXT),
     'scope': nullable(obj({**RECORDED, **SCOPE})),
     'estimates': nullable(obj({**RECORDED, 'roles': array(ROLE_OUT, limit=20), 'running_costs': RUNNING,
@@ -120,9 +167,11 @@ def detail(request, work_id):
     found = native.blockers(case, revision) if not pinned else []
     key, label = stations.path(case)
     team = RFPContribution.objects.filter(intake__rfp__case=case, person_days__isnull=False).order_by('-pk')[:20]
-    return {
+    layout = stations.psl_line(case, data) if data is not None else None
+    rows, current, step = [], None, None
+    out = {
         'expected_revision': work.revision, 'case_revision': case.revision, 'path': key, 'path_label': label,
-        'psl_layout': stations.psl_line(case, data) if data is not None else None,
+        'psl_layout': layout,
         'waiting': work.finding or None if work.status == 'waiting' else None,
         'can_record': blocker is None, 'record_reason': blocker,
         'scope': _row(scope),
@@ -143,6 +192,13 @@ def detail(request, work_id):
         'bid': stations.bid_price_check(case) if key == 'rfp' else None,
         'can_prepare_bid_price': blocker is None and key == 'rfp' and stations.bid_state(case) == 'open' and allowed(stations.approved_price, case),
     }
+    # 6 Dec 2026: the server says where the line stands and what this reader does next; the page only draws it.
+    if layout:
+        # the line's own proposal, even after the bid response has moved the case's current proposal on
+        rows, current = stations.progress(case, data, factory_commercial.proposal(work), version)
+        approvals = approval_rows(actor, work, factory_commercial.projection(actor, work)) if current == 'approvals' else []
+        step = next_step(current, blocker is None, out, approvals)
+    return {**out, 'stations': rows, 'current_station': current, 'next_step': step}
 
 
 KEYED = {'operation_key': UUID, 'predecessor_id': nullable(ID)}
