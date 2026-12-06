@@ -7,11 +7,11 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
 
-import { Breadcrumb, EmptyState, formatDayMonth, PageTitle, Panel, Tag, VisuallyHidden } from '@/components';
+import { Breadcrumb, EmptyState, formatDayMonth, PageGate, PageTitle, Panel, Tag, VisuallyHidden } from '@/components';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { useMe, usePhoneBack } from '@/shell/AppShell';
 import { hasDestination, visibleDestinations } from '@/shell/destinations';
-import { LoadingState, NotOpenState, SignedOutState } from '@/shell/FrameStates';
+import { NotOpenState, SignedOutState } from '@/shell/FrameStates';
 import { SampleLabel } from '@/shell/SampleLabel';
 
 import { clientOf, factText, piecesText, projectCounts, PROJECT_TABS, type Journey, type JourneyItem, type ProjectTab } from './model';
@@ -195,7 +195,6 @@ function ProjectPage({ caseId, tab, children }: { caseId: string; tab: ProjectTa
   const { state, retry, more, showMore } = useProject(caseId);
   const base = `/projects/${encodeURIComponent(caseId)}`;
 
-  if (state.status === 'loading') return <LoadingState />;
   if (state.status === 'error') {
     const { error } = state;
     if (error.kind === 'unauthenticated') return <SignedOutState pathname={`${base}${PROJECT_TABS.find((t) => t.key === tab)?.path ?? ''}`} />;
@@ -208,10 +207,15 @@ function ProjectPage({ caseId, tab, children }: { caseId: string; tab: ProjectTa
       />
     );
   }
+  // One gate for the page: the skeleton stays until the project and the tab's own first read have answered, then both are drawn together.
   return (
-    <ProjectView journey={state.journey} base={base} tab={tab} more={more} showMore={() => void showMore()}>
-      {children}
-    </ProjectView>
+    <PageGate key={caseId} hold={state.status === 'loading'} stations={false} cards={3}>
+      {state.status === 'ready' && (
+        <ProjectView journey={state.journey} base={base} tab={tab} more={more} showMore={() => void showMore()}>
+          {children}
+        </ProjectView>
+      )}
+    </PageGate>
   );
 }
 
