@@ -1,3 +1,7 @@
+## 6 December 2026 · Execution settings for every line (D-218)
+
+Run on the live database (the design engineer): `manage.py apply_execution_settings --tenant psl` (lists what it would put in force and which projects would get it, changes nothing), then `manage.py apply_execution_settings --tenant psl --apply`. Safe to re-run: a second run changes nothing. After it, Anchoria's and Bvndle App's costing work no longer reads "Execution rules need review": its publisher and resolver are the PM Who does what names. Setup → Execution settings shows what is in force (read only; editing the limits comes later). Needs PSL: confirm the role per line and whether the engineering-default limits suit PSL (D-218). Next: the escalation line's people are still per project because its database guard reads named people; move that guard to roles in a migration.
+
 
 ## 5 December 2026 · Organisation templates and PSL's address
 

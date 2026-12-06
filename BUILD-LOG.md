@@ -1,5 +1,7 @@
 # Build progress log
 
+6 December 2026. Execution settings for every line are the organisation's (D-218): `apps/policy/execution_settings.py` puts each line's setting and the governed coordinator in force on the home through the organisation rules, copies them to new projects and, with `manage.py apply_execution_settings --tenant <key> --apply`, to existing ones; people resolve by role from Who does what at each run (`factory.profile`, the coordinator's accountable person); no holder is a plain, non-terminal wait. Setup → Execution settings (read only), API 1.60.0. [Tests](tests/test_execution_settings.py)
+
 5 December 2026. Setup → Templates is the organisation's: one list from the home workspace, no workspace picker, opened by the Admin and the PMO Lead; loading or replacing a template reaches every project, existing and new. PSL's office address (10B Admiralty Way, Lagos) is permanent and recorded for the organisation, not typed. API 1.58.0. [Tests](tests/test_organisation_templates.py)
 ## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
 

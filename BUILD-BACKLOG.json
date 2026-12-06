@@ -1,4 +1,23 @@
 {
+  "organisation_execution_settings_20261206": {
+    "status": "implemented_tests_ran",
+    "implemented": [
+      "every line's execution setting and the governed coordinator set once for the organisation (organisation rules), on the home and every project; new projects on creation",
+      "apply_execution_settings command (lists without --apply, idempotent)",
+      "people resolved by role from Who does what at each run; no holder is a plain wait",
+      "Setup -> Execution settings, read only (API 1.60.0)"
+    ],
+    "needs_psl": [
+      "run manage.py apply_execution_settings --tenant psl --apply on the live database",
+      "confirm the role per line (engineering proposal in D-218)",
+      "whether the engineering-default limits suit PSL"
+    ],
+    "follow_ups": [
+      "escalation line: its database guard reads named people; move it to roles in a migration",
+      "edit limits in Setup"
+    ],
+    "tests": "tests/test_execution_settings.py"
+  },
   "factory_specialist_reliability": {
     "scope": "O01 and A01–A08 across current PMO and Finance work",
     "promotion_checks": "For this release, run the full Railway design model replay, independent Finance cases and native workflows before pushing main and deploying the production API and worker.",
