@@ -5,9 +5,9 @@
 // and blockers) the publication read; the write is the document-review decision, with the revision the preview gave.
 // The controls exist only for the verdicts the preview offers (INV-ACCESS). Nothing here says the document was sent.
 import Link from 'next/link';
-import { useCallback } from 'react';
+import { type ComponentProps, useCallback } from 'react';
 
-import { Breadcrumb, Button, buttonClass, Callout, PageTitle, Tag, useIsPhone, useToast } from '@/components';
+import { Breadcrumb, Button, buttonClass, Callout, PageTitle, Tag, useIsPhone, useToast, PageGate } from '@/components';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { ProjectTabs, PANEL_ID } from '@/features/projects/ProjectTabs';
 import { routeCaseId } from '@/features/projects/model';
@@ -167,6 +167,11 @@ function DocumentRoute({ caseId, documentId }: { caseId: string; documentId: str
 }
 
 /** /projects/<case_id>/documents/<version_id>. */
-export function DocumentReviewPage({ caseId, documentId }: { caseId: string; documentId: string }) {
+function DocumentReviewPageBody({ caseId, documentId }: { caseId: string; documentId: string }) {
   return <DocumentRoute caseId={routeCaseId(caseId)} documentId={routeCaseId(documentId)} />;
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function DocumentReviewPage(props: ComponentProps<typeof DocumentReviewPageBody>) {
+  return <PageGate key={`${props.caseId}/${props.documentId}`}><DocumentReviewPageBody {...props} /></PageGate>;
 }

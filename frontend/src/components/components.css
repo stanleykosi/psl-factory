@@ -300,6 +300,7 @@
 }
 
 /* page gate: one page-shaped skeleton until every first read has settled (PageGate) */
+.cmp-pagegate { display: flex; flex-direction: column; gap: inherit; } /* the gate stands where the page's children stood: same column, same gap */
 .cmp-pagegate__body[hidden] { display: none; }
 .cmp-pagegate__body:not([hidden]) { display: contents; }
 .cmp-pageskel { display: grid; gap: var(--space-3); }
@@ -310,6 +311,10 @@
 .cmp-pageskel__sub { width: 34%; }
 .cmp-pageskel__stations { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-10px); }
 .cmp-pageskel__stations .psl-skel { height: 56px; background: var(--surface); border: 2px solid var(--rule-soft); }
+.cmp-pageskel__tabs { display: flex; gap: var(--space-3); }
+.cmp-pageskel__tabs .psl-skel { width: 96px; height: 32px; }
+.cmp-pageskel__rows { display: grid; gap: var(--space-2); }
+.cmp-pageskel__rows .psl-skel { height: 48px; background: var(--surface); border: 2px solid var(--rule-soft); }
 @media (max-width: 719px) { .cmp-pageskel__stations { grid-template-columns: 1fr 1fr; } .cmp-pageskel__title { width: 80%; } }
 @media (prefers-reduced-motion: no-preference) {
   .cmp-pageskel .psl-skel { animation: cmp-skel-pulse 1.6s ease-in-out infinite; }

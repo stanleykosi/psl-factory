@@ -7,7 +7,7 @@ import { usePathname } from 'next/navigation';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 
 import type { Me } from '@/api/types';
-import { BottomSheet, Button, useIsPhone } from '@/components';
+import { BottomSheet, Button, GateSlot, PageGate, useIsPhone } from '@/components';
 import { useMe } from '@/shell/AppShell';
 import { hasDestination, visibleDestinations } from '@/shell/destinations';
 import { NotOpenState } from '@/shell/FrameStates';
@@ -23,7 +23,12 @@ import './assistant.css';
 export function AssistantFrame({ children }: { children: ReactNode }) {
   const me = useMe();
   if (!hasDestination(me, 'assistant')) return <NotOpenState first={visibleDestinations(me.destinations)[0]} />;
-  return <AuthorizedAssistant me={me}>{children}</AuthorizedAssistant>;
+  // one skeleton for the page: the conversation list and the thread (or home) draw together once both have answered
+  return (
+    <PageGate>
+      <AuthorizedAssistant me={me}>{children}</AuthorizedAssistant>
+    </PageGate>
+  );
 }
 
 function AuthorizedAssistant({ me, children }: { me: Me; children: ReactNode }) {
@@ -45,6 +50,7 @@ function AuthorizedAssistant({ me, children }: { me: Me; children: ReactNode }) 
 
   return (
     <AssistantContext.Provider value={value}>
+      <GateSlot settled={list.state.status !== 'loading'} />
       <div className="as">
         {!phone && (
           <aside className="as__list" aria-label="Conversations">

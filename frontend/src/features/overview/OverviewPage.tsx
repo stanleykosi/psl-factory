@@ -2,7 +2,7 @@
 
 import { useState, type ComponentType, type KeyboardEvent } from 'react';
 
-import { AgentAvatar, Button, Callout, EmptyState, ErrorState, formatDayTime, Link, Loading, PageTitle, Segmented, Tag, useIsPhone, VisuallyHidden, When } from '@/components';
+import { AgentAvatar, Button, Callout, EmptyState, ErrorState, formatDayTime, Link, Loading, PageTitle, Segmented, Tag, useIsPhone, VisuallyHidden, When, PageGate } from '@/components';
 
 import { StationStrip } from '@/features/floor/StationStrip';
 import { webglAvailable, type FloorProps, type SceneLine } from '@/features/floor/support';
@@ -37,12 +37,17 @@ const NO_TAG = 'Not available yet';
 const UNAVAILABLE = 'Totals are not available yet.';
 
 /** /overview: the factory floor, for anyone whose /me lists Overview. */
-export function OverviewPage() {
+function OverviewPageBody() {
   const me = useMe();
   if (!hasDestination(me, 'overview')) {
     return <NotOpenState first={visibleDestinations(me.destinations)[0]} />;
   }
   return <FactoryFloor />;
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function OverviewPage() {
+  return <PageGate><OverviewPageBody /></PageGate>;
 }
 
 const stationKind = (s: Station) => (s.needs_person > 0 ? 'person' : s.count > 0 ? 'work' : 'empty');

@@ -5,7 +5,7 @@
 import { useState } from 'react';
 
 import type { ApiError } from '@/api/errors';
-import { EmptyState, FilterPanel, Loading, RadioGroup, Select, Skeleton, DEFAULT_PAGE_SIZE, PAGE_SIZES, type PageSize, type ShowMoreProps } from '@/components';
+import { EmptyState, FilterPanel, GateSlot, Loading, RadioGroup, Select, Skeleton, DEFAULT_PAGE_SIZE, PAGE_SIZES, type PageSize, type ShowMoreProps } from '@/components';
 import { SignedOutState } from '@/shell/FrameStates';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 
@@ -59,6 +59,7 @@ export function ListFilter({ lines, applied, states, months, onApply, onClose }:
 export function WorkListLoading({ children }: { children: string }) {
   return (
     <div className="shell-loading">
+      <GateSlot />
       <Skeleton widths={[90, 70, 80]} />
       <Loading>{children}</Loading>
     </div>

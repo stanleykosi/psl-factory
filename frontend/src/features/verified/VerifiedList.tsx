@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 
-import { Button, EmptyState, formatDayTime, ListToolbar, PageTitle, SampleLabel, ShowMore, Table, Tag, UNKNOWN, useIsPhone, type Column, type ShowMoreProps } from '@/components';
+import { Button, EmptyState, formatDayTime, ListToolbar, PageTitle, SampleLabel, ShowMore, Table, Tag, UNKNOWN, useIsPhone, type Column, type ShowMoreProps, PageGate } from '@/components';
 import { countText, ListFilter, listPaging, lineTitle, ownerText, recentMonths, stateTag, useWorkList, WorkListError, WorkListLoading, WorkListNotes, workHref, type WorkLine, type WorkListRow } from '@/features/work-list';
 import { RowStations } from '@/features/work-list/RowStations';
 
@@ -116,7 +116,7 @@ function VerifiedCards({ rows, lines }: { rows: WorkListRow[]; lines: WorkLine[]
   );
 }
 
-export function VerifiedList() {
+function VerifiedListBody() {
   const { state, filters, setFilters, retry, loadMore } = useWorkList({ queue: 'verified', limit: 10 });
   const pathname = usePathname() ?? '/verified';
   const phone = useIsPhone();
@@ -202,4 +202,9 @@ export function VerifiedList() {
       {body}
     </div>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function VerifiedList() {
+  return <PageGate><VerifiedListBody /></PageGate>;
 }

@@ -265,7 +265,9 @@ describe('states', () => {
   it('loading shows the skeleton', async () => {
     answer = () => new Promise<Response>(() => {});
     render(<NotificationsPage />);
-    await until(() => expect(screen.queryByText('Loading…')).toBeTruthy());
+    // one page skeleton, announced once; the page's own card is held behind it
+    await until(() => expect(screen.getByRole('status').textContent).toBe('Loading…'));
+    expect(document.querySelectorAll('.cmp-pageskel')).toHaveLength(1);
   });
 
   it('a 500 shows the error card; Try again reads page 1 again', async () => {

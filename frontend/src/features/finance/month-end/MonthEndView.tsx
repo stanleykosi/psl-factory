@@ -2,10 +2,11 @@
 
 // SCR-36 Month-end checklist, desktop and phone boards. Data comes only from the live GET /month-end; the backend decides
 // access, counts, labels, states and which rows exist (INV-ACCESS). The page shows what is returned and adds nothing up.
+import type { ComponentProps } from 'react';
 import { useRouter } from 'next/navigation';
 import type { MouseEvent } from 'react';
 
-import { Button, EmptyState, formatDayTime, PageTitle, Table, Tag, Unknown } from '@/components';
+import { Button, EmptyState, formatDayTime, PageTitle, Table, Tag, Unknown, PageGate } from '@/components';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 
@@ -188,7 +189,7 @@ function Board({ body, more, onMore }: { body: MonthEnd; more: 'idle' | 'loading
   );
 }
 
-export function MonthEndView({ period }: { period: string }) {
+function MonthEndViewBody({ period }: { period: string }) {
   const { state, more, retry, showMore } = useMonthEnd(period);
 
   if (state.status === 'loading') return <LoadingState />;
@@ -205,4 +206,9 @@ export function MonthEndView({ period }: { period: string }) {
     );
   }
   return <Board body={state.body} more={more} onMore={() => void showMore()} />;
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function MonthEndView(props: ComponentProps<typeof MonthEndViewBody>) {
+  return <PageGate key={props.period}><MonthEndViewBody {...props} /></PageGate>;
 }

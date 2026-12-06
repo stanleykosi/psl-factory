@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { readInbox } from '@/api/alerts';
 import { ApiError, networkError } from '@/api/errors';
-import { Button, EmptyState, formatTime, Link, Loading, PageTitle, Skeleton, Tag, useIsPhone, VisuallyHidden } from '@/components';
+import { Button, EmptyState, formatTime, GateSlot, Link, Loading, PageTitle, Skeleton, Tag, useIsPhone, VisuallyHidden, PageGate } from '@/components';
 import { SignedOutState } from '@/shell/FrameStates';
 
 import { AlertAvatar, AlertBody, AlertsLoadError, RowTail, useAlertActions, type OpenAlert, type RowNotice } from './AlertParts';
@@ -26,7 +26,7 @@ const fetchPage = async (page: number) => {
 };
 
 /** /notifications (SCR-15): the person's own alerts, 25 to a page, "Load more" while the server has another page. */
-export function NotificationsPage() {
+function NotificationsPageBody() {
   const phone = useIsPhone();
   const [list, setList] = useState<ListState>({ status: 'loading' });
   const [asOf, setAsOf] = useState<string>();
@@ -98,6 +98,7 @@ export function NotificationsPage() {
   if (list.status === 'loading') {
     body = (
       <div className="cmp-stack">
+        <GateSlot />
         <Skeleton />
         <Loading>Loading…</Loading>
       </div>
@@ -160,6 +161,11 @@ export function NotificationsPage() {
       {phone && settingsLink}
     </div>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function NotificationsPage() {
+  return <PageGate><NotificationsPageBody /></PageGate>;
 }
 
 type GroupProps = { id: string; title: string; items: Alert[]; primary?: boolean; now: number; onOpen: OpenAlert; onMark: (alert: Alert) => void; notices: Record<string, RowNotice> };

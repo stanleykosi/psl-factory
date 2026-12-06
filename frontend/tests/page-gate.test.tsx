@@ -7,7 +7,8 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
-import { GateSlot, PageGate, ToastProvider } from '@/components';
+import { GateSlot, PageGate, PageSkeleton, shapeForPath, ToastProvider } from '@/components';
+import { MyWork } from '@/features/my-work/MyWork';
 import { ProjectLayoutFrame, ProjectTabBody } from '@/features/projects/ProjectJourney';
 import { AppShell } from '@/shell/AppShell';
 import { withoutBellFeed } from './bell-feed';
@@ -21,7 +22,7 @@ import { COSTING_PATH, costingLive, resetCostingLive } from '../mock/costing-liv
 
 vi.mock('@/shell/AppShell', async (original) => ({ ...(await original<typeof import('@/shell/AppShell')>()), usePhoneBack: () => undefined }));
 const pathname = { value: '/work/4701' };
-vi.mock('next/navigation', () => ({ usePathname: () => pathname.value, useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ usePathname: () => pathname.value, useSearchParams: () => new URLSearchParams(), useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }) }));
 
 afterEach(() => {
   cleanup();
@@ -195,5 +196,75 @@ describe('the project page', () => {
     expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy();
     expect(screen.getByRole('tablist', { name: 'Project' })).toBeTruthy();
     expect((document.querySelector('.cmp-pagegate__body') as HTMLElement).hidden).toBe(false);
+  });
+});
+
+describe('one skeleton from navigation to draw', () => {
+  /** Every skeleton a reader can see: the page-shaped one, the card placeholder and the frame's old loading card. Hidden subtrees do not count. */
+  const visibleSkeletons = () =>
+    Array.from(document.querySelectorAll('.cmp-pageskel, .cmp-skeleton, .shell-loading, .psl-skel')).filter((el) => el.closest('[hidden]') === null && !el.parentElement?.closest('.cmp-pageskel, .cmp-skeleton'));
+  const roots = () => Array.from(document.querySelectorAll('.cmp-pageskel')).filter((el) => el.closest('[hidden]') === null);
+  const never = () => new Promise<Response>(() => {});
+  let meAnswer: () => Promise<Response>;
+
+  beforeEach(() => {
+    pathname.value = '/my-work';
+    meAnswer = () => Promise.resolve(json(200, JSON.parse(readFileSync(join(__dirname, '../mock/fixtures/me.finance_lead.json'), 'utf8'))));
+    vi.stubGlobal(
+      'fetch',
+      withoutBellFeed(
+        vi.fn(async (request: Request) => {
+          const url = new URL(request.url);
+          if (url.pathname === '/api/v1/me') return meAnswer();
+          return never();
+        }),
+      ),
+    );
+  });
+
+  it('maps a route to the skeleton shape that fits it', () => {
+    expect(shapeForPath('/work/4701')).toBe('work');
+    expect(shapeForPath('/work/4701/history')).toBe('work');
+    expect(shapeForPath('/my-work')).toBe('list');
+    expect(shapeForPath('/projects')).toBe('list');
+    expect(shapeForPath('/projects/P-0101/money')).toBe('page');
+    expect(shapeForPath('/setup/costing-rule')).toBe('tabs');
+    expect(shapeForPath('/overview')).toBe('page');
+    expect(shapeForPath(null)).toBe('page');
+  });
+
+  it('draws each shape with the header and the parts that shape is made of', () => {
+    const { container, rerender } = render(<PageSkeleton shape="list" />);
+    expect(container.querySelectorAll('.cmp-pageskel__rows .psl-skel')).toHaveLength(6);
+    rerender(<PageSkeleton shape="tabs" />);
+    expect(container.querySelectorAll('.cmp-pageskel__tabs .psl-skel').length).toBeGreaterThan(0);
+    rerender(<PageSkeleton shape="work" />);
+    expect(container.querySelectorAll('.cmp-pageskel__stations .psl-skel')).toHaveLength(4);
+  });
+
+  it('shows the same single skeleton while the account loads and while the page reads, never the frame’s own card', async () => {
+    let answer: ((response: Response) => void) | undefined;
+    meAnswer = () => new Promise<Response>((resolve) => (answer = resolve));
+    render(
+      <AppShell>
+        <MyWork />
+      </AppShell>,
+    );
+    // phase 1: the frame is still reading who the person is
+    expect(roots()).toHaveLength(1);
+    expect(document.querySelector('.shell-loading')).toBeNull();
+    expect(roots()[0].classList.contains('cmp-pageskel--list')).toBe(true);
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+
+    // phase 2: the page is mounted and its own read is out
+    await waitFor(() => expect(answer).toBeDefined());
+    await act(async () => answer!(json(200, JSON.parse(readFileSync(join(__dirname, '../mock/fixtures/me.finance_lead.json'), 'utf8')))));
+    await waitFor(() => expect(document.querySelector('.cmp-pagegate__body')).not.toBeNull());
+    await act(async () => new Promise((r) => setTimeout(r, 50)));
+    expect(roots()).toHaveLength(1);
+    expect(roots()[0].classList.contains('cmp-pageskel--list')).toBe(true);
+    expect(visibleSkeletons()).toHaveLength(1);
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect((document.querySelector('.cmp-pagegate__body') as HTMLElement).hidden).toBe(true);
   });
 });

@@ -4,16 +4,16 @@
 // the refusal ("Payroll is restricted"), "not found" (the same words and layout for a missing record and one the person cannot see),
 // or "Try again". No heading, count or control that implies content is drawn before the API admits the person.
 import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 
-import { Breadcrumb, Button, Callout, Link, PageTitle } from '@/components';
+import { Breadcrumb, Button, Callout, Link, PageTitle, PageGate } from '@/components';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 
 import type { Load } from './hooks';
 import { refusalOf, TEXT } from './model';
 import './payroll.css';
 
-export function PayrollFrame({ caseId, load, signedOut, title, sub, current, back, children }: { caseId: string; load: Load<unknown>; signedOut: boolean; title: string; sub?: string; current: string; back?: { label: string; href: string }; children: ReactNode }) {
+function PayrollFrameBody({ caseId, load, signedOut, title, sub, current, back, children }: { caseId: string; load: Load<unknown>; signedOut: boolean; title: string; sub?: string; current: string; back?: { label: string; href: string }; children: ReactNode }) {
   const pathname = usePathname();
   const crumb = (
     <div className="pr-crumb">
@@ -52,6 +52,11 @@ export function PayrollFrame({ caseId, load, signedOut, title, sub, current, bac
       {children}
     </div>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function PayrollFrame(props: ComponentProps<typeof PayrollFrameBody>) {
+  return <PageGate key={props.caseId}><PayrollFrameBody {...props} /></PageGate>;
 }
 
 /** A part's own refusal or failure, where the rest of the page loaded. */

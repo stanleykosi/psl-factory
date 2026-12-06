@@ -6,7 +6,7 @@
 import { usePathname, useSearchParams } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-import { EmptyState, PageTitle, Tabs, usePagedRows, type PageSize } from '@/components';
+import { EmptyState, PageGate, PageTitle, Tabs, usePagedRows, type PageSize } from '@/components';
 import type { Me } from '@/api/types';
 import { useMe, usePhoneBack } from '@/shell/AppShell';
 import { hasDestination, visibleDestinations } from '@/shell/destinations';
@@ -93,14 +93,17 @@ export function SetupLayoutFrame({ children }: { children: ReactNode }) {
   }, []);
   return (
     <SetupGate>
-      <SetupReadContext.Provider value={report}>
-        {frame.open && (
-          <div className={PHONE_FRAME.includes(tab) ? 'setup-page setup-frame' : 'setup-page setup-frame setup-frame--desktop'}>
-            <SetupFrame current={tab} rolesMissing={frame.rolesMissing} notSet={frame.notSet} query={query} tabs={tabs} />
-          </div>
-        )}
-        {children}
-      </SetupReadContext.Provider>
+      {/* one skeleton per tab: the tab's reads hold it, then the frame and the tab's body draw together */}
+      <PageGate key={tab}>
+        <SetupReadContext.Provider value={report}>
+          {frame.open && (
+            <div className={PHONE_FRAME.includes(tab) ? 'setup-page setup-frame' : 'setup-page setup-frame setup-frame--desktop'}>
+              <SetupFrame current={tab} rolesMissing={frame.rolesMissing} notSet={frame.notSet} query={query} tabs={tabs} />
+            </div>
+          )}
+          {children}
+        </SetupReadContext.Provider>
+      </PageGate>
     </SetupGate>
   );
 }

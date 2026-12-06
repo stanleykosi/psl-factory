@@ -5,10 +5,10 @@
 // the options read says `can_complete` (the server decides; no role is checked here). "Recorded" is shown only after the
 // re-read. Completing only queues the Finance handoff (D-187): this screen never starts, drafts or promises an invoice.
 import Link from 'next/link';
-import { useEffect, useRef } from 'react';
+import { type ComponentProps, useEffect, useRef } from 'react';
 
 import { ApiError } from '@/api/errors';
-import { Breadcrumb, Button, buttonClass, Callout, Checkbox, PageTitle, Panel, RadioGroup, useIsPhone, When } from '@/components';
+import { Breadcrumb, Button, buttonClass, Callout, Checkbox, PageTitle, Panel, RadioGroup, useIsPhone, When, PageGate } from '@/components';
 import { EvidencePicker } from '@/features/workspace/EvidencePicker';
 import { uploadErrorMessage } from '@/features/workspace/evidence';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
@@ -322,6 +322,11 @@ function Route({ caseId, name }: { caseId: string; name: string | null }) {
 }
 
 /** /projects/<case_id>/milestones/complete?name=<the milestone's name>. */
-export function MilestoneCompletePage({ caseId, name }: { caseId: string; name: string | null }) {
+function MilestoneCompletePageBody({ caseId, name }: { caseId: string; name: string | null }) {
   return <Route caseId={routeCaseId(caseId)} name={name} />;
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function MilestoneCompletePage(props: ComponentProps<typeof MilestoneCompletePageBody>) {
+  return <PageGate key={props.caseId}><MilestoneCompletePageBody {...props} /></PageGate>;
 }

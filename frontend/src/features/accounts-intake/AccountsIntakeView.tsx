@@ -5,9 +5,9 @@
 // submit a trial balance or a corrected file. Nothing is posted and no money moves. The page reads one list and decides nothing
 // itself: the flags in the list say what each submission may do.
 import { usePathname } from 'next/navigation';
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 
-import { Breadcrumb, Button, Callout, PageTitle, Panel, useToastWhen } from '@/components';
+import { Breadcrumb, Button, Callout, PageTitle, Panel, useToastWhen, PageGate } from '@/components';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 
 import { newestFirst, TEXT } from './model';
@@ -16,7 +16,7 @@ import { SubmissionCard } from './Submissions';
 import { useIntake } from './useIntake';
 import './accounts.css';
 
-export function AccountsIntakePage({ caseId }: { caseId: string }) {
+function AccountsIntakePageBody({ caseId }: { caseId: string }) {
   const pathname = usePathname();
   const intake = useIntake(caseId);
   // the currency the person last declared here: the units labels say "Naira" only for NGN
@@ -119,4 +119,9 @@ export function AccountsIntakePage({ caseId }: { caseId: string }) {
       </div>
     </div>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function AccountsIntakePage(props: ComponentProps<typeof AccountsIntakePageBody>) {
+  return <PageGate key={props.caseId}><AccountsIntakePageBody {...props} /></PageGate>;
 }
