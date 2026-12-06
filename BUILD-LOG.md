@@ -1,6 +1,21 @@
 # Build progress log
 
 5 December 2026. Setup → Templates is the organisation's: one list from the home workspace, no workspace picker, opened by the Admin and the PMO Lead; loading or replacing a template reaches every project, existing and new. PSL's office address (10B Admiralty Way, Lagos) is permanent and recorded for the organisation, not typed. API 1.58.0. [Tests](tests/test_organisation_templates.py)
+## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
+
+Railway design verified candidate `e4542c64` with API 1.58.0. The Railway design worker passed all 128 main model checks, all 12 additional Finance checks and all 144 application checks. Across the 140 model checks, every planted mistake and missing record received its expected result, and every correct record was accepted.
+
+[Full per-case results and earlier failures](docs/acceptance/evidence/specialist-full-release-design-2026-12-06.json)
+
+5 December 2026. Verified the comparative-period, aggregate payroll and bank-posting checks against additional examples. Constrained coordinator replies to authorised source references. Applied the existing 5,000-token allowance to Tola's new statement-of-work writer and the live trial-balance acceptance workflow.
+
+5 December 2026. Joined GitHub's commercial workflow changes with the specialist fixes. Added a structured Finance reading with page citations for scans and required cited evidence when a specialist reports uncertainty.
+
+5 December 2026. Fixed three false alarms on duplicate filings, existing handoff approvals and Finance net amounts. The final Railway design replay passed 100/100, including genuine discrepancies and incomplete records. [Correct-record handoff](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md#follow-up-on-three-correct-records)
+
+5 December 2026. Railway design ran both the API and the standard worker from the verified specialist release. All eight readers caught their planted errors on both runs. The final Finance uploads, file returns, weekly reporting, approval and recipient download checks passed. [Release handoff and per-case evidence](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md)
+
+5 December 2026. Added specialist claim checks, Finance source verification, scoped search and conversation memory, and a reusable fictional Finance and PMO test set. [Implementation](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md)
 
 5 December 2026. The Costing line follows PSL's way of working and ends in a client SOW in PSL's own Scope of Work layout. Stations: scope (Tola proposes deliverables, modules and out of scope from the bid and requirements; the PM confirms), estimates (days per role from the team leads with proof, or the bid's team input; milestones by week, Tola can plan them), costing (unchanged; it reads the days from the estimates), the proposal's billing split (100%, fixed once decisions start), approvals (unchanged), for a project answering an RFP the bid goes out with the approved price and the line waits for the outcome, then the SOW overview Tola drafts and the PM checks. The SOW downloads as a landscape PDF in PSL's sections; the client sees the price only. A changed scope sends the line back to the estimates and a new proposal. The line names its path: "Answering a client RFP" or "Direct proposal"; a client decline or a lost bid shows with its recorded reason. pmo 0094, API 1.57.0. [Tests](tests/test_psl_sow.py)
 
@@ -13,6 +28,7 @@ Removed the proof choice from Assign PM (the bid's document is the evidence); as
 
 ## 4 December 2026 · Pre-sale decisions in Setup
 Added **Setup → Pre-sale decisions**: who assigns a received bid to a project manager and who records a bid outcome, drafted with a signed decision on the organisation's home, marked reviewed, put in force and used for every project. Existing projects without their own get it through the same copy (`apply_organisation_rules`). Assign PM now counts staff-role access, so a PMO Lead also named PM can take a bid. API 1.47.0.
+
 5 December 2026. Unified operational agent calls at 5,000 reply tokens and removed the old staff-chat answer cutoff. The specialist worker reserves each new call and reconciles pending older reservations against the work budget. [Agent guide](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 
 4 December 2026. An Assistant conversation no longer asks for a project. It reads every project the person may ask that assistant about (members their assignments, leads their department), leaves out the organisation home, and asks which project when a question means one and names none. A just-finished answer is no longer shown as “records changed” because of a context remembered while it ran; a really changed one offers Ask again. Tola reads the received bid document first, bounded to 4,000 characters, or says it could not be read. API 1.48.0: `case_id` is optional when opening a conversation. [Tests](tests/test_assistant_open_conversation.py)

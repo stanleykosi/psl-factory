@@ -517,6 +517,27 @@ def claim_turn(turn_id=None):
     return turn
 
 
+def conversation_history(turn, handles, context_hash, *, report_only):
+    if report_only:
+        return []
+    conversation = turn.conversation
+    sources = list(handles.values())
+    # Filter before taking the window. An unrelated or superseded turn cannot crowd out useful history.
+    recent = conversation.turns.filter(status='answered', created_at__lt=turn.created_at,
+            context_hash=context_hash).exclude(sources=[]).order_by('-created_at', '-pk')[:6]
+    history = [{'question': entry.question[:1000], 'answer': entry.answer[:1000]}
+               for entry in reversed(list(recent)) if all(source in sources for source in entry.sources)]
+    if not history:
+        # On changed evidence, retain only current references. An old answer may contain private or stale details.
+        recent = conversation.turns.filter(status='answered', created_at__lt=turn.created_at).exclude(
+            sources=[]).order_by('-created_at', '-pk')[:12]
+        bookmarks = list(dict.fromkeys(handle for entry in recent for handle, source in handles.items()
+                                        if source in entry.sources))
+        if bookmarks:
+            history = [{'current_source_references': bookmarks[:6]}]
+    return history
+
+
 def answer_claim(turn, model):
     if turn.status != 'running' or turn.started_at is None:
         raise ValidationError('A current Assistant claim is required.')
@@ -548,12 +569,7 @@ def answer_claim(turn, model):
             return True
         handles = {f'S{index}': source for index, source in enumerate(sources, start=1)}
         context = [{'handle': handle, 'label': source['label'], 'fact': source['fact']} for handle, source in handles.items()]
-        history = []
-        if not report_only:
-            recent = list(conversation.turns.filter(status='answered', created_at__lt=turn.created_at)
-                          .order_by('-created_at', '-pk')[:3])
-            history = [{'question': entry.question[:1000], 'answer': entry.answer[:1000]} for entry in reversed(recent)
-                       if entry.sources and entry.context_hash == context_hash]
+        history = conversation_history(turn, handles, context_hash, report_only=report_only)
         options = {}
         if turn.image_upload_ids:
             uploads = {image.pk: image for image in assistant_images.selected(conversation, turn.image_upload_ids)}
@@ -577,8 +593,15 @@ def answer_claim(turn, model):
             raise ValidationError('Source access or records changed while the assistant was working.')
         # Without a source, show only a fixed insufficient-evidence message.
         answer = raw['answer'].strip() if cited else INSUFFICIENT_EVIDENCE
+        suggestion = raw['next_work'] if cited else ''
+        if (not cited and not report_only and len(turn.selected_sources) == 1 and len(current) == 1
+                and current[0].get('record', {}).get('field') == 'native_station_receipt'
+                and re.search(r'\b(receipt|verified|acknowledged|receiving record)\b', turn.question, re.I)):
+            # A user-selected, freshly rechecked receipt can speak for itself.
+            cited = current
+            answer = current[0]['label'] + '. ' + current[0]['fact']
         claim.update(
-            status='answered', answer=answer, sources=cited, context_hash=context_hash, next_work=raw['next_work'] if cited else '',
+            status='answered', answer=answer, sources=cited, context_hash=context_hash, next_work=suggestion,
             finished_at=timezone.now(),
         )
     except Exception as exc:

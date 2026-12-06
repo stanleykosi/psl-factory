@@ -53,7 +53,7 @@ def schedule(work, child, process, sources, profile, *, weekly_content_only=Fals
             except PermissionDenied:
                 continue
             identity = [
-                    2,
+                    memory.PROTOCOL,
                     work.pk,
                     work.execution_actor_id,
                     process,
@@ -68,7 +68,7 @@ def schedule(work, child, process, sources, profile, *, weekly_content_only=Fals
                     grant,
             ]
             if coordinator_model:
-                identity.append("openrouter-coordination/v1")
+                identity.append("openrouter-coordination/v2")
             key = digest(identity)
             assignments.append((key, role, source, grant, digest(lines)))
     if not assignments:

@@ -101,6 +101,28 @@ class FinanceDocumentTests(TestCase):
         self.assertEqual(batch.rows[0]['amount'], '250000')
         self.assertFalse(public_evidence(Evidence.objects.filter(pk=batch.evidence_id)).exists())
 
+    def test_api_exposes_signed_totals_and_requires_finance_review(self):
+        self.client.force_login(self.actor)
+        self.extract()
+        url=f'/api/v1/projects/{self.case.pk}/finance-readings'
+        with patch('adapters.case_uploads.put'):
+            response=self.client.post(url,{'file':SimpleUploadedFile('statement.pdf',self.pdf)})
+        self.assertEqual(response.status_code,201,response.content)
+        pk=response.json()['id']
+        self.assertEqual(pk,self.doc.pk)
+        detail=f'{url}/{pk}'
+        self.client.force_login(self.reviewer)
+        reading=self.client.get(detail).json()
+        self.assertEqual((reading['status'],reading['printed_total']),('review','325'))
+        header={k:v for k,v in self.values(no_total=False).items() if k in
+            {'entity','period','unit','currency','unit_evidence','control_total','control_unit','no_total','note','checked'}}
+        response=self.client.post(detail+'/approval',{'attempt':reading['attempt'],'header':header,'rows':self.proposal['rows']},
+                                  content_type='application/json')
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual(response.json()['calculated_total'],'325000')
+        self.client.force_login(get_user_model().objects.create_user('no-finance-readings'))
+        self.assertEqual(self.client.get(detail).status_code,404)
+
     def test_ambiguity_mixed_scales_privacy_and_recovery(self):
         self.proposal['unit'], self.proposal['issues'] = 'unknown', ['Check the heading.']
         self.extract()
@@ -149,10 +171,14 @@ class FinanceDocumentTests(TestCase):
 
     def test_return_preserves_the_source_without_adding_any_approved_knowledge(self):
         self.extract()
+        original_reading = self.doc.draft
+        self.assertEqual(original_reading['rows'], self.proposal['rows'])
+        self.assertEqual(original_reading['reconciliation'], 'unconfirmed')
+        self.assertEqual(original_reading['issues'], [])
         service.return_file(self.reviewer, self.case, self.doc.pk, str(self.doc.attempt), 'Please supply page two.')
         self.doc.refresh_from_db()
         self.assertEqual(self.doc.status, 'returned')
-        self.assertEqual(self.doc.draft, self.proposal)
+        self.assertEqual(self.doc.draft, original_reading)
         self.assertFalse(self.doc.figures.exists())
         with self.assertRaises(ValidationError):
             self.approve()

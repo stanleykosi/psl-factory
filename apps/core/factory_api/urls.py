@@ -6,7 +6,7 @@ from django.http import JsonResponse
 from django.urls import path, re_path
 from django.views.decorators.http import require_safe
 
-from . import bid_review, support_contract
+from . import bid_review, finance_readings, support_contract
 from . import (
     accounting, accounting_work, accounts, agents, archive_files, assets, assistant_drafts, authority_recovery,
     bank_payments, bid_assignments, bid_delivery, bid_pricing, bid_requirements, bid_responses, bid_submission, business_units, changes,
@@ -140,6 +140,10 @@ ROUTES = (
     ('work/<int:work_id>/assets', assets.detail),
     ('work/<int:work_id>/assets/opening-proof', assets.opening_file, assets.attach_opening),
     ('work/<int:work_id>/assets/date-proofs/<int:fact_id>', assets.date_file),
+    ('projects/<uuid:case_id>/finance-readings', finance_readings.upload),
+    ('projects/<uuid:case_id>/finance-readings/<int:reading_id>', finance_readings.read, finance_readings.resolve),
+    ('projects/<uuid:case_id>/finance-readings/<int:reading_id>/approval', finance_readings.approve),
+    ('projects/<uuid:case_id>/finance-readings/<int:reading_id>/handoff', finance_readings.handoff),
     ('projects/<uuid:case_id>/accounting-intake', accounting.intake_options, accounting.submit),
     ('projects/<uuid:case_id>/accounting-intake/files', accounting.extract_file),
     ('projects/<uuid:case_id>/accounting-intake/<int:receipt_id>', accounting.resume),
@@ -431,7 +435,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.58.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.59.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

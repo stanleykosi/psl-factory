@@ -11,14 +11,14 @@ from .models import AgentJob
 from .upload_recovery import LEASE, audit
 
 ROLES = {
-    'A01': ('Intake and triage', 'Classify the request and identify ambiguities or missing intake details.'),
-    'A02': ('Evidence analysis', 'Extract facts from the document and identify missing evidence.'),
-    'A03': ('Exception investigation', 'Identify discrepancies and suggest evidence to check next.'),
-    'A04': ('Planning and coordination', 'Identify dependencies, blockers and proposed next steps.'),
-    'A05': ('Finance analysis', 'Explain the figures shown and flag unclear periods, units or mappings.'),
-    'A06': ('Management reporting', 'Draft a management summary and surface decisions needed.'),
-    'A07': ('Release readiness', 'Identify controls evidenced by the source and approvals still missing.'),
-    'A08': ('Quality review', 'Check the supplied claims against the evidence and identify unsupported conclusions.'),
+    'A01': ('Intake and triage', 'Distinguish a new item, an identical repeat and a correction using its reference, version and content.'),
+    'A02': ('Evidence analysis', 'Identify the source and version for the exact claim. Distinguish a signed record from an estimate.'),
+    'A03': ('Exception investigation', 'Trace a discrepancy to the records involved. Separate a proven cause from a possible explanation.'),
+    'A04': ('Planning and coordination', 'For a proposed or promised date, decide whether the schedule respects the prerequisite dates. A later date can be feasible before the work has happened. Require actual completion evidence only for a claim of completed work.'),
+    'A05': ('Finance analysis', 'Compare the printed figures, periods, currencies and units. Parentheses denote deductions unless the source specifies otherwise. Keep the printed and calculated totals separate.'),
+    'A06': ('Management reporting', 'Summarise the latest authorised position for this audience. Separate estimates from commitments and surface reopened items.'),
+    'A07': ('Release readiness', 'Check whether the recorded decision covers this exact item, version and action. When the claim concerns approval alone, a missing delivery receipt cannot change that verdict. Check delivery only for a delivery claim.'),
+    'A08': ('Quality review', 'Challenge each material draft claim against the independent source. A contradicted claim must be flagged even when every required field is present.'),
 }
 
 # Native workspaces perform their own case and action checks.
@@ -104,30 +104,47 @@ def run_once():
     stage = 'source'
     try:
         authorize(job.actor, job.upload)
-        source = upload_text.extract(job.upload.name, case_uploads.read(job.upload))
+        source = upload_text.extract(job.upload.name, case_uploads.read(job.upload), text_limit=upload_text.DOCUMENT_LIMIT)
         # Source grants/account can change while private storage is being read.
         authorize(job.actor, job.upload)
         stage = 'provider'
-        result = openrouter.review(model, ROLES[job.role][1], source)
+        result = openrouter.review(model, ROLES[job.role][1], source, job.role)
         stage = 'output'
         authorize(job.actor, job.upload)
-        lines = {str(number): line for number, line in enumerate(source.splitlines(), 1)
-                 if line.strip() and len(line) <= 1000}
-        if isinstance(result, dict) and isinstance(result.get('quotes'), list):
-            result['quotes'] = [str(item) if type(item) is int else item for item in result['quotes']]
-        if (not isinstance(result, dict) or set(result) != {'summary', 'quotes', 'gaps'}
-                or not isinstance(result['summary'], str) or not 0 < len(result['summary']) <= 4000
-                or any(not isinstance(result[field], list) or len(result[field]) > 12
-                       or any(not isinstance(item, str) or not 0 < len(item) <= 1000 for item in result[field])
-                       for field in ('quotes', 'gaps'))
-                or not result['quotes'] or any(quote not in lines for quote in result['quotes'])):
-            raise ValidationError('The draft did not contain valid source citations.')
-        result['quotes'] = [lines[number] for number in result['quotes']]
+        result = checked_upload(result, source, role=job.role)
         result['model'] = model
         result['source_sha256'] = job.upload.sha256
+        result['lines_examined'] = len(source.splitlines())
         finish(job, result)
     except Exception as exc:
         import logging
         logging.getLogger(__name__).warning('Agent job %s held: %s', job.pk, type(exc).__name__)
         finish(job, failure='access_changed' if isinstance(exc, PermissionDenied) else stage + '_unavailable')
     return True
+
+
+def checked_upload(result, source, *, role=None):
+    from adapters.claim_review import quote_keys
+    from adapters.finance_source import guard_control, independent_difference
+    complete_source = all(len(line) <= 1000 for line in source.splitlines())
+    finance = role in ('A03', 'A05')
+    lines = {str(number): line for number, line in enumerate(source.splitlines(), 1)
+             if line.strip() and len(line) <= 1000}
+    if isinstance(result, dict):
+        result = dict(result, quotes=quote_keys(result.get('quotes'), lines))
+    if (not isinstance(result, dict) or set(result) - {'summary', 'quotes', 'gaps', 'assessment'} or not {'summary','quotes','gaps'} <= result.keys()
+            or result.get('assessment','insufficient') not in {'supported','conflicting','insufficient'}
+            or not isinstance(result['summary'], str) or not 0 < len(result['summary']) <= 4000
+            or any(not isinstance(result[field], list) or len(result[field]) > 12
+                   or any(not isinstance(item, str) or not 0 < len(item) <= 1000 for item in result[field])
+                   for field in ('quotes', 'gaps'))
+            or not result['quotes'] or any(quote not in lines for quote in result['quotes'])):
+        difference = independent_difference(lines) if finance and complete_source else None
+        if difference is None:
+            raise ValidationError('The draft did not contain valid source citations.')
+        return dict(difference, quotes=[lines[n] for n in difference['quotes']])
+    if complete_source:
+        from adapters.record_comparison import verified_record
+        result = guard_control(result, lines) if finance else verified_record(result, lines, role)
+    result['quotes'] = [lines[number] for number in result['quotes']]
+    return result

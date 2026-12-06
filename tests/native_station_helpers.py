@@ -27,12 +27,17 @@ def _providers(test):
     if getattr(test, "live_provider", False):
         from django.db import connection
         database = connection.settings_dict["NAME"]
-        test.assertEqual(os.getenv("RAILWAY_SERVICE_NAME"), "psl-design-checks")
-        if os.environ.get("PSL_STATION_SUITE") == "roles":
+        if os.environ.get("PSL_STATION_SUITE") == "reliability":
+            test.assertEqual(os.getenv("RAILWAY_SERVICE_NAME"), "psl-design-worker")
+            test.assertEqual(os.getenv("RAILWAY_ENVIRONMENT_NAME"), "design-acceptance")
+            test.assertRegex(database, r"\Atest_factory_reliability_[0-9a-f]{12}\Z")
+        elif os.environ.get("PSL_STATION_SUITE") == "roles":
+            test.assertEqual(os.getenv("RAILWAY_SERVICE_NAME"), "psl-design-checks")
             token = os.environ.get("PSL_STATION_RUN", "")
             test.assertRegex(token, re.compile(r"\A[0-9a-f]{32}\Z"))
             test.assertEqual(database, "test_psl_stations_roles_" + token)
         else:
+            test.assertEqual(os.getenv("RAILWAY_SERVICE_NAME"), "psl-design-checks")
             test.assertEqual(database, "test_psl_specialist_loop")
         test.assertEqual(os.getenv("PSL_STATION_LIVE"), "1")
         test.enterContext(patch.dict(os.environ, OPENROUTER_MODEL=os.environ["PSL_ACCEPTANCE_SOURCE_MODEL"],
@@ -87,6 +92,10 @@ def configure_station(test, process, subject):
             proof = add_evidence(admin, case.pk, "policy_decision", "Synthetic coordinator limits", "synthetic:coordinator")
         profile = json.loads(Path("fixtures/factory-native-station.json").read_text())
         profile.pop("classification")
+        if getattr(test, "live_provider", False):
+            # Keep the fixture's number of funded calls and use the production reply allowance.
+            calls = profile["max_tokens"] // profile["tokens_per_call"]
+            profile.update(tokens_per_call=openrouter.REPLY_TOKENS, max_tokens=calls * openrouter.REPLY_TOKENS)
         if getattr(test, "live_provider", False) or getattr(test, "coordinator_loop", False):
             Grant.objects.update_or_create(user=actor, case=case, action="factory.information", defaults={"active":True})
             profile["information_resolver_id"] = actor.pk
@@ -111,10 +120,13 @@ def _drive(test, work, *, through_receipt):
             pass
         if getattr(test, "live_provider", False) or getattr(test, "coordinator_loop", False):
             from apps.agents import specialist_packets
-            from apps.agents.specialist_models import SpecialistReading
+            from apps.agents.specialist_models import SpecialistCoordination, SpecialistReading
             incomplete = list(SpecialistReading.objects.filter(work=work, status__in=("uncertain", "held"))
                               .values_list("role", "status", "finding"))
             test.assertEqual(incomplete, [], "The synthetic specialist run stopped before a private report was verified")
+            stopped = list(SpecialistCoordination.objects.filter(packet__work=work, packet__superseded_by=None,
+                           status__in=("uncertain","held")).values_list("phase","status","finding"))
+            test.assertEqual(stopped, [], "The coordinator stopped before the handoff")
             work.refresh_from_db()
             result = specialist_packets.review_for(work, work.actor)
             if result:

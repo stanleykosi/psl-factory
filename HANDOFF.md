@@ -2,6 +2,13 @@
 ## 5 December 2026 · Organisation templates and PSL's address
 
 Run on the live database (the design engineer): `manage.py record_organisation_address --tenant psl` (lists), then `--apply`; and `manage.py load_psl_sow_template --tenant psl --apply` (loads PSL's SOW template on the home workspace and copies the organisation's templates to every project). Both are safe to re-run. Next: the other Setup tabs are still per project (see the inventory in the pull request); a project whose template copy was refused is listed on the home workspace's audit (`organisation.templates_not_applied`) and the command copies again.
+## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
+
+The Railway design worker passed all 128 main model checks, all 12 additional Finance checks and all 144 application checks. Across the 140 model checks, every planted mistake and missing record received its expected result, and every correct record was accepted.
+
+The cases cover exact-repeat submissions, the version covered by an approval, positive and negative amounts, month-specific totals, mixed thousands and millions, and reports that contain only payroll totals. The application checks follow private uploads, reviewed drafts, approvals and delivery to a named recipient. These checks use fictional records. OpenRouter supplied the model readings. Controlled failures test how the application recovers.
+
+[Full per-case results and earlier failures](docs/acceptance/evidence/specialist-full-release-design-2026-12-06.json)
 
 ## 5 December 2026 · Costing line stations and the client SOW in PSL's layout
 
@@ -23,6 +30,12 @@ Setup → Costing rule now asks for PSL's contingency percentage and whether it 
 ## 4 December 2026 · Pre-sale decisions
 Setup → Pre-sale decisions sets who assigns bids and who records outcomes for the organisation. On the fresh PSL: draft, mark reviewed, put in force, then **Use for every project** (or `manage.py apply_organisation_rules --tenant psl`) to give Bvndle App the rule. For a PMO Lead to take a bid as PM, Who does what must name them PM and PMO Lead with one eligibility window.
 ## 5 December 2026 · Factory agents
+
+The combined release uses API 1.58.0. Finance records the printed total, the main scale and row exceptions. Specialist reports cite the source even when the required evidence is missing. The [test ledger](BUILD-TESTS.md#5-december-2026--full-release-check) records the release checks.
+
+For the three earlier false alarms, see the [correct-record follow-up](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md#follow-up-on-three-correct-records). Staff can inspect the filing details, approval version or signed amounts behind each reading.
+
+The eight specialists and the coordinator now check claims against their evidence. Finance retains the amount as printed, the calculated amount and any disagreement for staff review. Older chat answers are rechecked against current access and sources. The repeatable examples include clean records, deliberate mistakes and genuinely unknown figures. [What changed and what Railway design caught](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md)
 
 All three department chats and production model jobs use 5,000 output tokens per call. The worker still checks access and the whole-work budget. [Staff agents, the coordinator and the eight specialists](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 

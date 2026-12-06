@@ -1,5 +1,6 @@
 from django import forms
 from django.forms import formset_factory
+from adapters.finance_documents import MAX_ROWS
 
 
 SCALES = [('units', 'Full currency amounts'), ('thousands', 'Thousands'), ('millions', 'Millions')]
@@ -34,7 +35,7 @@ class FigureForm(forms.Form):
     citation = forms.CharField(label='Where it appears in the original', max_length=500)
 
 
-Figures = formset_factory(FigureForm, extra=0, max_num=100, absolute_max=101, validate_max=True, can_delete=True)
+Figures = formset_factory(FigureForm, extra=0, max_num=MAX_ROWS, absolute_max=MAX_ROWS + 1, validate_max=True, can_delete=True)
 
 
 class AccountsForm(forms.Form):

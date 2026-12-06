@@ -4,7 +4,7 @@ import re
 from string import Formatter
 from urllib.parse import urlencode
 
-from django.db.models import Count, F, OuterRef, Q, Value
+from django.db.models import Count, Exists, F, OuterRef, Q, Value
 from django.db.models.functions import Lower, StrIndex, Substr
 from django.urls import reverse
 
@@ -12,6 +12,12 @@ from apps.core.evidence_access import public_evidence
 from apps.core.models import Evidence
 from apps.identity.factory_access import PERSONA_ROLES, assistant_cases, department_cases
 from apps.workflows.factory_definitions import DEFINITIONS
+
+SEARCH_ALIASES = {
+    'customer': 'client', 'bill': 'invoice', 'billed': 'invoice', 'handover': 'handoff',
+    'reconcile': 'reconciliation', 'reconciled': 'reconciliation', 'refund': 'reversal',
+    'blocker': 'dependency', 'signoff': 'approval',
+}
 
 
 @dataclass
@@ -48,10 +54,29 @@ class Register:
             ranks = [StrIndex(Lower(Value(question)), Lower(F(name))) for name in fields]
             rows = rows.annotate(match_rank=Greatest(Value(0), *ranks, output_field=IntegerField()))
         order = (['-exact_id'] if numbers else []) + (['-match_rank'] if fields else [])
+        # Search only the same authorised text fields shown in this register's result.
+        from django.contrib.postgres.search import SearchHeadline, SearchQuery, SearchRank, SearchVector
+        text_fields = list(dict.fromkeys([*fields, *(name for _, name, _, _ in Formatter().parse(self.fact)
+            if name in {'excerpt', 'external_ref', 'reference', 'current__description', 'current__title',
+                        'current__purpose', 'milestone__name', 'citation', 'kind'})]))
+        terms = list(dict.fromkeys(re.findall(r"[^\W_]{2,}", question.lower())))[:32]
+        if text_fields and terms:
+            terms += [SEARCH_ALIASES[word] for word in terms if word in SEARCH_ALIASES]
+            query = SearchQuery(terms[0], config='english')
+            for word in terms[1:]:
+                query |= SearchQuery(word, config='english')
+            if self.key == 'planning':
+                text_fields = ['body']
+                rows = rows.annotate(matched_excerpt=SearchHeadline('body', query, config='english', start_sel='',
+                                     stop_sel='', max_words=65, min_words=12))
+            rows = rows.annotate(word_rank=SearchRank(SearchVector(*text_fields, config='english'), query))
+            order.append('-word_rank')
         return rows.order_by(*order, '-pk')
 
     def source(self, persona, row):
         values = {key: value if value is not None else 'unknown' for key, value in row.items()}
+        if row.get('matched_excerpt'):
+            values['excerpt'] = row['matched_excerpt']
         if 'definition' in row:
             values['definition'] = DEFINITIONS[row['definition']]['title']
         label = self.label.format_map(values)
@@ -110,7 +135,9 @@ def registers(persona, cases, actor):
             Register('bid', 'Bid requests', RFPCase.objects.filter(case__in=cases), '{reference}',
                      'Current intake version: {current_intake__number}.'),
             Register('planning', 'Planning and requirements', public_evidence(Evidence.objects.filter(case__in=cases,
-                     kind__in=['plan', 'requirements'])).annotate(excerpt=Substr('body', 1, 800)),
+                     kind__in=['plan', 'requirements'])).filter(~Exists(Evidence.objects.filter(
+                         case_id=OuterRef('case_id'), kind=OuterRef('kind'), source=OuterRef('source'),
+                         version__gt=OuterRef('version')))).annotate(excerpt=Substr('body', 1, 800)),
                      '{kind} v{version}', '{excerpt}'),
             Register('estimate', 'Department planning inputs', PlanningDepartmentInput.objects.filter(
                      case__in=cases, source__in=evidence).annotate(excerpt=Substr('summary', 1, 500)),
@@ -246,7 +273,7 @@ def records(conversation, question=''):
             for row in group.matching_entries(question)[:4]:
                 result.append(group.source(persona, row))
     result.append({'label': 'Department record counts', 'fact': '. '.join(counts) +
-                   '. Counts cover all matching projects. Details show up to four recent records per category.', 'url': url})
+                   '. Counts cover all matching projects. Details show up to four matching or recent records per category.', 'url': url})
     states = groups[0].rows.order_by().values('status').annotate(total=Count('pk')).order_by('status')
     if states:
         result.append({'label': 'Work by status', 'fact': ', '.join(f"{row['status']}: {row['total']}" for row in states),

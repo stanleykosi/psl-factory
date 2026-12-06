@@ -4,6 +4,7 @@ import hashlib
 import os
 import json
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -315,6 +316,23 @@ class SpecialistLoopTests(LoopSetup, TransactionTestCase):
         self.assertEqual(self.reach_wait(), "waiting")
         self.assertFalse(InvoiceIssue.objects.exists())
 
+    def test_incomplete_reading_keeps_the_generation_receipt_without_replaying_it(self):
+        self.start_invoice()
+        self.reach_wait()
+        receipt = {"generation":"synthetic-finished-generation","model":"test-only"}
+        with patch.object(openrouter, "record_usage", return_value=nullcontext(receipt)):
+            self.provider.side_effect = openrouter.IncompleteResponse("Incomplete model response")
+            while memory.run_once():
+                pass
+        readings = list(SpecialistReading.objects.all())
+        self.assertEqual(len(readings), 2)
+        self.assertEqual(self.provider.call_count, len(readings))
+        for reading in readings:
+            self.assertEqual(reading.status, "held")
+            self.assertIn("reply limit", reading.finding)
+            self.assertEqual(reading.provenance["generation"], receipt["generation"])
+        self.assertFalse(self.objects)
+
     def test_concurrent_workers_take_distinct_tasks_and_retry_identical_storage_bytes(self):
         self.start_invoice()
         self.reach_wait()
@@ -469,7 +487,11 @@ class LiveSpecialistLoop(LoopSetup, TransactionTestCase):
         if os.getenv("PSL_SPECIALIST_LIVE_TEST") != "1":
             self.skipTest("Opt-in Railway provider acceptance.")
         self.assertEqual(os.environ["RAILWAY_ENVIRONMENT_NAME"], "design-acceptance")
-        self.assertEqual(connection.settings_dict["NAME"], "test_psl_specialist_loop")
+        if os.environ.get("PSL_STATION_SUITE") == "reliability":
+            self.assertEqual(os.getenv("RAILWAY_SERVICE_NAME"), "psl-design-worker")
+            self.assertRegex(connection.settings_dict["NAME"], r"\Atest_factory_reliability_[0-9a-f]{12}\Z")
+        else:
+            self.assertEqual(connection.settings_dict["NAME"], "test_psl_specialist_loop")
         self.enterContext(
             patch.dict(
                 os.environ,

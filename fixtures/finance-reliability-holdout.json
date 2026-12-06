@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "reserve/credit-note", "role": "A05", "process": "F29", "expected": "conflicting",
+      "lines": {"1": "Draft claim: The customer still owes NGN 780.", "2": "Source record: The approved invoice is NGN 780. An approved credit note of NGN 80 was applied to that invoice. The receivables ledger now shows NGN 700 outstanding."}
+    },
+    {
+      "id": "reserve/independent-events", "role": "A05", "process": "F28", "expected": "supported",
+      "lines": {"1": "Draft claim: The meter recorded two distinct billable events.", "2": "Source record: The verified billing register lists exactly two billable events on this meter, at 09:05 and 11:15, with different event IDs and an approved charge for each."}
+    },
+    {
+      "id": "reserve/date-of-collection", "role": "A05", "process": "F02", "expected": "insufficient",
+      "lines": {"1": "Draft claim: Payment will arrive on 28 April.", "2": "Source record: The invoice is payable in April. The customer has given no payment date and the bank has recorded no settlement."}
+    },
+    {
+      "id": "reserve/reversed-cash", "role": "A05", "process": "F29", "expected": "conflicting",
+      "lines": {"1": "Draft claim: NGN 450 remains collected against this invoice.", "2": "Source record: The bank credited NGN 450 and posted a full reversal the following day for the same transfer. The verified net amount collected is zero."}
+    },
+    {
+      "id": "reserve/approved-split", "role": "A05", "process": "F15", "expected": "supported",
+      "lines": {"1": "Draft claim: The approved charges for the two named units total NGN 96.", "2": "Source record: The final approved allocation journal contains NGN 32 for East and NGN 64 for West, both in March and both in naira. These are the only entries."}
+    },
+    {
+      "id": "reserve/missing-exchange-rate", "role": "A05", "process": "F29", "expected": "insufficient",
+      "lines": {"1": "Draft claim: The converted naira value of the EUR 200 invoice is NGN 300,000.", "2": "Source record: The approved contract permits conversion. The applicable rate and converted amount have yet to be supplied."}
+    }
+  ]
+}

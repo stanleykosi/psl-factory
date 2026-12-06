@@ -1,7 +1,14 @@
 # Build decisions
 
+Finance transcribes printed amounts before the Factory compares them. Scanned rows cite a page in the original and still require a Finance reviewer. A specialist reporting missing evidence cites the existing record that it examined.
+
+5 December 2026. A specialist may report an approval already in the decision register. The native handoff retains its approval rules. A common-basis sum can settle a standalone amount question. Evidence of a signature is required only when the claim itself includes sign-off.
+
+5 December 2026. Monetary comparison uses signed values and their printed scale. Shared specialist memory reuses readings from the current prompt protocol after checking the original record and access. Search uses existing PostgreSQL records and full-text ranking. The fictional evaluation cases confer no operating or approval authority.
+
 ## 4 December 2026 · Pre-sale decisions
 Business decisions (PSL's design engineer, 4 December): the PMO Lead assigns a received bid to a PM; the PM and the PMO Lead record the outcome; the PMO Lead may stand in as PM on any project, with independence unchanged. Engineering choices: the organisation source is an identical reviewed copy of the version in force on the home, because a configuration that becomes a scoped source stays at Reviewed; existing projects get the organisation version only where they never had one of their own; the PMO Lead's role gains `rfp.prepare` and `rfp.outcome`, and every PM step still needs the bid's assignment and the Who does what entry.
+
 ## 5 December 2026 · Agent reply allowances
 
 PSL chose 5,000 output tokens per operational model call across PMO, Finance, HR and the embedded specialists. Harbour and other synthetic work can use smaller checking allowances. The amount applies per reply. The project retains its aggregate work budget.

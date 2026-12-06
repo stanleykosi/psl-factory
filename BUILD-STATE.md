@@ -6,11 +6,27 @@ The Costing line runs PSL's stations (scope, estimates and milestones, costing, 
 ## 5 December 2026 · Templates and PSL's office address are the organisation's
 
 Setup → Templates shows the organisation's templates once, from its home workspace, with no workspace to choose; the Admin and the PMO Lead open it (the Admin's role now includes reading documents on the home workspace). Loading or replacing a template there gives every project of the organisation the same current version, existing and new, by the set-up account. PSL's office address (10B Admiralty Way, Lagos) is permanent: recorded when a PSL organisation is started, or for an existing one with `manage.py record_organisation_address --tenant psl --apply`; there is no field to type it. API 1.58.0. [Tests](tests/test_organisation_templates.py)
+## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
+
+The Railway design worker passed all 128 main model checks, all 12 additional Finance checks and all 144 application checks. Across the 140 model checks, every planted mistake and missing record received its expected result, and every correct record was accepted.
+
+[Full per-case results and earlier failures](docs/acceptance/evidence/specialist-full-release-design-2026-12-06.json)
+
+The coordinator limits its routing and review replies to each packet's assigned roles and cited lines. Factual readers use low-variation model settings. Finance checks complete allocations, exact bank postings and the labelled period column for printed totals. Payroll handoff review flags an individual-pay claim against an expressly aggregate-only report.
+
+Finance document readings specify the main table scale and each row's scale separately. Specialist readings of short evidence packets select the source lines they used, including when they need more information. API 1.58.0 includes Finance file review, commercial costing and client statements of work.
+
+Intake, handoff review and Finance now compare exact filing details, the recorded approval version and signed amounts for the three previously held records. Both the upload and workflow readers use those checks. [Three-record follow-up](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md#follow-up-on-three-correct-records)
+
+The eight specialists now distinguish a draft claim from its evidence. Finance checks the signed source amount, printed total and calculated total before human approval. Staff search ranks permitted records by reference and wording. [Implementation and design results](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md)
+
+The Costing line runs PSL's stations (scope, estimates and milestones, costing, billing split, approvals, bid outcome for RFP projects, SOW overview) and drafts the client SOW in PSL's own layout as a landscape PDF. Needs PSL's office address in Setup and the PSL template on each project. [Decision](BUILD-DECISIONS.md)
 
 
 ## 5 December 2026 · Finance approves costing before the CEO
 
 Commercial costing approval runs PM → PMO Lead → Finance → CEO on project costing and bids, from one chain. The Finance Lead reads the proposal and decides in her turn; a Finance return sends the revision back for rework. Proposals the CEO approved before the change stay approved. API 1.50.0; workflows 0116.
+
 Production agents use a shared 5,000-token reply allowance. Long cited chat answers reach staff in full. [Factory agent roles and allowances](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)
 
 Weekly report approval requires six current section verdicts, including scope and dependencies checked against the confirmed plan file. A change to the project records refreshes the review state in the weekly work list. [PMO report and prompt review](docs/handoffs/TOLA-PROMPTS-AND-ALLOWANCES.md)

@@ -1,12 +1,15 @@
 """Bounded text extraction from case uploads."""
 from io import BytesIO
 from pathlib import PurePath
+import posixpath
+import re
 from zipfile import ZipFile
 from xml.etree import ElementTree
 
 from django.core.exceptions import ValidationError
 
 TEXT_LIMIT = 16000
+DOCUMENT_LIMIT = 180000
 XML_LIMIT = 2 * 1024 * 1024
 
 
@@ -31,12 +34,19 @@ def word(data):
 
 def excel(data):
     ns = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
-    parts = dict(xml_parts(data, lambda name: name == 'xl/sharedStrings.xml'
+    parts = dict(xml_parts(data, lambda name: name in ('xl/sharedStrings.xml', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels')
                           or name.startswith('xl/worksheets/sheet') and name.endswith('.xml')))
     strings = [''.join(t.text or '' for t in entry.iter(ns + 't'))
                for entry in parts.pop('xl/sharedStrings.xml', ())]
+    book = parts.pop('xl/workbook.xml', ())
+    relationships = parts.pop('xl/_rels/workbook.xml.rels', ())
+    targets = {rel.get('Id'): posixpath.normpath(posixpath.join('xl', rel.get('Target', ''))).lstrip('/')
+               for rel in relationships}
+    titles = {targets.get(el.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id')): el.get('name')
+              for el in book.iter(ns + 'sheet')} if book else {}
     for name, sheet in sorted(parts.items()):
-        yield PurePath(name).stem
+        title = titles.get(name) or PurePath(name).stem
+        yield title
         for row in sheet.iter(ns + 'row'):
             values = []
             for cell in row.findall(ns + 'c'):
@@ -51,7 +61,15 @@ def excel(data):
                 if value:
                     values.append(f'{cell.get("r", "?")}: {value}')
             if values:
-                yield ' | '.join(values)
+                yield title + ' | ' + ' | '.join(values)
+
+
+def slides(data):
+    parts = xml_parts(data, lambda name: re.fullmatch(r'ppt/slides/slide\d+\.xml', name))
+    for name, slide in sorted(parts, key=lambda part: int(re.search(r'\d+', part[0]).group())):
+        yield PurePath(name).stem
+        for paragraph in slide.iter('{http://schemas.openxmlformats.org/drawingml/2006/main}p'):
+            yield ''.join(n.text or '' for n in paragraph.iter('{http://schemas.openxmlformats.org/drawingml/2006/main}t'))
 
 
 def pdf(data):
@@ -68,13 +86,13 @@ def pdf(data):
 
 def extract(name, data, *, text_limit=TEXT_LIMIT):
     suffix = PurePath(name).suffix.lower()
-    readers = {'.docx': word, '.xlsx': excel, '.pdf': pdf}
+    readers = {'.docx': word, '.xlsx': excel, '.pdf': pdf, '.pptx': slides}
     if suffix in ('.txt', '.csv'):
         lines = [data.decode('utf-8-sig')]
     elif suffix in readers:
         lines = readers[suffix](data)
     else:
-        raise ValidationError('Choose a text, CSV, Word, Excel or PDF file.')
+        raise ValidationError('Choose a text, CSV, Word, Excel, PowerPoint or PDF file.')
     selected, size = [], 0
     for line in lines:
         size += len(line) + 1

@@ -1,4 +1,5 @@
 """A short, fully cited answer for the weekly coordinator's bounded model call."""
+import re
 from django.core.exceptions import ValidationError
 
 
@@ -8,7 +9,7 @@ INSTRUCTION = (
     'An empty list means the interpretation stays within its evidence. '
     'For an unsupported claim use U followed by the exact evidence number, e.g. "U2". '
     'For a conflict between interpretations use C and the evidence number, e.g. "C4". '
-    'Use only numbers in that specialist\'s evidence. List at most five material findings total. '
+    'Use only numbers in that specialist\'s evidence. List each distinct material finding. '
     'A specialist explicitly naming missing information is not claiming that information is known. '
     'Do not write prose or repeat the input.'
 )
@@ -50,7 +51,7 @@ def findings(reply, references, record_check=None):
         raise ValidationError('The final check did not return one answer for each specialist.')
     result = []
     for index, (codes, lookup) in enumerate(zip(reply['checks'], references), 1):
-        if not isinstance(codes, list) or len(result) + len(codes) > 5:
+        if not isinstance(codes, list) or len(codes) > 2 * len(lookup):
             raise ValidationError('The final check returned an invalid findings list.')
         seen = set()
         for code in codes:
@@ -72,6 +73,8 @@ def findings(reply, references, record_check=None):
             verdict, sep, line = entry.partition(':')
             if topic in ('scope','dependencies'):
                 if sep and line in record_check['agreed_plan'] and verdict in ('ok','conflict'):
+                    if not relevant_plan_line(topic, record_check['agreed_plan'][line], record_check['sections'][topic]):
+                        raise ValidationError('The cited plan line needs to identify the scope or dependency under review.')
                     citations[topic] = line
                 elif entry not in ('gap','silent'):
                     raise ValidationError('Scope and dependencies need a valid agreed-plan citation or an explicit evidence gap.')
@@ -81,3 +84,16 @@ def findings(reply, references, record_check=None):
         outcome['section_review'] = {'signature': record_check['signature'], 'plan': record_check['plan_reference'],
                                      'verdicts': statuses, 'citations':citations}
     return outcome
+
+
+def relevant_plan_line(topic, excerpt, section):
+    if not isinstance(section, dict) or not isinstance(section.get('draft'), str):
+        return False
+    terms = set(re.findall(r'[a-z]{3,}', excerpt.lower()))
+    topic_terms = ({'scope','pilot','deliverable','deliverables','exclusion','exclusions','includes','excludes'}
+                   if topic == 'scope' else {'depends','dependency','dependencies','requires','prerequisite',
+                                             'before','after','awaiting','mandatory','blocked','predecessor'})
+    ignored = {'the','and','for','this','that','will','was','are','has','from','with','not','only','plan','project',
+               'client','current','record','agreed','reported','information','available','draft','section'}
+    subject = set(re.findall(r'[a-z]{3,}', section.get('draft','').lower())) - ignored
+    return bool(terms & topic_terms or terms & subject)

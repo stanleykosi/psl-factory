@@ -46,6 +46,7 @@ class CoordinatorBoundaries(TestCase):
         self.assertFalse(specialist_coordination.enabled_model(work, data["model"]))
 
     def test_model_cannot_add_or_remove_a_specialist_or_invent_a_citation(self):
+        from jsonschema import Draft202012Validator
         route = {"roles": {"A01": "Intake", "A02": "Source"}, "sources": {"7": {"1": "Current source"}}}
         self.assertEqual(specialist_coordination.validated("route", {"order": ["A02", "A01"]}, route),
                          {"order": ["A02", "A01"]})
@@ -66,6 +67,11 @@ class CoordinatorBoundaries(TestCase):
                 ]}, review)
         with self.assertRaises(ValidationError):
             specialist_coordination.validated("review", {"findings": [], "approve": True}, review)
+        review['reports']['8'] = {'cited_evidence':{'9':'Another source'}}
+        schema = specialist_coordination.reply_options('review',review)['response_schema']['schema']
+        check = Draft202012Validator(schema)
+        self.assertTrue(check.is_valid({'findings':[{'report':'8','line':'9','issue':'Check the source.'}]}))
+        self.assertFalse(check.is_valid({'findings':[{'report':'8','line':'1','issue':'Wrong source.'}]}))
 
     @patch.dict("os.environ", {"PSL_OPENROUTER_COORDINATION": "1"})
     def test_uncertain_dispatch_waits_for_current_owner_and_charges_one_explicit_retry(self):

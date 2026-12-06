@@ -355,7 +355,7 @@ class RFPTests(TestCase):
         rfp.contribute(a,c.pk,'QA',e['qa_estimate'].pk,rev(c))
         self.assertNotEqual(before,reporting_manifest(c))
 
-    def test_rfp_period_report_survives_json_roundtrip_review_and_delivery(self):
+    def test_rfp_weekly_report_survives_roundtrip_and_requires_checked_approval(self):
         from apps.pmo.reporting import draft_period_report,binding_manifest
         a,c,e=self.a,self.c,self.e
         t=register_template(a,c.pk,'RFP status report',{'document_type':'status_report','required_fields':['executive_summary','status'],
@@ -364,8 +364,12 @@ class RFPTests(TestCase):
         Grant.objects.get_or_create(case=c,user=a,action='report.read')
         now=timezone.now();b=draft_period_report(a,c.pk,'weekly_client',now-timedelta(days=7),now,t.pk,'client',rev(c))
         b.refresh_from_db();self.assertEqual(b.manifest,binding_manifest(b));self.assertFalse(preflight(b.version))
-        request_review(a,c.pk,b.version_id,rev(c));review_version(a,c.pk,b.version_id,'approve','Reviewed actual RFP report',rev(c));reserve_publication(a,c.pk,b.version_id,rev(c));run_publication_once()
-        self.assertEqual(PublicationReceipt.objects.filter(publication__version_id=b.version_id).count(),1)
+        request_review(a,c.pk,b.version_id,rev(c))
+        with self.assertRaisesMessage(ValidationError, 'review its six section checks'):
+            review_version(a,c.pk,b.version_id,'approve','Reviewed actual RFP report',rev(c))
+        with self.assertRaises(ValidationError):
+            reserve_publication(a,c.pk,b.version_id,rev(c))
+        self.assertFalse(PublicationReceipt.objects.filter(publication__version_id=b.version_id).exists())
         rfp.contribute(a,c.pk,'QA',e['qa_estimate'].pk,rev(c));self.assertTrue(preflight(b.version))
 
     def test_unbound_typed_rfp_document_cannot_publish(self):

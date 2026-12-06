@@ -3,6 +3,43 @@
 5 December 2026 (organisation templates and PSL's address). One process at a time on psl_lane_orgtpl: tests.test_organisation_templates (6: the Admin and PMO Lead open the organisation's templates once and a member cannot change them; a replacement on the home reaches every project including one created later; load_psl_sow_template lists then copies; PSL records its address at start; the address command lists then records once; the organisation read has no address to type), plus test_psl_sow (9), test_start_organisation, test_controlled_documents, test_setup_rules, test_design_client_documents, test_template_workbench_lists, test_setup_overview, test_presale_decisions, test_lead_invites, test_costing_setup: 95 pass. test_seed_demo_templates has the same 4 failures on the base commit a6bb031a (the demo seed now makes 36 psl-demo workspaces, not 4). Frontend: setup-live, setup-templates-mock, psl-sow, setup-mock vitest files and tsc.
 
 
+## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
+
+The Railway design worker passed all 128 main model checks, all 12 additional Finance checks and all 144 application checks. Across the 140 model checks, every planted mistake and missing record received its expected result, and every correct record was accepted.
+
+The cases cover exact-repeat submissions, the version covered by an approval, positive and negative amounts, month-specific totals, mixed thousands and millions, and reports that contain only payroll totals. The application checks follow private uploads, reviewed drafts, approvals and delivery to a named recipient. These checks use fictional records. OpenRouter supplied the model readings. Controlled failures test how the application recovers.
+
+[Full per-case results and earlier failures](docs/acceptance/evidence/specialist-full-release-design-2026-12-06.json)
+
+## 5 December 2026 · Full release check
+
+The routed model passed all 140 checks on design. A separate bid publication test stopped while obtaining the original delivery job. Its test driver now follows the worker’s normal lease rule. When a worker times out it can check the job again only after its claim expires. The assertions still require one original recipient receipt, an uncertain delivery, an explicit lookup and no second delivery.
+
+OpenRouter’s generation records identified the Wafer route on three separate cutoffs. The withdrawn-approval check, the valid net on an uploaded file and the coordinated trial balance each consumed 5,000 reply tokens there. Other routes completed the same records. The Factory skips Wafer for this exact model and records the serving provider, finish reason and reply token count for each specialist reading.
+
+The integrated Finance trial-balance handoff subsequently passed on Railway design. One separate model chain hit its reply limit. A complete reply at the limit now has to pass the same structure and citation checks. If a reply is incomplete, the Factory can retain a conflict only when it can prove that conflict independently from the original record. Ambiguous and correct records cannot be cleared through this recovery path. Finance also recognises a signed deduction copied into an account name when the cited row identifies the exact amount and its scale.
+
+Further Railway readings exposed an ambiguous comparative control total and a payroll scope error. Finance now selects the printed total from the matching month and year and keeps it for human confirmation. An expressly aggregate-only payroll report cannot supply an individual salary. Both cases passed five focused model readings each. A separate comparison of the bank confirmation against ledger posting count, currency, reference and amount passed 12/12 across the workflow and upload paths. The coordinator's reply form now lists the exact records and source lines available to each reviewer.
+
+The live trial-balance workflow stopped once while waiting for its Finance reader. The old finding did not identify the cause. With the production allowance of 5,000 tokens, the same fictional prompt returned cited answers in four of four focused calls. The worker now records a confirmed incomplete reply separately from an uncertain connection and retains the provider receipt when available. OpenRouter explicitly declining a route can be retried once within the original time allowance.
+
+On the next design model run, 127/128 main results and all 12 additional Finance cases matched. One correct split was flagged even though the approved entries of ₦600 and ₦400 accounted for the whole ₦1,000. The source calculation now checks a complete approved list for one currency and period. The correction passed five fresh model readings and 16 local evidence tests, including mixed currencies, other periods and extra records.
+
+The merged statement-of-work and Finance contract has 312 routes. Both published contract files match the running Django schema, and the frontend type check passed. The bid report regression now checks that an unchecked weekly draft cannot be approved or sent. The weekly work-item test covers successful review and recipient download. The uncertain bid delivery test confirmed the original receipt without a second send.
+
+The milestone reader now flags a claim of confirmed completion when the evidence for that same milestone explicitly describes future work and says there is no completion record. The workflow and file readers passed all 12 focused OpenRouter checks, including genuine completions. Fifteen local evidence checks passed.
+
+The first replay of the combined commercial and specialist changes on Railway design matched 127/128 main examples and 11/12 independent Finance examples. A mixed-scale file returned an invalid reading and a missing-exchange-rate case returned an unusable citation. A publication workflow also found a specialist reading without a source line. The two Finance fixes each passed five focused OpenRouter replays. A separate synthetic scan retained its printed total, its row in millions and its requirement for Finance review. The merged API retained all operations from both branches and the local commercial and Finance integration checks passed 38/38.
+
+## 5 December 2026 · Three correct specialist records
+
+Railway design matched 100/100 outcomes across 20 targeted checks repeated five times using OpenRouter. All three original false alarms cleared on each repetition. Thirteen local evidence tests passed after the final missing-amount change. A 16-test local PostgreSQL run also verified that a conflict still reaches a person, a foreign citation is rejected and a coordinator cannot invent a citation. [Case results and earlier failures](docs/acceptance/evidence/specialist-false-alarms-design-2026-12-05.json)
+
+## 5 December 2026 · Specialist reliability and Finance uploads
+
+On Railway design the model matched 115/118 expected answers across two runs. All eight planted workflow mistakes were caught each time. Six additional Finance cases kept out of prompt tuning passed twice, and the corrected Finance reader subsequently passed all 12 document trials. The full database run passed 93/94. After correcting the weekly citation format, the final 22/22 follow-up included the previously failing weekly check, the real uploads, Finance review, and the approved recipient download. The final design image build passed ten evidence checks. [Detailed receipts](docs/acceptance/evidence/specialist-reliability-design-2026-12-05.json)
+
+The Railway design worker exercised all eight readers, the coordinator and Chidi using fictional records. The native upload journey sent the two original Finance examples through private storage and the worker and confirmed that the review still required a person. All nine supplied Word, Excel and PowerPoint files opened in a separate local parser check. The executable benchmark retains expected answers, including unknown amounts and genuine zeroes. [Results and remaining limits](docs/handoffs/FACTORY-SPECIALIST-RELIABILITY-IMPLEMENTATION.md)
 
 5 December 2026 (merge of #247–#250, Finance in the approval chain). One process at a time on psl_lane_sow: test_psl_sow (8), test_factory_commercial (19), test_proposal_discount (7), test_pmo_authority (12), test_commercial_changes (27), test_bid_assignment_work (12), test_costing_contingency (10) all passed. Frontend TypeScript and vitest psl-sow and proposal-discount (21) passed.
 
@@ -23,6 +60,7 @@ PostgreSQL, real services, branch `finance-approval`, separate lane test databas
 
 ## 4 December 2026 · Pre-sale decisions
 `tests.test_presale_decisions` on PostgreSQL: start an organisation, draft with proof, review and put in force through the API, Rules page values, use for every project (an earlier project gets it, a new one starts with it, the Finance and return/reject sections survive), the apply command, refusals for a lead and a non-home workspace, the PMO Lead assigning a bid to themselves, and outcome authority for the PM and the PMO Lead only. Frontend: `tests/setup-presale.test.tsx`, `setup-your-team`, `setup-costing`, styles drift, no success callouts and next config; tsc and eslint clean.
+
 ## 5 December 2026 · Agent reply allowances
 
 Three real OpenRouter requests using the Railway design worker settings and fictional records each requested a 5,000-token reply. Tola finished a 16-project brief in 1,078 output tokens and cited all 16 projects. Chidi finished in 37 tokens and Zainab in 31. All three finished normally. The PostgreSQL chat tests used a simulated provider and verified the full reply and citations through the staff API for all three agents, including replies over 7,000 characters. Six Finance document tests and the weekly comparison, approval and recipient download test passed. The assistant frontend passed 50 data-handling tests and 39 screen tests.

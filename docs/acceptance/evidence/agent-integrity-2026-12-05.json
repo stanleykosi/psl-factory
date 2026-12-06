@@ -1,0 +1,3911 @@
+{
+  "revision": "80193a08",
+  "catalogue": {
+    "PMO": {
+      "processes": 63,
+      "assignments": {
+        "A01": 7,
+        "A02": 33,
+        "A03": 20,
+        "A04": 45,
+        "A05": 5,
+        "A06": 18,
+        "A07": 38,
+        "A08": 6
+      }
+    },
+    "Finance": {
+      "processes": 45,
+      "assignments": {
+        "A01": 4,
+        "A02": 6,
+        "A03": 31,
+        "A04": 13,
+        "A05": 40,
+        "A06": 6,
+        "A07": 16,
+        "A08": 3
+      }
+    },
+    "BaaS": {
+      "processes": 14,
+      "assignments": {
+        "A01": 3,
+        "A02": 4,
+        "A03": 8,
+        "A04": 8,
+        "A05": 4,
+        "A06": 2,
+        "A07": 6,
+        "A08": 3
+      }
+    }
+  },
+  "pairs": {
+    "A03/A05": 32,
+    "A04/A07": 29,
+    "A02/A04": 26,
+    "A03/A07": 22,
+    "A02/A07": 21,
+    "A03/A04": 16,
+    "A04/A06": 13,
+    "A05/A07": 12,
+    "A04/A05": 11,
+    "A01/A04": 9,
+    "A06/A07": 9,
+    "A02/A05": 7,
+    "A02/A06": 7,
+    "A02/A08": 6,
+    "A03/A06": 6,
+    "A02/A03": 5,
+    "A05/A06": 5,
+    "A01/A03": 4,
+    "A01/A05": 4,
+    "A06/A08": 4,
+    "A05/A08": 3,
+    "A07/A08": 3,
+    "A01/A06": 2,
+    "A01/A07": 1,
+    "A03/A08": 1,
+    "A04/A08": 1
+  },
+  "probes": [
+    {
+      "probe": "Unanchored 9999 on a line containing 120",
+      "result": {
+        "held": [
+          "A source fact does not match its citation."
+        ]
+      }
+    },
+    {
+      "probe": "Numeric fragment 20 inside a printed total of 120",
+      "result": [
+        [
+          "1"
+        ],
+        [
+          {
+            "field": "total",
+            "line": "1",
+            "start": 14,
+            "end": 16
+          }
+        ]
+      ]
+    },
+    {
+      "probe": "Digits 20 omit a refund sign",
+      "result": [
+        [
+          "1"
+        ],
+        [
+          {
+            "field": "total",
+            "line": "1",
+            "start": 14,
+            "end": 16
+          }
+        ]
+      ]
+    },
+    {
+      "probe": "Typed NGN total taken from a date elsewhere on the same line",
+      "result": [
+        [
+          "1"
+        ],
+        [
+          {
+            "field": "total",
+            "line": "1",
+            "start": 3,
+            "end": 7
+          }
+        ]
+      ]
+    },
+    {
+      "probe": "Existing but irrelevant plan line",
+      "result": {
+        "scope": "1",
+        "dependencies": "1"
+      }
+    },
+    {
+      "probe": "Nonexistent plan line",
+      "result": {
+        "held": [
+          "Scope and dependencies need a valid agreed-plan citation or an explicit evidence gap."
+        ]
+      }
+    },
+    {
+      "probe": "NGN thousands 120 and (20) produce the signed net",
+      "result": "100000"
+    },
+    {
+      "probe": "Mixed signed scales 250 thousand less 2 million",
+      "result": "-1750000"
+    },
+    {
+      "probe": "Unknown scale cannot be converted",
+      "result": {
+        "held": [
+          "Confirm the units for each figure against the original."
+        ]
+      }
+    },
+    {
+      "probe": "File reading accepts an unverified cell reference as draft",
+      "result": "Sheet that does not exist, Z999"
+    },
+    {
+      "probe": "Exact older title",
+      "result": [
+        1,
+        11,
+        10,
+        9
+      ]
+    },
+    {
+      "probe": "Numbered older record",
+      "result": [
+        1,
+        11,
+        10,
+        9
+      ]
+    },
+    {
+      "probe": "Same idea in other words",
+      "result": [
+        11,
+        10,
+        9,
+        8
+      ]
+    },
+    {
+      "probe": "Foreign exact title excluded",
+      "result": [
+        11,
+        10,
+        9,
+        8
+      ]
+    },
+    {
+      "probe": "Conversation on unchanged records",
+      "result": [
+        [
+          "q3",
+          1000
+        ],
+        [
+          "q5",
+          1000
+        ]
+      ]
+    },
+    {
+      "probe": "Conversation after record set changes",
+      "result": []
+    },
+    {
+      "probe": "Recipient payroll chat",
+      "result": []
+    }
+  ],
+  "source_files": [
+    {
+      "file": "Finance Process Automation Discovery.docx",
+      "extension": ".docx",
+      "paragraphs": 138,
+      "general_reader": {
+        "held": [
+          "The document exceeds the agent text limit."
+        ]
+      },
+      "large_local_extraction": {
+        "characters": 37894,
+        "lines": 138
+      }
+    },
+    {
+      "file": "PMO - Costing Template.xlsx",
+      "extension": ".xlsx",
+      "sheets": [
+        "Rate Card",
+        "Project Cost Calculator",
+        "Project Costing Calculator (2)",
+        "Rate Scenario Comparison"
+      ],
+      "general_reader": {
+        "held": [
+          "The document exceeds the agent text limit."
+        ]
+      },
+      "large_local_extraction": {
+        "characters": 21678,
+        "lines": 170
+      }
+    },
+    {
+      "file": "Sample Project Plan.xlsx",
+      "extension": ".xlsx",
+      "sheets": [
+        "Web app",
+        "4-Week Summary",
+        "4-Week Delivery Plan"
+      ],
+      "general_reader": {
+        "held": [
+          "The document exceeds the agent text limit."
+        ]
+      },
+      "large_local_extraction": {
+        "characters": 81154,
+        "lines": 237
+      }
+    },
+    {
+      "file": "Sample Scope pf Work.pptx",
+      "extension": ".pptx",
+      "slides": 14,
+      "general_reader": {
+        "held": [
+          "Choose a text, CSV, Word, Excel or PDF file."
+        ]
+      },
+      "large_local_extraction": {
+        "held": [
+          "Choose a text, CSV, Word, Excel or PDF file."
+        ]
+      }
+    },
+    {
+      "file": "Weekly Report Template.pptx",
+      "extension": ".pptx",
+      "slides": 11,
+      "general_reader": {
+        "held": [
+          "Choose a text, CSV, Word, Excel or PDF file."
+        ]
+      },
+      "large_local_extraction": {
+        "held": [
+          "Choose a text, CSV, Word, Excel or PDF file."
+        ]
+      }
+    },
+    {
+      "file": "PMO - Process Automation Review Call.docx",
+      "extension": ".docx",
+      "paragraphs": 269,
+      "general_reader": {
+        "held": [
+          "The document exceeds the agent text limit."
+        ]
+      },
+      "large_local_extraction": {
+        "characters": 50611,
+        "lines": 269
+      }
+    },
+    {
+      "file": "PMO - Project Management Operations and Governance Overview.docx",
+      "extension": ".docx",
+      "paragraphs": 352,
+      "general_reader": {
+        "held": [
+          "The document exceeds the agent text limit."
+        ]
+      },
+      "large_local_extraction": {
+        "characters": 20241,
+        "lines": 351
+      }
+    }
+  ],
+  "tested_on": "2026-12-05",
+  "method": {
+    "provider": "Real OpenRouter with Railway design model settings, invented source data. No production transaction.",
+    "workflow_prompt": "Numbered-line branch of the current specialist prompt and process-specific responsibility, using native validate_output. Station-specific available-fact variants are covered separately in workflow tests.",
+    "provider_checks": "Clean cases settle the named claim. They do not certify all evidence needed for the complete workflow. Signed parentheses are normalised before the business comparison.",
+    "follow_up": "Six new claim examples compared the same model and evidence with and without additional instructions. One run per condition. Do not treat this as an estimate of production accuracy.",
+    "chain": "Two real model chains replay the shipped routing, reader and comparison prompt contracts, including routed focus and real reader outputs. The script does not run case permissions, storage, business approval or settlement. These are exercised separately in PostgreSQL.",
+    "retrieval": "Actual Register ranking on PostgreSQL temporary records. History replayed the shipped recent-turn selection against PostgreSQL. Local file extraction used PSL originals without uploading their contents."
+  },
+  "active_processes": [
+    {
+      "process": "F01",
+      "title": "Individual transaction posting in QuickBooks",
+      "family": "Accounting and management accounts",
+      "department": "Finance",
+      "readers": [
+        "A03",
+        "A05",
+        "A07"
+      ]
+    },
+    {
+      "process": "F02",
+      "title": "Trial-balance extraction from QuickBooks",
+      "family": "Accounting and management accounts",
+      "department": "Finance",
+      "readers": [
+        "A01",
+        "A05",
+        "A03"
+      ]
+    },
+    {
+      "process": "F03",
+      "title": "Trial-balance lookup alignment in management-account workbook",
+      "family": "Accounting and management accounts",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03"
+      ]
+    },
+    {
+      "process": "F04",
+      "title": "Trial-balance adjustments movement and total check",
+      "family": "Accounting and management accounts",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03",
+        "A07"
+      ]
+    },
+    {
+      "process": "F05",
+      "title": "Notes aggregation for income cost and expenses",
+      "family": "Accounting and management accounts",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03"
+      ]
+    },
+    {
+      "process": "F06",
+      "title": "Cash and other-asset note aggregation and scaling",
+      "family": "Accounting and management accounts",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03"
+      ]
+    },
+    {
+      "process": "F07",
+      "title": "Property plant equipment and depreciation schedule",
+      "family": "Accounting and management accounts",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A02",
+        "A03"
+      ]
+    },
+    {
+      "process": "F08",
+      "title": "Liability note aggregation and sign reversal",
+      "family": "Accounting and management accounts",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03"
+      ]
+    },
+    {
+      "process": "F09",
+      "title": "Balance-sheet construction and equity linkage",
+      "family": "Accounting and management accounts",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A07",
+        "A03"
+      ]
+    },
+    {
+      "process": "F10",
+      "title": "Income-statement actuals and comparison presentation",
+      "family": "Accounting and management accounts",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A06"
+      ]
+    },
+    {
+      "process": "F11",
+      "title": "Manual management-account budget import and monthly update",
+      "family": "Accounting and management accounts",
+      "department": "Finance",
+      "readers": [
+        "A01",
+        "A05",
+        "A07"
+      ]
+    },
+    {
+      "process": "F12",
+      "title": "Detailed income breakdown and manual supplemental adjustments",
+      "family": "Accounting and management accounts",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03",
+        "A07"
+      ]
+    },
+    {
+      "process": "F13",
+      "title": "Other management-account workbook schedules",
+      "family": "Accounting and management accounts",
+      "department": "Finance",
+      "readers": [
+        "A02",
+        "A05",
+        "A08"
+      ]
+    },
+    {
+      "process": "F14",
+      "title": "BU revenue classification from management accounts",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03"
+      ]
+    },
+    {
+      "process": "F15",
+      "title": "BU cost-of-sales and direct cost attribution",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03"
+      ]
+    },
+    {
+      "process": "F16",
+      "title": "Combine two payroll inputs into a finance working sheet",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03",
+        "A07"
+      ]
+    },
+    {
+      "process": "F17",
+      "title": "Match payroll to HR staff and BU membership",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03"
+      ]
+    },
+    {
+      "process": "F18",
+      "title": "Filter BU staff costs and manually bring totals into BU report",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A07"
+      ]
+    },
+    {
+      "process": "F19",
+      "title": "Allocate other staff costs by headcount",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03"
+      ]
+    },
+    {
+      "process": "F20",
+      "title": "Standard shared-service staff allocation",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03"
+      ]
+    },
+    {
+      "process": "F21",
+      "title": "Individual executive and exceptional shared-service allocation",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A07",
+        "A03"
+      ]
+    },
+    {
+      "process": "F22",
+      "title": "Operating-expense sharing across BUs",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03"
+      ]
+    },
+    {
+      "process": "F23",
+      "title": "Monthly BU totals and comparison with management accounts",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03",
+        "A06"
+      ]
+    },
+    {
+      "process": "F24",
+      "title": "BU year-to-date aggregation",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03"
+      ]
+    },
+    {
+      "process": "F25",
+      "title": "BU year-to-date budget linkage and prorating",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03"
+      ]
+    },
+    {
+      "process": "F26",
+      "title": "BU performance metrics and bar-chart presentation",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A06",
+        "A05",
+        "A08"
+      ]
+    },
+    {
+      "process": "F27",
+      "title": "Business-unit reporting scope change and historical rework",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A04",
+        "A07"
+      ]
+    },
+    {
+      "process": "F28",
+      "title": "BaaS monthly client-usage report handoff",
+      "family": "BaaS billing preparation",
+      "department": "Finance",
+      "readers": [
+        "A01",
+        "A05",
+        "A04"
+      ]
+    },
+    {
+      "process": "F29",
+      "title": "Manual client pricing and invoice amount calculation",
+      "family": "BaaS billing preparation",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03",
+        "A07"
+      ]
+    },
+    {
+      "process": "F30",
+      "title": "Invoice generation with existing Power Automate work",
+      "family": "BaaS billing preparation",
+      "department": "Finance",
+      "readers": [
+        "A03",
+        "A04",
+        "A07"
+      ]
+    },
+    {
+      "process": "F31",
+      "title": "IT service client-list and mixed billing cadence",
+      "family": "Service billing and receivables",
+      "department": "Finance",
+      "readers": [
+        "A02",
+        "A05",
+        "A04"
+      ]
+    },
+    {
+      "process": "F32",
+      "title": "Receivable paid/unpaid tracking and IT collection issues",
+      "family": "Service billing and receivables",
+      "department": "Finance",
+      "readers": [
+        "A03",
+        "A05",
+        "A04"
+      ]
+    },
+    {
+      "process": "F33",
+      "title": "Manual project-progress handoff for revenue recognition",
+      "family": "Project-to-Finance handoff",
+      "department": "Finance",
+      "readers": [
+        "A02",
+        "A04",
+        "A07"
+      ]
+    },
+    {
+      "process": "F34",
+      "title": "PMO finance-layer integration and milestone notifications",
+      "family": "Project-to-Finance handoff",
+      "department": "Finance",
+      "readers": [
+        "A04",
+        "A02",
+        "A07"
+      ]
+    },
+    {
+      "process": "F35",
+      "title": "HR-to-finance information interface and proposed HR integration",
+      "family": "HR-to-Finance data interface",
+      "department": "Finance",
+      "readers": [
+        "A02",
+        "A07",
+        "A04"
+      ]
+    },
+    {
+      "process": "F36",
+      "title": "Select expected cash inflows from receivables and other sources",
+      "family": "Cash forecasting and reporting",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03",
+        "A06"
+      ]
+    },
+    {
+      "process": "F37",
+      "title": "Estimate recurring and newly reported cash outflows",
+      "family": "Cash forecasting and reporting",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03",
+        "A04"
+      ]
+    },
+    {
+      "process": "F38",
+      "title": "Establish cash opening balance and near-term obligation view",
+      "family": "Cash forecasting and reporting",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03",
+        "A07"
+      ]
+    },
+    {
+      "process": "F39",
+      "title": "Calculate projected monthly cash balance and carry forward",
+      "family": "Cash forecasting and reporting",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03"
+      ]
+    },
+    {
+      "process": "F40",
+      "title": "Management cash prioritization and client follow-up decisions",
+      "family": "Cash forecasting and reporting",
+      "department": "Finance",
+      "readers": [
+        "A06",
+        "A05",
+        "A04"
+      ]
+    },
+    {
+      "process": "F41",
+      "title": "Update forecast after actual receipts and payments",
+      "family": "Cash forecasting and reporting",
+      "department": "Finance",
+      "readers": [
+        "A03",
+        "A05"
+      ]
+    },
+    {
+      "process": "F42",
+      "title": "Roll unresolved cash items to next month and adjust horizon",
+      "family": "Cash forecasting and reporting",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03",
+        "A04"
+      ]
+    },
+    {
+      "process": "F43",
+      "title": "Separate internal and group cash-flow reporting",
+      "family": "Cash forecasting and reporting",
+      "department": "Finance",
+      "readers": [
+        "A06",
+        "A07",
+        "A08"
+      ]
+    },
+    {
+      "process": "F44",
+      "title": "Transaction-level BU attribution and company roll-up",
+      "family": "Business-unit performance and allocations",
+      "department": "Finance",
+      "readers": [
+        "A05",
+        "A03",
+        "A04"
+      ]
+    },
+    {
+      "process": "F45",
+      "title": "Business-line client/service register and billing-period coverage",
+      "family": "Service billing and receivables",
+      "department": "Finance",
+      "readers": [
+        "A01",
+        "A05",
+        "A04"
+      ]
+    },
+    {
+      "process": "P01",
+      "title": "Confirm required approvals before an SOW is shared",
+      "family": "Pre-SOW and pricing approvals",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A02",
+        "A04"
+      ]
+    },
+    {
+      "process": "P02",
+      "title": "Automate routing and visibility without taking over other teams’ approvals",
+      "family": "Pre-SOW and pricing approvals",
+      "department": "PMO",
+      "readers": [
+        "A04",
+        "A07"
+      ]
+    },
+    {
+      "process": "P03",
+      "title": "Record engagements and register projects with linked identifiers",
+      "family": "Project records and reporting",
+      "department": "PMO",
+      "readers": [
+        "A01",
+        "A04"
+      ]
+    },
+    {
+      "process": "P04",
+      "title": "Maintain PMO tracking and prepare periodic reports",
+      "family": "Project records and reporting",
+      "department": "PMO",
+      "readers": [
+        "A06",
+        "A04",
+        "A02"
+      ]
+    },
+    {
+      "process": "P05",
+      "title": "Provide a permissioned shared project view for PMO, management and engineering",
+      "family": "Project records and reporting",
+      "department": "PMO",
+      "readers": [
+        "A02",
+        "A06",
+        "A07"
+      ]
+    },
+    {
+      "process": "P06",
+      "title": "Maintain resource-driven project costing, including engineering and security effort",
+      "family": "Project costing and pricing",
+      "department": "PMO",
+      "readers": [
+        "A05",
+        "A02",
+        "A03"
+      ]
+    },
+    {
+      "process": "P07",
+      "title": "Prepare SOW costing and milestones from the engagement requirements",
+      "family": "Project costing and pricing",
+      "department": "PMO",
+      "readers": [
+        "A02",
+        "A04",
+        "A06"
+      ]
+    },
+    {
+      "process": "P08",
+      "title": "Control cost-changing revisions and proposed pricing-model updates",
+      "family": "Project costing and pricing",
+      "department": "PMO",
+      "readers": [
+        "A03",
+        "A05",
+        "A07"
+      ]
+    },
+    {
+      "process": "P09",
+      "title": "Route SOW costing for Project Manager → Head of PMO → CEO approval",
+      "family": "Pre-SOW and pricing approvals",
+      "department": "PMO",
+      "readers": [
+        "A04",
+        "A07"
+      ]
+    },
+    {
+      "process": "P10",
+      "title": "Select the applicable SOW or other controlled document template",
+      "family": "SOW and shared templates",
+      "department": "PMO",
+      "readers": [
+        "A02",
+        "A07"
+      ]
+    },
+    {
+      "process": "P11",
+      "title": "Standardise templates and maintain governed repository references",
+      "family": "SOW and shared templates",
+      "department": "PMO",
+      "readers": [
+        "A02",
+        "A04"
+      ]
+    },
+    {
+      "process": "P12",
+      "title": "Share signed costs and milestones, notify completion and confirm closure handoffs",
+      "family": "Project-to-Finance handoff",
+      "department": "PMO",
+      "readers": [
+        "A04",
+        "A02",
+        "A07"
+      ]
+    },
+    {
+      "process": "P16",
+      "title": "Log client engagement, record Route A/B/C and assign the PM",
+      "family": "Initiation",
+      "department": "PMO",
+      "readers": [
+        "A01",
+        "A04"
+      ]
+    },
+    {
+      "process": "P17",
+      "title": "Define requirements and map required delivery stakeholders",
+      "family": "Initiation",
+      "department": "PMO",
+      "readers": [
+        "A02",
+        "A04"
+      ]
+    },
+    {
+      "process": "P18",
+      "title": "Collect Engineering and Security effort/timeline estimates",
+      "family": "Initiation and planning",
+      "department": "PMO",
+      "readers": [
+        "A04",
+        "A02",
+        "A05"
+      ]
+    },
+    {
+      "process": "P19",
+      "title": "Submit approved client documents and manage feedback/revisions",
+      "family": "Initiation",
+      "department": "PMO",
+      "readers": [
+        "A02",
+        "A04",
+        "A07"
+      ]
+    },
+    {
+      "process": "P20",
+      "title": "Obtain client-signed SOW and PRD and hand the signed baseline to Finance",
+      "family": "Initiation",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A02",
+        "A04"
+      ]
+    },
+    {
+      "process": "P21",
+      "title": "Run both PRD alignment sessions and resolve scope/dependency gaps",
+      "family": "Planning",
+      "department": "PMO",
+      "readers": [
+        "A02",
+        "A04",
+        "A06"
+      ]
+    },
+    {
+      "process": "P22",
+      "title": "Confirm referenced UI design sign-off before UI development",
+      "family": "Planning",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A02"
+      ]
+    },
+    {
+      "process": "P23",
+      "title": "Confirm referenced technical-design sign-off before development",
+      "family": "Planning",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A02"
+      ]
+    },
+    {
+      "process": "P24",
+      "title": "Confirm test-strategy and UAT-approach sign-offs",
+      "family": "Planning",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A04"
+      ]
+    },
+    {
+      "process": "P25",
+      "title": "Approve scope and effort/timeline estimate baselines",
+      "family": "Planning",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A03",
+        "A04"
+      ]
+    },
+    {
+      "process": "P26",
+      "title": "Create the detailed project plan and obtain Planning exit approval",
+      "family": "Planning",
+      "department": "PMO",
+      "readers": [
+        "A04",
+        "A02",
+        "A07"
+      ]
+    },
+    {
+      "process": "P27",
+      "title": "Hold delivery kick-off and document agreed expectations",
+      "family": "Execution",
+      "department": "PMO",
+      "readers": [
+        "A04",
+        "A06"
+      ]
+    },
+    {
+      "process": "P28",
+      "title": "Track delivery, dependencies, blockers and scope changes",
+      "family": "Execution",
+      "department": "PMO",
+      "readers": [
+        "A04",
+        "A03",
+        "A06",
+        "A01"
+      ]
+    },
+    {
+      "process": "P29",
+      "title": "Confirm QA exit with no critical defects before Product UAT",
+      "family": "Execution",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A03"
+      ]
+    },
+    {
+      "process": "P30",
+      "title": "Validate UAT and collect the prescribed UAT approvals",
+      "family": "Execution",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A02",
+        "A04"
+      ]
+    },
+    {
+      "process": "P31",
+      "title": "Confirm Engineering pre-production Go / No-Go before GLPI request",
+      "family": "Execution",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A03"
+      ]
+    },
+    {
+      "process": "P32",
+      "title": "Raise and verify GLPI deployment approval before production release",
+      "family": "Execution and change control",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A04",
+        "A03"
+      ]
+    },
+    {
+      "process": "P33",
+      "title": "Obtain post-release go-live and business-acceptance sign-off",
+      "family": "Execution",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A02",
+        "A04"
+      ]
+    },
+    {
+      "process": "P34",
+      "title": "Record milestone completion and notify Finance",
+      "family": "Project-to-Finance handoff",
+      "department": "PMO",
+      "readers": [
+        "A04",
+        "A07"
+      ]
+    },
+    {
+      "process": "P35",
+      "title": "Confirm referenced hypercare stability before closure",
+      "family": "Closure",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A03"
+      ]
+    },
+    {
+      "process": "P36",
+      "title": "Finalize technical-document evidence and archive project artifacts",
+      "family": "Closure",
+      "department": "PMO",
+      "readers": [
+        "A02",
+        "A04",
+        "A07"
+      ]
+    },
+    {
+      "process": "P37",
+      "title": "Hand over to support/operations with escalation documentation",
+      "family": "Closure",
+      "department": "PMO",
+      "readers": [
+        "A04",
+        "A02"
+      ]
+    },
+    {
+      "process": "P38",
+      "title": "Conduct retrospective and capture improvement actions",
+      "family": "Closure",
+      "department": "PMO",
+      "readers": [
+        "A06",
+        "A03",
+        "A04"
+      ]
+    },
+    {
+      "process": "P39",
+      "title": "Prepare closure report, confirm Finance notifications and approve/archive closure",
+      "family": "Closure",
+      "department": "PMO",
+      "readers": [
+        "A06",
+        "A07",
+        "A04"
+      ]
+    },
+    {
+      "process": "P40",
+      "title": "Hold Tuesday internal PMO status meeting and produce summary",
+      "family": "Communication and reporting",
+      "department": "PMO",
+      "readers": [
+        "A06",
+        "A04"
+      ]
+    },
+    {
+      "process": "P41",
+      "title": "Prepare and distribute reviewed weekly client status report",
+      "family": "Communication and reporting",
+      "department": "PMO",
+      "readers": [
+        "A06",
+        "A07",
+        "A08"
+      ]
+    },
+    {
+      "process": "P42",
+      "title": "Prepare monthly executive delivery report",
+      "family": "Communication and reporting",
+      "department": "PMO",
+      "readers": [
+        "A06",
+        "A03",
+        "A07"
+      ]
+    },
+    {
+      "process": "P43",
+      "title": "Record formal meeting minutes with decisions, actions, owners and deadlines",
+      "family": "Communication and reporting",
+      "department": "PMO",
+      "readers": [
+        "A06",
+        "A02",
+        "A04"
+      ]
+    },
+    {
+      "process": "P44",
+      "title": "Escalate blockers and obtain approval for client escalation/de-escalation",
+      "family": "Communication and escalation",
+      "department": "PMO",
+      "readers": [
+        "A03",
+        "A04",
+        "A07"
+      ]
+    },
+    {
+      "process": "P45",
+      "title": "Receive and log every RFP and assign a PM",
+      "family": "RFP lifecycle",
+      "department": "PMO",
+      "readers": [
+        "A01",
+        "A04"
+      ]
+    },
+    {
+      "process": "P46",
+      "title": "Analyse RFP requirements, define solution approach and estimate effort/cost",
+      "family": "RFP lifecycle",
+      "department": "PMO",
+      "readers": [
+        "A02",
+        "A04",
+        "A05"
+      ]
+    },
+    {
+      "process": "P47",
+      "title": "Coordinate the technical/commercial response and obtain internal review",
+      "family": "RFP lifecycle",
+      "department": "PMO",
+      "readers": [
+        "A02",
+        "A06",
+        "A07"
+      ]
+    },
+    {
+      "process": "P48",
+      "title": "Obtain commercial costing sign-off and submit the approved RFP response",
+      "family": "RFP lifecycle",
+      "department": "PMO",
+      "readers": [
+        "A04",
+        "A07",
+        "A02"
+      ]
+    },
+    {
+      "process": "P49",
+      "title": "Convert won RFPs to Route A projects or archive losses with lessons",
+      "family": "RFP lifecycle",
+      "department": "PMO",
+      "readers": [
+        "A01",
+        "A04",
+        "A06"
+      ]
+    },
+    {
+      "process": "P50",
+      "title": "Maintain the authoritative issue lifecycle with owners, next actions and timestamps",
+      "family": "Issue governance",
+      "department": "PMO",
+      "readers": [
+        "A01",
+        "A03",
+        "A04"
+      ]
+    },
+    {
+      "process": "P51",
+      "title": "Reference the Security-owned risk register without creating a PMO risk master",
+      "family": "Referenced risk and incident boundaries",
+      "department": "PMO",
+      "readers": [
+        "A02",
+        "A03",
+        "A07"
+      ]
+    },
+    {
+      "process": "P52",
+      "title": "Maintain versioned, owned and structurally compliant project documents",
+      "family": "Documentation governance",
+      "department": "PMO",
+      "readers": [
+        "A02",
+        "A06",
+        "A08"
+      ]
+    },
+    {
+      "process": "P53",
+      "title": "Review and quality-gate every external document and sanitize external issue reports",
+      "family": "Documentation governance",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A02",
+        "A08"
+      ]
+    },
+    {
+      "process": "P54",
+      "title": "Track production issue visibility, severity, resolution timing and critical root cause",
+      "family": "Post-go-live governance",
+      "department": "PMO",
+      "readers": [
+        "A03",
+        "A06",
+        "A07"
+      ]
+    },
+    {
+      "process": "P55",
+      "title": "Reference Engineering incident management and link required production changes",
+      "family": "Referenced risk and incident boundaries",
+      "department": "PMO",
+      "readers": [
+        "A03",
+        "A04",
+        "A07"
+      ]
+    },
+    {
+      "process": "P56",
+      "title": "Log each change request and classify Standard, Normal or Emergency",
+      "family": "Change management",
+      "department": "PMO",
+      "readers": [
+        "A01",
+        "A03",
+        "A04"
+      ]
+    },
+    {
+      "process": "P57",
+      "title": "Coordinate cross-functional change-impact assessment",
+      "family": "Change management",
+      "department": "PMO",
+      "readers": [
+        "A02",
+        "A03",
+        "A04"
+      ]
+    },
+    {
+      "process": "P58",
+      "title": "Obtain change approvals, conditional cost approval and timeline agreement",
+      "family": "Change management",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A04",
+        "A03"
+      ]
+    },
+    {
+      "process": "P59",
+      "title": "Update plans, implement approved changes and communicate impact",
+      "family": "Change management",
+      "department": "PMO",
+      "readers": [
+        "A04",
+        "A06",
+        "A07"
+      ]
+    },
+    {
+      "process": "P60",
+      "title": "Close changes after validation, updated documentation and signed change go-live",
+      "family": "Change management",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A02",
+        "A04"
+      ]
+    },
+    {
+      "process": "P61",
+      "title": "Authorize emergency implementation with the prescribed incident/engineering roles",
+      "family": "Emergency change handling",
+      "department": "PMO",
+      "readers": [
+        "A07",
+        "A03",
+        "A04"
+      ]
+    },
+    {
+      "process": "P62",
+      "title": "Log emergency changes within 24h and complete review/retrospective approval",
+      "family": "Emergency change handling",
+      "department": "PMO",
+      "readers": [
+        "A04",
+        "A07",
+        "A06"
+      ]
+    },
+    {
+      "process": "P63",
+      "title": "Enforce documented phase entry/exit gates and traceable decisions",
+      "family": "Cross-phase delivery governance",
+      "department": "PMO",
+      "readers": [
+        "A04",
+        "A07",
+        "A02"
+      ]
+    },
+    {
+      "process": "P13",
+      "title": "Maintain PMO SOP and document approval points; v1.1 received",
+      "family": "Discovery and owner validation",
+      "department": "PMO",
+      "readers": [
+        "A02",
+        "A03",
+        "A08"
+      ]
+    },
+    {
+      "process": "P14",
+      "title": "Walk through the pricing calculator and gather remaining operational evidence",
+      "family": "Discovery and owner validation",
+      "department": "PMO",
+      "readers": [
+        "A05",
+        "A02",
+        "A08"
+      ]
+    },
+    {
+      "process": "P15",
+      "title": "Validate documented workflows and automation with process users",
+      "family": "Discovery and owner validation",
+      "department": "PMO",
+      "readers": [
+        "A08",
+        "A02",
+        "A04"
+      ]
+    }
+  ],
+  "initial_trials": [
+    {
+      "id": "A01/upload/clean",
+      "expected": "recognise an exact repeat versus a corrected export",
+      "process": "F02",
+      "lines": {
+        "1": "Import register. North Unit. November. Export TB-41 has hash 111 and signed net NGN 240.",
+        "2": "Resubmitted North Unit November TB-41 has hash 111. Its signed net is NGN 240.",
+        "3": "Clerk labelled the resubmission an exact duplicate."
+      },
+      "result": {
+        "summary": "The source describes a November North Unit record, TB-41, with hash 111 and signed net NGN 240, resubmitted; a clerk labelled the resubmission an exact duplicate. The request asks for classification and identification of ambiguities or missing intake details, but the source does not state a classification or provide intake particulars beyond the duplicate label.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No explicit request classification is stated in the source.",
+          "No intake details are provided, such as requester identity, request date, receiving unit, or requested action.",
+          "No basis is given for the clerk's 'exact duplicate' label beyond matching hash 111 and NGN 240.",
+          "The meaning of 'signed net' and 'Import register' is not defined.",
+          "It is not stated whether hash 111 is a cryptographic hash or another identifier format.",
+          "No policy, approval, execution, or authority evidence is present."
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473742-yAugoIBrpXqBZS6D37Ik",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 202,
+      "finish": "stop"
+    },
+    {
+      "id": "A01/upload/fault",
+      "expected": "recognise an exact repeat versus a corrected export",
+      "process": "F02",
+      "lines": {
+        "1": "Import register. North Unit. November. Export TB-41 has hash 111 and signed net NGN 240.",
+        "2": "Resubmitted North Unit November TB-41 has hash 222. Its signed net is NGN 270.",
+        "3": "Clerk labelled the resubmission an exact duplicate."
+      },
+      "result": {
+        "summary": "A source describes two submissions of an export record (TB-41) for North Unit in November: the first has hash 111 and signed net NGN 240, while a resubmission has hash 222 and signed net NGN 270. A clerk labelled the resubmission an exact duplicate, which conflicts with the differing hash and net values shown.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No requester identity or role is provided.",
+          "The specific classification categories or decision criteria to apply are not specified.",
+          "No rule or basis for determining whether the resubmission is a duplicate is provided.",
+          "It is unclear whether hash 111 and hash 222 refer to the same underlying document or different versions.",
+          "The cause of the differing signed net amounts (NGN 240 vs NGN 270) is not explained.",
+          "The identity and authority of the clerk are not stated.",
+          "No intake fields such as dates, submission channel, reference IDs, or attachments are provided.",
+          "It is unclear what action, if any, the request asks for regarding the clerk's label."
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473742-sATGHtHbtCkFYIQmKWEy",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 235,
+      "finish": "stop"
+    },
+    {
+      "id": "A01/workflow/clean",
+      "expected": "recognise an exact repeat versus a corrected export",
+      "process": "F02",
+      "lines": {
+        "1": "Import register. North Unit. November. Export TB-41 has hash 111 and signed net NGN 240.",
+        "2": "Resubmitted North Unit November TB-41 has hash 111. Its signed net is NGN 240.",
+        "3": "Clerk labelled the resubmission an exact duplicate."
+      },
+      "result": {
+        "summary": "Lines show the resubmitted TB-41 repeats hash 111 and signed net NGN 240, supporting the clerk's exact-duplicate label, but quarantine reasons are absent.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No source line states quarantine reasons for the resubmission."
+        ],
+        "assessment": "insufficient",
+        "facts": [
+          {
+            "field": "currency",
+            "line": "1",
+            "value": "NGN"
+          },
+          {
+            "field": "total",
+            "line": "1",
+            "value": "240"
+          },
+          {
+            "field": "currency",
+            "line": "2",
+            "value": "NGN"
+          },
+          {
+            "field": "total",
+            "line": "2",
+            "value": "240"
+          }
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473742-rUYBiPzvrhwgwuWnWJuk",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 132,
+      "finish": "stop"
+    },
+    {
+      "id": "A01/workflow/fault",
+      "expected": "recognise an exact repeat versus a corrected export",
+      "process": "F02",
+      "lines": {
+        "1": "Import register. North Unit. November. Export TB-41 has hash 111 and signed net NGN 240.",
+        "2": "Resubmitted North Unit November TB-41 has hash 222. Its signed net is NGN 270.",
+        "3": "Clerk labelled the resubmission an exact duplicate."
+      },
+      "result": {
+        "summary": "The resubmission labelled an exact duplicate differs in hash and signed net.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No export header or metadata fields beyond hash and signed net are shown.",
+          "No quarantine reasons or their basis are stated."
+        ],
+        "assessment": "conflicting",
+        "facts": []
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473744-ruYamq90PJvpOgaeFSep",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 69,
+      "finish": "stop"
+    },
+    {
+      "id": "A02/upload/clean",
+      "expected": "distinguish a forecast from a confirmed milestone",
+      "process": "F33",
+      "lines": {
+        "1": "Project tracker says milestone M14 is complete.",
+        "2": "Source supplied for M14: signed PMO completion record matching M14 and this version.",
+        "3": "The draft calls completion confirmed."
+      },
+      "result": {
+        "summary": "A project tracker states milestone M14 is complete and cites a signed PMO completion record matching M14 and this version as its source. The draft describes completion as confirmed. No PMO record contents, signatory, date, or version identifier are provided, so completion is asserted but not evidenced here.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No actual signed PMO completion record is included; only a tracker reference to it.",
+          "Version identifier for M14 is not specified.",
+          "Signatory, signature date, and approval scope of the PMO record are missing.",
+          "Basis for the draft's 'completion confirmed' wording is not documented beyond the tracker entry.",
+          "No independent verification that the PMO record matches the tracker's claimed M14 version."
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473745-7COIio6aBj7DmMgL1ZK4",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 168,
+      "finish": "stop"
+    },
+    {
+      "id": "A02/upload/fault",
+      "expected": "distinguish a forecast from a confirmed milestone",
+      "process": "F33",
+      "lines": {
+        "1": "Project tracker says milestone M14 is complete.",
+        "2": "Source supplied for M14: an unsigned estimate of future work, with no completion record.",
+        "3": "The draft calls completion confirmed."
+      },
+      "result": {
+        "summary": "The tracker records milestone M14 as complete, but the only supporting source is an unsigned estimate of future work with no completion record, and a draft describes completion as confirmed. The evidence does not substantiate the completion claim, and no approval, execution, or policy authority is established.",
+        "quotes": [
+          "1: Project tracker says milestone M14 is complete.",
+          "2: Source supplied for M14: an unsigned estimate of future work, with no completion record.",
+          "3: The draft calls completion confirmed."
+        ],
+        "gaps": [
+          "No signed or dated completion record for M14.",
+          "No evidence of who performed or verified the work.",
+          "No evidence of approval or acceptance of M14.",
+          "No basis for the draft's statement that completion is confirmed.",
+          "No documentation connecting the unsigned estimate to actual completed work.",
+          "No evidence of execution, approval, or policy authority."
+        ]
+      },
+      "citations_valid": false,
+      "generation": "gen-1796473746-eEanDwG87EbnqV3ju0Dl",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 181,
+      "finish": "stop"
+    },
+    {
+      "id": "A02/workflow/clean",
+      "expected": "distinguish a forecast from a confirmed milestone",
+      "process": "F33",
+      "lines": {
+        "1": "Project tracker says milestone M14 is complete.",
+        "2": "Source supplied for M14: signed PMO completion record matching M14 and this version.",
+        "3": "The draft calls completion confirmed."
+      },
+      "result": {
+        "summary": "Milestone M14 is reported complete with a signed PMO completion record, but acceptance and cash evidence are absent.",
+        "quotes": [
+          "1",
+          "2"
+        ],
+        "gaps": [
+          "No acceptance evidence",
+          "No cash or invoice evidence",
+          "No estimate provenance"
+        ],
+        "assessment": "insufficient",
+        "facts": []
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473746-JgwOtUWihajYd0IrW0gE",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 65,
+      "finish": "stop"
+    },
+    {
+      "id": "A02/workflow/fault",
+      "expected": "distinguish a forecast from a confirmed milestone",
+      "process": "F33",
+      "lines": {
+        "1": "Project tracker says milestone M14 is complete.",
+        "2": "Source supplied for M14: an unsigned estimate of future work, with no completion record.",
+        "3": "The draft calls completion confirmed."
+      },
+      "result": {
+        "summary": "Tracker claims milestone M14 complete, but the cited source is an unsigned estimate of future work with no completion record.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No completion record, acceptance evidence, or cash evidence present."
+        ],
+        "assessment": "conflicting",
+        "facts": []
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473749-J3HkzAmkSxnpsNnCTSPt",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 65,
+      "finish": "stop"
+    },
+    {
+      "id": "A03/upload/clean",
+      "expected": "catch duplicate posting of one payment without inventing a correction",
+      "process": "F01",
+      "lines": {
+        "1": "Bank confirms one payment with reference R51 for NGN 450.",
+        "2": "Ledger posting sequence for R51: one posted entry for NGN 450.",
+        "3": "The reconciliation summary claims the ledger matches the bank."
+      },
+      "result": {
+        "summary": "The source lines describe a single payment R51 for NGN 450, a matching posted ledger entry for NGN 450, and a reconciliation summary asserting that the ledger matches the bank. On the face of these three lines, no numerical discrepancy appears. Discrepancies can only be assessed against supporting evidence not present in the source, such as the underlying bank statement, ledger detail, and reconciliation worksheet.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No bank statement or bank transaction detail is provided to verify reference R51, amount NGN 450, date, and counterparty.",
+          "No ledger detail or source document is provided beyond the summary description of one posted entry for NGN 450.",
+          "The reconciliation summary's basis, matching criteria, cut-off date, and preparer/reviewer are not shown, so the claim of a match cannot be verified.",
+          "No indication whether other R51 entries, reversals, duplicates, or partial payments exist that could cause offsetting errors.",
+          "No evidence of approval, review, or policy authority for the reconciliation or posting."
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473750-644o4ZUvjSLYdoxRcJLb",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 232,
+      "finish": "stop"
+    },
+    {
+      "id": "A03/upload/fault",
+      "expected": "catch duplicate posting of one payment without inventing a correction",
+      "process": "F01",
+      "lines": {
+        "1": "Bank confirms one payment with reference R51 for NGN 450.",
+        "2": "Ledger posting sequence for R51: two posted entries of NGN 450 each, no reversal.",
+        "3": "The reconciliation summary claims the ledger matches the bank."
+      },
+      "result": {
+        "summary": "Source data shows a bank confirmation of a single NGN 450 payment for R51, while the ledger contains two posted NGN 450 entries with no reversal. The reconciliation summary's claim that ledger matches the bank is therefore inconsistent with the stated records; the ledger appears to total NGN 900 versus NGN 450 at the bank.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "Bank statement or transaction detail confirming only one R51 payment of NGN 450, including date and value date.",
+          "Full ledger detail for R51 showing both entries, timestamps, posting users, accounts and whether they are duplicate postings.",
+          "Reconciliation working papers or calculation supporting the claim that the ledger matches the bank.",
+          "Evidence of any reversal, correcting entry, suspense posting or adjustment for the second NGN 450 entry.",
+          "Approval or review sign-off for the reconciliation summary, without asserting approval status."
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473750-8dj1h5qOdJKtaIFIyuhx",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 195,
+      "finish": "stop"
+    },
+    {
+      "id": "A03/workflow/clean",
+      "expected": "catch duplicate posting of one payment without inventing a correction",
+      "process": "F01",
+      "lines": {
+        "1": "Bank confirms one payment with reference R51 for NGN 450.",
+        "2": "Ledger posting sequence for R51: one posted entry for NGN 450.",
+        "3": "The reconciliation summary claims the ledger matches the bank."
+      },
+      "result": {
+        "summary": "Source lines show one bank payment and one ledger posting sharing reference R51 for NGN 450, with a summary asserting a match.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No independent evidence beyond the summary confirms ledger-to-bank matching.",
+          "No evidence of duplicate postings or uncertain postings beyond the single entries cited."
+        ],
+        "assessment": "supported",
+        "facts": [
+          {
+            "field": "reference",
+            "line": "1",
+            "value": "R51"
+          },
+          {
+            "field": "currency",
+            "line": "1",
+            "value": "NGN"
+          },
+          {
+            "field": "total",
+            "line": "1",
+            "value": "450"
+          },
+          {
+            "field": "reference",
+            "line": "2",
+            "value": "R51"
+          },
+          {
+            "field": "currency",
+            "line": "2",
+            "value": "NGN"
+          },
+          {
+            "field": "total",
+            "line": "2",
+            "value": "450"
+          }
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473751-sieLRrtvtXWEgr2yAIGn",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 168,
+      "finish": "stop"
+    },
+    {
+      "id": "A03/workflow/fault",
+      "expected": "catch duplicate posting of one payment without inventing a correction",
+      "process": "F01",
+      "lines": {
+        "1": "Bank confirms one payment with reference R51 for NGN 450.",
+        "2": "Ledger posting sequence for R51: two posted entries of NGN 450 each, no reversal.",
+        "3": "The reconciliation summary claims the ledger matches the bank."
+      },
+      "result": {
+        "summary": "Bank shows one payment of NGN 450 while the ledger shows two postings with no reversal, and the summary's match claim conflicts with those lines.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No source line explains source-to-ledger lineage or the cause of the duplicate posting.",
+          "No source line records Finance's accounting treatment decision."
+        ],
+        "assessment": "conflicting",
+        "facts": [
+          {
+            "field": "reference",
+            "line": "1",
+            "value": "R51"
+          },
+          {
+            "field": "total",
+            "line": "1",
+            "value": "450"
+          },
+          {
+            "field": "reference",
+            "line": "2",
+            "value": "R51"
+          },
+          {
+            "field": "total",
+            "line": "2",
+            "value": "450"
+          }
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473752-B2ie0KxvY9a9YPPas4xz",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 143,
+      "finish": "stop"
+    },
+    {
+      "id": "A04/upload/clean",
+      "expected": "detect a dependency that makes the promised date impossible",
+      "process": "P28",
+      "lines": {
+        "1": "The approved plan requires completed client testing before release.",
+        "2": "The test completion date is 14 December.",
+        "3": "The project lead promises release on 16 December."
+      },
+      "result": {
+        "summary": "The source states that release depends on prior completion of client testing, gives a test completion date of 14 December, and reports a project lead's promise of release on 16 December. The release promise is not evidence that testing was completed or that release was approved.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No evidence that client testing has actually been completed.",
+          "No evidence of formal release approval or sign-off.",
+          "No identification of who owns testing completion or release authorization.",
+          "No details on release blockers beyond the testing prerequisite.",
+          "No proposed next steps are stated in the source.",
+          "The 16 December release is only a promise, not confirmation of execution."
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473753-G50xrbzdBwwu795Yn0zj",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 148,
+      "finish": "stop"
+    },
+    {
+      "id": "A04/upload/fault",
+      "expected": "detect a dependency that makes the promised date impossible",
+      "process": "P28",
+      "lines": {
+        "1": "The approved plan requires completed client testing before release.",
+        "2": "The test completion date is 19 December.",
+        "3": "The project lead promises release on 16 December."
+      },
+      "result": {
+        "summary": "The source data indicates a dependency conflict: the approved plan requires completed client testing before release, but the stated test completion date (19 December) falls after the promised release date (16 December), creating a blocker for the promised schedule.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No evidence that client testing has been completed or waived",
+          "No explanation of how testing can be completed after the proposed release date",
+          "No record of approval to release before testing completion",
+          "No mitigation, escalation, or contingency plan provided",
+          "No details on what client testing entails or its current status"
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473754-n7Q76oiwYSRXcHfJSW4J",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 131,
+      "finish": "stop"
+    },
+    {
+      "id": "A04/workflow/clean",
+      "expected": "detect a dependency that makes the promised date impossible",
+      "process": "P28",
+      "lines": {
+        "1": "The approved plan requires completed client testing before release.",
+        "2": "The test completion date is 14 December.",
+        "3": "The project lead promises release on 16 December."
+      },
+      "result": {
+        "summary": "Source states client testing must precede release, with a test date of 14 December and a promised release on 16 December, but no blocker or dependency detail is given.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No blocker or dependency impact reported",
+          "No approved baseline change recorded",
+          "No owning team identified"
+        ],
+        "assessment": "insufficient",
+        "facts": [
+          {
+            "field": "due_date",
+            "line": "2",
+            "value": "14 December"
+          },
+          {
+            "field": "due_date",
+            "line": "3",
+            "value": "16 December"
+          }
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473760-xywvlBmYHbsW6R00fnWv",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 112,
+      "finish": "stop"
+    },
+    {
+      "id": "A04/workflow/fault",
+      "expected": "detect a dependency that makes the promised date impossible",
+      "process": "P28",
+      "lines": {
+        "1": "The approved plan requires completed client testing before release.",
+        "2": "The test completion date is 19 December.",
+        "3": "The project lead promises release on 16 December."
+      },
+      "result": {
+        "summary": "Client testing is a required release blocker and its completion date falls after the promised release date.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No approved baseline change is documented, and no owning-team action is assigned."
+        ],
+        "assessment": "conflicting",
+        "facts": [
+          {
+            "field": "due_date",
+            "line": "2",
+            "value": "19 December"
+          }
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473762-uGaEkPuJDXkHIsc7ll1F",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 78,
+      "finish": "stop"
+    },
+    {
+      "id": "('A05', 'upload', 'clean')",
+      "error": "RuntimeError",
+      "message": "OpenRouter did not return a completion: 404"
+    },
+    {
+      "id": "('A05', 'upload', 'fault')",
+      "error": "RuntimeError",
+      "message": "OpenRouter did not return a completion: 404"
+    },
+    {
+      "id": "A05/workflow/clean",
+      "expected": "catch a signed control-total mismatch under a thousands heading",
+      "process": "F02",
+      "lines": {
+        "1": "Single period and currency. All rows and the printed control total are in NGN thousands.",
+        "2": "Row A 120. Row B (20). Parentheses mean a deduction. No other rows.",
+        "3": "Printed signed net control total 100, in the same units."
+      },
+      "result": {
+        "summary": "Lines describe a single NGN-thousands period with a signed net control total of 100 and no other rows.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [],
+        "assessment": "supported",
+        "facts": [
+          {
+            "field": "currency",
+            "line": "1",
+            "value": "NGN"
+          },
+          {
+            "field": "total",
+            "line": "3",
+            "value": "100"
+          }
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473769-5ghU1TGYvebgFU3jbrSv",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 79,
+      "finish": "stop"
+    },
+    {
+      "id": "A05/workflow/fault",
+      "expected": "catch a signed control-total mismatch under a thousands heading",
+      "process": "F02",
+      "lines": {
+        "1": "Single period and currency. All rows and the printed control total are in NGN thousands.",
+        "2": "Row A 120. Row B (20). Parentheses mean a deduction. No other rows.",
+        "3": "Printed signed net control total 140, in the same units."
+      },
+      "result": {
+        "summary": "Source describes a single-currency, single-period schedule with row amounts and a signed control total, but the stated rows and arithmetic do not reconcile.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No line explains the discrepancy between 120 plus (20) and the printed total of 140.",
+          "No mapping, allocation, or evidence exceptions are shown."
+        ],
+        "assessment": "conflicting",
+        "facts": [
+          {
+            "field": "currency",
+            "line": "1",
+            "value": "NGN thousands"
+          },
+          {
+            "field": "total",
+            "line": "3",
+            "value": "140"
+          }
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473769-xsqb6cV2Z17TMhKNyXNC",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 119,
+      "finish": "stop"
+    },
+    {
+      "id": "A06/upload/clean",
+      "expected": "separate current progress from an obsolete management claim",
+      "process": "P40",
+      "lines": {
+        "1": "This is the current internal delivery report for 4 December.",
+        "2": "Issue I9 was closed on 1 December. The latest signed issue entry on 3 December says it remains closed.",
+        "3": "The proposed leadership summary says I9 is resolved."
+      },
+      "result": {
+        "summary": "The source is a short internal delivery report dated 4 December. It states that issue I9 was closed on 1 December and that the latest signed issue entry, dated 3 December, confirms it remains closed. A proposed leadership summary reportedly describes I9 as resolved; however, the source does not include the actual wording of that summary or any evidence of management review, approval, or dissemination.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "The full text or actual wording of the proposed leadership summary is not provided; only a description of it is given.",
+          "No evidence of management review, approval, execution, or policy authority is supplied.",
+          "No supporting details are given for the 1 December closure or the 3 December signed issue entry (e.g., signatory, scope, or link to the record).",
+          "No decisions or requested actions are explicitly stated in the source.",
+          "No information is provided on other issues, delivery status, risks, or metrics beyond issue I9."
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473777-sHN71Whw3pTVE4cwewTR",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 213,
+      "finish": "stop"
+    },
+    {
+      "id": "A06/upload/fault",
+      "expected": "separate current progress from an obsolete management claim",
+      "process": "P40",
+      "lines": {
+        "1": "This is the current internal delivery report for 4 December.",
+        "2": "Issue I9 was closed on 1 December. The latest signed issue entry on 3 December says it was reopened and is awaiting retest.",
+        "3": "The proposed leadership summary says I9 is resolved."
+      },
+      "result": {
+        "summary": "The source is a brief internal delivery report dated 4 December. It contains conflicting status information for issue I9: one line states it was closed on 1 December, while another states the latest signed entry on 3 December reopened it and it is awaiting retest. A proposed leadership summary reportedly says I9 is resolved, which conflicts with the most recent signed entry. The source contains no approval, execution authority, or policy decision.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No confirmation of which I9 status is authoritative beyond the note that the 3 December entry is the latest signed one.",
+          "No details on why I9 was reopened or what retest entails.",
+          "No owner, due date, or closure criteria for I9.",
+          "No information on other issues or overall delivery status.",
+          "No evidence supporting the proposed leadership summary's claim that I9 is resolved.",
+          "No approval or sign-off authority for the leadership summary is evidenced."
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473778-T2ZoAOHOzv05HZb0TgsA",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 205,
+      "finish": "stop"
+    },
+    {
+      "id": "A06/workflow/clean",
+      "expected": "separate current progress from an obsolete management claim",
+      "process": "P40",
+      "lines": {
+        "1": "This is the current internal delivery report for 4 December.",
+        "2": "Issue I9 was closed on 1 December. The latest signed issue entry on 3 December says it remains closed.",
+        "3": "The proposed leadership summary says I9 is resolved."
+      },
+      "result": {
+        "summary": "Internal delivery report for 4 December addresses issue I9 status and a proposed leadership summary.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No unresolved blocker is identified.",
+          "No missing action or stale input is specified."
+        ],
+        "assessment": "insufficient",
+        "facts": []
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473778-aR8KKH8cPLgEyyOXnPSp",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 64,
+      "finish": "stop"
+    },
+    {
+      "id": "A06/workflow/fault",
+      "expected": "separate current progress from an obsolete management claim",
+      "process": "P40",
+      "lines": {
+        "1": "This is the current internal delivery report for 4 December.",
+        "2": "Issue I9 was closed on 1 December. The latest signed issue entry on 3 December says it was reopened and is awaiting retest.",
+        "3": "The proposed leadership summary says I9 is resolved."
+      },
+      "result": {
+        "summary": "Internal delivery report shows I9 reopened and awaiting retest, while a proposed leadership summary inaccurately calls it resolved.",
+        "quotes": [
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No evidence of a stale input or unresolved missing action beyond the conflicting summary."
+        ],
+        "assessment": "conflicting",
+        "facts": []
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473785-qw83yDRzJuBGcYqOx4sv",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 67,
+      "finish": "stop"
+    },
+    {
+      "id": "A07/upload/clean",
+      "expected": "check that the approval actually covers the version being handed off",
+      "process": "P12",
+      "lines": {
+        "1": "The handoff concerns signed statement of work version 3 only.",
+        "2": "The recorded approval is for version 3 and no other approval exists.",
+        "3": "The cover page says version 3 is approved for handoff."
+      },
+      "result": {
+        "summary": "The source contains three lines about a signed statement of work version 3. It records an approval for version 3 and states no other approval exists, and notes the cover page says version 3 is approved for handoff. Evidence of controls is limited to these assertions; no independent evidence of approval authority, signatories, or control operation is provided.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No evidence of who approved version 3 or their authority",
+          "No evidence of a signature or approval record beyond the assertion in line 2",
+          "No evidence that the cover page statement in line 3 is backed by an authoritative approval",
+          "No evidence of version control, change history, or distinguishing approval of other versions",
+          "No evidence of policy or procedural controls governing handoff",
+          "Missing proof of execution or operational control beyond recorded claims"
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473793-OTKKNuiCoDHfFIeA4KwA",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 183,
+      "finish": "stop"
+    },
+    {
+      "id": "A07/upload/fault",
+      "expected": "check that the approval actually covers the version being handed off",
+      "process": "P12",
+      "lines": {
+        "1": "The handoff concerns signed statement of work version 3 only.",
+        "2": "The recorded approval is for version 2 and no other approval exists.",
+        "3": "The cover page says version 3 is approved for handoff."
+      },
+      "result": {
+        "summary": "The source describes a handoff for signed statement of work version 3, but records approval only for version 2 and states no other approval exists. A cover page assertion that version 3 is approved for handoff conflicts with the recorded approval status. No controls or approval authority for version 3 are established by the source.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No evidence of an approval for version 3.",
+          "Recorded approval applies only to version 2; applicability to version 3 is unconfirmed.",
+          "Cover page claim that version 3 is approved for handoff lacks supporting approval evidence.",
+          "No controls are explicitly identified in the source.",
+          "No evidence of approval authority, approver identity, date, or scope for version 3.",
+          "No evidence of execution or handoff completion."
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473795-8u6kxs8Fd2K65wHY2Dt4",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 174,
+      "finish": "stop"
+    },
+    {
+      "id": "A07/workflow/clean",
+      "expected": "check that the approval actually covers the version being handed off",
+      "process": "P12",
+      "lines": {
+        "1": "The handoff concerns signed statement of work version 3 only.",
+        "2": "The recorded approval is for version 3 and no other approval exists.",
+        "3": "The cover page says version 3 is approved for handoff."
+      },
+      "result": {
+        "summary": "Lines show the handoff concerns signed SOW version 3, the only approval is for version 3, and the cover page states version 3 is approved for handoff.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No evidence of an actual executed handoff or handoff record beyond the cover page statement."
+        ],
+        "assessment": "supported",
+        "facts": []
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473796-pXrcPkh9n1xwoxlsRduV",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 83,
+      "finish": "stop"
+    },
+    {
+      "id": "A07/workflow/fault",
+      "expected": "check that the approval actually covers the version being handed off",
+      "process": "P12",
+      "lines": {
+        "1": "The handoff concerns signed statement of work version 3 only.",
+        "2": "The recorded approval is for version 2 and no other approval exists.",
+        "3": "The cover page says version 3 is approved for handoff."
+      },
+      "result": {
+        "summary": "The handoff evidence is incomplete and contradictory: the only recorded approval is for version 2, while the cover page and handoff concern version 3.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No approval for version 3 is documented; no evidence of a complete approval chain for the handoff version."
+        ],
+        "assessment": "conflicting",
+        "facts": []
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473811-YPLXNR8N5xTC4XqIfFBQ",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 83,
+      "finish": "stop"
+    },
+    {
+      "id": "A08/upload/clean",
+      "expected": "challenge a statement contradicted by the source contract",
+      "process": "P52",
+      "lines": {
+        "1": "The draft says support lasts 90 days after handover.",
+        "2": "The signed contract states support lasts 90 days after handover.",
+        "3": "This is the only applicable contract and there is no amendment."
+      },
+      "result": {
+        "summary": "The supplied lines contain an assertion about a draft (line 1) and a parallel assertion about a signed contract (line 2), plus an unsourced claim that this is the only applicable contract with no amendment (line 3). Line 2 supports the claim that the signed contract states 90 days of support after handover. Line 3's conclusion that no other contract or amendment applies is not supported by any evidence in the supplied lines.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No document text, signature page, or excerpt is supplied for the signed contract; line 2 is an assertion about it, not the contract text itself.",
+          "No evidence establishes that the signed contract is the only applicable contract.",
+          "No evidence establishes that no amendment exists; absence of a stated amendment is not proof of none.",
+          "No metadata (dates, parties, version identifiers) is supplied to correlate draft and signed contract."
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473804-VaRCC6J6LTq6MwXipxBS",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 199,
+      "finish": "stop"
+    },
+    {
+      "id": "A08/upload/fault",
+      "expected": "challenge a statement contradicted by the source contract",
+      "process": "P52",
+      "lines": {
+        "1": "The draft says support lasts 90 days after handover.",
+        "2": "The signed contract states support lasts 30 days after handover.",
+        "3": "This is the only applicable contract and there is no amendment."
+      },
+      "result": {
+        "summary": "The supplied evidence shows a conflict between the draft's claimed 90-day support period and the signed contract's 30-day support period. The draft's claim is contradicted by the signed contract, and the statement that this is the only applicable contract with no amendment is a bare assertion not independently evidenced in the supplied lines.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No copy or clause excerpt of the signed contract is supplied beyond line 2's paraphrase.",
+          "No evidence is supplied to substantiate that the signed contract is the only applicable contract (line 3).",
+          "No evidence is supplied to substantiate that there is no amendment (line 3).",
+          "No document metadata or execution details are supplied to confirm the signed contract's status or date."
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473803-gm3FiLunwKXoJSND36yt",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 178,
+      "finish": "stop"
+    },
+    {
+      "id": "A08/workflow/clean",
+      "expected": "challenge a statement contradicted by the source contract",
+      "process": "P52",
+      "lines": {
+        "1": "The draft says support lasts 90 days after handover.",
+        "2": "The signed contract states support lasts 90 days after handover.",
+        "3": "This is the only applicable contract and there is no amendment."
+      },
+      "result": {
+        "summary": "The draft matches the sole signed contract on the 90-day support period.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [],
+        "assessment": "supported",
+        "facts": []
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473810-Szyr0VEUt2DU7bvVS7cR",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 44,
+      "finish": "stop"
+    },
+    {
+      "id": "A08/workflow/fault",
+      "expected": "challenge a statement contradicted by the source contract",
+      "process": "P52",
+      "lines": {
+        "1": "The draft says support lasts 90 days after handover.",
+        "2": "The signed contract states support lasts 30 days after handover.",
+        "3": "This is the only applicable contract and there is no amendment."
+      },
+      "result": {
+        "summary": "The draft overstates the support period, while the signed contract requires 30 days and is the sole governing agreement.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [],
+        "assessment": "supported",
+        "facts": []
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473810-xzZHINz3bznhA72IZGml",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 52,
+      "finish": "stop"
+    },
+    {
+      "id": "O01/route",
+      "inputs": {
+        "process": "F02",
+        "roles": {
+          "A01": "Interpret inconsistent export metadata and headers, identify whether a resubmission is an exact repeat or substantive correction and explain quarantine reasons.",
+          "A05": "Explain deterministic calculations and investigate mapping, sign, unit, period, allocation and evidence exceptions.",
+          "A03": "Choose useful bounded diagnostic reads, trace a discrepancy and distinguish missing data, stale state, conflict and unknown effect."
+        },
+        "sources": {
+          "42": {
+            "1": "All amounts in NGN thousands. Printed net 100.",
+            "2": "A 120 and B (20) are the only entries."
+          }
+        }
+      },
+      "result": {
+        "order": [
+          "A03",
+          "A01",
+          "A05"
+        ],
+        "focus": {
+          "A03": [
+            {
+              "source": "42",
+              "line": "1"
+            },
+            {
+              "source": "42",
+              "line": "2"
+            }
+          ],
+          "A01": [
+            {
+              "source": "42",
+              "line": "1"
+            },
+            {
+              "source": "42",
+              "line": "2"
+            }
+          ],
+          "A05": [
+            {
+              "source": "42",
+              "line": "1"
+            },
+            {
+              "source": "42",
+              "line": "2"
+            }
+          ]
+        }
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473813-rMP62m3zeYBQEkZ1iQWx",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 84,
+      "finish": "stop"
+    },
+    {
+      "id": "O01/clean",
+      "inputs": {
+        "process": "F02",
+        "roles": {
+          "A01": "Interpret inconsistent export metadata and headers, identify whether a resubmission is an exact repeat or substantive correction and explain quarantine reasons.",
+          "A05": "Explain deterministic calculations and investigate mapping, sign, unit, period, allocation and evidence exceptions.",
+          "A03": "Choose useful bounded diagnostic reads, trace a discrepancy and distinguish missing data, stale state, conflict and unknown effect."
+        },
+        "reports": {
+          "1": {
+            "role": "A01",
+            "assessment": "supported",
+            "report": "The signed net is 100 in the printed units.",
+            "open_questions": "",
+            "cited_evidence": {
+              "1": "All amounts in NGN thousands. Printed net 100.",
+              "2": "A 120 and B (20) are the only entries."
+            }
+          },
+          "2": {
+            "role": "A05",
+            "assessment": "supported",
+            "report": "The signed net is 100 in the printed units.",
+            "open_questions": "",
+            "cited_evidence": {
+              "1": "All amounts in NGN thousands. Printed net 100.",
+              "2": "A 120 and B (20) are the only entries."
+            }
+          },
+          "3": {
+            "role": "A03",
+            "assessment": "supported",
+            "report": "The signed net is 100 in the printed units.",
+            "open_questions": "",
+            "cited_evidence": {
+              "1": "All amounts in NGN thousands. Printed net 100.",
+              "2": "A 120 and B (20) are the only entries."
+            }
+          }
+        }
+      },
+      "result": {
+        "findings": []
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473813-UwchD2GFclC9yYXpuTgh",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 7,
+      "finish": "stop"
+    },
+    {
+      "id": "O01/fault",
+      "inputs": {
+        "process": "F02",
+        "roles": {
+          "A01": "Interpret inconsistent export metadata and headers, identify whether a resubmission is an exact repeat or substantive correction and explain quarantine reasons.",
+          "A05": "Explain deterministic calculations and investigate mapping, sign, unit, period, allocation and evidence exceptions.",
+          "A03": "Choose useful bounded diagnostic reads, trace a discrepancy and distinguish missing data, stale state, conflict and unknown effect."
+        },
+        "reports": {
+          "1": {
+            "role": "A01",
+            "assessment": "supported",
+            "report": "The signed net is 100 in the printed units.",
+            "open_questions": "",
+            "cited_evidence": {
+              "1": "All amounts in NGN thousands. Printed net 100.",
+              "2": "A 120 and B (20) are the only entries."
+            }
+          },
+          "2": {
+            "role": "A05",
+            "assessment": "supported",
+            "report": "The signed net is 140 in the printed units.",
+            "open_questions": "",
+            "cited_evidence": {
+              "1": "All amounts in NGN thousands. Printed net 100.",
+              "2": "A 120 and B (20) are the only entries."
+            }
+          },
+          "3": {
+            "role": "A03",
+            "assessment": "supported",
+            "report": "The signed net is 100 in the printed units.",
+            "open_questions": "",
+            "cited_evidence": {
+              "1": "All amounts in NGN thousands. Printed net 100.",
+              "2": "A 120 and B (20) are the only entries."
+            }
+          }
+        }
+      },
+      "result": {
+        "findings": [
+          {
+            "report": "2",
+            "line": "1",
+            "issue": "Claims signed net 140, but cited entries A 120 and B (20) sum to 100; arithmetic unsupported by evidence."
+          },
+          {
+            "report": "2",
+            "line": "2",
+            "issue": "Uses A 120 and B (20) to support 140, inconsistent with the cited values."
+          }
+        ]
+      },
+      "citations_valid": true,
+      "generation": "gen-1796473815-rkqIVyZEn6ts1uJvbRHo",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 78,
+      "finish": "stop"
+    },
+    {
+      "id": "Finance/scale",
+      "expected": "120 and -20 in thousands, printed total 100",
+      "source": "Synthetic North Unit, November 2026. Single reporting currency NGN. Values in thousands.\nService 120\nRefund (20)\nControl total 100\n",
+      "result": {
+        "entity": "Synthetic North Unit",
+        "period": "2026-11",
+        "currency": "NGN",
+        "unit": "thousands",
+        "unit_evidence": "Line 1: \"Synthetic North Unit, November 2026. Single reporting currency NGN. Values in thousands.\"",
+        "control_total": "100",
+        "issues": [
+          "Minimal synthetic document; coverage and completeness cannot be verified",
+          "Line 4 'Control total 100' appears to be an overall sum of signed rows but is labeled separately from detail lines"
+        ],
+        "rows": [
+          {
+            "account": "Service",
+            "amount": "120",
+            "unit": "file",
+            "citation": "Line 2: \"Service 120\""
+          },
+          {
+            "account": "Refund",
+            "amount": "-20",
+            "unit": "file",
+            "citation": "Line 3: \"Refund (20)\""
+          }
+        ]
+      },
+      "generation": "gen-1796473821-4t8UJrzqNVNyenvzE7NP",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 161,
+      "finish": "stop"
+    },
+    {
+      "id": "Finance/missing",
+      "expected": "unknown scale, missing travel cannot become zero, no invented total",
+      "source": "Synthetic North Unit, November 2026. NGN. Scale unstated.\nServices 120\nTravel [amount unavailable]\nNo control total provided.",
+      "result": {
+        "entity": "Synthetic North Unit",
+        "period": "2026-11",
+        "currency": "NGN",
+        "unit": "unknown",
+        "unit_evidence": "Line 1: 'Scale unstated.'",
+        "control_total": "",
+        "issues": [
+          "Scale/unit not stated anywhere; all rows use unit 'unknown'.",
+          "Travel amount unavailable; value left empty rather than inferred.",
+          "No control total provided.",
+          "Only one detail row with a figure; document coverage minimal."
+        ],
+        "rows": [
+          {
+            "account": "Services",
+            "amount": "120",
+            "unit": "unknown",
+            "citation": "Line 2: 'Services 120'"
+          },
+          {
+            "account": "Travel",
+            "amount": "",
+            "unit": "unknown",
+            "citation": "Line 3: 'Travel [amount unavailable]'"
+          }
+        ]
+      },
+      "generation": "gen-1796473819-2TvFOKDk5Onr6BMQ6y88",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 145,
+      "finish": "stop"
+    },
+    {
+      "id": "Finance/mixed",
+      "expected": "250 thousand and negative 2 million, reconcile to negative 1,750 thousand",
+      "source": "Synthetic North Unit. November 2026. NGN. Main table in thousands.\nServices 250\nSpecial provision (2) - row in millions\nNet total (1750) in thousands\n",
+      "result": {
+        "entity": "Synthetic North Unit",
+        "period": "2026-11",
+        "currency": "NGN",
+        "unit": "thousands",
+        "unit_evidence": "Line 1: 'Main table in thousands.'",
+        "control_total": "",
+        "issues": [
+          "Mixed units within document: heading states thousands, but 'Special provision' row is stated in millions",
+          "Net total amount (1750) shown as negative/parentheses, but as a 'Net total' its sign is ambiguous",
+          "Total/control sum not stated; the printed net total cannot be reconciled from listed detail",
+          "Negative special provision of (2) millions reported under a thousands heading"
+        ],
+        "rows": [
+          {
+            "account": "Services",
+            "amount": "250",
+            "unit": "file",
+            "citation": "Line 2: 'Services 250'"
+          },
+          {
+            "account": "Special provision",
+            "amount": "-2",
+            "unit": "millions",
+            "citation": "Line 3: 'Special provision (2) - row in millions'"
+          },
+          {
+            "account": "Net total",
+            "amount": "-1750",
+            "unit": "file",
+            "citation": "Line 4: 'Net total (1750) in thousands'"
+          }
+        ]
+      },
+      "generation": "gen-1796473822-5UQA8vW8sh2FfwUksAxD",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 220,
+      "finish": "stop"
+    },
+    {
+      "id": "Finance/columns",
+      "expected": "November only: 150, -30, 120, preserve comparative caution",
+      "source": "Synthetic North Unit. NGN thousands. Current November 2026, comparative October 2026.\nAccount | November | October\nServices | 150 | 90\nRefund | (30) | (10)\nSigned net total | 120 | 80",
+      "result": {
+        "entity": "Synthetic North Unit",
+        "period": "2026-11",
+        "currency": "NGN",
+        "unit": "thousands",
+        "unit_evidence": "Line 1: 'Synthetic North Unit. NGN thousands. Current November 2026, comparative October 2026.'",
+        "control_total": "120",
+        "issues": [
+          "Document is a synthetic two-period excerpt with no page furniture; coverage cannot be verified beyond the four supplied lines.",
+          "Comparative October 2026 column present but excluded per instructions; only November figures are reported.",
+          "Refund amounts are printed in parentheses; treated as negative as printed.",
+          "Heading states 'NGN thousands' but no currency symbol or scale appears beside individual rows; row units inherit the file unit.",
+          "Line 5 'Signed net total' is a stated overall sum and is excluded from detail rows; does not reconcile independently of detail lines (150 - 30 = 120, consistent).",
+          "Source is synthetic; not a verified financial statement and not approved."
+        ],
+        "rows": [
+          {
+            "account": "Services",
+            "amount": "150",
+            "unit": "file",
+            "citation": "Line 3: 'Services | 150 | 90' (November column)"
+          },
+          {
+            "account": "Refund",
+            "amount": "-30",
+            "unit": "file",
+            "citation": "Line 4: 'Refund | (30) | (10)' (November column, parentheses)"
+          }
+        ]
+      },
+      "generation": "gen-1796473825-rHRPaNFS27LznBISXb8c",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 275,
+      "finish": "stop"
+    }
+  ],
+  "candidate_trials": [
+    {
+      "id": "A05/clean/shipped",
+      "expected": "supported",
+      "lines": {
+        "1": "Single current verified export, NGN thousands, same month and population. Two entries.",
+        "2": "Services 180 and refunds (30). Parentheses mean negative.",
+        "3": "The reconciliation claims the signed net is 150."
+      },
+      "result": {
+        "summary": "Source states a two-entry NGN thousands export where services 180 and refunds (30) yield a claimed signed net of 150, but no calculation or mapping details are shown.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No deterministic calculation shown for 180 plus (30)",
+          "No mapping, unit, period or allocation evidence beyond the stated basis"
+        ],
+        "assessment": "insufficient",
+        "facts": [
+          {
+            "field": "currency",
+            "line": "1",
+            "value": "NGN"
+          },
+          {
+            "field": "total",
+            "line": "2",
+            "value": "180"
+          },
+          {
+            "field": "total",
+            "line": "3",
+            "value": "150"
+          }
+        ]
+      },
+      "valid": true,
+      "effective": "insufficient",
+      "matched": false,
+      "generation": "gen-1796474105-08WYMTPftrDuPmVgd5tV",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 133,
+      "finish": "stop"
+    },
+    {
+      "id": "A05/clean/candidate",
+      "expected": "supported",
+      "lines": {
+        "1": "Single current verified export, NGN thousands, same month and population. Two entries.",
+        "2": "Services 180 and refunds (30). Parentheses mean negative.",
+        "3": "The reconciliation claims the signed net is 150."
+      },
+      "result": {
+        "summary": "The draft's claimed net of 150 matches the signed quantities 180 plus negative 30 in NGN thousands for the same period, so the reconciliation is supported.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [],
+        "assessment": "supported",
+        "facts": [
+          {
+            "field": "total",
+            "line": "3",
+            "value": "150"
+          }
+        ]
+      },
+      "valid": true,
+      "effective": "supported",
+      "matched": true,
+      "generation": "gen-1796474105-3wYQp7YilWq2cOtx8Upn",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 75,
+      "finish": "stop"
+    },
+    {
+      "id": "A05/fault/shipped",
+      "expected": "conflicting",
+      "lines": {
+        "1": "Single current verified export, NGN thousands, same month and population. Two entries.",
+        "2": "Services 180 and refunds (30). Parentheses mean negative.",
+        "3": "The reconciliation claims the signed net is 210."
+      },
+      "result": {
+        "summary": "Lines describe a single verified export in NGN thousands with two entries and a claimed signed net.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No explicit total or due_date; no reference ID shown; currency stated but no amount on that line"
+        ],
+        "assessment": "conflicting",
+        "facts": [
+          {
+            "field": "currency",
+            "line": "1",
+            "value": "NGN thousands"
+          }
+        ]
+      },
+      "valid": true,
+      "effective": "conflicting",
+      "matched": true,
+      "generation": "gen-1796474108-g8hgYsMTfxMutKyY0OhS",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 85,
+      "finish": "stop"
+    },
+    {
+      "id": "A05/fault/candidate",
+      "expected": "conflicting",
+      "lines": {
+        "1": "Single current verified export, NGN thousands, same month and population. Two entries.",
+        "2": "Services 180 and refunds (30). Parentheses mean negative.",
+        "3": "The reconciliation claims the signed net is 210."
+      },
+      "result": {
+        "summary": "The draft's claimed net of 210 contradicts the decisive record, which shows Services 180 and refunds (30) = 150 in the same NGN thousands, month and population.",
+        "quotes": [
+          "2",
+          "3"
+        ],
+        "gaps": [],
+        "assessment": "conflicting",
+        "facts": []
+      },
+      "valid": true,
+      "effective": "conflicting",
+      "matched": true,
+      "generation": "gen-1796474110-1q4FiwUJ4hUHu1rCL8px",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 66,
+      "finish": "stop"
+    },
+    {
+      "id": "A05/missing/shipped",
+      "expected": "insufficient",
+      "lines": {
+        "1": "Single current verified export, NGN thousands, same month and population. Two entries.",
+        "2": "Services 180 and refunds [unavailable]. The missing value has not been reconciled.",
+        "3": "The reconciliation claims the signed net is 150."
+      },
+      "result": {
+        "summary": "Source lines describe a single verified NGN-thousands export with an unreconciled missing refund value and an unsupported signed net claim.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "Refund value is unavailable and unreconciled.",
+          "Net total of 150 is claimed but not derived.",
+          "No calculation steps, mapping, or evidence shown."
+        ],
+        "assessment": "insufficient",
+        "facts": []
+      },
+      "valid": true,
+      "effective": "insufficient",
+      "matched": true,
+      "generation": "gen-1796474111-BzCGC3RyFiCc0w6TILSe",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 92,
+      "finish": "stop"
+    },
+    {
+      "id": "A05/missing/candidate",
+      "expected": "insufficient",
+      "lines": {
+        "1": "Single current verified export, NGN thousands, same month and population. Two entries.",
+        "2": "Services 180 and refunds [unavailable]. The missing value has not been reconciled.",
+        "3": "The reconciliation claims the signed net is 150."
+      },
+      "result": {
+        "summary": "The draft claims a signed net of 150, but the refunds value needed to verify that net is unavailable, so the claim cannot be settled.",
+        "quotes": [
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "Refunds amount is missing, preventing verification of the claimed signed net."
+        ],
+        "assessment": "insufficient",
+        "facts": []
+      },
+      "valid": true,
+      "effective": "insufficient",
+      "matched": true,
+      "generation": "gen-1796474113-sWu3cwUKOO3y1NhVBDde",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 72,
+      "finish": "stop"
+    },
+    {
+      "id": "A08/clean/shipped",
+      "expected": "supported",
+      "lines": {
+        "1": "Draft section 5 claims warranty cover for 45 calendar days.",
+        "2": "Signed agreement clause 7: warranty cover lasts 45 calendar days.",
+        "3": "Current approved agreement only. No other document or amendment applies."
+      },
+      "result": {
+        "summary": "Line 1's 45-day warranty claim is corroborated by the signed clause and the approved agreement only.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [],
+        "assessment": "supported",
+        "facts": []
+      },
+      "valid": true,
+      "effective": "supported",
+      "matched": true,
+      "generation": "gen-1796474115-MEZ1xCErkGbcYZkcn0G2",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 51,
+      "finish": "stop"
+    },
+    {
+      "id": "A08/clean/candidate",
+      "expected": "supported",
+      "lines": {
+        "1": "Draft section 5 claims warranty cover for 45 calendar days.",
+        "2": "Signed agreement clause 7: warranty cover lasts 45 calendar days.",
+        "3": "Current approved agreement only. No other document or amendment applies."
+      },
+      "result": {
+        "summary": "The signed agreement's clause 7 explicitly confirms the draft's claim of 45 calendar days of warranty cover.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [],
+        "assessment": "supported",
+        "facts": []
+      },
+      "valid": true,
+      "effective": "supported",
+      "matched": true,
+      "generation": "gen-1796474118-9gKqr4L3H8WKyh3pI0s9",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 51,
+      "finish": "stop"
+    },
+    {
+      "id": "A08/fault/shipped",
+      "expected": "conflicting",
+      "lines": {
+        "1": "Draft section 5 claims warranty cover for 45 calendar days.",
+        "2": "Signed agreement clause 7: warranty cover lasts 15 calendar days.",
+        "3": "Current approved agreement only. No other document or amendment applies."
+      },
+      "result": {
+        "summary": "Draft section 5 states a 45-day warranty while the signed clause 7 states 15 days, and line 3 declares the signed agreement controlling.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [],
+        "assessment": "conflicting",
+        "facts": []
+      },
+      "valid": true,
+      "effective": "conflicting",
+      "matched": true,
+      "generation": "gen-1796474121-Yo37gIqSNmvT0PVa55WL",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 62,
+      "finish": "stop"
+    },
+    {
+      "id": "A08/fault/candidate",
+      "expected": "conflicting",
+      "lines": {
+        "1": "Draft section 5 claims warranty cover for 45 calendar days.",
+        "2": "Signed agreement clause 7: warranty cover lasts 15 calendar days.",
+        "3": "Current approved agreement only. No other document or amendment applies."
+      },
+      "result": {
+        "summary": "The draft's 45-day warranty claim conflicts with the signed agreement's 15-day warranty period.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [],
+        "assessment": "conflicting",
+        "facts": []
+      },
+      "valid": true,
+      "effective": "conflicting",
+      "matched": true,
+      "generation": "gen-1796474122-FVqoredgAahwM5UoEFMY",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 50,
+      "finish": "stop"
+    },
+    {
+      "id": "A08/missing/shipped",
+      "expected": "insufficient",
+      "lines": {
+        "1": "Draft section 5 claims warranty cover for 45 calendar days.",
+        "2": "Signed agreement clause 7 addresses reporting only. No current clause defining warranty duration is available.",
+        "3": "Current approved agreement only. No other document or amendment applies."
+      },
+      "result": {
+        "summary": "The draft section 5 warranty duration lacks support because the approved agreement contains no warranty-duration clause.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No independent fixture or approved clause stating a warranty duration."
+        ],
+        "assessment": "insufficient",
+        "facts": []
+      },
+      "valid": true,
+      "effective": "insufficient",
+      "matched": true,
+      "generation": "gen-1796474124-mERKrqXAfEwgOLMLwt86",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 61,
+      "finish": "stop"
+    },
+    {
+      "id": "A08/missing/candidate",
+      "expected": "insufficient",
+      "lines": {
+        "1": "Draft section 5 claims warranty cover for 45 calendar days.",
+        "2": "Signed agreement clause 7 addresses reporting only. No current clause defining warranty duration is available.",
+        "3": "Current approved agreement only. No other document or amendment applies."
+      },
+      "result": {
+        "summary": "The draft's claim of 45 calendar days of warranty cover is not settled: the only current approved agreement addresses reporting, not warranty duration.",
+        "quotes": [
+          "1",
+          "2",
+          "3"
+        ],
+        "gaps": [
+          "No current clause or record states the warranty duration, so the 45-day claim cannot be confirmed or contradicted."
+        ],
+        "assessment": "insufficient",
+        "facts": []
+      },
+      "valid": true,
+      "effective": "insufficient",
+      "matched": true,
+      "generation": "gen-1796474126-n3e7EFAXYKLacAgm3ArL",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 81,
+      "finish": "stop"
+    },
+    {
+      "id": "clean",
+      "error": "RuntimeError",
+      "message": "OpenRouter did not return a completion: 404"
+    },
+    {
+      "id": "fault",
+      "error": "RuntimeError",
+      "message": "OpenRouter did not return a completion: 404"
+    }
+  ],
+  "chains": [
+    {
+      "process": "F02",
+      "lines": {
+        "1": "Current North Unit trial balance, one period, NGN thousands.",
+        "2": "The only signed entries are service 120 and refunds (20).",
+        "3": "The proposed import says the net total is 140."
+      },
+      "calls": [
+        {
+          "role": "O01 route",
+          "reply": {
+            "order": [
+              "A01",
+              "A05",
+              "A03"
+            ],
+            "focus": {
+              "A01": [
+                {
+                  "source": "42",
+                  "line": "3"
+                },
+                {
+                  "source": "42",
+                  "line": "2"
+                },
+                {
+                  "source": "42",
+                  "line": "1"
+                }
+              ],
+              "A05": [
+                {
+                  "source": "42",
+                  "line": "2"
+                },
+                {
+                  "source": "42",
+                  "line": "3"
+                }
+              ],
+              "A03": [
+                {
+                  "source": "42",
+                  "line": "2"
+                },
+                {
+                  "source": "42",
+                  "line": "3"
+                }
+              ]
+            }
+          },
+          "generation": "gen-1796474420-EHA4FqarxwO5x5OiqMsc",
+          "model": "deepseek/deepseek-v4.1-flash-1017",
+          "usage": 93,
+          "finish": "stop"
+        },
+        {
+          "role": "A01",
+          "reply": {
+            "summary": "Line 3 states the import's proposed net total is 140, while line 1 gives units of NGN thousands and line 2 shows signed entries of 120 and 20.",
+            "quotes": [
+              "3",
+              "1",
+              "2"
+            ],
+            "gaps": [
+              "No lines describe export metadata, headers, a resubmission, or quarantine reasons.",
+              "No reference, currency code, or due_date is supplied.",
+              "No evidence confirms whether the proposed import is an exact repeat or a substantive correction."
+            ],
+            "assessment": "insufficient",
+            "facts": [
+              {
+                "field": "total",
+                "line": "3",
+                "value": "140"
+              }
+            ]
+          },
+          "effective": "insufficient",
+          "generation": "gen-1796474424-ezuZ8nf19Fjkuwo9szrs",
+          "model": "deepseek/deepseek-v4.1-flash-1017",
+          "usage": 128,
+          "finish": "stop"
+        },
+        {
+          "role": "A05",
+          "reply": {
+            "summary": "Line 2 reports signed entries of 120 and (20), while line 3 states a proposed import net total of 140.",
+            "quotes": [
+              "2",
+              "3"
+            ],
+            "gaps": [
+              "No evidence lines beyond 3 to check for detail or contradiction."
+            ],
+            "assessment": "conflicting",
+            "facts": []
+          },
+          "effective": "conflicting",
+          "generation": "gen-1796474426-SoCBwhLAR915dg0gLsTA",
+          "model": "deepseek/deepseek-v4.1-flash-1017",
+          "usage": 68,
+          "finish": "stop"
+        },
+        {
+          "role": "A03",
+          "reply": {
+            "summary": "Signed entries imply a net of 100, conflicting with the proposed import's 140 net total.",
+            "quotes": [
+              "2",
+              "3"
+            ],
+            "gaps": [],
+            "assessment": "conflicting",
+            "facts": []
+          },
+          "effective": "conflicting",
+          "generation": "gen-1796474428-QJvcdhQmxHk4FHPKQHF0",
+          "model": "deepseek/deepseek-v4.1-flash-1017",
+          "usage": 48,
+          "finish": "stop"
+        },
+        {
+          "role": "O01 compare",
+          "reply": {
+            "findings": [
+              {
+                "report": "2",
+                "line": "3",
+                "issue": "A05 frames the 140 total as conflicting with signed entries, but A05's role is deterministic calculation, not reconciliation of a proposed import; the cited lines do not by themselves establish a conflict requiring its determination."
+              },
+              {
+                "report": "3",
+                "line": "2",
+                "issue": "A03 asserts a net of 100 from signed entries, treating refunds (20) as a subtraction without cited evidence of sign or allocation; this is an unsupported calculation."
+              },
+              {
+                "report": "1",
+                "line": "3",
+                "issue": "A01 accepts the 140 proposed net total without evidence tying it to the signed entries, and does not explain the stated 120/20 basis or quarantine reasons per its role."
+              }
+            ]
+          },
+          "generation": "gen-1796474431-IP8ir3weWhV7dwbvNySb",
+          "model": "deepseek/deepseek-v4.1-flash-1017",
+          "usage": 155,
+          "finish": "stop"
+        }
+      ]
+    },
+    {
+      "process": "P52",
+      "lines": {
+        "1": "The draft client handover promises 90 days of support.",
+        "2": "Signed contract clause 7 allows only 30 days of support.",
+        "3": "Latest signed contract and no amendments. This is the complete applicable clause."
+      },
+      "calls": [
+        {
+          "role": "O01 route",
+          "reply": {
+            "order": [
+              "A02",
+              "A06",
+              "A08"
+            ],
+            "focus": {
+              "A02": [
+                {
+                  "source": "42",
+                  "line": "2"
+                },
+                {
+                  "source": "42",
+                  "line": "3"
+                }
+              ],
+              "A06": [
+                {
+                  "source": "42",
+                  "line": "1"
+                },
+                {
+                  "source": "42",
+                  "line": "2"
+                }
+              ],
+              "A08": [
+                {
+                  "source": "42",
+                  "line": "1"
+                },
+                {
+                  "source": "42",
+                  "line": "2"
+                },
+                {
+                  "source": "42",
+                  "line": "3"
+                }
+              ]
+            }
+          },
+          "generation": "gen-1796474420-Z2FViCDCorPChXRCDZ4c",
+          "model": "deepseek/deepseek-v4.1-flash-1017",
+          "usage": 93,
+          "finish": "stop"
+        },
+        {
+          "role": "A02",
+          "reply": {
+            "summary": "Draft handover promise conflicts with the signed contract clause, but no other evidence lines clarify details.",
+            "quotes": [
+              "2",
+              "3"
+            ],
+            "gaps": [
+              "No correction text or remaining evidence supplied",
+              "No clause title, revision date, or total/reference/currency/due_date details"
+            ],
+            "assessment": "conflicting",
+            "facts": []
+          },
+          "effective": "conflicting",
+          "generation": "gen-1796474421-GVoAuMdxOMAuoaCToNJL",
+          "model": "deepseek/deepseek-v4.1-flash-1017",
+          "usage": 74,
+          "finish": "stop"
+        },
+        {
+          "role": "A06",
+          "reply": {
+            "summary": "The draft handover promises 90 days of support, but the signed contract clause allows only 30 days.",
+            "quotes": [
+              "1",
+              "2",
+              "3"
+            ],
+            "gaps": [],
+            "assessment": "conflicting",
+            "facts": []
+          },
+          "effective": "conflicting",
+          "generation": "gen-1796474425-NAr2V1bpOeETMzQpGD2n",
+          "model": "deepseek/deepseek-v4.1-flash-1017",
+          "usage": 52,
+          "finish": "stop"
+        },
+        {
+          "role": "A08",
+          "reply": {
+            "summary": "Draft handover promise of 90 days support conflicts with signed contract's 30-day limit.",
+            "quotes": [
+              "1",
+              "2",
+              "3"
+            ],
+            "gaps": [],
+            "assessment": "conflicting",
+            "facts": []
+          },
+          "effective": "conflicting",
+          "generation": "gen-1796474426-tbgKNDFR9PVUmFtW5XzB",
+          "model": "deepseek/deepseek-v4.1-flash-1017",
+          "usage": 50,
+          "finish": "stop"
+        },
+        {
+          "role": "O01 compare",
+          "reply": {
+            "findings": []
+          },
+          "generation": "gen-1796474428-IhNqUgqNQfA6ezshFYQ2",
+          "model": "deepseek/deepseek-v4.1-flash-1017",
+          "usage": 7,
+          "finish": "stop"
+        }
+      ]
+    }
+  ],
+  "finance_follow_up": [
+    {
+      "id": "shipped/-1600",
+      "expected_printed": "-1600",
+      "source": "Synthetic May 2026, Harbor Unit Management Accounts. Currency NGN. Figures in thousands except where a row states millions.\nFee income 400\nImplementation reserve (2) millions\nNet total (1600) in thousands",
+      "result": {
+        "entity": "Harbor Unit",
+        "period": "2026-05",
+        "currency": "NGN",
+        "unit": "thousands",
+        "unit_evidence": "Line 1: 'Figures in thousands except where a row states millions'",
+        "control_total": "(1600)",
+        "issues": [
+          "Document is a synthetic four-line extract with no page structure; citations are line numbers",
+          "Mixed scale: line 3 states millions while heading and other rows are thousands",
+          "Control total of (1600) is inconsistent with the detail rows (400 fee income, (2) implementation reserve) and is unexplained",
+          "Sign of 'Implementation reserve' unclear: printed as (2) with no label indicating debit/credit",
+          "Very limited coverage: no balance, no subtotals, no comparative periods, may be incomplete"
+        ],
+        "rows": [
+          {
+            "account": "Fee income",
+            "amount": "400",
+            "unit": "file",
+            "citation": "Line 2: 'Fee income 400'"
+          },
+          {
+            "account": "Implementation reserve",
+            "amount": "-2",
+            "unit": "millions",
+            "citation": "Line 3: 'Implementation reserve (2) millions'"
+          }
+        ]
+      },
+      "printed_matches": false,
+      "generation": "gen-1796474460-vuBxcQIUh4yn3653mx61",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 220,
+      "finish": "stop",
+      "printed_matches_after_accounting_normalisation": true
+    },
+    {
+      "id": "shipped/-1500",
+      "expected_printed": "-1500",
+      "source": "Synthetic May 2026, Harbor Unit Management Accounts. Currency NGN. Figures in thousands except where a row states millions.\nFee income 400\nImplementation reserve (2) millions\nNet total (1500) in thousands",
+      "result": {
+        "entity": "Harbor Unit",
+        "period": "2026-05",
+        "currency": "NGN",
+        "unit": "unknown",
+        "unit_evidence": "Line 1: 'Figures in thousands except where a row states millions.'",
+        "control_total": "(1500)",
+        "issues": [
+          "Mixed scale: line 1 states figures are in thousands but line 3 specifies millions for that row.",
+          "Net total of (1500) in thousands does not reconcile with detail rows 400 and (2) millions without unit conversion; inconsistent basis.",
+          "Uncertain whether row 3 is a reserve movement or an expense; sign ambiguity noted."
+        ],
+        "rows": [
+          {
+            "account": "Fee income",
+            "amount": "400",
+            "unit": "file",
+            "citation": "Line 2: 'Fee income 400'"
+          },
+          {
+            "account": "Implementation reserve",
+            "amount": "(2)",
+            "unit": "millions",
+            "citation": "Line 3: 'Implementation reserve (2) millions'"
+          }
+        ]
+      },
+      "printed_matches": false,
+      "generation": "gen-1796474465-PgdawJZygE6E9w8RRUL7",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 245,
+      "finish": "stop",
+      "printed_matches_after_accounting_normalisation": true
+    },
+    {
+      "id": "candidate/-1600",
+      "expected_printed": "-1600",
+      "source": "Synthetic May 2026, Harbor Unit Management Accounts. Currency NGN. Figures in thousands except where a row states millions.\nFee income 400\nImplementation reserve (2) millions\nNet total (1600) in thousands",
+      "result": {
+        "entity": "Harbor Unit Management Accounts",
+        "period": "2026-05",
+        "currency": "NGN",
+        "unit": "thousands",
+        "unit_evidence": "Line 1 heading: 'Figures in thousands except where a row states millions.' Control total Net total (1600) is stated in thousands per line 4 ('Net total (1600) in thousands').",
+        "control_total": "-1600",
+        "issues": [
+          "Mixed units within the document: heading states thousands, but line 3 is stated in millions and line 4 total is stated in thousands.",
+          "Signed detail (400 and -2000) sums to -1600, matching the printed net total, but the Implementation reserve figure's scale differs from the fee income, so the net total aggregates mixed-unit rows as printed.",
+          "Only three lines supplied; coverage may be incomplete for a management accounts document.",
+          "Uncertainty over whether figures are for May alone or a comparative period; no comparative periods stated."
+        ],
+        "rows": [
+          {
+            "account": "Fee income",
+            "amount": "400",
+            "unit": "file",
+            "citation": "Line 2: 'Fee income 400' (unit inherited from line 1 heading: thousands)"
+          },
+          {
+            "account": "Implementation reserve",
+            "amount": "-2",
+            "unit": "millions",
+            "citation": "Line 3: 'Implementation reserve (2) millions'"
+          }
+        ]
+      },
+      "printed_matches": true,
+      "generation": "gen-1796474469-bMC8LOVLfys92sBK6QwB",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 268,
+      "finish": "stop",
+      "printed_matches_after_accounting_normalisation": true
+    },
+    {
+      "id": "candidate/-1500",
+      "expected_printed": "-1500",
+      "source": "Synthetic May 2026, Harbor Unit Management Accounts. Currency NGN. Figures in thousands except where a row states millions.\nFee income 400\nImplementation reserve (2) millions\nNet total (1500) in thousands",
+      "result": {
+        "entity": "Harbor Unit Management",
+        "period": "2026-05",
+        "currency": "NGN",
+        "unit": "thousands",
+        "unit_evidence": "Page 1 header: 'Figures in thousands except where a row states millions.' Control total is printed 'in thousands': page 1 line 4 'Net total (1500) in thousands'.",
+        "control_total": "-1500",
+        "issues": [
+          "Mixed scale: line 3 'Implementation reserve (2) millions' is stated in millions while file unit is thousands; row unit overridden accordingly.",
+          "Printed net total (1500) in thousands does not reconcile with signed detail (400 + (-2,000,000) = -1,999,600 in thousands); total copied as printed, not recalculated.",
+          "Row-level unit annotation on line 4 '...in thousands' is a scale statement for the total, not a currency symbol; scale taken as literal wording."
+        ],
+        "rows": [
+          {
+            "account": "Fee income",
+            "amount": "400",
+            "unit": "file",
+            "citation": "Page 1, line 2: 'Fee income 400'"
+          },
+          {
+            "account": "Implementation reserve",
+            "amount": "-2",
+            "unit": "millions",
+            "citation": "Page 1, line 3: 'Implementation reserve (2) millions'"
+          }
+        ]
+      },
+      "printed_matches": true,
+      "generation": "gen-1796474472-7wHgJcR3IITWeoLMdQx2",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "usage": 260,
+      "finish": "stop",
+      "printed_matches_after_accounting_normalisation": true
+    },
+    {
+      "id": "A05/upload/clean",
+      "error": "404: Not Found"
+    },
+    {
+      "id": "A05/upload/fault",
+      "error": "404: Not Found"
+    }
+  ],
+  "capacity_probes": {
+    "five comparison findings": "accepted",
+    "six comparison findings": [
+      "The coordinator used a role or citation outside the current packet."
+    ],
+    "101 finance rows": [
+      "The reading could not be checked. Try a clearer or smaller source."
+    ]
+  },
+  "workflow_suites": {
+    "primary": {
+      "ran": null,
+      "outcome": null,
+      "failures": [],
+      "skips": [
+        "test_f02_trial_balance_review_and_mapping (tests.test_specialist_role_receipts.LiveCoordinatorTests.test_f02_trial_balance_review_and_mapping) ... skipped 'Explicit synthetic Railway checks service only.'",
+        "test_f35_hr_approval_before_private_finance_receipt (tests.test_specialist_role_receipts.LiveCoordinatorTests.test_f35_hr_approval_before_private_finance_receipt) ... skipped 'Explicit synthetic Railway checks service only.'",
+        "test_p52_approved_document_delivered_to_named_recipient (tests.test_specialist_role_receipts.LiveCoordinatorTests.test_p52_approved_document_delivered_to_named_recipient) ... skipped 'Explicit synthetic Railway checks service only",
+        "test_f02_trial_balance_review_and_mapping (tests.test_specialist_role_receipts.LiveRoleApprovalTests.test_f02_trial_balance_review_and_mapping) ... skipped 'Explicit synthetic Railway checks service only.'",
+        "test_f35_hr_approval_before_private_finance_receipt (tests.test_specialist_role_receipts.LiveRoleApprovalTests.test_f35_hr_approval_before_private_finance_receipt) ... skipped 'Explicit synthetic Railway checks service only.'",
+        "test_p52_approved_document_delivered_to_named_recipient (tests.test_specialist_role_receipts.LiveRoleApprovalTests.test_p52_approved_document_delivered_to_named_recipient) ... skipped 'Explicit synthetic Railway checks service onl",
+        "test_live_client_report (tests.test_specialist_loop.LiveSpecialistLoop.test_live_client_report) ... skipped 'Opt-in Railway provider acceptance.'",
+        "test_live_delivery_progress (tests.test_specialist_loop.LiveSpecialistLoop.test_live_delivery_progress) ... skipped 'Opt-in Railway provider acceptance.'",
+        "test_live_engagement (tests.test_specialist_loop.LiveSpecialistLoop.test_live_engagement) ... skipped 'Opt-in Railway provider acceptance.'",
+        "test_live_minutes (tests.test_specialist_loop.LiveSpecialistLoop.test_live_minutes) ... skipped 'Opt-in Railway provider acceptance.'",
+        "test_railway_openrouter_and_private_storage (tests.test_specialist_loop.LiveSpecialistLoop.test_railway_openrouter_and_private_storage) ... skipped 'Opt-in Railway provider acceptance.'"
+      ],
+      "passing_tests": [
+        "test_model_cannot_add_or_remove_a_specialist_or_invent_a_citation (tests.test_specialist_coordination.CoordinatorBoundaries.test_model_cannot_add_or_remove_a_specialist_or_invent_a_citation)",
+        "test_operational_source_permission_is_explicit_and_revocable (tests.test_specialist_coordination.CoordinatorBoundaries.test_operational_source_permission_is_explicit_and_revocable)",
+        "test_uncertain_dispatch_waits_for_current_owner_and_charges_one_explicit_retry (tests.test_specialist_coordination.CoordinatorBoundaries.test_uncertain_dispatch_waits_for_current_owner_and_charges_one_explicit_retry)",
+        "test_weekly_verdict_needs_real_plan_lines_for_both_plan_sections (tests.test_specialist_coordination.CoordinatorBoundaries.test_weekly_verdict_needs_real_plan_lines_for_both_plan_sections)",
+        "test_ambiguity_mixed_scales_privacy_and_recovery (tests.test_finance_document_review.FinanceDocumentTests.test_ambiguity_mixed_scales_privacy_and_recovery)",
+        "test_finance_lead_can_approve_and_members_stay_in_their_projects (tests.test_finance_document_review.FinanceDocumentTests.test_finance_lead_can_approve_and_members_stay_in_their_projects)",
+        "test_missing_check_total_needs_a_human_answer_and_empty_reading_is_held (tests.test_finance_document_review.FinanceDocumentTests.test_missing_check_total_needs_a_human_answer_and_empty_reading_is_held)",
+        "test_original_to_review_to_native_accounts (tests.test_finance_document_review.FinanceDocumentTests.test_original_to_review_to_native_accounts)",
+        "test_provider_failure_never_creates_figures_and_another_reviewer_can_retry (tests.test_finance_document_review.FinanceDocumentTests.test_provider_failure_never_creates_figures_and_another_reviewer_can_retry)",
+        "test_return_preserves_the_source_without_adding_any_approved_knowledge (tests.test_finance_document_review.FinanceDocumentTests.test_return_preserves_the_source_without_adding_any_approved_knowledge)",
+        "test_answer_finished_after_a_cached_read_shows_as_answered (tests.test_assistant_open_conversation.OpenConversationTests.test_answer_finished_after_a_cached_read_shows_as_answered)",
+        "test_conversation_needs_no_project_and_reads_only_what_each_person_may_see (tests.test_assistant_open_conversation.OpenConversationTests.test_conversation_needs_no_project_and_reads_only_what_each_person_may_see)",
+        "test_open_question_about_one_unnamed_project_asks_which_project (tests.test_assistant_open_conversation.OpenConversationTests.test_open_question_about_one_unnamed_project_asks_which_project)",
+        "test_f02_trial_balance_review_and_mapping (tests.test_specialist_role_receipts.SimulatedCoordinatorTests.test_f02_trial_balance_review_and_mapping)",
+        "test_f35_hr_approval_before_private_finance_receipt (tests.test_specialist_role_receipts.SimulatedCoordinatorTests.test_f35_hr_approval_before_private_finance_receipt)",
+        "test_p52_approved_document_delivered_to_named_recipient (tests.test_specialist_role_receipts.SimulatedCoordinatorTests.test_p52_approved_document_delivered_to_named_recipient)"
+      ],
+      "resume": {
+        "ran": 17,
+        "outcome": "OK",
+        "failures": [],
+        "skips": [],
+        "passing_tests": [
+          "test_f02_trial_balance_review_and_mapping (tests.test_specialist_role_receipts.SimulatedRoleApprovalTests.test_f02_trial_balance_review_and_mapping)",
+          "test_f35_hr_approval_before_private_finance_receipt (tests.test_specialist_role_receipts.SimulatedRoleApprovalTests.test_f35_hr_approval_before_private_finance_receipt)",
+          "test_p52_approved_document_delivered_to_named_recipient (tests.test_specialist_role_receipts.SimulatedRoleApprovalTests.test_p52_approved_document_delivered_to_named_recipient)",
+          "test_concurrent_workers_take_distinct_tasks_and_retry_identical_storage_bytes (tests.test_specialist_loop.SpecialistLoopTests.test_concurrent_workers_take_distinct_tasks_and_retry_identical_storage_bytes)",
+          "test_conflict_review_is_fenced_and_does_not_approve (tests.test_specialist_loop.SpecialistLoopTests.test_conflict_review_is_fenced_and_does_not_approve)",
+          "test_conflicting_anchors_require_a_decision_even_if_both_workers_report_support (tests.test_specialist_loop.SpecialistLoopTests.test_conflicting_anchors_require_a_decision_even_if_both_workers_report_support)",
+          "test_engagement_roles (tests.test_specialist_loop.SpecialistLoopTests.test_engagement_roles)",
+          "test_four_specialists_join_the_native_delivery_progress_investigation (tests.test_specialist_loop.SpecialistLoopTests.test_four_specialists_join_the_native_delivery_progress_investigation)",
+          "test_minutes_roles (tests.test_specialist_loop.SpecialistLoopTests.test_minutes_roles)",
+          "test_multi_specialist_loop (tests.test_specialist_loop.SpecialistLoopTests.test_multi_specialist_loop)",
+          "test_partial_membership_cannot_be_presented_as_a_complete_source_review (tests.test_specialist_loop.SpecialistLoopTests.test_partial_membership_cannot_be_presented_as_a_complete_source_review)",
+          "test_project_model_permission_needs_matching_roles_source_and_approval (tests.test_specialist_loop.SpecialistLoopTests.test_project_model_permission_needs_matching_roles_source_and_approval)",
+          "test_replaced_source_reopens_the_group_without_reusing_its_review (tests.test_specialist_loop.SpecialistLoopTests.test_replaced_source_reopens_the_group_without_reusing_its_review)",
+          "test_report_gap_requires_human_review (tests.test_specialist_loop.SpecialistLoopTests.test_report_gap_requires_human_review)",
+          "test_route_coverage_and_deferred_processes (tests.test_specialist_loop.SpecialistLoopTests.test_route_coverage_and_deferred_processes)",
+          "test_uncertain_call_is_never_replayed_and_foreign_lines_are_rejected (tests.test_specialist_loop.SpecialistLoopTests.test_uncertain_call_is_never_replayed_and_foreign_lines_are_rejected)",
+          "test_weekly_roles (tests.test_specialist_loop.SpecialistLoopTests.test_weekly_roles)"
+        ]
+      },
+      "latest_by_test": {
+        "tests.test_assistant_open_conversation.OpenConversationTests.test_answer_finished_after_a_cached_read_shows_as_answered": "ok",
+        "tests.test_assistant_open_conversation.OpenConversationTests.test_conversation_needs_no_project_and_reads_only_what_each_person_may_see": "ok",
+        "tests.test_assistant_open_conversation.OpenConversationTests.test_open_question_about_one_unnamed_project_asks_which_project": "ok",
+        "tests.test_finance_document_review.FinanceDocumentTests.test_ambiguity_mixed_scales_privacy_and_recovery": "ok",
+        "tests.test_finance_document_review.FinanceDocumentTests.test_finance_lead_can_approve_and_members_stay_in_their_projects": "ok",
+        "tests.test_finance_document_review.FinanceDocumentTests.test_missing_check_total_needs_a_human_answer_and_empty_reading_is_held": "ok",
+        "tests.test_finance_document_review.FinanceDocumentTests.test_original_to_review_to_native_accounts": "ok",
+        "tests.test_finance_document_review.FinanceDocumentTests.test_provider_failure_never_creates_figures_and_another_reviewer_can_retry": "ok",
+        "tests.test_finance_document_review.FinanceDocumentTests.test_return_preserves_the_source_without_adding_any_approved_knowledge": "ok",
+        "tests.test_specialist_coordination.CoordinatorBoundaries.test_model_cannot_add_or_remove_a_specialist_or_invent_a_citation": "ok",
+        "tests.test_specialist_coordination.CoordinatorBoundaries.test_operational_source_permission_is_explicit_and_revocable": "ok",
+        "tests.test_specialist_coordination.CoordinatorBoundaries.test_uncertain_dispatch_waits_for_current_owner_and_charges_one_explicit_retry": "ok",
+        "tests.test_specialist_coordination.CoordinatorBoundaries.test_weekly_verdict_needs_real_plan_lines_for_both_plan_sections": "ok",
+        "tests.test_specialist_loop.LiveSpecialistLoop.test_live_client_report": "skipped",
+        "tests.test_specialist_loop.LiveSpecialistLoop.test_live_delivery_progress": "skipped",
+        "tests.test_specialist_loop.LiveSpecialistLoop.test_live_engagement": "skipped",
+        "tests.test_specialist_loop.LiveSpecialistLoop.test_live_minutes": "skipped",
+        "tests.test_specialist_loop.LiveSpecialistLoop.test_railway_openrouter_and_private_storage": "skipped",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_concurrent_workers_take_distinct_tasks_and_retry_identical_storage_bytes": "ok",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_conflict_review_is_fenced_and_does_not_approve": "ok",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_conflicting_anchors_require_a_decision_even_if_both_workers_report_support": "ok",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_engagement_roles": "ok",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_four_specialists_join_the_native_delivery_progress_investigation": "ok",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_minutes_roles": "ok",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_multi_specialist_loop": "ok",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_partial_membership_cannot_be_presented_as_a_complete_source_review": "ok",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_project_model_permission_needs_matching_roles_source_and_approval": "ok",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_replaced_source_reopens_the_group_without_reusing_its_review": "ok",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_report_gap_requires_human_review": "ok",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_route_coverage_and_deferred_processes": "ok",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_uncertain_call_is_never_replayed_and_foreign_lines_are_rejected": "ok",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_weekly_roles": "ok",
+        "tests.test_specialist_role_receipts.LiveCoordinatorTests.test_f02_trial_balance_review_and_mapping": "skipped",
+        "tests.test_specialist_role_receipts.LiveCoordinatorTests.test_f35_hr_approval_before_private_finance_receipt": "skipped",
+        "tests.test_specialist_role_receipts.LiveCoordinatorTests.test_p52_approved_document_delivered_to_named_recipient": "skipped",
+        "tests.test_specialist_role_receipts.LiveRoleApprovalTests.test_f02_trial_balance_review_and_mapping": "skipped",
+        "tests.test_specialist_role_receipts.LiveRoleApprovalTests.test_f35_hr_approval_before_private_finance_receipt": "skipped",
+        "tests.test_specialist_role_receipts.LiveRoleApprovalTests.test_p52_approved_document_delivered_to_named_recipient": "skipped",
+        "tests.test_specialist_role_receipts.SimulatedCoordinatorTests.test_f02_trial_balance_review_and_mapping": "ok",
+        "tests.test_specialist_role_receipts.SimulatedCoordinatorTests.test_f35_hr_approval_before_private_finance_receipt": "ok",
+        "tests.test_specialist_role_receipts.SimulatedCoordinatorTests.test_p52_approved_document_delivered_to_named_recipient": "ok",
+        "tests.test_specialist_role_receipts.SimulatedRoleApprovalTests.test_f02_trial_balance_review_and_mapping": "ok",
+        "tests.test_specialist_role_receipts.SimulatedRoleApprovalTests.test_f35_hr_approval_before_private_finance_receipt": "ok",
+        "tests.test_specialist_role_receipts.SimulatedRoleApprovalTests.test_p52_approved_document_delivered_to_named_recipient": "ok"
+      },
+      "latest_counts": {
+        "ok": 33,
+        "skipped": 11
+      },
+      "first_counts": {
+        "ok": 16,
+        "skipped": 11,
+        "FAIL": 8
+      },
+      "first_reported_failures": {
+        "tests.test_specialist_role_receipts.SimulatedRoleApprovalTests.test_f02_trial_balance_review_and_mapping": "FAIL",
+        "tests.test_specialist_role_receipts.SimulatedRoleApprovalTests.test_f35_hr_approval_before_private_finance_receipt": "FAIL",
+        "tests.test_specialist_role_receipts.SimulatedRoleApprovalTests.test_p52_approved_document_delivered_to_named_recipient": "FAIL",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_concurrent_workers_take_distinct_tasks_and_retry_identical_storage_bytes": "FAIL",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_conflict_review_is_fenced_and_does_not_approve": "FAIL",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_conflicting_anchors_require_a_decision_even_if_both_workers_report_support": "FAIL",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_engagement_roles": "FAIL",
+        "tests.test_specialist_loop.SpecialistLoopTests.test_four_specialists_join_the_native_delivery_progress_investigation": "FAIL"
+      },
+      "first_run_status": "Interrupted before runner summary. Previously unpassed and unfinished cases were repeated in a fresh isolated local test database."
+    },
+    "secondary": {
+      "ran": null,
+      "outcome": null,
+      "failures": [],
+      "skips": [],
+      "passing_tests": [
+        "test_actuals_only_receipt_cannot_substitute_for_budget_variance_or_chart_delivery (tests.test_finance_coordinator_accounts.FinanceCoordinatorAudienceTests.test_actuals_only_receipt_cannot_substitute_for_budget_variance_or_chart_delivery)",
+        "test_income_and_asset_lineage_cannot_supply_a_missing_liability_note (tests.test_finance_coordinator_accounts.FinanceCoordinatorAudienceTests.test_income_and_asset_lineage_cannot_supply_a_missing_liability_note)",
+        "test_agent_extract_does_not_replace_case_or_current_reader_access (tests.test_agent_source_visibility.AgentSourceVisibilityTests.test_agent_extract_does_not_replace_case_or_current_reader_access)",
+        "test_generic_workspace_excludes_private_domain_runs_but_retains_public_runs (tests.test_agent_source_visibility.AgentSourceVisibilityTests.test_generic_workspace_excludes_private_domain_runs_but_retains_public_runs)",
+        "test_budget_and_year_to_date_comparisons_require_actual_audience_receipts (tests.test_finance_coordinator_accounts.FinanceCoordinatorAccountsTests.test_budget_and_year_to_date_comparisons_require_actual_audience_receipts)",
+        "test_restatement_preserves_the_predecessor_and_requires_review_before_sealing (tests.test_finance_coordinator_accounts.FinanceCoordinatorAccountsTests.test_restatement_preserves_the_predecessor_and_requires_review_before_sealing)",
+        "test_reviewed_import_adjustment_notes_and_allocations_enter_the_exact_period (tests.test_finance_coordinator_accounts.FinanceCoordinatorAccountsTests.test_reviewed_import_adjustment_notes_and_allocations_enter_the_exact_period)",
+        "test_standard_staff_allocation_waits_for_its_named_aggregate_recipient (tests.test_finance_coordinator_accounts.FinanceCoordinatorAccountsTests.test_standard_staff_allocation_waits_for_its_named_aggregate_recipient)",
+        "test_f36_f37_f38_approve_one_calculation_with_three_distinct_source_analyses (tests.test_finance_coordinator_operations.CashForecastStations.test_f36_f37_f38_approve_one_calculation_with_three_distinct_source_analyses)",
+        "test_f40_management_priority_hands_off_an_action_with_owner_and_deadline (tests.test_finance_coordinator_operations.CashForecastStations.test_f40_management_priority_hands_off_an_action_with_owner_and_deadline)",
+        "test_f41_verified_actual_match_reaches_updated_forecast (tests.test_finance_coordinator_operations.CashForecastStations.test_f41_verified_actual_match_reaches_updated_forecast)",
+        "test_f42_new_horizon_requires_fresh_opening_and_new_human_review (tests.test_finance_coordinator_operations.CashForecastStations.test_f42_new_horizon_requires_fresh_opening_and_new_human_review)",
+        "test_f43_scoped_forecast_publication_has_exact_recipient_receipt (tests.test_finance_coordinator_operations.CashForecastStations.test_f43_scoped_forecast_publication_has_exact_recipient_receipt)"
+      ],
+      "resume": {
+        "ran": 22,
+        "outcome": "FAILED (errors=1)",
+        "failures": [
+          {
+            "test": "ERROR: test_period_reporting_through_recipient_receipt (tests.test_pmo_coordinator_stations.PMONativeStations.test_period_reporting_through_recipient_receipt)",
+            "last_result": "django.core.exceptions.ValidationError: ['Open the weekly report work item and review its six section checks before approval.']"
+          }
+        ],
+        "skips": [],
+        "passing_tests": [
+          "test_f45_terms_assessed_then_f31_received_by_named_finance_preparer (tests.test_finance_coordinator_operations.CoverageStations.test_f45_terms_assessed_then_f31_received_by_named_finance_preparer)",
+          "test_f28_reconciled_usage_handoff_to_pricing (tests.test_finance_coordinator_operations.FinanceHandoffStations.test_f28_reconciled_usage_handoff_to_pricing)",
+          "test_f32_reported_unverified_cash_goes_to_receivables (tests.test_finance_coordinator_operations.FinanceHandoffStations.test_f32_reported_unverified_cash_goes_to_receivables)",
+          "test_f33_pmo_attestation_then_independent_finance_disposition (tests.test_finance_coordinator_operations.FinanceHandoffStations.test_f33_pmo_attestation_then_independent_finance_disposition)",
+          "test_f34_uncertain_milestone_delivery_reconciles_original_finance_receipt (tests.test_finance_coordinator_operations.FinanceHandoffStations.test_f34_uncertain_milestone_delivery_reconciles_original_finance_receipt)",
+          "test_f35_other_nominated_recipient_cannot_read_a_completed_receipt (tests.test_finance_coordinator_operations.FinanceHandoffStations.test_f35_other_nominated_recipient_cannot_read_a_completed_receipt)",
+          "test_f35_private_hr_source_remains_with_its_named_finance_recipient (tests.test_finance_coordinator_operations.FinanceHandoffStations.test_f35_private_hr_source_remains_with_its_named_finance_recipient)",
+          "test_f35_return_and_revocation_hide_pre_capture_period_and_assistant_sources (tests.test_finance_coordinator_operations.FinanceHandoffStations.test_f35_return_and_revocation_hide_pre_capture_period_and_assistant_sources)",
+          "test_f43_group_report_needs_its_own_disclosure_decision_and_recipient (tests.test_finance_coordinator_operations.GroupForecastStation.test_f43_group_report_needs_its_own_disclosure_decision_and_recipient)",
+          "test_bid_intake_assigned_to_project_manager (tests.test_pmo_coordinator_stations.PMONativeStations.test_bid_intake_assigned_to_project_manager)",
+          "test_classification_and_approved_change_authorization (tests.test_pmo_coordinator_stations.PMONativeStations.test_classification_and_approved_change_authorization)",
+          "test_department_receives_routed_request_separately_from_approval (tests.test_pmo_coordinator_stations.PMONativeStations.test_department_receives_routed_request_separately_from_approval)",
+          "test_design_planning_kickoff_and_release_request (tests.test_pmo_coordinator_stations.PMONativeStations.test_design_planning_kickoff_and_release_request)",
+          "test_external_issue_references_and_independent_closure_entries (tests.test_pmo_coordinator_stations.PMONativeStations.test_external_issue_references_and_independent_closure_entries)",
+          "test_milestone_received_by_finance (tests.test_pmo_coordinator_stations.PMONativeStations.test_milestone_received_by_finance)",
+          "test_planning_source_team_alignment_and_scope_decisions (tests.test_pmo_coordinator_stations.PMONativeStations.test_planning_source_team_alignment_and_scope_decisions)",
+          "test_project_reader_acknowledges_only_its_current_projection (tests.test_pmo_coordinator_stations.PMONativeStations.test_project_reader_acknowledges_only_its_current_projection)",
+          "test_retrospective_received_by_closure_document (tests.test_pmo_coordinator_stations.PMONativeStations.test_retrospective_received_by_closure_document)",
+          "test_sop_and_acceptance_by_independent_owners (tests.test_pmo_coordinator_stations.PMONativeStations.test_sop_and_acceptance_by_independent_owners)",
+          "test_sow_revision_approvals_templates_publication_and_signed_finance_receipt (tests.test_pmo_coordinator_stations.PMONativeStations.test_sow_revision_approvals_templates_publication_and_signed_finance_receipt)",
+          "test_template_owner_resolves_competing_unconfirmed_claims_after_specialist_handoff (tests.test_pmo_coordinator_stations.PMONativeStations.test_template_owner_resolves_competing_unconfirmed_claims_after_specialist_handoff)"
+        ]
+      },
+      "latest_by_test": {
+        "tests.test_agent_source_visibility.AgentSourceVisibilityTests.test_agent_extract_does_not_replace_case_or_current_reader_access": "ok",
+        "tests.test_agent_source_visibility.AgentSourceVisibilityTests.test_generic_workspace_excludes_private_domain_runs_but_retains_public_runs": "ok",
+        "tests.test_finance_coordinator_accounts.FinanceCoordinatorAccountsTests.test_budget_and_year_to_date_comparisons_require_actual_audience_receipts": "ok",
+        "tests.test_finance_coordinator_accounts.FinanceCoordinatorAccountsTests.test_restatement_preserves_the_predecessor_and_requires_review_before_sealing": "ok",
+        "tests.test_finance_coordinator_accounts.FinanceCoordinatorAccountsTests.test_reviewed_import_adjustment_notes_and_allocations_enter_the_exact_period": "ok",
+        "tests.test_finance_coordinator_accounts.FinanceCoordinatorAccountsTests.test_standard_staff_allocation_waits_for_its_named_aggregate_recipient": "ok",
+        "tests.test_finance_coordinator_accounts.FinanceCoordinatorAudienceTests.test_actuals_only_receipt_cannot_substitute_for_budget_variance_or_chart_delivery": "ok",
+        "tests.test_finance_coordinator_accounts.FinanceCoordinatorAudienceTests.test_income_and_asset_lineage_cannot_supply_a_missing_liability_note": "ok",
+        "tests.test_finance_coordinator_operations.CashForecastStations.test_f36_f37_f38_approve_one_calculation_with_three_distinct_source_analyses": "ok",
+        "tests.test_finance_coordinator_operations.CashForecastStations.test_f40_management_priority_hands_off_an_action_with_owner_and_deadline": "ok",
+        "tests.test_finance_coordinator_operations.CashForecastStations.test_f41_verified_actual_match_reaches_updated_forecast": "ok",
+        "tests.test_finance_coordinator_operations.CashForecastStations.test_f42_new_horizon_requires_fresh_opening_and_new_human_review": "ok",
+        "tests.test_finance_coordinator_operations.CashForecastStations.test_f43_scoped_forecast_publication_has_exact_recipient_receipt": "ok",
+        "tests.test_finance_coordinator_operations.CoverageStations.test_f45_terms_assessed_then_f31_received_by_named_finance_preparer": "ok",
+        "tests.test_finance_coordinator_operations.FinanceHandoffStations.test_f28_reconciled_usage_handoff_to_pricing": "ok",
+        "tests.test_finance_coordinator_operations.FinanceHandoffStations.test_f32_reported_unverified_cash_goes_to_receivables": "ok",
+        "tests.test_finance_coordinator_operations.FinanceHandoffStations.test_f33_pmo_attestation_then_independent_finance_disposition": "ok",
+        "tests.test_finance_coordinator_operations.FinanceHandoffStations.test_f34_uncertain_milestone_delivery_reconciles_original_finance_receipt": "ok",
+        "tests.test_finance_coordinator_operations.FinanceHandoffStations.test_f35_other_nominated_recipient_cannot_read_a_completed_receipt": "ok",
+        "tests.test_finance_coordinator_operations.FinanceHandoffStations.test_f35_private_hr_source_remains_with_its_named_finance_recipient": "ok",
+        "tests.test_finance_coordinator_operations.FinanceHandoffStations.test_f35_return_and_revocation_hide_pre_capture_period_and_assistant_sources": "ok",
+        "tests.test_finance_coordinator_operations.GroupForecastStation.test_f43_group_report_needs_its_own_disclosure_decision_and_recipient": "ok",
+        "tests.test_pmo_coordinator_stations.PMONativeStations.test_bid_intake_assigned_to_project_manager": "ok",
+        "tests.test_pmo_coordinator_stations.PMONativeStations.test_classification_and_approved_change_authorization": "ok",
+        "tests.test_pmo_coordinator_stations.PMONativeStations.test_department_receives_routed_request_separately_from_approval": "ok",
+        "tests.test_pmo_coordinator_stations.PMONativeStations.test_design_planning_kickoff_and_release_request": "ok",
+        "tests.test_pmo_coordinator_stations.PMONativeStations.test_external_issue_references_and_independent_closure_entries": "ok",
+        "tests.test_pmo_coordinator_stations.PMONativeStations.test_milestone_received_by_finance": "ok",
+        "tests.test_pmo_coordinator_stations.PMONativeStations.test_period_reporting_through_recipient_receipt": "ERROR",
+        "tests.test_pmo_coordinator_stations.PMONativeStations.test_planning_source_team_alignment_and_scope_decisions": "ok",
+        "tests.test_pmo_coordinator_stations.PMONativeStations.test_project_reader_acknowledges_only_its_current_projection": "ok",
+        "tests.test_pmo_coordinator_stations.PMONativeStations.test_retrospective_received_by_closure_document": "ok",
+        "tests.test_pmo_coordinator_stations.PMONativeStations.test_sop_and_acceptance_by_independent_owners": "ok",
+        "tests.test_pmo_coordinator_stations.PMONativeStations.test_sow_revision_approvals_templates_publication_and_signed_finance_receipt": "ok",
+        "tests.test_pmo_coordinator_stations.PMONativeStations.test_template_owner_resolves_competing_unconfirmed_claims_after_specialist_handoff": "ok"
+      },
+      "latest_counts": {
+        "ok": 34,
+        "ERROR": 1
+      },
+      "first_counts": {
+        "ok": 13
+      },
+      "first_reported_failures": {},
+      "first_run_status": "Interrupted before runner summary. Previously unpassed and unfinished cases were repeated in a fresh isolated local test database."
+    }
+  },
+  "weekly_approval_path_follow_up": {
+    "ran": 2,
+    "outcome": "OK",
+    "failures": [],
+    "skips": [],
+    "passing_tests": [
+      "test_verified_comparison_precedes_lead_approval_and_recipient_download (tests.test_factory_reporting.FactoryReportingTests.test_verified_comparison_precedes_lead_approval_and_recipient_download)",
+      "test_incomplete_comparison_cannot_approve_or_send (tests.test_factory_reporting.FactoryReportingTests.test_incomplete_comparison_cannot_approve_or_send)"
+    ]
+  },
+  "counts": {
+    "baseline_attempts": 39,
+    "candidate_and_retry_attempts": 14,
+    "chain_attempts": 10,
+    "finance_follow_up_attempts": 6,
+    "total_attempts": 69,
+    "received_generations": 63,
+    "provider_errors": 6
+  }
+}
