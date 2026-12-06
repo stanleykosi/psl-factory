@@ -205,3 +205,92 @@ class PmoLines(TestCase):
         answered = {'department_requests': [{'status': 'referenced_accepted'}]}
         self.assertEqual(walk(work('planning/v1'), answered)[0], 'readiness')
 
+
+class FinanceLines(TestCase):
+    def test_management_accounts(self):
+        def row(tasks=(), reviews=(), mapping=None, formula=None, document=None):
+            return {'accounting': {'state': {'tasks': list(tasks), 'reviews': [{'review': {'valid': v}} for v in reviews], 'mapping': mapping,
+                                             'formula': formula, 'document': document}}}
+        self.assertEqual(walk(work('finance-accounts/v1'), row())[0], 'investigate')
+        self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row())[0], 'tasks')
+        self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row(tasks=[1], reviews=[False]))[0], 'review')
+        _, other = steps(work('finance-accounts/v1', investigated=True), row(tasks=[1], reviews=[False]))
+        self.assertEqual(other['text'], 'Waiting for the Finance reviewer to review the accounts.')
+        self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row(reviews=[True], mapping=1))[0], 'calculate')
+        self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row(reviews=[True], mapping=1, formula=2, document=3))[0], 'verify')
+        self.assertEqual(walk(work('finance-accounts/v1'), {'accounting': {'state': None}})[0], 'investigate')   # unreadable
+
+    def test_schedules_export_is_not_on_the_verified_path(self):
+        def row(stage, schedule=None):
+            return {'schedules': {'native': {'stage': stage}, 'schedule': schedule}}
+        self.assertEqual(walk(work('finance-schedules/v1'), row('preparation'))[0], 'investigate')
+        self.assertEqual(walk(work('finance-schedules/v1'), row('rebuild', object()))[0], 'prepare')
+        self.assertEqual(walk(work('finance-schedules/v1'), row('returned', object()))[0], 'prepare')
+        self.assertEqual(walk(work('finance-schedules/v1'), row('output_review', object()))[0], 'review')
+        current, rows = walk(work('finance-schedules/v1', status='verified'), row('complete', object()))
+        self.assertEqual((current, rows['verify'], rows['export']), (None, 'done', 'skipped'))
+
+    def test_fixed_assets(self):
+        def row(stage, schedule=None):
+            return {'ppe': {'native': {'stage': stage}, 'schedule': schedule}}
+        self.assertEqual(walk(work('finance-ppe/v1', investigated=True), row('source_review'))[0], 'register')
+        self.assertEqual(walk(work('finance-ppe/v1'), row('basis_review'))[0], 'register')
+        self.assertEqual(walk(work('finance-ppe/v1'), row('returned'))[0], 'register')
+        self.assertEqual(walk(work('finance-ppe/v1'), row('returned', object()))[0], 'prepare')
+        self.assertEqual(walk(work('finance-ppe/v1'), row('output_review', object()))[0], 'review')
+        self.assertIsNone(walk(work('finance-ppe/v1', status='verified'), row('complete', object()))[0])
+
+    def test_cash_forecast(self):
+        def row(stage, audience='internal', document=None):
+            return {'forecast': {'status': {'stage': stage, 'audience': audience}, 'document': document}}
+        self.assertEqual(walk(work('finance-forecast/v1'), row('source'))[0], 'investigate')
+        current, rows = walk(work('finance-forecast/v1'), row('review'))
+        self.assertEqual((current, rows['group']), ('review', 'skipped'))
+        self.assertEqual(walk(work('finance-forecast/v1'), row('group_review', 'group'))[0], 'group')
+        self.assertEqual(walk(work('finance-forecast/v1'), row('publication', document=Version()))[0], 'verify')
+        current, rows = walk(work('finance-forecast/v1', status='verified'), row('complete', document=Version()))
+        self.assertEqual((current, rows['verify']), ('actuals', 'done'))      # later: Finance records what happened
+        _, other = steps(work('finance-forecast/v1', status='verified'), row('complete', document=Version()))
+        self.assertEqual(other['text'], 'Waiting for Finance to record and match the actuals.')
+
+    def test_ledger_reference(self):
+        def row(stage):
+            return {'ledger': {'native': {'stage': stage}}}
+        self.assertEqual(walk(work('finance-ledger/v1'), row('capture'))[0], 'investigate')
+        self.assertEqual(walk(work('finance-ledger/v1', investigated=True), row('capture'))[0], 'capture')
+        self.assertEqual(walk(work('finance-ledger/v1'), row('observation'))[0], 'observe')
+        self.assertEqual(walk(work('finance-ledger/v1'), row('review'))[0], 'review')
+        self.assertEqual(walk(work('finance-ledger/v1'), row('held'))[0], 'investigate')
+        self.assertIsNone(walk(work('finance-ledger/v1', status='verified'), row('complete'))[0])
+
+    def test_business_unit_totals(self):
+        row = lambda stage: {'bu_observation': {'stage': stage}}
+        self.assertEqual(walk(work('finance-bu/v1', investigated=True), row('source_review'))[0], 'rule')
+        self.assertEqual(walk(work('finance-bu/v1'), row('result_review'))[0], 'review')
+        self.assertEqual(walk(work('finance-bu/v1'), row('disclosure_held'))[0], 'publish')
+        mine, other = steps(work('finance-bu/v1'), row('receipt'), panels=('business-units',))
+        self.assertEqual((mine['button'], other['text']), ('Go to the receipt', 'Waiting for the recipients to confirm receipt.'))
+        self.assertEqual(walk(work('finance-bu/v1'), row('complete'))[0], 'verify')
+
+    def test_payroll_receipts_finish_the_line(self):
+        row = lambda stage: {'payroll': {'stage': stage}}
+        self.assertEqual(walk(work('finance-payroll/v1'), row('input_review'))[0], 'investigate')
+        self.assertEqual(walk(work('finance-payroll/v1'), row('match_review'))[0], 'match_review')
+        self.assertEqual(walk(work('finance-payroll/v1'), row('aggregate_review'))[0], 'totals_review')
+        self.assertEqual(walk(work('finance-payroll/v1'), row('complete'))[0], 'receipts')              # not yet verified
+        self.assertIsNone(walk(work('finance-payroll/v1', status='verified'), row('complete'))[0])
+        self.assertEqual(walk(work('finance-payroll/v1'), {'payroll': {'recipient_only': True}})[0], 'investigate')
+
+    def test_invoice(self):
+        task = lambda kind, status='open': SimpleNamespace(kind=kind, status=status)
+        w = work('pmo-finance/v1')
+        w.invoice_id = None
+        current, rows = walk(w, {'tasks': [], 'jobs': []})
+        self.assertEqual((current, rows['supply']), ('evidence', 'skipped'))
+        w = work('pmo-finance/v1', investigated=True)
+        w.invoice_id = None
+        current, rows = walk(w, {'tasks': [task('factory_information')], 'jobs': []})
+        self.assertEqual(current, 'supply')
+        _, other = steps(w, {'tasks': [task('factory_information')], 'jobs': []})
+        self.assertEqual(other['text'], 'Waiting for whoever holds the information to supply the missing information.')
+        self.assertEqual(walk(w, {'tasks': [task('factory_information', 'completed')], 'jobs': []})[0], 'match')

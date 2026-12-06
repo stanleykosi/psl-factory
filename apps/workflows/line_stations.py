@@ -416,3 +416,178 @@ def _planning(work, row):
             'record': bool(requests) and all(r['status'] == 'referenced_accepted' for r in requests),
             'readiness': handed, 'handoff': handed}
 
+# --- Finance and HR lines ----------------------------------------------------------------------------------------------------
+
+# Invoice (pmo-finance/v1). Board: LINE-pmo-finance (10 steps). Native: factory.py's invoice work and its tasks.
+@line('pmo-finance/v1',
+      agent('evidence', 'Check the milestone evidence', 'Chidi', 'checking the milestone evidence'),
+      Station('supply', 'Supply missing evidence', PERSON, 'whoever holds the information', 'Supply the information Chidi asked for.',
+              'supply the missing information', 'invoice-milestone-proof', 'Go to the request'),
+      agent('match', 'Match to the PMO handoff', 'Chidi', 'matching the evidence to the PMO handoff'),
+      agent('draft', 'Draft the invoice', 'Chidi', 'drafting the invoice from the contract terms'),
+      agent('packet', 'Review packet', 'Chidi', 'assembling the review packet'),
+      auto('route', 'Route to a reviewer', 'routing the invoice to an eligible reviewer'),
+      Station('review', 'Review the invoice', PERSON, 'the Finance reviewer', 'Review the invoice, then approve, return or reject it.',
+              'review the invoice', 'invoice', 'Go to the invoice'),
+      auto('issue', 'Issue & deliver', 'issuing and delivering the invoice', 'the configured Finance executor'),
+      auto('check', 'Check delivery', 'checking whether the invoice arrived'),
+      verify('Verify receipts', 'checking the issue and delivery receipts'))
+def _invoice(work, row):
+    from apps.finance.models import InvoiceDelivery, InvoiceReview
+    tasks = row.get('tasks', ())
+    asked = [t for t in tasks if t.kind == 'factory_information']
+    reviews = [t for t in tasks if t.kind == 'factory_review']
+    drafted = work.invoice_id is not None
+    verdict = InvoiceReview.objects.filter(invoice_id=work.invoice_id).order_by('-pk').values_list('verdict', flat=True).first() if drafted else None
+    return {'evidence': investigated(work) or drafted, 'supply': all(t.status != 'open' for t in asked) if asked else SKIP,
+            'match': drafted, 'draft': drafted, 'packet': bool(reviews), 'route': bool(reviews), 'review': verdict == 'approve',
+            'issue': drafted and InvoiceDelivery.objects.filter(invoice_id=work.invoice_id).exists(),
+            'check': False if uncertain(row.get('jobs')) else SKIP}
+
+
+# Management accounts (finance-accounts/v1). Board: LINE-finance-accounts (6 steps). Native: factory_accounting.snapshot.
+@line('finance-accounts/v1',
+      agent('investigate', 'Investigate', 'Chidi', 'investigating the accounting evidence'),
+      auto('tasks', 'Open review tasks', 'opening the Finance review tasks'),
+      Station('review', 'Finance review', PERSON, 'the Finance reviewer', 'Review the source, settings, adjustments or output in your task.',
+              'review the accounts', 'accounting', 'Go to the review'),
+      auto('calculate', 'Map, allocate & calculate', 'mapping, allocating and calculating'),
+      agent('draft', 'Draft the report', 'Chidi', 'drafting the report'),
+      auto('verify', 'Publish & verify', 'sending the report and checking its receipts'))
+def _accounts(work, row):
+    state = row['accounting']['state']
+    reviews = state['reviews']
+    reviewed = bool(reviews) and all(r['review']['valid'] for r in reviews)
+    return {'investigate': investigated(work) or bool(state['mapping']), 'tasks': bool(state['tasks']) or reviewed, 'review': reviewed,
+            'calculate': bool(state['formula']), 'draft': bool(state['document'])}
+
+
+# Income detail and schedule inventory (finance-schedules/v1). Board: LINE-finance-schedules (5 steps; the export is optional
+# and comes after verification). Native: factory_schedules.report (preparation, rebuild, returned, withdrawn, output_review, complete).
+@line('finance-schedules/v1',
+      agent('investigate', 'Investigate', 'Chidi', 'investigating the supplied detail'),
+      auto('prepare', 'Prepare the schedule', 'preparing the schedule', 'the schedules preparer'),
+      Station('review', 'Review the schedule', PERSON, 'the schedules reviewer', 'Review the schedule, then approve or return it.',
+              'review the schedule', 'finance-schedule', 'Go to the review'),
+      verify(),
+      Station('export', 'Export (optional)', PERSON, 'the Finance adjuster', 'Export the verified schedule if you need it.', 'export the schedule',
+              'finance-schedule', 'Go to the schedule'))
+def _schedules(work, row):
+    panel = row['schedules']
+    stage = (panel.get('native') or {}).get('stage')
+    return {'investigate': investigated(work) or panel['schedule'] is not None, 'prepare': stage in ('output_review', 'complete'),
+            'review': stage == 'complete', 'export': SKIP}
+
+
+# Fixed asset schedule (finance-ppe/v1). Board: LINE-finance-ppe (5 steps). Native: factory_ppe.report (source_review,
+# basis_review, returned, calculation, output_review, complete).
+@line('finance-ppe/v1',
+      agent('investigate', 'Investigate', 'Chidi', 'investigating the asset register'),
+      Station('register', 'Review the register', PERSON, 'the PPE reviewer', 'Review the asset register (and its dates if unclear), then approve or return it.',
+              'review the asset register', 'assets', 'Go to the review'),
+      auto('prepare', 'Prepare the schedule', 'preparing the asset schedule', 'the PPE preparer'),
+      Station('review', 'Review the schedule', PERSON, 'the PPE reviewer', 'Review the asset schedule, then approve or return it.',
+              'review the asset schedule', 'assets', 'Go to the review'),
+      verify())
+def _ppe(work, row):
+    panel = row['ppe']
+    stage = (panel.get('native') or {}).get('stage')
+    scheduled = stage in ('calculation', 'output_review', 'complete') or stage == 'returned' and panel['schedule'] is not None
+    return {'investigate': investigated(work) or stage not in (None, 'source', 'source_review'), 'register': scheduled,
+            'prepare': stage in ('output_review', 'complete'), 'review': stage == 'complete'}
+
+
+# Cash forecast (finance-forecast/v1). Board: LINE-finance-forecast (7 steps; the group review for the group audience only, and the
+# actuals later, after verification). Native: factory_forecast (source, calculate, rework, review, group_policy, group_review,
+# publication, complete).
+FORECAST_ORDER = ('source', 'calculate', 'rework', 'review', 'group_policy', 'group_review', 'publication', 'complete')
+
+
+@line('finance-forecast/v1',
+      agent('investigate', 'Investigate', 'Chidi', 'investigating the forecast sources'),
+      auto('calculate', 'Calculate the forecast', 'calculating the forecast', 'the forecast preparer'),
+      Station('review', 'Review the forecast', PERSON, 'the forecast reviewer', 'Review the forecast, then approve or return it.',
+              'review the forecast', 'forecast', 'Go to the forecast'),
+      Station('group', 'Group review', PERSON, 'the group reviewer', 'Review the group forecast, then approve or return it.',
+              'review the group forecast', 'forecast', 'Go to the forecast'),
+      agent('draft', 'Draft', 'Chidi', 'drafting the forecast report'),
+      auto('verify', 'Publish & verify', 'sending the forecast and checking its receipts'),
+      Station('actuals', 'Record & match actuals', PERSON, 'Finance', 'Record what actually happened and match it to the forecast.',
+              'record and match the actuals', 'forecast/lifecycle', 'Go to the actuals'))
+def _forecast(work, row):
+    panel = row['forecast']
+    status = panel['status']
+    at = FORECAST_ORDER.index(status['stage']) if status.get('stage') in FORECAST_ORDER else -1
+    group = status.get('audience') == 'group'
+    return {'investigate': investigated(work) or at > 1, 'calculate': at > 2, 'review': at > 3,
+            'group': at > 5 if group else SKIP, 'draft': panel['document'] is not None or at > 6,
+            'actuals': False if verified(work, row) else SKIP}
+
+
+# Ledger source reference (finance-ledger/v1). Board: LINE-finance-ledger (5 steps). Native: factory_ledger (capture, observation,
+# review, complete, held).
+@line('finance-ledger/v1',
+      agent('investigate', 'Investigate', 'Chidi', 'investigating the supplied reference'),
+      auto('capture', 'Capture where it came from', 'capturing where the reference came from'),
+      Station('observe', 'Observe & confirm', PERSON, 'the ledger verifier', 'Observe the reference in the ledger and confirm it.',
+              'observe and confirm the reference', 'incumbent-reference', 'Go to the reference'),
+      Station('review', 'Independent review', PERSON, 'the ledger reviewer', 'Review the confirmed reference, then approve or reject it.',
+              'review the reference', 'incumbent-reference', 'Go to the review'),
+      verify())
+def _ledger(work, row):
+    stage = (row['ledger'].get('native') or {}).get('stage')
+    return {'investigate': investigated(work) or stage in ('observation', 'review', 'complete'),
+            'capture': stage in ('observation', 'review', 'complete'), 'observe': stage in ('review', 'complete'), 'review': stage == 'complete'}
+
+
+# Business-unit totals (finance-bu/v1). Board: LINE-finance-bu (7 steps). Native: factory_bu.report (source_review, calculate,
+# result_review or historical_review, disclosure_held or publish, receipt, complete).
+BU_AT = {'source_review': 1, 'calculate': 2, 'result_review': 3, 'historical_review': 3, 'disclosure_held': 4, 'publish': 4, 'receipt': 5,
+         'complete': 6}
+
+
+@line('finance-bu/v1',
+      agent('investigate', 'Investigate', 'Chidi', 'investigating the BU sources'),
+      Station('rule', 'Prepare the rule', PERSON, 'the BU rule owner', 'Prepare the BU rule and its sources for review.', 'prepare the rule',
+              'business-units', 'Go to the rule'),
+      auto('calculate', 'Calculate', 'calculating the BU totals'),
+      Station('review', 'Review', PERSON, 'the BU reviewer', 'Review the BU totals, then approve or return them.', 'review the totals',
+              'business-units', 'Go to the review'),
+      Station('publish', 'Publish', PERSON, 'the BU publisher', 'Publish the reviewed totals to their recipients.', 'publish the totals',
+              'business-units', 'Go to the publication'),
+      Station('receipts', 'Recipients confirm', PERSON, 'the recipients', 'Confirm you received the totals.', 'confirm receipt',
+              'business-units', 'Go to the receipt'),
+      verify())
+def _bu(work, row):
+    at = BU_AT.get((row.get('bu_observation') or {}).get('stage'), 0)
+    return {'investigate': investigated(work) or at > 1, 'rule': at > 1, 'calculate': at > 2, 'review': at > 3, 'publish': at > 4,
+            'receipts': at > 5}
+
+
+# Payroll (finance-payroll/v1, restricted). Board: LINE-finance-payroll (9 steps; no separate verify, so the recipients' receipts
+# finish it). Native: factory_payroll.report (input_review, combine, combine_review, match, match_review, aggregate,
+# aggregate_review, publish, receipt, complete).
+PAYROLL_ORDER = ('input_review', 'combine', 'combine_review', 'match', 'match_review', 'aggregate', 'aggregate_review', 'publish',
+                 'receipt', 'complete')
+
+
+@line('finance-payroll/v1',
+      agent('investigate', 'Investigate', 'Zainab', 'investigating the payroll inputs'),
+      auto('combine', 'Combine the inputs', 'combining the payroll inputs'),
+      Station('combine_review', 'Review the combined inputs', PERSON, 'the payroll reviewer', 'Review the combined inputs, then approve or return them.',
+              'review the combined inputs', 'payroll-operations', 'Go to the review'),
+      auto('match', 'Match to the HR snapshot', 'matching staff to the HR snapshot'),
+      Station('match_review', 'Review the match', PERSON, 'the payroll reviewer', 'Review the staff match, then approve or return it.',
+              'review the staff match', 'payroll-operations', 'Go to the review'),
+      auto('aggregate', 'Aggregate', 'adding up the totals'),
+      Station('totals_review', 'Review totals', PERSON, 'the payroll reviewer', 'Review the totals, then approve or return them.',
+              'review the totals', 'payroll-operations', 'Go to the review'),
+      Station('publish', 'Publish', PERSON, 'the payroll publisher', 'Publish the reviewed totals to their recipients.', 'publish the totals',
+              'payroll-operations', 'Go to the publication'),
+      Station('receipts', 'Recipients confirm', PERSON, 'the recipients', 'Confirm you received the totals.', 'confirm receipt',
+              'payroll-operations', 'Go to the receipt'))
+def _payroll(work, row):
+    stage = (row.get('payroll') or {}).get('stage')
+    at = PAYROLL_ORDER.index(stage) if stage in PAYROLL_ORDER else -1
+    return {key: at > i for i, key in enumerate(('investigate', 'combine', 'combine_review', 'match', 'match_review', 'aggregate',
+                                                   'totals_review', 'publish', 'receipts'))}
