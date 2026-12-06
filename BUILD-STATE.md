@@ -355,3 +355,7 @@ Works: the PMO Lead who assigned a received bid also sees the PM's open costing 
 ## 6 December 2026 · Costing rule and Pre-sale decisions are the organisation's
 
 Both Setup tabs open the organisation's home workspace with no workspace to choose. A pre-sale version put in force reaches existing and new projects without a separate step.
+
+## 6 December 2026 · Projects follow the organisation's new costing rule
+
+When the organisation puts a new costing rule version in use (Setup, Costing rule, "Use for the organisation"), every project that has not priced work yet moves onto it at once, through the organisation's set-up account, with the organisation's change recorded as the decision. A project that has priced work (a costing calculation, costing evidence, a rate request, a proposed rule version or a signed SOW) keeps its earlier rule and figures; its "Rates on this project" says "PSL's costing rule changed on <date>; this project still uses the earlier rule." New projects start on the current rule as before. `manage.py follow_organisation_costing_rule --tenant psl [--apply]` does the same for existing data. Not built: a guided step to move a priced project onto the new rule (see HANDOFF).

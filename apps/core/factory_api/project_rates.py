@@ -10,7 +10,7 @@ from django.db import transaction
 
 from apps.core.services import event
 from apps.identity.services import require
-from apps.pmo import project_rates as native
+from apps.pmo import costing_studio, project_rates as native
 from apps.workflows import factory_commercial
 from apps.workflows.factory_progress import wake_waiting
 from apps.workflows.models import FactoryWork
@@ -94,6 +94,9 @@ def detail(request, work_id):
     note = None
     if visible and rule is not None and card is None:
         note = 'This project’s costing rule is not built from PSL’s rate card, so its rates cannot be changed here.'
+    if visible:
+        # 6 Dec 2026: a project that priced work with the earlier organisation rule keeps it and its figures.
+        note = costing_studio.earlier_rule_note(case) or note
     return {'expected_revision': work.revision, 'case_revision': case.revision, 'rates_visible': visible,
             'currency': card['currency'] if card else None, 'working_days': card['working_days'] if card else None,
             'roles': rows, 'history': history, 'fixed': native.signed(case),

@@ -2249,3 +2249,6 @@ A PMO Lead who assigned a bid now sees the PM's open costing work under Waiting 
 
 ## 6 December 2026 · Bid work opens on PSL's Costing line (fix/bid-work-on-psl-line)
 Assigning a bid now records the first commercial inputs with the project's PSL SOW template selected (nothing else filled in), so the PM's work opens at Scope instead of the old "awaits source information" flow. A project with no PSL template keeps the old flow and the waiting text says so. `manage.py put_bid_work_on_psl_line --tenant psl [--apply]` does the same for existing bids (a new version of the inputs, recorded by the bid's PM, audited as `rfp.bid_work_put_on_psl_line`; safe to re-run).
+
+## 6 December 2026 · Projects follow the organisation's new costing rule (fix/projects-follow-costing-rule)
+Setup's "Use for the organisation" now also runs `organisation_rules.apply_to_existing_projects` for the costing rule with refresh, which skips projects with priced work (`costing_studio.priced`). The copy's policy_decision names the organisation's change (who and when). "Rates on this project" shows the earlier-rule note for a priced project (`costing_studio.earlier_rule_note`). New command `follow_organisation_costing_rule`. No migration, no API change.
