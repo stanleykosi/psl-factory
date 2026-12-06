@@ -27,6 +27,7 @@
   "costing_contingency_20261205": {
     "status": "requirement_removed",
     "decision": "BUILD-DECISIONS.md#6-december-2026--costing-follows-the-psl-workbook",
+    "verification": "BUILD-TESTS.md#6-december-2026--costing-follows-the-psl-workbook",
     "implemented": [
       "cost breakdown: resource cost, operational and third-party costs, total cost, then standard, baseline and floor prices",
       "Setup saves, checks, confirms and publishes rate cards with no contingency",
