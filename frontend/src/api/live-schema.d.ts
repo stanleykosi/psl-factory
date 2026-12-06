@@ -35169,6 +35169,11 @@ export interface operations {
                             key: string;
                             label: string;
                         }[];
+                        default_contingency: {
+                            rate: string;
+                            /** @enum {string} */
+                            base: "resource_cost" | "resource_and_operational_cost";
+                        };
                     };
                 };
             };

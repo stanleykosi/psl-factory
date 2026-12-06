@@ -1752,19 +1752,17 @@ Design engineer decision of 5 December 2026 (recorded as given): a project's com
 4. **Approvals already given (engineering proposal, within the brief).** A revision the CEO approved under the three-approval chain before the change took effect stays approved without Finance, while that CEO approval stays current (not given before a later client discount) and no Finance decision was recorded on it. Every other revision, including one only partly approved before the change, needs Finance before the CEO. The change takes effect when migration `workflows 0116_commercial_finance_approval` is applied on the database: its applied time is the cut-over (`commercial.cutover()`), so nothing is backdated and no approval is invented. A CEO approval reused from an earlier revision counts from its original time. The same rule applies to bids: a bid submitted with three approvals is accepted only where its CEO approval predates the cut-over.
 5. **Database guard.** Workflows 0116 rewrites the bid line's verification rule in `psl_factory_identity()` (as 0096, 0098 and 0115 do): it accepts four ordered approvals (PM, Head of PMO, Finance, CEO), or the earlier three only where the CEO approval predates the migration. Earlier migrations are unchanged.
 6. **API 1.50.0.** `GET/POST /api/v1/work/{id}/commercial-decisions`: the role choice adds "Finance" and the approvals list holds up to four rows; a proposal approved under the earlier chain reads its three rows. The costing work waits with "Waiting for the commercial approvals: PM, then PMO Lead, then Finance, then CEO". The owner's reuse rule (`D05.revision_invalidation_rules`) may now name Finance.
-## 6 December 2026 · Costing follows the PSL workbook
+## 6 December 2026 · Restore the 10% costing contingency
 
-PSL asked to remove the contingency percentage requirement after checking the supplied workbook. The workbook adds operational costs to resource costs, then applies the standard, baseline and floor pricing markups. The buffer row compares the signed price with total project cost. The Factory follows that calculation for new cards entered in Setup. An archived rate card with an expressly recorded contingency retains its original amounts and approvals.
+PSL confirmed that new rate cards should default to 10% contingency. The PMO governance notes call for contingency, and the Factory applies the 10% to resource cost before calculating the pricing markups. The rule owner and price-check owner confirm the saved calculation before publication. The 10% default was verified on Railway design.
 
 ## 5 December 2026 · Contingency in the costing rule
 
-The 6 December decision supersedes the mandatory percentage below.
+The 6 December decision sets the default percentage for new rate cards.
 
 Design engineer request of 5 December 2026, from PSL's own PMO operations document (recorded as given): "Costing should be broken down into resource cost, contingency cost and profit margins (10%, 15%, 20%)." The costing sheet should also be able to carry operational and third-party costs: cloud infrastructure and hosting, third-party API integrations, security assessments and penetration testing, maintenance and post-deployment support. Internal margins and confidential costing information must not appear in client reports.
 
 Implementation (API 1.50.0, no migration): `apps/pmo/rate_card.py` builds the cost breakdown (resource cost, operational and third-party costs, contingency, total cost) before the three prices; `apps/pmo/costing.py` refuses to confirm a rate-card rule without a contingency; Setup → Costing rule requires the contingency and its price-check examples must state the expected contingency; the commercial proposal's figures carry the breakdown for PSL's own screens.
-
-Business values PSL must supply: **the contingency percentage.** PSL has not given it and nothing in the product supplies one. Until it is entered and the new rate card version is confirmed by the rule owner and the price-check owner, new rate card versions cannot be confirmed; the version already in use keeps working.
 
 Engineering decisions (proposals, not source-backed; listed for review):
 

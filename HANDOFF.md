@@ -24,9 +24,12 @@ The PMO Lead can assign a received bid to any active PMO team member, or to them
 ## 5 December 2026 · Assigning a bid starts its costing work
 Assign PM no longer asks for proof and now starts the bid's costing work for the PM (see BUILD-STATE). On the live PSL run `manage.py start_assigned_bid_work --tenant psl` to list, then add `--apply`, to start the work for bids already assigned (Anchoria to Camala). Open: the assigner has no Waiting on others entry; that needs a queue rule for the starter-on-behalf case.
 
-## 6 December 2026 · Costing follows the PSL workbook
+## 6 December 2026 · Costing contingency on Railway design
 
-In Setup → Costing rule, enter the role rates, working days and pricing margins from the approved rate card. The cost totals include third-party APIs, security testing or support where the project carries those costs. The rule owner confirms the rule and the price-check owner confirms the examples before publication. Existing versions still use their exact saved calculation. The client statement shows the price only. [Decision](BUILD-DECISIONS.md#6-december-2026--costing-follows-the-psl-workbook)
+In Setup → Costing rule on Railway design, a new rate card starts with 10% contingency on resource cost. The rule owner confirms the rule and the price-check owner confirms the examples before publication. The client statement shows the price only. [Decision](BUILD-DECISIONS.md#6-december-2026--restore-the-10-costing-contingency)
+
+The original Excel workbook is in PSL Role Testing's private files. Sign in with the design test Admin to [download the workbook](https://psl-design-frontend-design-acceptance.up.railway.app/cases/961dd8cd-3bf0-4cd3-9493-4dc2423270d5/files/1).
+
 ## 4 December 2026 · Pre-sale decisions
 Setup → Pre-sale decisions sets who assigns bids and who records outcomes for the organisation. On the fresh PSL: draft, mark reviewed, put in force, then **Use for every project** (or `manage.py apply_organisation_rules --tenant psl`) to give Bvndle App the rule. For a PMO Lead to take a bid as PM, Who does what must name them PM and PMO Lead with one eligibility window.
 ## 5 December 2026 · Factory agents

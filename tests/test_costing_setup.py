@@ -228,13 +228,14 @@ class CostingSetupTests(TestCase):
         self.confirm(self.pat, 'rule_review', rule_id)
         self.confirm(self.fin, 'oracle_review', rule_id, oracle_id, status=422)  # examples must match the rule
 
-    def test_a_recorded_contingency_still_needs_a_matching_price_check(self):
+    def test_contingency_defaults_to_ten_percent_and_its_examples_prove_it(self):
         self.rate_card({**CARD, 'contingency': {'rate': '', 'base': 'resource_cost'}}, 422)
         self.assertIsNone(self.read(self.ada)['rule'])
-        card = {**CARD, 'contingency': {'rate': '0.1', 'base': 'resource_cost'}}
+        card = {k: v for k, v in CARD.items() if k != 'contingency'}
         rule_id = self.rate_card(card)['id']
         read = self.read(self.fin)
         self.assertEqual(read['card']['contingency'], {'rate': '0.1', 'base': 'resource_cost'})
+        self.assertEqual(read['card']['contingency'], read['default_contingency'])
         self.assertTrue(read['rule']['has_contingency'])
         self.assertIn({'key': 'contingency', 'label': 'Contingency'}, read['outputs'])
         self.assertIn('third_party_apis', [row['key'] for row in read['running']])
@@ -251,31 +252,20 @@ class CostingSetupTests(TestCase):
         self.confirm(self.fin, 'oracle_review', rule_id, oracle_id)
         self.assertEqual(self.read(self.ada)['examples']['status'], 'confirmed')
 
-    def test_rate_card_without_contingency_can_be_checked_and_published(self):
-        card = {k: v for k, v in CARD.items() if k != 'contingency'}
-        rule_id = self.rate_card(card)['id']
+    def test_a_waiting_version_without_contingency_cannot_be_confirmed(self):
+        from unittest.mock import patch
+
+        from apps.core.factory_api import costing_setup
+
+        legacy = {k: v for k, v in CARD.items() if k != 'contingency'}
+        with patch.object(costing_setup, 'checked', side_effect=lambda card, **_: legacy):   # saved before 5 Dec
+            rule_id = self.rate_card()['id']
         read = self.read(self.pat)
-        self.assertNotIn('contingency', read['card'])
+        self.assertIsNone(read['card'].get('contingency'))
         self.assertFalse(read['rule']['has_contingency'])
-        self.assertTrue(read['can']['rule_review'])
-        self.assertIn('third_party_apis', [row['key'] for row in read['running']])
-        expected = {'resource_cost': '17325000.00', 'operational_cost': '693000.00', 'project_cost': '18018000.00',
-                    'price:standard': '21621600.00', 'price:baseline': '20720700.00', 'price:floor': '19819800.00'}
-        oracle_id = self.send(self.fin, {
-            'action': 'examples', 'rule_id': rule_id, 'predecessor_id': None,
-            'normal': {'days': rows(WORKED), 'running': rows({'qa_operations': 420000, 'third_party_apis': 273000}),
-                       'expected': rows(expected)},
-            'exception': {'days': rows(WORKED), 'running': [], 'unknown': 'running:third_party_apis'},
-        })['id']
-        normal, exception = self.read(self.fin)['examples']['items']
-        self.assertTrue(normal['matches'])
-        self.assertEqual({val['key']: val['value'] for val in normal['actual']}, expected)
-        self.assertEqual(exception['actual_status'], 'held')
-        self.confirm(self.pat, 'rule_review', rule_id)
-        self.assertTrue(self.read(self.fin)['can']['oracle_review'])
-        self.confirm(self.fin, 'oracle_review', rule_id, oracle_id)
-        self.publish(self.ada, rule_id, oracle_id)
-        self.assertEqual(self.read(self.ada)['publication']['state'], 'current')
+        self.assertFalse(read['can']['rule_review'])
+        problem = self.confirm(self.pat, 'rule_review', rule_id, status=422)
+        self.assertIn('contingency', str(problem).lower())
 
     def test_a_bad_card_and_a_missing_owner_are_refused(self):
         body = {'action': 'rate_card', 'card': {**CARD, 'working_days': 0}, 'predecessor_id': None,
