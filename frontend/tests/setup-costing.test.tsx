@@ -43,6 +43,7 @@ const read = {
   people: [{ id: 21, name: 'Kemi Lead' }, { id: 22, name: 'Chidi Finance' }], roles: ['PMO', 'Finance'], proofs: [{ id: 5, version: 1 }],
   outputs: outputs.map(([key, label]) => ({ key, label })), running: [{ key: 'ai', label: 'AI cost' }],
   contingency_bases: [{ key: 'resource_cost', label: 'Resource cost' }, { key: 'resource_and_operational_cost', label: 'Resource and operational costs' }],
+  default_contingency: { rate: '0.1', base: 'resource_cost' },
 };
 const legacyCard = { roles: card.roles, working_days: 20, margins: card.margins, currency: 'NGN' };
 
@@ -105,10 +106,12 @@ describe('the costing rule steps', () => {
     current = { ...read, card: null, rule: null, examples: null, can: { ...read.can, rule_review: false } };
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Enter the rate card' }));
+    expect((await screen.findByLabelText('Contingency (%)') as HTMLInputElement).value).toBe('10');
+    expect(screen.getByRole('combobox', { name: 'Contingency applies to' }).textContent).toContain('Resource cost');
     fireEvent.click(await screen.findByRole('button', { name: 'Save the rate card' }));
     expect(await screen.findByText('Give every role a name and a monthly rate.')).toBeTruthy();
     expect(screen.getByText('Choose the rule owner.')).toBeTruthy();
-    expect(screen.getByText('Enter PSL’s contingency percentage, such as 10. Enter 0 only if PSL decided on none.')).toBeTruthy();
+    expect(screen.queryByText('Enter PSL’s contingency percentage, such as 10. Enter 0 only if PSL decided on none.')).toBeNull();
     expect(sent.filter((c) => c.method === 'POST')).toHaveLength(0);
   });
 });

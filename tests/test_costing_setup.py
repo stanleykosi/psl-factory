@@ -228,15 +228,14 @@ class CostingSetupTests(TestCase):
         self.confirm(self.pat, 'rule_review', rule_id)
         self.confirm(self.fin, 'oracle_review', rule_id, oracle_id, status=422)  # examples must match the rule
 
-    def test_contingency_is_required_and_its_examples_prove_it(self):
-        # 5 Dec 2026: PSL has not given its contingency percentage; 10% is test data only.
-        self.rate_card({k: v for k, v in CARD.items() if k != 'contingency'}, 422)      # no contingency: not saved
+    def test_contingency_defaults_to_ten_percent_and_its_examples_prove_it(self):
         self.rate_card({**CARD, 'contingency': {'rate': '', 'base': 'resource_cost'}}, 422)
         self.assertIsNone(self.read(self.ada)['rule'])
-        card = {**CARD, 'contingency': {'rate': '0.1', 'base': 'resource_cost'}}
+        card = {k: v for k, v in CARD.items() if k != 'contingency'}
         rule_id = self.rate_card(card)['id']
         read = self.read(self.fin)
         self.assertEqual(read['card']['contingency'], {'rate': '0.1', 'base': 'resource_cost'})
+        self.assertEqual(read['card']['contingency'], read['default_contingency'])
         self.assertTrue(read['rule']['has_contingency'])
         self.assertIn({'key': 'contingency', 'label': 'Contingency'}, read['outputs'])
         self.assertIn('third_party_apis', [row['key'] for row in read['running']])

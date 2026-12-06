@@ -2,7 +2,8 @@
 
 // SCR-03 decision (/work/[id]/decide?task=<task id>) on the live task API. The only switches are the task's
 // can_decide, can_claim and claimed_by_you; /me roles never decide what is offered (INV-ACCESS).
-import { Button, Callout } from '@/components';
+import type { ComponentProps } from 'react';
+import { Button, Callout, PageGate } from '@/components';
 import { usePhoneBack } from '@/shell/AppShell';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 import { NoAccessState, WorkErrorCard } from '@/features/work-item/WorkItemStates';
@@ -40,7 +41,7 @@ function UnconfirmedNotice({ checking, onRecheck }: { checking: boolean; onReche
 type Layout = 'decide' | 'stale' | 'done' | 'read-only' | 'other';
 const BACK: Record<Layout, string> = { decide: 'Decisions', stale: 'Decisions', done: 'Decisions', 'read-only': 'Queue', other: 'Queue' };
 
-export function DecideView({ id, taskId }: { id: string; taskId: string | undefined }) {
+function DecideViewBody({ id, taskId }: { id: string; taskId: string | undefined }) {
   const { view, claim, submit, uncertain, queue, commentState, comment, retry, retryClaim, decide, recheck, reviewCurrent } = useDecision(id, taskId);
   const pathname = `/work/${encodeURIComponent(id)}/decide${taskId ? `?task=${encodeURIComponent(taskId)}` : ''}`;
   const stations = useReviewSteps(view.kind === 'item' || view.kind === 'unconfirmed' || view.kind === 'forbidden' ? view.read : null);
@@ -155,4 +156,9 @@ export function DecideView({ id, taskId }: { id: string; taskId: string | undefi
       </div>
     </>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function DecideView(props: ComponentProps<typeof DecideViewBody>) {
+  return <PageGate key={`${props.id}/${props.taskId}`}><DecideViewBody {...props} /></PageGate>;
 }

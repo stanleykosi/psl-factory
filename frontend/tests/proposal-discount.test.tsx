@@ -77,10 +77,12 @@ describe('the discount panel says the figures in PSL’s words', () => {
     expect(['resource_cost', 'operational_cost', 'contingency', 'project_cost', 'price:floor'].map(figureWords)).toEqual(['Resource cost', 'Operational and third-party costs', 'Contingency', 'Total cost', 'Floor price']);
     expect(figureWords('project_management')).toBe('Project management');
   });
-  it('never shows a contingency of 0 for a rule version without one', () => {
-    const s = text(discountSections(read()));
-    expect(s).toContain('"label":"Contingency","value":"Not part of this costing rule version"');
-    expect(s).not.toContain('Resource cost');
+  it('shows the component costs without an empty contingency line', () => {
+    const breakdown = { resource_cost: '17325000.00', operational_cost: '693000.00' };
+    const s = text(discountSections(read({ standard: { ...STANDARD, project_cost: '18018000.00', breakdown } })));
+    expect(s).toContain('Resource cost');
+    expect(s).toContain('Operational and third-party costs');
+    expect(s).not.toContain('Contingency');
   });
   it('shows no figures to a reader without costing access', () => {
     const s = text(discountSections(read({ figures_visible: false, standard: null })));

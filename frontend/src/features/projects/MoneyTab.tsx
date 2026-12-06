@@ -8,7 +8,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { ApiError } from '@/api/errors';
-import { BottomSheet, Callout, EmptyState, ErrorState, Link, Loading, Panel, Table, useIsPhone, When, type Column } from '@/components';
+import { BottomSheet, Callout, EmptyState, ErrorState, Link, Loading, Panel, Table, useGateSlot, useIsPhone, When, type Column } from '@/components';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 
@@ -96,6 +96,8 @@ function headOf(figure: FigureState, selectedKey: string | undefined, items: Mon
 
 /** The drill-down body, the same in the aside and the sheet. */
 function Explanation({ figure, onRetry }: { figure: FigureState; onRetry: () => void }) {
+  // a page opened on a figure waits for its sources with the rest of the page; a figure pressed later reads in place
+  useGateSlot(figure.status !== 'loading');
   if (figure.status === 'idle') return <p className="money__plain">{PROMPT}</p>;
   if (figure.status === 'loading') return <Loading>Loading sources…</Loading>;
   if (figure.status === 'missing') return <p className="money__plain">That figure isn&rsquo;t available.</p>;

@@ -11,9 +11,8 @@ PSL prices a project the way its costing spreadsheet does:
 5 Dec 2026 (PSL's PMO operations document: "resource cost, contingency cost and profit margins"): the cost is broken down
 into the resource cost, the operational and third-party costs (cloud infrastructure and hosting, QA, AI, third-party API
 integrations, security assessments and penetration testing, maintenance and post-deployment support), and a contingency;
-the total cost is their sum and the margins apply to it. The contingency is PSL's own percentage, entered in Setup; PSL has
-not given it, so nothing here supplies one. The workbook has no contingency line, so where it applies is part of the rule:
-the resource cost by default, or the resource and operational costs (engineering proposal; BUILD-DECISIONS.md, "5 December 2026 · Contingency").
+the total cost is their sum and the margins apply to it. PSL confirmed a 10% default for new cards. The default base
+is resource cost, and the exact percentage and base are saved on the reviewed rate card.
 
 A rate card entered before 5 Dec has no contingency. Its rule is rebuilt exactly as it was (three running costs, no
 breakdown), so a version already confirmed keeps working and priced projects keep their figures, but such a version can no
@@ -38,7 +37,8 @@ RUNNING_COSTS = (('infrastructure', 'Cloud infrastructure and hosting'), ('qa_op
 MARGINS = (('standard', 'Standard margin'), ('baseline', 'Baseline margin'), ('floor', 'Minimum margin (floor)'))
 CONTINGENCY_BASES = (('resource_cost', 'Resource cost'), ('resource_and_operational_cost', 'Resource and operational costs'))
 DEFAULT_CONTINGENCY_BASE = 'resource_cost'
-BREAKDOWN = ('resource_cost', 'operational_cost', 'contingency')
+DEFAULT_CONTINGENCY_RATE = '0.1'
+BREAKDOWN = ('resource_cost', 'operational_cost')
 
 
 def _money(value, label):
@@ -55,8 +55,12 @@ def _text(number):
     return format(number.normalize(), 'f') if number == number.to_integral() else format(number, 'f')
 
 
-def running_lines(card):
-    """The card's running cost lines: today's six, or the three of a card entered before contingency existed."""
+def running_lines(card, *, rule=None):
+    """Use the operational cost inputs declared on the exact saved rule."""
+    if rule is not None:
+        keys = {item['key'] for item in rule['inputs']}
+        choices = RUNNING_COSTS if 'operational_cost' in rule['outputs'] else LEGACY_RUNNING_COSTS
+        return [(key, label) for key, label in choices if f'running:{key}' in keys]
     return RUNNING_COSTS if 'contingency' in card else LEGACY_RUNNING_COSTS
 
 
@@ -213,13 +217,13 @@ def breakdown(card, inputs, nodes, node, parameter):
     return ['resource_cost', 'operational_cost', 'contingency', 'project_cost']
 
 
-def inputs_for(card, days_by_role, running_costs):
+def inputs_for(card, days_by_role, running_costs, *, rule=None):
     """The project inputs for a costing: days per role (0 when unused) and the running costs (0 when none)."""
     card = checked(card)
     rows = [{'key': f'days:{r["key"]}', 'unit': 'days', 'value': _text(_money(days_by_role.get(r['key'], 0), r['name']))}
             for r in card['roles']]
     rows += [{'key': f'running:{key}', 'unit': card['currency'], 'value': _text(_money(running_costs.get(key, 0), label))}
-             for key, label in running_lines(card)]
+             for key, label in running_lines(card, rule=rule)]
     return rows
 
 

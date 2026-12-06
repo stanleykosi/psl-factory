@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef } from 'react';
 
-import { EmptyState, PageTitle, ShowMore, Table, type ShowMoreProps, Tag, usePagedRows, useIsPhone, type Column } from '@/components';
+import { EmptyState, PageTitle, ShowMore, Table, type ShowMoreProps, Tag, usePagedRows, useIsPhone, type Column, PageGate } from '@/components';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { usePhoneBack } from '@/shell/AppShell';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
@@ -81,7 +81,7 @@ function ClientCards({ items }: { items: Row[] }) {
 }
 
 /** /clients: heading, the "loaded as of" line, the rows, and Show more while another page of groups or projects exists. `q` and `billing` come from the address. */
-export function ClientsList() {
+function ClientsListBody() {
   usePhoneBack({ label: 'Projects', href: '/projects' });
   const phone = useIsPhone();
   const params = useSearchParams();
@@ -152,4 +152,9 @@ export function ClientsList() {
       {body}
     </div>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function ClientsList() {
+  return <PageGate><ClientsListBody /></PageGate>;
 }

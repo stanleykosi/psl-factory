@@ -678,28 +678,36 @@ describe('errors', () => {
     expect(screen.getByRole('alert').querySelector('.shell-reference')!.textContent).toBe('Last loaded 10:42. Reference server_error for support.');
   });
 
-  it('loading shows the skeleton and status; a late answer for an older view is ignored', async () => {
-    const pending: Record<string, () => void> = {};
-    work = (url) => new Promise<Response>((resolve) => (pending[url.searchParams.get('queue')!] = () => resolve(mockList(url))));
+  it('loading shows one page skeleton and status; a late answer for an older view is ignored', async () => {
+    const pending: Record<string, (() => void)[]> = {};
+    work = (url) => new Promise<Response>((resolve) => (pending[url.searchParams.get('queue')!] ??= []).push(() => resolve(mockList(url))));
     nav.set('');
     render(
       <AppShell>
         <MyWorkPage />
       </AppShell>,
     );
-    await until(() => expect(pending.needs_me).toBeTruthy());
-    expect(document.querySelector('.psl-loading')!.textContent).toBe('Loading your queue…');
+    await until(() => expect(pending.needs_me).toHaveLength(1));
+    // the page holds on its one skeleton: the queue's own card and words are behind it, not beside it
+    expect(document.querySelectorAll('.cmp-pageskel')).toHaveLength(1);
+    expect((document.querySelector('.cmp-pagegate__body') as HTMLElement).hidden).toBe(true);
+    await act(async () => pending.needs_me[0]());
+    await until(() => expect(rows().length + panel().querySelectorAll('.my-work__started').length).toBeGreaterThan(0));
+    expect(document.querySelector('.cmp-pageskel')).toBeNull();
+
     fireEvent.click(tabs().find((t) => t.firstChild!.textContent === 'Waiting on others')!);
-    await until(() => expect(pending.waiting).toBeTruthy());
-    await act(async () => pending.waiting());
+    await until(() => expect(pending.waiting).toHaveLength(1));
+    fireEvent.click(tabs()[0]);
+    await until(() => expect(pending.needs_me).toHaveLength(2));
+    await act(async () => pending.needs_me[1]());
     await until(() => expect(rows().length + panel().querySelectorAll('.my-work__started').length).toBeGreaterThan(0));
     const shown = rows().length;
-    await act(async () => pending.needs_me());
+    await act(async () => pending.waiting[0]());
     await act(async () => {
       await new Promise((r) => realImmediate(r));
     });
     expect(rows()).toHaveLength(shown);
-    expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
+    expect(tabs()[0].getAttribute('aria-selected')).toBe('true');
   });
 });
 

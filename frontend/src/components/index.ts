@@ -25,6 +25,7 @@ export { usePhone as useIsPhone } from './internal';
 export { Link, RestrictedLink, type LinkProps } from './Link';
 export { FilterPanel, ListToolbar, type FilterChip } from './ListToolbar';
 export { EmptyState, ErrorState, Loading, Progress, Skeleton } from './Loading';
+export { GATE_CEILING_MS, GateSlot, PageGate, PageShapeContext, PageSkeleton, RouteSkeleton, shapeForPath, useGateSlot, type PageShape } from './PageGate';
 export { Menu, MenuButton, useMenuButton, type MenuItem } from './Menu';
 export { MiniStationBar } from './MiniStationBar';
 export { MoneyField, type MoneyFieldProps } from './MoneyField';

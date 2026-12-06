@@ -1,4 +1,4 @@
-// The organisation's execution settings on the live contract (1.60.0): one read, nothing here writes or retries.
+// The organisation's execution settings on the live contract (1.62.0): one read, nothing here writes or retries.
 import { call, liveApi } from '@/api/client';
 import type { operations } from '@/api/live-schema';
 

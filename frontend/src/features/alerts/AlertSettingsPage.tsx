@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { readAlertPreferences, saveAlertPreferences } from '@/api/alerts';
 import { ApiError, networkError } from '@/api/errors';
-import { Button, Callout, ErrorState, Link, PageTitle, useIsPhone, formatDateTime } from '@/components';
+import { Button, Callout, ErrorState, Link, PageTitle, useIsPhone, formatDateTime, PageGate } from '@/components';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 
 import { AlertSwitch } from './AlertSwitch';
@@ -31,7 +31,7 @@ function pageFrom(data: AlertPrefs): PageState {
 }
 
 /** /settings/alerts (SCR-15 settings): the person's own email and WhatsApp switches, saved with the read revision, and the recent receipts. */
-export function AlertSettingsPage() {
+function AlertSettingsPageBody() {
   const phone = useIsPhone();
   const [page, setPage] = useState<PageState>({ status: 'loading' });
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -223,4 +223,9 @@ export function AlertSettingsPage() {
       {receipts}
     </div>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function AlertSettingsPage() {
+  return <PageGate><AlertSettingsPageBody /></PageGate>;
 }

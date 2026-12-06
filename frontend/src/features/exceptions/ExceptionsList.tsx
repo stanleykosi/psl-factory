@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 
-import { Button, EmptyState, formatDayTime, ListToolbar, PageTitle, SampleLabel, ShowMore, Table, Tag, useIsPhone, type Column, type ShowMoreProps } from '@/components';
+import { Button, EmptyState, formatDayTime, ListToolbar, PageTitle, SampleLabel, ShowMore, Table, Tag, useIsPhone, type Column, type ShowMoreProps, PageGate } from '@/components';
 import { STATE_KEYS } from '@/features/my-work/model';
 import { countText, ListFilter, listPaging, lineTitle, ownerText, stateTag, useWorkList, WorkListError, WorkListLoading, WorkListNotes, workHref, type WorkLine, type WorkListRow } from '@/features/work-list';
 import { RowStations } from '@/features/work-list/RowStations';
@@ -110,7 +110,7 @@ function ExceptionsCards({ rows, lines }: { rows: WorkListRow[]; lines: WorkLine
   );
 }
 
-export function ExceptionsList() {
+function ExceptionsListBody() {
   const { state, filters, setFilters, retry, loadMore } = useWorkList({ queue: 'exceptions', limit: 10 });
   const pathname = usePathname() ?? '/exceptions';
   const phone = useIsPhone();
@@ -209,4 +209,9 @@ export function ExceptionsList() {
       {body}
     </div>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function ExceptionsList() {
+  return <PageGate><ExceptionsListBody /></PageGate>;
 }

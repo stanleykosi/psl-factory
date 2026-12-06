@@ -1,7 +1,7 @@
 'use client';
 
 // Enter or change the rate card: the roles with their monthly rates, working days, the three margins (typed as percentages), the
-// contingency (5 Dec 2026: PSL's percentage and what it applies to; required, never filled in for PSL), the currency, who owns
+// contingency (use the saved setting or PSL's default), the currency, who owns
 // the rule and its price check, and the signed decision the card stands on. The server checks every value.
 import { useState } from 'react';
 
@@ -22,8 +22,9 @@ export function RateCardDrawer({ caseId, read, onClose, onDone }: { caseId: stri
   const [rows, setRows] = useState<Row[]>(card ? card.roles.map((r) => ({ key: r.key, name: r.name, rate: r.monthly_rate })) : [{ key: null, name: '', rate: '' }]);
   const [days, setDays] = useState(card ? String(card.working_days) : '');
   const [margins, setMargins] = useState({ standard: card ? fractionToPercent(card.margins.standard) : '', baseline: card ? fractionToPercent(card.margins.baseline) : '', floor: card ? fractionToPercent(card.margins.floor) : '' });
-  const [contingency, setContingency] = useState(card?.contingency ? fractionToPercent(card.contingency.rate) : '');
-  const [base, setBase] = useState<ContingencyBase>(card?.contingency?.base ?? 'resource_cost');
+  const initialContingency = card?.contingency ?? read.default_contingency;
+  const [contingency, setContingency] = useState(fractionToPercent(initialContingency.rate));
+  const [base, setBase] = useState<ContingencyBase>(initialContingency.base);
   const [currency, setCurrency] = useState(card?.currency ?? 'NGN');
   const [owner, setOwner] = useState<string | undefined>(rule ? String(rule.owner.id) : undefined);
   const [ownerRole, setOwnerRole] = useState<string | undefined>(rule?.owner.role);

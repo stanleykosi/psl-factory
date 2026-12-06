@@ -6,14 +6,14 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { call, liveApi, refreshSession, setCsrfToken } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
 import type { Me } from '@/api/types';
-import { ToastProvider, useIsPhone } from '@/components';
+import { PageShapeContext, RouteSkeleton, shapeForPath, ToastProvider, useIsPhone } from '@/components';
 import { AlertsDrawer } from '@/features/alerts/AlertsDrawer';
 import type { BellProps } from '@/features/alerts/AlertsBell';
 import { needsYou } from '@/features/alerts/model';
 import { useAlertsFeed } from '@/features/alerts/useAlertsFeed';
 
 import { destinationForPath, visibleDestinations } from './destinations';
-import { ForbiddenState, LoadErrorState, LoadingState, NoSectionsState, SignedOutState } from './FrameStates';
+import { ForbiddenState, LoadErrorState, NoSectionsState, SignedOutState } from './FrameStates';
 import { PhoneBar, type PhoneBack } from './PhoneBar';
 import { TopNav } from './TopNav';
 import { useRoleWords } from './useRoleWords';
@@ -150,7 +150,7 @@ function FramedShell({ pathname, children }: { pathname: string; children: React
   }
 
   let main: ReactNode;
-  if (state.status === 'loading') main = <LoadingState />;
+  if (state.status === 'loading') main = <RouteSkeleton />;
   else if (state.status === 'error') {
     const { error } = state;
     if (error.kind === 'unauthenticated') main = <SignedOutState pathname={`${pathname}${window.location.search}`} />;
@@ -176,7 +176,7 @@ function FramedShell({ pathname, children }: { pathname: string; children: React
         <PhoneBar key={pathname} me={me} roleWords={roleWords} destinations={destinations} current={current} back={phoneBack} bell={bell} />
       </div>
       <main id="main" tabIndex={-1} className="shell-main" inert={alertsOpen}>
-        {main}
+        <PageShapeContext.Provider value={shapeForPath(pathname)}>{main}</PageShapeContext.Provider>
       </main>
       {alertsOpen && <AlertsDrawer feed={feed} phone={phone} pathname={pathname} onClose={closeAlerts} onLeave={leaveAlerts} />}
     </ToastProvider>

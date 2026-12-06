@@ -5,7 +5,7 @@
       "every line's execution setting and the governed coordinator set once for the organisation (organisation rules), on the home and every project; new projects on creation",
       "apply_execution_settings command (lists without --apply, idempotent)",
       "people resolved by role from Who does what at each run; no holder is a plain wait",
-      "Setup -> Execution settings, read only (API 1.60.0)"
+      "Setup -> Execution settings, read only (API 1.62.0)"
     ],
     "needs_psl": [
       "run manage.py apply_execution_settings --tenant psl --apply on the live database",
@@ -44,17 +44,15 @@
     "tests": "tests/test_psl_sow.py, frontend/tests/psl-sow.test.tsx"
   },
   "costing_contingency_20261205": {
-    "status": "implemented_awaiting_psl_contingency_percentage",
-    "decision": "BUILD-DECISIONS.md#5-december-2026--contingency-in-the-costing-rule",
+    "status": "default_restored_for_review",
+    "decision": "BUILD-DECISIONS.md#6-december-2026--restore-the-10-costing-contingency",
+    "verification": "BUILD-TESTS.md#6-december-2026--railway-design-verifies-the-10-costing-default",
     "implemented": [
       "cost breakdown: resource cost, operational and third-party costs, contingency, total cost, then standard, baseline and floor prices",
-      "contingency percentage and its base (resource cost by default) required in Setup costing rule; price-check examples state the expected contingency",
-      "rate card without contingency cannot be confirmed; versions confirmed before keep pricing unchanged",
+      "Railway design Setup defaults to 10 percent on resource cost for new rate cards",
+      "prior versions keep the costing inputs and figures they recorded",
       "operational lines for third-party API integrations, security assessments and penetration testing, maintenance and post-deployment support",
       "breakdown on the costing sheet and the proposal discount panel; client statement states the price only"
-    ],
-    "awaiting_source": [
-      "PSL contingency percentage, then a new rate card version confirmed by the rule owner and the price-check owner"
     ]
   },
   "pmo_meeting_20261202": {

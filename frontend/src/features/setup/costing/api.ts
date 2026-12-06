@@ -10,7 +10,7 @@ export type Card = NonNullable<CostingRuleRead['card']>;
 export type Example = NonNullable<CostingRuleRead['examples']>['items'][number];
 export type Command = operations['costing_setup_command']['requestBody']['content']['application/json'];
 export type CommandBody<A extends Command['action']> = Omit<Extract<Command, { action: A }>, 'action' | 'revision'>;
-export type ContingencyBase = CommandBody<'rate_card'>['card']['contingency']['base'];
+export type ContingencyBase = CostingRuleRead['default_contingency']['base'];
 
 const path = (caseId: string) => ({ path: { case_id: caseId } });
 

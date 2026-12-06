@@ -6,7 +6,7 @@
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 
-import { AGENTS, Button, EmptyState, ErrorState, Loading, Skeleton, useIsPhone } from '@/components';
+import { AGENTS, Button, EmptyState, ErrorState, GateSlot, Loading, Skeleton, useIsPhone } from '@/components';
 import { usePhoneBack } from '@/shell/AppShell';
 import { SignedOutState } from '@/shell/FrameStates';
 
@@ -83,6 +83,7 @@ export function ThreadPage({ id }: { id: string }) {
   if (state.status === 'loading') {
     body = (
       <>
+        <GateSlot />
         <Skeleton widths={[60, 80, 50]} />
         <Loading>Loading…</Loading>
       </>

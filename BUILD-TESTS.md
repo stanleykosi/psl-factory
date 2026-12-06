@@ -1,5 +1,19 @@
 # Actual test execution ledger
 
+## 6 December 2026 · Railway design verifies the 10% costing default
+
+Railway design passed 14 PostgreSQL checks and 31 frontend tests. The live API returned a default of 10% of resource cost to the PMO Lead test account. [Railway test run](https://railway.com/project/f957481b-c6f7-43af-bc66-449a330a9d53/service/9959671c-482b-4384-9164-13b532b6dc83?id=c927ba06-8c87-4796-a619-0f5e5cfdb5e9)
+
+## 6 December 2026 · Earlier costing candidate, superseded
+
+Railway design ran candidate `98b41ba7`. All 49 application tests passed against isolated PostgreSQL. The tests saved and published a rate card without contingency through both authorised confirmations, verified the operational costs and three prices, and checked that an unknown cost still holds pricing. Older saved formulas and their original amounts passed. The same Railway container passed TypeScript and all 31 frontend checks in the costing setup, proposal discounts and statement-of-work suites. API contract 1.60.0 matched the checked-in export. [Railway test run](https://railway.com/project/f957481b-c6f7-43af-bc66-449a330a9d53/service/9959671c-482b-4384-9164-13b532b6dc83?id=4ba9a1cc-fa68-4c8d-8c64-62df64bdaa99)
+
+The same hosted job made a read-only check of Railway design under the organisation key `psl`. It found zero active organisation rate cards and zero matching uploads or template registrations for the supplied Excel workbook. This readback covers design only.
+
+This earlier Railway design check used API 1.60.0 through deployment `d67d9b5b-4e3e-46a9-a7f3-d91e477496c9`. The costing setup page returned HTTP 200 from the matching frontend deployment `e76cc3f2-dbc8-49fb-a95b-bd85eb735d0c`. The normal worker resumed its queues on `4ea99013-0828-4888-8275-b2dedad78cb0`.
+
+The merge with the incoming bid-to-costing changes passed five focused PostgreSQL checks and the frontend suite again on Railway design. The five cover publishing a rate card without contingency, bid assignment with and without a PSL template, moving an existing bid onto the Costing line, and approving a bid price and drafting the statement of work after a win. [Merged candidate results](https://railway.com/project/f957481b-c6f7-43af-bc66-449a330a9d53/service/9959671c-482b-4384-9164-13b532b6dc83?id=b92e7f76-f025-4785-8aeb-b301c4662f04)
+
 5 December 2026 (organisation templates and PSL's address). One process at a time on psl_lane_orgtpl: tests.test_organisation_templates (6: the Admin and PMO Lead open the organisation's templates once and a member cannot change them; a replacement on the home reaches every project including one created later; load_psl_sow_template lists then copies; PSL records its address at start; the address command lists then records once; the organisation read has no address to type), plus test_psl_sow (9), test_start_organisation, test_controlled_documents, test_setup_rules, test_design_client_documents, test_template_workbench_lists, test_setup_overview, test_presale_decisions, test_lead_invites, test_costing_setup: 95 pass. test_seed_demo_templates has the same 4 failures on the base commit a6bb031a (the demo seed now makes 36 psl-demo workspaces, not 4). Frontend: setup-live, setup-templates-mock, psl-sow, setup-mock vitest files and tsc.
 
 

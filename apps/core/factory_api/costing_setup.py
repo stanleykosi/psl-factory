@@ -25,8 +25,8 @@ from apps.identity.services import require
 from apps.identity.team_models import StaffMembership
 from apps.pmo import costing as native
 from apps.pmo.costing_models import CostingOracle, CostingReview, CostingRule
-from apps.pmo.rate_card import (CONTINGENCY_BASES, MARGINS, RUNNING_COSTS, checked, has_contingency, inputs_for,
-                                 running_lines, rule_from_rate_card)
+from apps.pmo.rate_card import (CONTINGENCY_BASES, DEFAULT_CONTINGENCY_BASE, DEFAULT_CONTINGENCY_RATE, MARGINS,
+                                 RUNNING_COSTS, checked, has_contingency, inputs_for, running_lines, rule_from_rate_card)
 from apps.policy import organisation_rules, scopes
 from apps.policy.costing_drafts import draft_costing_policy
 from apps.policy.costing_validators import COMPONENT
@@ -50,8 +50,8 @@ CONTINGENCY = obj({'rate': AMOUNT, 'base': choice(*(key for key, _ in CONTINGENC
 CARD_FIELDS = {'roles': array(ROLE_ROW, limit=20), 'working_days': {'type': 'integer', 'minimum': 1, 'maximum': 31},
                'margins': obj({'standard': AMOUNT, 'baseline': AMOUNT, 'floor': AMOUNT}),
                'currency': {'type': 'string', 'minLength': 3, 'maxLength': 3}, 'contingency': CONTINGENCY}
-CARD = obj(CARD_FIELDS)   # a new rate card always carries its contingency
-STORED_CARD = obj(CARD_FIELDS, optional=('contingency',))   # a card saved before 5 Dec 2026 has none
+CARD = obj(CARD_FIELDS, optional=('contingency',))
+DEFAULT_CONTINGENCY = {'rate': DEFAULT_CONTINGENCY_RATE, 'base': DEFAULT_CONTINGENCY_BASE}
 STATUS = choice('waiting', 'confirmed', 'disputed', 'withdrawn')
 PERSON = obj({'id': ID, 'name': TEXT, 'role': TEXT, 'appointed': BOOLEAN})
 LINE = obj({'key': TEXT, 'label': TEXT, 'value': nullable(TEXT)})
@@ -123,9 +123,9 @@ def named(case, user_id, role, directory):
             'appointed': appointed(case, user_id, role)}
 
 
-def labelled(card):
+def labelled(card, rule):
     labels = {f'days:{row["key"]}': f'{row["name"]} (days)' for row in card['roles']}
-    labels.update({f'running:{key}': label for key, label in running_lines(card)})
+    labels.update({f'running:{key}': label for key, label in running_lines(card, rule=rule)})
     return labels
 
 
@@ -136,7 +136,7 @@ def outputs_of(rule):
 
 
 def example_rows(card, rule, scenario, oracle):
-    labels = labelled(card)
+    labels = labelled(card, rule.payload)
     actual = calculate(rule.payload, scenario['inputs'])
     expected = scenario['expected']
     names = dict(OUTPUTS)
@@ -185,7 +185,7 @@ def proofs(case):
 
 READ = obj({
     'revision': REVISION, 'organisation': TEXT, 'is_home': BOOLEAN, 'home_case_id': nullable(UUID),
-    'card': nullable(STORED_CARD), 'rule': nullable(obj({'id': ID, 'version': {'type': 'integer', 'minimum': 1},
+    'card': nullable(CARD), 'rule': nullable(obj({'id': ID, 'version': {'type': 'integer', 'minimum': 1},
         'owner': PERSON, 'price_check_owner': PERSON, 'status': STATUS, 'has_contingency': BOOLEAN})),
     'examples': nullable(obj({'id': ID, 'version': {'type': 'integer', 'minimum': 1}, 'status': STATUS,
         'items': array(EXAMPLE, limit=2)})),
@@ -195,7 +195,7 @@ READ = obj({
     'proofs': array(obj({'id': ID, 'version': ID}), limit=25),
     'outputs': array(obj({'key': TEXT, 'label': TEXT}), limit=10),
     'running': array(obj({'key': TEXT, 'label': TEXT}), limit=10),
-    'contingency_bases': array(obj({'key': TEXT, 'label': TEXT}), limit=5),
+    'contingency_bases': array(obj({'key': TEXT, 'label': TEXT}), limit=5), 'default_contingency': CONTINGENCY,
 })
 
 
@@ -238,8 +238,9 @@ def costing_rule(request, case_id):
                     if oracle and card else None,
         'publication': publication, 'can': can, 'people': [{'id': pk, 'name': person_name(u)} for pk, u in directory.items()],
         'roles': OWNER_ROLES, 'proofs': proofs(case), 'outputs': [{'key': k, 'label': v} for k, v in outputs_of(rule)],
-        'running': [{'key': k, 'label': v} for k, v in (running_lines(card) if card else RUNNING_COSTS)],
+        'running': [{'key': k, 'label': v} for k, v in (running_lines(card, rule=rule.payload) if card else RUNNING_COSTS)],
         'contingency_bases': [{'key': k, 'label': v} for k, v in CONTINGENCY_BASES],
+        'default_contingency': DEFAULT_CONTINGENCY,
     }
 
 
@@ -290,7 +291,7 @@ def parameter_proofs(actor, case, card, proof):
 
 @transaction.atomic
 def enter_rate_card(actor, case, body):
-    card = checked(body['card'], require_contingency=True)
+    card = checked({'contingency': DEFAULT_CONTINGENCY, **body['card']}, require_contingency=True)
     native.locked(actor, case.pk, 'costing.capture', body['revision'])
     directory = people(case)
     owner_id, check_id = body['owner_id'], body['price_check_owner_id']
@@ -311,8 +312,9 @@ def enter_rate_card(actor, case, body):
     return native.capture_rule(actor, case.pk, RULE_REFERENCE, evidence.pk, None, body['predecessor_id'])
 
 
-def scenario_inputs(card, part, unknown=None):
-    rows = inputs_for(card, {r['key']: r['value'] for r in part['days']}, {r['key']: r['value'] for r in part['running']})
+def scenario_inputs(card, rule, part, unknown=None):
+    rows = inputs_for(card, {r['key']: r['value'] for r in part['days']},
+                      {r['key']: r['value'] for r in part['running']}, rule=rule)
     if unknown is not None:
         if unknown not in {row['key'] for row in rows}:
             raise ValidationError('Choose which value is unknown from the card’s roles and running costs.')
@@ -337,8 +339,8 @@ def enter_examples(actor, case, body):
     if set(expected) != set(outputs):
         raise ValidationError('Enter every expected amount for the normal example: '
                               + ', '.join(label.lower() for _, label in outputs_of(rule)) + '.')
-    normal_inputs = scenario_inputs(card, normal)
-    exception_inputs = scenario_inputs(card, exception, exception['unknown'])
+    normal_inputs = scenario_inputs(card, rule.payload, normal)
+    exception_inputs = scenario_inputs(card, rule.payload, exception, exception['unknown'])
     currency = rule.payload['currency']
     try:
         values = [{'key': key, 'unit': currency, 'value': format(number(expected[key]).normalize(), 'f')}

@@ -23,7 +23,7 @@ import {
   useIsPhone,
   VisuallyHidden,
   type Column,
-} from '@/components';
+ PageGate } from '@/components';
 import { tagTone } from '@/features/workspace/labels';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { usePhoneBack } from '@/shell/AppShell';
@@ -272,7 +272,7 @@ function StateFilter({ applied, onApply, onClose }: { applied?: string; onApply:
 }
 
 /** /finance/payments. q and status live in the address; a reload sends the same query. */
-export function PaymentsView() {
+function PaymentsViewBody() {
   usePhoneBack({ label: 'Home', href: '/' });
   const params = useSearchParams();
   const router = useRouter();
@@ -405,4 +405,9 @@ export function PaymentsView() {
       </div>
     </div>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function PaymentsView() {
+  return <PageGate><PaymentsViewBody /></PageGate>;
 }

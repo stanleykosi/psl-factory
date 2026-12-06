@@ -5,12 +5,12 @@
 // needs). A missing record and one that is not yours read the same, with no title.
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { type ComponentProps, useCallback, useEffect, useState } from 'react';
 
 import { call, liveApi } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
 import type { LiveAdjustment } from '@/api/types';
-import { Button, Callout, PageTitle } from '@/components';
+import { Button, Callout, PageTitle, PageGate } from '@/components';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 
 import { adjustmentModel, canRetry, failureText } from './model';
@@ -18,7 +18,7 @@ import './adjustment.css';
 
 type Read = { status: 'loading' } | { status: 'ready'; data: LiveAdjustment } | { status: 'error'; error: ApiError };
 
-export function AdjustmentPage({ caseId, adjustmentId, workId }: { caseId: string; adjustmentId: number; workId: number | null }) {
+function AdjustmentPageBody({ caseId, adjustmentId, workId }: { caseId: string; adjustmentId: number; workId: number | null }) {
   const pathname = usePathname();
   const [read, setRead] = useState<Read>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -100,4 +100,9 @@ export function AdjustmentPage({ caseId, adjustmentId, workId }: { caseId: strin
       )}
     </div>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function AdjustmentPage(props: ComponentProps<typeof AdjustmentPageBody>) {
+  return <PageGate key={`${props.caseId}/${props.adjustmentId}`}><AdjustmentPageBody {...props} /></PageGate>;
 }
