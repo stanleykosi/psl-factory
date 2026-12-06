@@ -243,6 +243,8 @@ const trackingOf = (id, stations, facts, patch = {}) => {
     started_by: 'Tunde Bello',
     verified_at: null,
     facts: { ...FACTS_NONE, ...facts },
+    // 6 Dec 2026 (API 1.65.0): these items keep the generic top; line-stations-live.mjs serves lines with their own stations
+    line: null,
     worker_history_url: `/api/v1/work/${id}/history?kind=worker`,
     decision_history_url: `/api/v1/work/${id}/history?kind=decision`,
     evidence_history_url: `/api/v1/work/${id}/history?kind=evidence`,

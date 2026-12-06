@@ -434,3 +434,7 @@ ol.work-hcards { list-style: none; margin: 0; padding: 0; }
 
 /* a section this reader may not read: one quiet line, no error and no retry */
 .work-panel-hidden { margin: 0; color: var(--ink-muted); font-size: var(--text-hint-size); }
+
+/* 6 Dec 2026: a panel's own box on the work page (a line's Next step button goes to it); its cards keep the column's spacing */
+.work-panel { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; scroll-margin-top: var(--space-5); }
+.work-panel:empty { display: none; }

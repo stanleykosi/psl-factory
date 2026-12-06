@@ -1,4 +1,16 @@
+## 6 December 2026 · Tola proposes the estimate (D-225)
+
+Nothing to run. API 1.67.0: the SOW read's `estimates.roles` rows carry `people`, `days_each`, `total_days`, `reason`, `proposed_by`, and the estimates carry `confirmed_by`, `confirmed_at`, `indicative_weeks` (the read also gives `working_days`); saving takes the same fields with no proof fields, the read no longer lists `team_inputs`, and every running cost is required (an empty string is refused with a plain message); `POST /work/{id}/sow/draft` accepts `kind: estimates`. Estimates saved as days only read as one person for those days. Needs PSL: nothing new; whether four-weeks-a-month (a week = a quarter of the card's working days) is how PSL counts duration for the hint. Next: the weekly duration could also pre-fill the milestones' end week once the design engineer agrees.
+
 ## 6 December 2026 · Execution settings for every line (D-218)
+
+## 6 December 2026 · Line stations (design/line-stations, D-219)
+
+Every line's work page draws its own stations and next step from the tracking read's `line` (API 1.65.0). To add or rename a station, edit the line's entry in `apps/workflows/line_stations.py`; its derive function reads only that line's own records. Open items:
+- The design engineer's OK on the proposed station lists (all lines except Costing).
+- Department evidence handoffs (`process-handoff/v1`) have no tracking read and no station bar.
+- The change request's "Authorise" can be told apart from "Decide" only by asking `changes.authorization_inputs`.
+
 
 Run on the live database (the design engineer): `manage.py apply_execution_settings --tenant psl` (lists what it would put in force and which projects would get it, changes nothing), then `manage.py apply_execution_settings --tenant psl --apply`. Safe to re-run: a second run changes nothing. After it, Anchoria's and Bvndle App's costing work no longer reads "Execution rules need review": its publisher and resolver are the PM Who does what names. Setup → Execution settings shows what is in force (read only; editing the limits comes later). Needs PSL: confirm the role per line and whether the engineering-default limits suit PSL (D-218). Next: the escalation line's people are still per project because its database guard reads named people; move that guard to roles in a migration.
 

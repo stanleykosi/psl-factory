@@ -29,7 +29,7 @@ import {
   Tag,
   useIsPhone,
 } from '@/components';
-import { panelFor, pslPageOf, PslNextStep, PslStationBar } from '@/features/costing/stationPage';
+import { panelFor, pslPageOf, PslStationBar } from '@/features/costing/stationPage';
 import { adapterFor, type LineContext, type PanelRef } from '@/features/workspace/adapter';
 import type { Section } from '@/features/workspace/labels';
 import { SectionView } from '@/features/workspace/Sections';
@@ -45,6 +45,7 @@ import { DeliveryObservationPanel } from './DeliveryObservationPanel';
 import { ItemControls } from './ItemControls';
 import { ReplaceBidDocument } from '@/features/rfp/ReplaceBidDocument';
 import type { BidDocument } from '@/features/rfp/receivedBids';
+import { LineNextStep, LineStationBar, linePageOf, stationFormId } from './LineStations';
 import { decisionHref, activityOf, factsOf, historyCaption, historyLine, HISTORY_FILTERS, lineName, safeHref, stationsOf, words } from './model';
 import { useLiveHistory } from './useLiveHistory';
 import { useLiveTracking } from './useLiveTracking';
@@ -215,7 +216,8 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, lead
     </PanelBoundary>
   );
   return (
-    <>
+    // the panel's own box, so a line's Next step button can take the reader to it (6 Dec 2026)
+    <div id={stationFormId(panel.key)} className="work-panel">
       {failed && (
         <Callout kind="warning">
           We couldn’t load this part of the page.{' '}
@@ -235,7 +237,7 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, lead
       {!lead && sections}
       {actions}
       {lead && sections}
-    </>
+    </div>
   );
 }
 
@@ -344,21 +346,23 @@ function Overview({
   retryTracking: () => void;
 }) {
   const outputHref = safeHref(item.output_url);
-  // 6 Dec 2026: on PSL's Costing line the SOW read (psl_layout) replaces the generic five steps and figures with PSL's stations,
-  // one real next step and the current station's form first; every other line keeps the generic top.
+  // 6 Dec 2026 ("Yes, all lines"): every line's own stations and one real next step replace the generic five steps and figures
+  // (the tracking read's `line`). On PSL's Costing line the SOW read (psl_layout) says more, and its current station's form comes
+  // first. A line that serves no stations keeps the generic top.
   const [reads, setReads] = useState<Record<string, unknown>>({});
   const onRead = useCallback((key: string, readback: unknown) => setReads((all) => (all[key] === readback ? all : { ...all, [key]: readback })), []);
-  const page = pslPageOf(reads.sow);
+  const costing = pslPageOf(reads.sow);
   const sowBid = (reads.sow as { bid_document?: BidDocument | null } | undefined)?.bid_document ?? null;
-  const first = page ? panelFor(page) : null;
+  const page = costing ?? linePageOf(tracking);
+  const first = costing ? panelFor(costing) : (page?.next.target ?? null);
   const panels = first ? [...item.panels.filter((p) => p.key === first), ...item.panels.filter((p) => p.key !== first)] : item.panels;
   const controls = <ItemControls item={item} reload={reload} onAccessLost={lose} />;
   return (
     <div className="work-columns work-columns--lone">
       <div className="work-column">
-        {page ? <PslStationBar page={page} /> : <TrackingBlock item={item} tracking={tracking} error={trackingError} onRetry={retryTracking} />}
-        {page && <PslNextStep page={page} more={controls} />}
-        {page && sowBid && <ReplaceBidDocument doc={sowBid} reload={reload} />}
+        {costing ? <PslStationBar page={costing} /> : page ? <LineStationBar page={page} /> : <TrackingBlock item={item} tracking={tracking} error={trackingError} onRetry={retryTracking} />}
+        {page && <LineNextStep page={page} more={controls} />}
+        {costing && sowBid && <ReplaceBidDocument doc={sowBid} reload={reload} />}
         <AgentCard item={item} tracking={tracking} />
         {!page && controls}
         <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />

@@ -87,6 +87,7 @@ const tracking = (id) => {
     started_by: 'Tunde Bello',
     verified_at: null,
     facts: { drafted: true, reviewed: true, approved: true, sent: null, receipt: null, verified: false },
+    line: null,
     worker_history_url: `/api/v1/work/${id}/history?kind=worker`,
     decision_history_url: `/api/v1/work/${id}/history?kind=decision`,
     evidence_history_url: `/api/v1/work/${id}/history?kind=evidence`,
