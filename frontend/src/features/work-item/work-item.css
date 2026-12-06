@@ -380,6 +380,28 @@ body:has(.sw-phoneslot) .work-barref { right: calc(var(--space-4) + 134px + var(
   .work-state--owner_needed .work-track:not(.work-track--list) .psl-station--stopped { background: var(--signal); color: var(--on-strong); }
 }
 
+/* 6 Dec 2026: PSL's own stations on the Costing line: one framed row at every width a row fits (a phone draws the one-line bar) */
+.work-psltrack { overflow-x: auto; border: var(--rule-strong) solid var(--ink); background: var(--surface); }
+.work-psltrack .psl-track { margin: 0; padding: 0; list-style: none; gap: 0; grid-auto-columns: minmax(112px, 1fr); }
+.work-psltrack .psl-station { min-height: 0; padding: var(--space-3); gap: var(--space-6px); border: none; border-right: var(--rule-strong) solid var(--ink); }
+.work-psltrack .psl-station b { line-height: 14px; }
+.work-psltrack .psl-station strong { line-height: 17px; }
+.work-psltrack .psl-station span { line-height: 15px; }
+.work-psltrack .psl-station:last-child { border-right: none; }
+.work-psltrack .psl-station--todo { color: var(--ink-subtle); }
+.work-psltrack .psl-station--stopped { background: var(--surface); }
+.work-psltrack--mini { border: none; background: none; }
+/* the Next step card: the words and their button, with the More menu at the far end */
+.work-nextstep { align-items: center; justify-content: space-between; gap: var(--space-3); }
+.work-nextstep__body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; flex: 1 1 auto; }
+.work-nextstep__text { margin: 0; flex: 1 1 320px; }
+.work-nextstep__more { flex: none; }
+@media (max-width: 719.98px) {
+  .work-nextstep { flex-direction: column; align-items: stretch; }
+  .work-nextstep__body .psl-btn { width: 100%; min-height: 44px; }
+  .work-nextstep__more .psl-btn { width: 100%; min-height: 44px; }
+}
+
 /* a track the board does not draw stays for screen readers only, and never as a scroll area */
 .work-track.cmp-sr { overflow: hidden; }
 

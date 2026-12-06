@@ -6,7 +6,7 @@
 // Writes: the controls row (ItemControls, F-87) and a line's own `Actions` slot; both send through useWorkCommand. Access is the backend's answer (404 = missing or not yours).
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { ApiError } from '@/api/errors';
 import {
@@ -29,6 +29,7 @@ import {
   Tag,
   useIsPhone,
 } from '@/components';
+import { panelFor, pslPageOf, PslNextStep, PslStationBar } from '@/features/costing/stationPage';
 import { adapterFor, type LineContext, type PanelRef } from '@/features/workspace/adapter';
 import type { Section } from '@/features/workspace/labels';
 import { SectionView } from '@/features/workspace/Sections';
@@ -151,7 +152,7 @@ function Header({ item, tracking, base, tab }: { item: LiveWorkItem; tracking: L
 /** One panel through its adapter; a key with no adapter has nothing to draw and is left out.
  *  A failed re-read keeps the last good readback on screen with a warning above it: the line's `Actions` stays mounted, so a
  *  command lock it holds (an uncertain result at this revision) survives the failed read and Try again. */
-function PanelView({ panel, ctx, version, reloadItem, onAccessLost }: { panel: PanelRef; ctx: LineContext; version: string; reloadItem: () => Promise<LiveWorkItem | null>; onAccessLost: (error: ApiError) => void }) {
+function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, lead = false }: { panel: PanelRef; ctx: LineContext; version: string; reloadItem: () => Promise<LiveWorkItem | null>; onAccessLost: (error: ApiError) => void; onRead?: (key: string, readback: unknown) => void; lead?: boolean }) {
   const adapter = adapterFor(panel.key);
   const [ready, setReady] = useState<{ sections: Section[]; readback: unknown } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -169,6 +170,7 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost }: { panel: P
       .then((readback) => {
         if (!active) return;
         setReady({ sections: adapter.sections(readback, { workId, caseId, revision, caseRevision, state: itemState }), readback });
+        onRead?.(panel.key, readback);
         setFailed(false);
         setNotYours(false);
       })
@@ -182,7 +184,7 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost }: { panel: P
       active = false;
     };
     // a new item revision (poll) or a Try again reads the panel again
-  }, [adapter, panel, workId, caseId, revision, caseRevision, itemState, version, attempt]);
+  }, [adapter, panel, workId, caseId, revision, caseRevision, itemState, version, attempt, onRead]);
 
   if (!adapter) return null;
   const { Actions } = adapter;
@@ -195,6 +197,21 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost }: { panel: P
     </>
   );
   if (notYours) return <p className="work-panel-hidden">{PANEL_NOT_YOURS}</p>;
+  const sections = ready?.sections.map((section) => <SectionView key={section.key} section={section} level={2} />);
+  const actions = ready && Actions && (
+    <PanelBoundary>
+      <Actions
+        readback={ready.readback}
+        ctx={ctx}
+        commands={commands}
+        onAccessLost={onAccessLost}
+        reload={() => {
+          setAttempt((n) => n + 1);
+          return reloadItem();
+        }}
+      />
+    </PanelBoundary>
+  );
   return (
     <>
       {failed && (
@@ -212,23 +229,10 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost }: { panel: P
           </Button>
         </Callout>
       )}
-      {ready?.sections.map((section) => (
-        <SectionView key={section.key} section={section} level={2} />
-      ))}
-      {ready && Actions && (
-        <PanelBoundary>
-          <Actions
-            readback={ready.readback}
-            ctx={ctx}
-            commands={commands}
-            onAccessLost={onAccessLost}
-            reload={() => {
-              setAttempt((n) => n + 1);
-              return reloadItem();
-            }}
-          />
-        </PanelBoundary>
-      )}
+      {/* the current station's panel draws its form first, then its reference cards (6 Dec 2026) */}
+      {!lead && sections}
+      {actions}
+      {lead && sections}
     </>
   );
 }
@@ -338,19 +342,28 @@ function Overview({
   retryTracking: () => void;
 }) {
   const outputHref = safeHref(item.output_url);
+  // 6 Dec 2026: on PSL's Costing line the SOW read (psl_layout) replaces the generic five steps and figures with PSL's stations,
+  // one real next step and the current station's form first; every other line keeps the generic top.
+  const [reads, setReads] = useState<Record<string, unknown>>({});
+  const onRead = useCallback((key: string, readback: unknown) => setReads((all) => (all[key] === readback ? all : { ...all, [key]: readback })), []);
+  const page = pslPageOf(reads.sow);
+  const first = page ? panelFor(page) : null;
+  const panels = first ? [...item.panels].sort((a, b) => Number(b.key === first) - Number(a.key === first)) : item.panels;
+  const controls = <ItemControls item={item} reload={reload} onAccessLost={lose} />;
   return (
     <div className="work-columns work-columns--lone">
       <div className="work-column">
-        <TrackingBlock item={item} tracking={tracking} error={trackingError} onRetry={retryTracking} />
+        {page ? <PslStationBar page={page} /> : <TrackingBlock item={item} tracking={tracking} error={trackingError} onRetry={retryTracking} />}
+        {page && <PslNextStep page={page} more={controls} />}
         <AgentCard item={item} tracking={tracking} />
-        <ItemControls item={item} reload={reload} onAccessLost={lose} />
+        {!page && controls}
         <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />
         {item.blocker && (
           <Callout kind="warning" announce={false} className="work-next">
             <strong>Why it is stuck.</strong> {item.blocker}
           </Callout>
         )}
-        {item.next_step && (
+        {!page && item.next_step && (
           <Callout kind={nextStepKind(item.state)} announce={false} icon={false} className="work-next">
             <strong>Next step.</strong> {item.next_step}
           </Callout>
@@ -388,8 +401,8 @@ function Overview({
             </a>
           </p>
         )}
-        {item.panels.map((panel) => (
-          <PanelView key={panel.key} panel={panel} ctx={ctx} version={item.updated_at} reloadItem={reload} onAccessLost={lose} />
+        {panels.map((panel) => (
+          <PanelView key={panel.key} panel={panel} ctx={ctx} version={item.updated_at} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={panel.key === first} />
         ))}
       </div>
     </div>

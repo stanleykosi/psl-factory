@@ -4,7 +4,7 @@
 // milestones, the billing split on the proposal and the SOW overview. Tola drafts the scope, the milestones and the
 // overview; nothing she drafts is saved until the PM saves it. Only what the read offers is drawn; the rules are the
 // server's. What a press did is a toast; only a problem stays on the page.
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
@@ -38,6 +38,7 @@ import {
   type Stage,
   type Titled,
 } from './sow';
+import { stationFormId } from './stationPage';
 
 function TitledList({ title, one, rows, onChange }: { title: string; one: string; rows: Titled[]; onChange: (rows: Titled[]) => void }) {
   const set = (n: number, change: Partial<Titled>) => onChange(rows.map((row, i) => (i === n ? { ...row, ...change } : row)));
@@ -158,20 +159,16 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const setStage = (n: number, change: Partial<Stage>) => setStages((rows) => rows.map((row, i) => (i === n ? { ...row, ...change } : row)));
   const splitCommand = find(IDS.split);
 
-  return (
-    <div className="wr-actions">
-      <p className="wr-hint">{d.path_label}</p>
-      {find(IDS.bidPrice) && (
-        <section className="wr-block" aria-label="Bid price">
-          <h3 className="wr-head">6 · Bid response</h3>
+  const bidBlock = find(IDS.bidPrice) && (
+        <section className="wr-block" id={stationFormId('bid')} aria-label="Bid price">
+          <h3 className="wr-head">Bid response</h3>
           <p className="wr-hint">The approvals are in. Prepare the bid’s price and scope from the approved proposal, then send the bid response on the RFP response line.</p>
           {saveButton(find(IDS.bidPrice), null, () => ({}))}
         </section>
-      )}
-      {draftProblem && <Callout kind="problem">{draftProblem}</Callout>}
-
-      <section className="wr-block" aria-label="Scope">
-        <h3 className="wr-head">1 · Scope</h3>
+      );
+  const scopeBlock = (
+      <section className="wr-block" id={stationFormId('scope')} aria-label="Scope">
+        <h3 className="wr-head">Scope</h3>
         <div className="wr-buttons">{tolaButton('scope', 'Ask Tola to propose the scope')}</div>
         <TitledList title="Design deliverables" one="design deliverable" rows={scope.design_deliverables} onChange={(rows) => setScope({ ...scope, design_deliverables: rows })} />
         <TitledList title="Development deliverables" one="development deliverable" rows={scope.development_deliverables} onChange={(rows) => setScope({ ...scope, development_deliverables: rows })} />
@@ -179,10 +176,10 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
         <TextArea label="Out of scope: assumptions and exclusions (one per line)" limit={2400} value={scope.out_of_scope} onChange={(e) => setScope({ ...scope, out_of_scope: e.target.value })} />
         {saveButton(find(IDS.scope), scopeHeld(scope), () => scopeBody(scope))}
       </section>
-
-      {find(IDS.estimates) && (
-        <section className="wr-block" aria-label="Estimates">
-          <h3 className="wr-head">2 · Estimates and milestones</h3>
+  );
+  const estimatesBlock = find(IDS.estimates) && (
+        <section className="wr-block" id={stationFormId('estimates')} aria-label="Estimates">
+          <h3 className="wr-head">Estimates and milestones</h3>
           {d.roles_problem && <Callout kind="warning">{d.roles_problem}</Callout>}
           {estimates.roles.map((r, n) => (
             <div key={n} className="wr-block">
@@ -234,11 +231,10 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
           <Milestones rows={estimates.milestones} onChange={(rows) => setEstimates((f) => ({ ...f, milestones: rows }))} />
           {saveButton(find(IDS.estimates), estimatesHeld(estimates), () => estimatesBody(estimates))}
         </section>
-      )}
-
-      {d.proposal_id !== null && (
-        <section className="wr-block" aria-label="Billing split">
-          <h3 className="wr-head">4 · Billing split on the proposal</h3>
+      );
+  const splitBlock = d.proposal_id !== null && (
+        <section className="wr-block" id={stationFormId('split')} aria-label="Billing split">
+          <h3 className="wr-head">Billing split on the proposal</h3>
           {!splitCommand && d.split && <p className="wr-hint">Decisions have started, so the billing split is fixed. A revised proposal can carry a new one.</p>}
           {splitCommand && (
             <>
@@ -262,18 +258,34 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
             </>
           )}
         </section>
-      )}
-
-      {find(IDS.overview) && (
-        <section className="wr-block" aria-label="SOW overview">
-          <h3 className="wr-head">7 · SOW overview</h3>
+      );
+  const overviewBlock = find(IDS.overview) && (
+        <section className="wr-block" id={stationFormId('overview')} aria-label="SOW overview">
+          <h3 className="wr-head">SOW overview</h3>
           <div className="wr-buttons">{tolaButton('overview', 'Ask Tola to draft the overview')}</div>
           <TextField label="One-line brief (cover)" value={overview.brief} maxLength={300} onChange={(e) => setOverview({ ...overview, brief: e.target.value })} />
           <TextArea label="Project overview" limit={3000} value={overview.overview} onChange={(e) => setOverview({ ...overview, overview: e.target.value })} />
           <TitledList title="Project objectives" one="objective" rows={overview.objectives} onChange={(rows) => setOverview({ ...overview, objectives: rows })} />
           {saveButton(find(IDS.overview), overviewHeld(overview), () => overviewBody(overview))}
         </section>
-      )}
+      );
+  // 6 Dec 2026: the current station's form comes first (the server says which station that is); the others keep their order
+  const forms = [
+    { station: 'bid', node: bidBlock },
+    { station: 'scope', node: scopeBlock },
+    { station: 'estimates', node: estimatesBlock },
+    { station: 'split', node: splitBlock },
+    { station: 'sow', node: overviewBlock },
+  ];
+  const ordered = [...forms.filter((f) => f.station === d.current_station), ...forms.filter((f) => f.station !== d.current_station)];
+
+  return (
+    <div className="wr-actions">
+      <p className="wr-hint">{d.path_label}</p>
+      {draftProblem && <Callout kind="problem">{draftProblem}</Callout>}
+      {ordered.map((f) => (
+        <Fragment key={f.station}>{f.node}</Fragment>
+      ))}
       {pdfLink}
       {problem && (
         <Callout kind="problem">

@@ -46,7 +46,7 @@ const ESTIMATES: EstimatesRecord = {
 
 function read(patch: Partial<SowRead> = {}): SowRead {
   return {
-    expected_revision: 4, case_revision: 31, path: 'direct', path_label: 'Direct proposal', psl_layout: true, waiting: null,
+    expected_revision: 4, case_revision: 31, path: 'direct', path_label: 'Direct proposal', psl_layout: true, stations: [], current_station: null, next_step: null, waiting: null,
     can_record: true, record_reason: null, scope: null, estimates: null, roles: [{ key: 'pm_ba', name: 'PM / BA' }], roles_problem: null,
     running_cost_labels: [{ key: 'infrastructure', label: 'Infrastructure running cost' }, { key: 'qa_operations', label: 'QA running cost' }, { key: 'ai', label: 'AI cost' }],
     team_inputs: [], proposal_id: null, proposal_number: null, total: null, proposal_reason: 'No proposal is ready yet.', split: null, split_locked: false,

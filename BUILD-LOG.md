@@ -1,5 +1,7 @@
 # Build progress log
 
+6 December 2026. The Costing work page shows PSL's own stations (Scope, Estimates, Costing, Price & billing split, Approvals, Bid outcome on the RFP path, SOW, Client signs) instead of the generic five steps and figures, says the real next step for the reader with a button to its form, and draws the current station's form first. The SOW read (`GET /work/{id}/sow`, API 1.64.0) now carries `stations`, `current_station` and `next_step`, decided by the server from the line's own records. Cancel, Resume and Pause/Continue background work move into a More menu on every work page, offering only what fits what the background work is doing. Tests: `tests/test_psl_sow.py`, `frontend/tests/psl-stations.test.tsx`.
+
 6 December 2026. Execution settings for every line are the organisation's (D-218): `apps/policy/execution_settings.py` puts each line's setting and the governed coordinator in force on the home through the organisation rules, copies them to new projects and, with `manage.py apply_execution_settings --tenant <key> --apply`, to existing ones; people resolve by role from Who does what at each run (`factory.profile`, the coordinator's accountable person); no holder is a plain, non-terminal wait. Setup → Execution settings (read only), API 1.62.0. [Tests](tests/test_execution_settings.py)
 
 6 December 2026. Restored the costing contingency on Railway design. Setup starts new rate cards at 10% of resource cost and checks the saved contingency before publication.
