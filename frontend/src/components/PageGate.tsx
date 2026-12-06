@@ -16,37 +16,72 @@ export const GATE_CEILING_MS = 8000;
 type Gate = { hold: (id: string) => void; release: (id: string) => void };
 const GateContext = createContext<Gate | null>(null);
 
-/** The page's shape while it loads: the header, the station bar and a stack of cards. Announced once, politely. */
-export function PageSkeleton({ cards = 4, stations = true, className }: { cards?: number; stations?: boolean; className?: string }) {
+/** The page shapes the skeleton comes in: the work item (header, station bar, cards), a plain page, a list, a tabbed page. */
+export type PageShape = 'work' | 'page' | 'list' | 'tabs';
+
+/** The shape that fits a route, so the shell (before the page mounts) and the page's own gate draw the same skeleton. */
+export function shapeForPath(pathname: string | null): PageShape {
+  const path = pathname ?? '';
+  if (path.startsWith('/work/')) return 'work';
+  if (path.startsWith('/setup') || path.startsWith('/finance/payroll')) return 'tabs';
+  if (/^\/(projects|clients|my-work|exceptions|verified|notifications|assistant|finance\/payments|finance\/month-end)\/?$/.test(path)) return 'list';
+  return 'page';
+}
+
+/** The page's shape while it loads: the header and what the page is made of. Announced once, politely. */
+export function PageSkeleton({ shape = 'work', className }: { shape?: PageShape; className?: string }) {
   return (
-    <div className={cx('cmp-pageskel', className)}>
+    <div className={cx('cmp-pageskel', `cmp-pageskel--${shape}`, className)}>
       <span className="cmp-sr" role="status">
         Loading…
       </span>
       <div className="cmp-pageskel__head" aria-hidden="true">
-        <span className="psl-skel cmp-pageskel__crumb" />
+        {shape !== 'list' && <span className="psl-skel cmp-pageskel__crumb" />}
         <span className="psl-skel cmp-pageskel__title" />
         <span className="psl-skel cmp-pageskel__sub" />
       </div>
-      {stations && (
+      {shape === 'work' && (
         <div className="cmp-pageskel__stations" aria-hidden="true">
           {[0, 1, 2, 3].map((i) => (
             <span key={i} className="psl-skel" />
           ))}
         </div>
       )}
-      {Array.from({ length: cards }, (_, i) => (
+      {shape === 'tabs' && (
+        <div className="cmp-pageskel__tabs" aria-hidden="true">
+          {[0, 1, 2, 3].map((i) => (
+            <span key={i} className="psl-skel" />
+          ))}
+        </div>
+      )}
+      {shape === 'list' && (
+        <div className="cmp-pageskel__rows" aria-hidden="true">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <span key={i} className="psl-skel" />
+          ))}
+        </div>
+      )}
+      {shape !== 'list' && Array.from({ length: shape === 'tabs' ? 1 : shape === 'work' ? 4 : 3 }, (_, i) => (
         <Skeleton key={i} widths={i % 2 ? [80, 55] : [45, 90, 65]} />
       ))}
     </div>
   );
 }
 
+/** The shape the shell found for the current route; a PageGate and a RouteSkeleton draw it unless told otherwise. */
+export const PageShapeContext = createContext<PageShape>('page');
+
+/** The skeleton for a route's Suspense fallback: the shape that fits the address. */
+export function RouteSkeleton() {
+  return <PageSkeleton shape={useContext(PageShapeContext)} />;
+}
+
 /**
  * `hold` keeps the page on its skeleton while the page's own first read (the one that says what to draw) is still out.
- * Give the gate a `key` that changes with the page (the record or the tab) so a new page starts closed.
+ * The skeleton's shape follows the route unless `shape` says otherwise. Give the gate a `key` that changes with the page (the record or the tab) so a new page starts closed.
  */
-export function PageGate({ hold = false, cards, stations, ceilingMs = GATE_CEILING_MS, className, children }: { hold?: boolean; cards?: number; stations?: boolean; ceilingMs?: number; className?: string; children: ReactNode }) {
+export function PageGate({ hold = false, shape, ceilingMs = GATE_CEILING_MS, className, children }: { hold?: boolean; shape?: PageShape; ceilingMs?: number; className?: string; children: ReactNode }) {
+  const routeShape = useContext(PageShapeContext);
   const [held, setHeld] = useState(0);
   const [armed, setArmed] = useState(false);
   const [late, setLate] = useState(false);
@@ -84,7 +119,7 @@ export function PageGate({ hold = false, cards, stations, ceilingMs = GATE_CEILI
   return (
     <GateContext.Provider value={gate}>
       <div className={cx('cmp-pagegate', className)} aria-busy={!shown || undefined}>
-        {!shown && <PageSkeleton cards={cards} stations={stations} />}
+        {!shown && <PageSkeleton shape={shape ?? routeShape} />}
         <div className="cmp-pagegate__body" hidden={!shown}>
           {children}
         </div>

@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { call, liveApi } from '@/api/client';
-import { Button, EmptyState, ListToolbar, ShowMore, Tabs, useIsPhone, type FilterChip, type ShowMoreProps } from '@/components';
+import { Button, EmptyState, ListToolbar, ShowMore, Tabs, useIsPhone, type FilterChip, type ShowMoreProps, PageGate } from '@/components';
 import { UnassignedBids } from '@/features/rfp/UnassignedBids';
 import { coverageNotes, useWorkCounts, useWorkList, WorkListLoading, type LineKey } from '@/features/work-list';
 import { SignedOutState } from '@/shell/FrameStates';
@@ -19,7 +19,7 @@ export const POLL_MS = 15_000;
 const PANEL_ID = 'my-work-panel';
 
 /** SCR-01 My work: a person's queues from the live work list, with counts, search, filters, paging and live refresh. */
-export function MyWork() {
+function MyWorkBody() {
   const params = useSearchParams();
   const router = useRouter();
   const view = useMemo(() => parseView(new URLSearchParams(params?.toString() ?? '')), [params]);
@@ -330,4 +330,9 @@ export function MyWork() {
       </div>
     </>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function MyWork() {
+  return <PageGate><MyWorkBody /></PageGate>;
 }

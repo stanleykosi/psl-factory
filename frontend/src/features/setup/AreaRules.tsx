@@ -4,7 +4,7 @@
 // filtered by area, read-only. Nothing the read does not carry is drawn (no used-by list, no groups).
 import { Suspense } from 'react';
 
-import { Breadcrumb, Callout, PageTitle, Panel, Table } from '@/components';
+import { Breadcrumb, Callout, PageGate, PageTitle, Panel, Table } from '@/components';
 
 import { SetupReadState } from './ReadStates';
 import { RuleValue, OpenLink, versionLabel } from './RulesView';
@@ -22,9 +22,11 @@ const LEADS: Record<RulesArea, string> = {
 export function AreaPageView({ area }: { area: RulesArea }) {
   return (
     <SetupGate>
-      <Suspense>
-        <ScopedPage>{({ caseId }) => <AreaBody area={area} caseId={caseId} />}</ScopedPage>
-      </Suspense>
+      <PageGate key={area}>
+        <Suspense>
+          <ScopedPage>{({ caseId }) => <AreaBody area={area} caseId={caseId} />}</ScopedPage>
+        </Suspense>
+      </PageGate>
     </SetupGate>
   );
 }

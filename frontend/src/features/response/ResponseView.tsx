@@ -3,10 +3,11 @@
 // SCR-16 record a response (/work/[id]/respond?task=<task id>). The only switches are the task's you_can_act,
 // the presence of its response block and its variant, all from E-WORK-ITEM; nothing from /me decides what is
 // offered (INV-ACCESS). Times are WAT. No SAMPLE DATA tag: the boards draw none.
+import type { ComponentProps } from 'react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
-import { Button, formatClock, formatDayMonth, useIsPhone, useToastWhen } from '@/components';
+import { Button, formatClock, formatDayMonth, useIsPhone, useToastWhen, PageGate } from '@/components';
 import { usePhoneBack } from '@/shell/AppShell';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 import { WarningIcon } from '@/shell/icons';
@@ -190,7 +191,7 @@ function SuccessView({ id, before, task, recorded, next, responderId, station, f
   );
 }
 
-export function ResponseView({ id, taskId }: { id: string; taskId: string | undefined }) {
+function ResponseViewBody({ id, taskId }: { id: string; taskId: string | undefined }) {
   const flow = useResponse(id, taskId);
   const phone = useIsPhone();
   const { view, notice } = flow;
@@ -328,4 +329,9 @@ export function ResponseView({ id, taskId }: { id: string; taskId: string | unde
       </div>
     </div>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function ResponseView(props: ComponentProps<typeof ResponseViewBody>) {
+  return <PageGate key={`${props.id}/${props.taskId}`}><ResponseViewBody {...props} /></PageGate>;
 }

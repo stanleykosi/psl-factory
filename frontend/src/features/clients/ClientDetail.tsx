@@ -3,10 +3,11 @@
 // SCR-35 client detail. A group key opens the group (its projects, each with its billing tag, and what the group owes);
 // a case id opens one project's billing and project contacts. Everything is read only: recording a billing contact is
 // held until a proof can be recorded from here. Nothing on this page decides whether an invoice may start.
+import type { ComponentProps } from 'react';
 import Link from 'next/link';
 
 import type { ApiError } from '@/api/errors';
-import { Breadcrumb, Button, formatDate, groupDigits, Money as MoneyValue, PageTitle, Panel, Tag, VisuallyHidden } from '@/components';
+import { Breadcrumb, Button, formatDate, groupDigits, Money as MoneyValue, PageTitle, Panel, Tag, VisuallyHidden, PageGate } from '@/components';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { usePhoneBack } from '@/shell/AppShell';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
@@ -254,6 +255,11 @@ function WorkspacePage({ caseId }: { caseId: string }) {
 }
 
 /** /clients/<id>: a UUID is a project's workspace, anything else a client group key (a key can change if grouping changes; a stale one is "no access"). */
-export function ClientDetailPage({ clientId }: { clientId: string }) {
+function ClientDetailPageBody({ clientId }: { clientId: string }) {
   return isCaseId(clientId) ? <WorkspacePage caseId={clientId} /> : <GroupView groupKey={clientId} />;
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function ClientDetailPage(props: ComponentProps<typeof ClientDetailPageBody>) {
+  return <PageGate key={props.clientId}><ClientDetailPageBody {...props} /></PageGate>;
 }

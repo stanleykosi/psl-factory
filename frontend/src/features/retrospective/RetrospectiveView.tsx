@@ -5,9 +5,9 @@
 // a recorded version (no draft); "saved" is drawn only from the re-read that follows a write.
 import type { ApiError } from '@/api/errors';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 
-import { Breadcrumb, Button, Callout, EmptyState, formatClock, Loading, PageTitle, Panel, SampleLabel, useToastWhen } from '@/components';
+import { Breadcrumb, Button, Callout, EmptyState, formatClock, Loading, PageTitle, Panel, SampleLabel, useToastWhen, PageGate } from '@/components';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 
 import { ActionForm } from './ActionForm';
@@ -36,7 +36,7 @@ function Problem({ error, onRetry, path }: { error: ApiError; onRetry: () => voi
   );
 }
 
-export function RetrospectivePage({ caseId }: { caseId: string }) {
+function RetrospectivePageBody({ caseId }: { caseId: string }) {
   const params = useSearchParams();
   const pathname = usePathname();
   const query = { dossier: positiveInt(params.get('dossier')), meeting: positiveInt(params.get('meeting')), version: positiveInt(params.get('version')) };
@@ -209,4 +209,9 @@ export function RetrospectivePage({ caseId }: { caseId: string }) {
       </div>
     </div>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function RetrospectivePage(props: ComponentProps<typeof RetrospectivePageBody>) {
+  return <PageGate key={props.caseId}><RetrospectivePageBody {...props} /></PageGate>;
 }

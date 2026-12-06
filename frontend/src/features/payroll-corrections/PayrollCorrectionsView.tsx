@@ -3,10 +3,10 @@
 // SCR-37 Payroll corrections (restricted), desktop and phone. Reads only what the API serves as the signed-in person: a 403 or 404
 // shows one "not available to you" and nothing else. The list is the corrections waiting for this person; the decision panel and the
 // Finance export section are in their own files.
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 
 import { ApiError } from '@/api/errors';
-import { Button, Callout, EmptyState, PageTitle, Panel, Tag } from '@/components';
+import { Button, Callout, EmptyState, PageTitle, Panel, Tag, PageGate } from '@/components';
 import { SignedOutState, LoadingState } from '@/shell/FrameStates';
 
 import { DecisionPanel } from './DecisionPanel';
@@ -24,7 +24,7 @@ function NoAccess() {
   );
 }
 
-export function PayrollCorrectionsView({ caseId }: { caseId: string }) {
+function PayrollCorrectionsViewBody({ caseId }: { caseId: string }) {
   const { state, retry, reload, replaceAwaiting } = useCorrections(caseId);
   const [selected, setSelected] = useState<PendingRow | null>(null);
   const [lost, setLost] = useState<ApiError | null>(null);
@@ -88,4 +88,9 @@ export function PayrollCorrectionsView({ caseId }: { caseId: string }) {
       ))}
     </div>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function PayrollCorrectionsView(props: ComponentProps<typeof PayrollCorrectionsViewBody>) {
+  return <PageGate key={props.caseId}><PayrollCorrectionsViewBody {...props} /></PageGate>;
 }

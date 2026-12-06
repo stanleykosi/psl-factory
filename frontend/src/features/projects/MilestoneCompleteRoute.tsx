@@ -3,7 +3,7 @@
 import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 
-import { LoadingState } from '@/shell/FrameStates';
+import { RouteSkeleton } from '@/components';
 
 import { MilestoneCompletePage } from './MilestoneComplete';
 
@@ -14,7 +14,7 @@ function Named({ caseId }: { caseId: string }) {
 /** The name comes from the URL; useSearchParams needs a Suspense boundary so `next build` can prerender the route. */
 export function MilestoneCompleteRoute({ caseId }: { caseId: string }) {
   return (
-    <Suspense fallback={<LoadingState />}>
+    <Suspense fallback={<RouteSkeleton />}>
       <Named caseId={caseId} />
     </Suspense>
   );

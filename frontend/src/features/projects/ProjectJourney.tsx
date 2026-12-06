@@ -209,7 +209,7 @@ function ProjectPage({ caseId, tab, children }: { caseId: string; tab: ProjectTa
   }
   // One gate for the page: the skeleton stays until the project and the tab's own first read have answered, then both are drawn together.
   return (
-    <PageGate key={caseId} hold={state.status === 'loading'} stations={false} cards={3}>
+    <PageGate key={caseId} hold={state.status === 'loading'}>
       {state.status === 'ready' && (
         <ProjectView journey={state.journey} base={base} tab={tab} more={more} showMore={() => void showMore()}>
           {children}

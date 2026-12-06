@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError, networkError } from '@/api/errors';
-import { Button, buttonClass, EmptyState, ErrorState, formatDateTime, Loading, Skeleton } from '@/components';
+import { Button, buttonClass, EmptyState, ErrorState, formatDateTime, GateSlot, Loading, Skeleton } from '@/components';
 import { SignedOutState } from '@/shell/FrameStates';
 
 import { AssignPmDrawer } from './AssignPmDrawer';
@@ -85,6 +85,7 @@ export function UnassignedBids({ openId, hrefFor, onClose, pathname }: Props) {
   if (state.status === 'loading') {
     body = (
       <div className="shell-loading">
+        <GateSlot />
         <Skeleton widths={[90, 70, 80]} />
         <Loading>Loading…</Loading>
       </div>

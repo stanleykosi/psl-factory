@@ -3,7 +3,8 @@
 // SCR-16 RFP outcome (/work/[id]/outcome). What is offered comes only from rfp_outcome on E-WORK-ITEM (results,
 // reasons, record_as, recorded); nothing from /me decides it (INV-ACCESS). Desktop pages sit inside the RFP
 // frame drawn from `rfp`; phones show "← RFP" and the bar note instead. Times are WAT.
-import { Button, useIsPhone, useToastWhen } from '@/components';
+import type { ComponentProps } from 'react';
+import { Button, useIsPhone, useToastWhen, PageGate } from '@/components';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
@@ -97,7 +98,7 @@ function Header({ id, item, title, phone }: { id: string; item: ResponseWorkItem
   );
 }
 
-export function OutcomeView({ id }: { id: string }) {
+function OutcomeViewBody({ id }: { id: string }) {
   const flow = useOutcome(id);
   const phone = useIsPhone();
   const { page, notice } = flow;
@@ -202,4 +203,9 @@ export function OutcomeView({ id }: { id: string }) {
       </div>
     </div>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function OutcomeView(props: ComponentProps<typeof OutcomeViewBody>) {
+  return <PageGate key={props.id}><OutcomeViewBody {...props} /></PageGate>;
 }

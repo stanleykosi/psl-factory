@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { call, liveApi } from '@/api/client';
 import { ApiError, networkError, UNEXPECTED_MESSAGE } from '@/api/errors';
-import { Button, EmptyState, FilterPanel, ListToolbar, PageTitle, Table, Tabs, Unknown, useIsPhone, type Column } from '@/components';
+import { Button, EmptyState, FilterPanel, ListToolbar, PageTitle, Table, Tabs, Unknown, useIsPhone, type Column, PageGate } from '@/components';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { useMe } from '@/shell/AppShell';
 import { visibleDestinations } from '@/shell/destinations';
@@ -106,7 +106,7 @@ function ProjectCards({ items }: { items: ProjectRow[] }) {
 const LIST_PANEL_ID = 'projects-panel';
 
 /** SCR-22 Projects: the projects the person's grants cover, from GET /projects, with search, status and Show more. */
-export function ProjectsList() {
+function ProjectsListBody() {
   const me = useMe();
   const params = useSearchParams();
   const router = useRouter();
@@ -288,4 +288,9 @@ export function ProjectsList() {
       </div>
     </div>
   );
+}
+
+/** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
+export function ProjectsList() {
+  return <PageGate><ProjectsListBody /></PageGate>;
 }

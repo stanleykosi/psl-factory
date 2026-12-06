@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 
+import { RouteSkeleton } from '@/components';
 import { routeCaseId } from '@/features/projects/model';
 import { RetrospectivePage } from '@/features/retrospective/RetrospectiveView';
-import { LoadingState } from '@/shell/FrameStates';
 
 // The title never names the project: a person without access must not learn it from the tab.
 export const metadata: Metadata = { title: 'Project retrospective · PSL Factory' };
@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: 'Project retrospective · PSL Factory
 export default async function RetrospectiveRoute({ params }: { params: Promise<{ caseId: string }> }) {
   const { caseId } = await params;
   return (
-    <Suspense fallback={<LoadingState />}>
+    <Suspense fallback={<RouteSkeleton />}>
       <RetrospectivePage caseId={routeCaseId(caseId)} />
     </Suspense>
   );
