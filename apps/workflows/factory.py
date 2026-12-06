@@ -48,6 +48,9 @@ def profile(work,*,recovery=False):
     if work.definition!=value['definition']:raise ValidationError('unknown_case: no matching versioned process definition is configured')
     if work.policy_id and work.policy_id!=config.pk:raise ValidationError('policy_changed: explicit revalidation required; budget is not reset')
     if not value['enabled']:raise ValidationError('Factory execution is disabled')
+    # The organisation's execution setting names no one: its people are resolved by role from Who does what (D-218).
+    from apps.policy.execution_settings import people
+    value=people(work,config,value,recovery=recovery)
     if value['provider'] is None:raise ValidationError('configuration_needed: select a factory coordinator')
     if value['provider']=='synthetic_factory_v1':
         if not work.case.synthetic:raise ValidationError('Synthetic providers cannot execute operational work')
@@ -651,6 +654,12 @@ def run_once(work_id,provider=None,adapter=None):
         with transaction.atomic():
             work=Work.objects.select_for_update().get(pk=work_id)
             if work.revision!=current.revision or work.fence!=current.fence or work.status in TERMINAL or work.cancel_requested or (work.lease_until and work.lease_until>timezone.now()):
+                return False
+            from apps.policy.execution_settings import RoleMissing
+            if isinstance(exc,RoleMissing):
+                # Waits, not stops: the next run after Who does what names the role carries on (D-218).
+                if (work.status,work.finding)!=('waiting',exc.messages[0][:300]):
+                    work.status='waiting';work.finding=exc.messages[0][:300];work.revision+=1;work.save()
                 return False
             work.status='configuration_needed' if not work.policy_id else 'blocked';work.finding=str(exc)[:300]
             missing=getattr(exc,'action',None) if work.status=='blocked' else None

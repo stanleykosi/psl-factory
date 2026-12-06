@@ -314,12 +314,14 @@ def _presentation(actor,work,*,focus=None,include_progress=False):
         return accounting_presentation(actor, work, include_progress=include_progress)
     from .factory_execution import available_actor,can_control
     execution_owner=available_actor(work);controlled=can_control(actor,work)
-    execution_profile=None
+    execution_profile=None;role_missing=None
+    from apps.policy.execution_settings import RoleMissing
     try:
         execution_profile=d.profile(work)
         profile_available=recovery_available=True
-    except (ValidationError,PermissionDenied):
+    except (ValidationError,PermissionDenied) as exc:
         profile_available=False
+        if isinstance(exc,RoleMissing):role_missing=exc.messages[0].removeprefix('owner_needed: ')
         try:d.profile(work,recovery=True);recovery_available=True
         except (ValidationError,PermissionDenied):recovery_available=False
     tasks=list(HumanTask.objects.filter(case=work.case,factory_key__startswith=f'factory:{work.pk}:').select_related('claimed_by').order_by('pk'))
@@ -377,6 +379,7 @@ def _presentation(actor,work,*,focus=None,include_progress=False):
     elif work.status in ['ready','waiting']:next_action='Continue eligible work or wait for the current owner'
     if not profile_available and work.status not in ['verified','cancelled','followup_needed'] and not any(t.can_claim or t.can_decide or t.can_supply or t.can_recheck for t in tasks):
         state='Execution rules need review';next_action='Review the current execution profile before continuing';blocker='Execution configuration or its bound version is unavailable. Independent source records remain accessible.'
+        if role_missing:state='Owner needed';next_action='Name the role in Setup, Who does what';blocker=role_missing
     if next_action=='Continue eligible work or wait for the current owner' and not permitted(actor,work,'factory.execute'):
         next_action='Inspect current records; execution is not permitted for this account'
     if execution_owner is None and next_action=='Continue eligible work or wait for the current owner':
