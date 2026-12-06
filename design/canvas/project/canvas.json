@@ -3955,6 +3955,91 @@
       "w": 390,
       "x": 1520,
       "y": 0
+    },
+    "STATION-f-scope-desktop.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "station-f-scope",
+      "title": "F · Live receipt · Scope · desktop",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "STATION-f-scope-phone.dc.html": {
+      "h": 1430,
+      "page": "station-f-scope",
+      "title": "F · Live receipt · Scope · phone",
+      "w": 390,
+      "x": 1520,
+      "y": 0
+    },
+    "STATION-f-price-desktop.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "station-f-price",
+      "title": "F · Live receipt · Price & billing split · desktop",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "STATION-f-price-phone.dc.html": {
+      "h": 1299,
+      "page": "station-f-price",
+      "title": "F · Live receipt · Price & billing split · phone",
+      "w": 390,
+      "x": 1520,
+      "y": 0
+    },
+    "STATION-f-approve-desktop.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "station-f-approve",
+      "title": "F · Live receipt · Approvals (Finance) · desktop",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "STATION-f-approve-phone.dc.html": {
+      "h": 1129,
+      "page": "station-f-approve",
+      "title": "F · Live receipt · Approvals (Finance) · phone",
+      "w": 390,
+      "x": 1520,
+      "y": 0
+    },
+    "STATION-f-sowreview-desktop.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "station-f-sowreview",
+      "title": "F · Live receipt · SOW review (PMO Lead) · desktop",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "STATION-f-sowreview-phone.dc.html": {
+      "h": 1441,
+      "page": "station-f-sowreview",
+      "title": "F · Live receipt · SOW review (PMO Lead) · phone",
+      "w": 390,
+      "x": 1520,
+      "y": 0
+    },
+    "SETUP-costing-f-desktop.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "setup-costing-f",
+      "title": "F · Live receipt · Setup costing rule · desktop",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "SETUP-costing-f-phone.dc.html": {
+      "h": 1890,
+      "page": "setup-costing-f",
+      "title": "F · Live receipt · Setup costing rule · phone",
+      "w": 390,
+      "x": 1520,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -4053,7 +4138,12 @@
     "p-mywork-fin0",
     "p-setup-fin0",
     "open-x2-x4",
-    "p-item-history"
+    "p-item-history",
+    "station-f-scope-note",
+    "station-f-price-note",
+    "station-f-approve-note",
+    "station-f-sowreview-note",
+    "setup-costing-f-note"
   ],
   "notes": {
     "a-thesis": {
@@ -4793,6 +4883,46 @@
       "w": 440,
       "x": 2000,
       "y": 0
+    },
+    "station-f-scope-note": {
+      "fill": "gray",
+      "page": "station-f-scope",
+      "text": "Scope station (Costing line, Camala Chelsea, PM): Tola's proposed scope as editable rows in PSL's groups (design, development, core modules, out of scope), each with a Why? and a source chip (RFP §3, §4, §5). One row is edited by Camala and shows Changed with what Tola had. The receipt counts the rows (2, 4, 5, 3), lists sources used and what changed, and holds Confirm scope.\n\nAssumed: the RFP section numbers on each row are sample values; the changed row (SMS/WhatsApp link) is an example edit; rows can be removed with the x and added in the group; nothing to upload. Same bar, steppers and More menu as F.\n\nSample data: Harbourline Fleet Tracker (bid HFF-RFP-2026-014) is fictional.",
+      "w": 440,
+      "x": 2000,
+      "y": 0
+    },
+    "station-f-price-note": {
+      "fill": "gray",
+      "page": "station-f-price",
+      "text": "Price & billing split station (Camala, PM): the price is three selectable rows (Standard +20% ₦27,946,800, Baseline +15% ₦26,782,350, Floor +10% ₦25,617,900; Standard selected) and the billing split is editable rows that must total 100% (30 / 40 / 30). The internal receipt shows team cost, running costs, contingency, total cost ₦23,289,000, chosen price, margin ₦4,657,800 and a check that the split adds to 100%, with Send for approval.\n\nAssumed: price = total cost × (1 + margin), as in the costing rule; the receipt is labelled internal; the payment step names (Pilot live April 2027, Full rollout May 2027) are sample values; sending records Camala and the time and goes to PMO Lead, Finance and CEO.",
+      "w": 440,
+      "x": 2000,
+      "y": 0
+    },
+    "station-f-approve-note": {
+      "fill": "gray",
+      "page": "station-f-approve",
+      "text": "Approvals station seen by Temisan Agbeyegbe (Finance): what is being approved as read-only rows (price, billing split, total cost, margin, team days 243, about 12 weeks), each with Why?. The receipt is the approval chain (PM and PMO Lead approved, Finance is you, CEO Dele Momodu waiting), a Your approval is needed next step, Approve, and Send back with a reason field.\n\nAssumed: the PM and PMO Lead approval times are sample values; Send back needs a reason before it can be used; the CEO sees the same screen after Finance.",
+      "w": 440,
+      "x": 2000,
+      "y": 0
+    },
+    "station-f-sowreview-note": {
+      "fill": "gray",
+      "page": "station-f-sowreview",
+      "text": "SOW review station seen by Kosisochukwu Alimba (PMO Lead): the twelve SOW sections in PSL's layout as expandable rows, with Tola's drafted text open for Overview and Out of scope. The receipt shows what the client will see (price ₦27,946,800, billing 30 / 40 / 30, about 12 weeks, Prepared by Camala Chelsea, The Product Studio, 10B Admiralty Way, Lagos), confirms that internal figures never reach the client, and holds Approve for the client and Return with notes.\n\nAssumed: the drafted paragraphs are sample text written for this board; the other ten sections are drafted too but shown closed; Return with notes needs a note.",
+      "w": 440,
+      "x": 2000,
+      "y": 0
+    },
+    "setup-costing-f-note": {
+      "fill": "gray",
+      "page": "setup-costing-f",
+      "text": "Setup, Costing rule (organisation-wide, no workspace picker): editable rows for Role and Daily rate (₦) for the eleven roles with add and remove, then the three margins (Standard 20, Baseline 15, Floor 10) and Contingency 10% of team cost. The receipt is an automatic sample check (Developer 10 days + QA Tester 5 days: team ₦1,250,000, contingency ₦125,000, total cost ₦1,375,000; Standard ₦1,650,000, Baseline ₦1,581,250, Floor ₦1,512,500) and the two confirmations, with Use for PSL off until both confirm.\n\nAssumed: viewer is Temisan Agbeyegbe (Finance) so Confirm as Finance is live; Kosisochukwu's confirmation time 6 Dec 17:05 is a sample value; changing any value clears both confirmations. No monthly rates, working days, examples to type or uploads.",
+      "w": 440,
+      "x": 2000,
+      "y": 0
     }
   },
   "order": [
@@ -5253,7 +5383,17 @@
     "STATION-g-desktop.dc.html",
     "STATION-g-phone.dc.html",
     "STATION-h-desktop.dc.html",
-    "STATION-h-phone.dc.html"
+    "STATION-h-phone.dc.html",
+    "STATION-f-scope-desktop.dc.html",
+    "STATION-f-scope-phone.dc.html",
+    "STATION-f-price-desktop.dc.html",
+    "STATION-f-price-phone.dc.html",
+    "STATION-f-approve-desktop.dc.html",
+    "STATION-f-approve-phone.dc.html",
+    "STATION-f-sowreview-desktop.dc.html",
+    "STATION-f-sowreview-phone.dc.html",
+    "SETUP-costing-f-desktop.dc.html",
+    "SETUP-costing-f-phone.dc.html"
   ],
   "pages": [
     {
@@ -5351,6 +5491,26 @@
     {
       "id": "station-h",
       "name": "Station page · H · Review by exception"
+    },
+    {
+      "id": "station-f-scope",
+      "name": "Live receipt · Scope"
+    },
+    {
+      "id": "station-f-price",
+      "name": "Live receipt · Price & billing split"
+    },
+    {
+      "id": "station-f-approve",
+      "name": "Live receipt · Approvals (Finance's view)"
+    },
+    {
+      "id": "station-f-sowreview",
+      "name": "Live receipt · SOW review (PMO Lead)"
+    },
+    {
+      "id": "setup-costing-f",
+      "name": "Live receipt · Setup → Costing rule"
     }
   ],
   "title": "PSL operations factory design"
