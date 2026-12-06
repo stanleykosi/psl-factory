@@ -721,3 +721,6 @@ Both Setup tabs read the organisation's home (no workspace picker). Putting a pr
 ## 6 December 2026 · Put existing bids on PSL's line
 
 Run on the live database (the design engineer): `manage.py put_bid_work_on_psl_line --tenant psl` (lists), then `--apply`. It records a new version of the commercial inputs, adding only PSL's SOW template, for bids whose work exists but whose inputs select no template; re-running changes nothing.
+
+## 6 December 2026 · Projects follow the organisation's new costing rule
+Putting a costing rule version in use for the organisation now moves every project with no priced work onto it. For the live data from before this change: `manage.py follow_organisation_costing_rule --tenant psl` (lists each project: moves, keeps its earlier rule because it has priced work, keeps its own rule, or already current), then `--apply`; a second run changes nothing. Open: a project with priced work keeps its earlier rule, which no longer resolves, so its Costing station waits; moving it needs a person (draft the project's successor from the current source, then the existing policy-impact reassessment, which has no screen yet). Rule for "priced work" in BUILD-DECISIONS.
