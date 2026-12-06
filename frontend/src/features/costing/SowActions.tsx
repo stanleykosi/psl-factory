@@ -1,17 +1,15 @@
 'use client';
 
-// 5 Dec 2026: the PM's records on the Costing line in PSL's way of working: the scope, the team leads' estimates and
-// milestones, the billing split on the proposal and the SOW overview. Tola drafts the scope, the milestones and the
-// overview; nothing she drafts is saved until the PM saves it. Only what the read offers is drawn; the rules are the
+// 5 Dec 2026: the PM's records on the Costing line in PSL's way of working: the scope, the estimates and milestones, the
+// billing split on the proposal and the SOW overview. Tola drafts the scope, the estimate (people and days per role, 6 Dec),
+// the milestones and the overview; nothing she drafts is saved until the PM saves it (for the estimate: confirms it). Only what the read offers is drawn; the rules are the
 // server's. What a press did is a toast; only a problem stays on the page.
 import { Fragment, useState } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
-import { Button, Callout, Segmented, Select, TextArea, TextField, useToast, useToastWhen } from '@/components';
+import { Button, Callout, formatDayTime, Select, TextArea, TextField, useToast, useToastWhen } from '@/components';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
-import { EvidencePicker } from '@/features/workspace/EvidencePicker';
-import type { UploadedFile } from '@/features/workspace/evidence';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
 import {
@@ -19,6 +17,8 @@ import {
   estimatesForm,
   estimatesHeld,
   IDS,
+  indicativeWeeks,
+  NEW_ROLE,
   overviewBody,
   overviewForm,
   overviewHeld,
@@ -28,6 +28,8 @@ import {
   splitBody,
   splitHeld,
   stagesTotal,
+  totalDays,
+  withEstimateDraft,
   withMilestones,
   type DraftKind,
   type DraftResult,
@@ -85,14 +87,11 @@ function Milestones({ rows, onChange }: { rows: MilestoneRow[]; onChange: (rows:
   );
 }
 
-const NEW_ROLE: RoleRow = { role_key: '', days: '', proof: 'upload', upload_id: null, team_input: '', source_party: '', kept_evidence_id: null };
-
 export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }: LineActionsProps<SowRead>) {
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
   const toast = useToast();
   const [scope, setScope] = useState(() => scopeForm(d.scope));
   const [estimates, setEstimates] = useState<EstimatesForm>(() => estimatesForm(d.estimates, d.running_cost_labels.map((r) => r.key)));
-  const [files, setFiles] = useState<Record<number, UploadedFile | null>>({});
   const [stages, setStages] = useState<Stage[]>(() => d.split?.billing_stages ?? []);
   const [overview, setOverview] = useState(() => overviewForm(d.overview));
   const [drafting, setDrafting] = useState<DraftKind | null>(null);
@@ -120,9 +119,10 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
       );
       const draft = result.draft;
       if ('modules' in draft) setScope(scopeForm({ ...draft, drafted_by_agent: true }));
+      else if ('roles' in draft) setEstimates((f) => withEstimateDraft(f, draft));
       else if ('milestones' in draft) setEstimates((f) => withMilestones(f, draft.milestones));
       else if ('overview' in draft) setOverview(overviewForm({ ...draft, drafted_by_agent: true }));
-      toast.show('Tola drafted it. Check every part before you save.');
+      toast.show(kind === 'estimates' ? 'Tola proposed the estimate. Adjust it, then confirm it.' : 'Tola drafted it. Check every part before you save.');
     } catch (error) {
       setDraftProblem((error instanceof ApiError ? error : networkError()).message || 'Tola could not draft this just now.');
     } finally {
@@ -152,9 +152,9 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   );
 
   const roleOptions = d.roles.map((r) => ({ value: r.key, label: r.name }));
-  const teamOptions = d.team_inputs.map((t) => ({ value: String(t.id), label: t.label }));
-  const proofOptions = [{ value: 'upload' as const, label: 'Team lead’s file' }, ...(teamOptions.length > 0 ? [{ value: 'team' as const, label: 'Bid team input' }] : [])];
   const setRole = (n: number, change: Partial<RoleRow>) => setEstimates((f) => ({ ...f, roles: f.roles.map((r, i) => (i === n ? { ...r, ...change } : r)) }));
+  const weeks = indicativeWeeks(estimates.roles, d.working_days);
+  const runningLabels = Object.fromEntries(d.running_cost_labels.map((c) => [c.key, c.label]));
   const total = stagesTotal(stages);
   const setStage = (n: number, change: Partial<Stage>) => setStages((rows) => rows.map((row, i) => (i === n ? { ...row, ...change } : row)));
   const splitCommand = find(IDS.split);
@@ -181,33 +181,15 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
         <section className="wr-block" id={stationFormId('estimates')} aria-label="Estimates">
           <h3 className="wr-head">Estimates and milestones</h3>
           {d.roles_problem && <Callout kind="warning">{d.roles_problem}</Callout>}
+          <p className="wr-hint">Tola proposes the people and days for each role from the confirmed scope. Adjust them (or ask the team lead), then confirm: your name and the time are recorded.</p>
+          <div className="wr-buttons">{tolaButton('estimates', 'Ask Tola to propose the estimate')}</div>
           {estimates.roles.map((r, n) => (
             <div key={n} className="wr-block">
               <Select label={`Role ${n + 1}`} options={roleOptions} value={r.role_key || undefined} placeholder="Choose a role" onChange={(v) => setRole(n, { role_key: v })} />
-              <TextField label="Days" inputMode="decimal" value={r.days} hint="From the team lead’s estimate" onChange={(e) => setRole(n, { days: e.target.value })} />
-              {r.proof === 'kept' ? (
-                <p className="wr-hint">{`Proof on record from ${r.source_party}`}</p>
-              ) : (
-                <>
-                  <Segmented label="Proof" options={proofOptions} value={r.proof} onChange={(v) => setRole(n, { proof: v })} />
-                  {r.proof === 'team' ? (
-                    <Select label="Bid team input" options={teamOptions} value={r.team_input || undefined} placeholder="Choose the team input" onChange={(v) => setRole(n, { team_input: v })} />
-                  ) : (
-                    <>
-                      <EvidencePicker
-                        caseId={ctx.caseId}
-                        value={files[n] ?? null}
-                        label="Team lead’s estimate (proof)"
-                        onChange={(file) => {
-                          setFiles((all) => ({ ...all, [n]: file }));
-                          setRole(n, { upload_id: file ? file.upload_id : null });
-                        }}
-                      />
-                      <TextField label="Who gave the estimate" value={r.source_party} maxLength={160} onChange={(e) => setRole(n, { source_party: e.target.value })} />
-                    </>
-                  )}
-                </>
-              )}
+              <TextField label="People" inputMode="numeric" value={r.people} onChange={(e) => setRole(n, { people: e.target.value })} />
+              <TextField label="Days each" inputMode="decimal" value={r.days_each} onChange={(e) => setRole(n, { days_each: e.target.value })} />
+              <p className="wr-hint">{`Total days: ${totalDays(r) ?? 'not worked out yet'}`}</p>
+              <TextField label="Why" value={r.reason} maxLength={160} hint={r.proposed_by === 'tola' ? 'Proposed by Tola' : undefined} onChange={(e) => setRole(n, { reason: e.target.value })} />
               <div className="wr-buttons">
                 <Button kind="text" onClick={() => setEstimates((f) => ({ ...f, roles: f.roles.filter((_, i) => i !== n) }))}>{`Remove role ${n + 1}`}</Button>
               </div>
@@ -218,18 +200,24 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               Add a role
             </Button>
           </div>
-          {d.running_cost_labels.map((c) => (
-            <TextField
-              key={c.key}
-              label={`${c.label} (₦)`}
-              inputMode="decimal"
-              value={estimates.running_costs[c.key] ?? '0'}
-              onChange={(e) => setEstimates((f) => ({ ...f, running_costs: { ...f.running_costs, [c.key]: e.target.value } }))}
-            />
-          ))}
+          <fieldset className="wr-block">
+            <legend className="wr-head">Running costs</legend>
+            <p className="wr-hint">Enter 0 if there is none. Tola fills one in only when the scope clearly needs it.</p>
+            {d.running_cost_labels.map((c) => (
+              <TextField
+                key={c.key}
+                label={`${c.label} (₦, 0 if none)`}
+                inputMode="decimal"
+                value={estimates.running_costs[c.key] ?? ''}
+                onChange={(e) => setEstimates((f) => ({ ...f, running_costs: { ...f.running_costs, [c.key]: e.target.value } }))}
+              />
+            ))}
+          </fieldset>
           {d.estimates && <div className="wr-buttons">{tolaButton('milestones', 'Ask Tola to plan the milestones')}</div>}
+          {weeks !== null && <p className="wr-hint">{`Indicative duration: about ${weeks} weeks, from the longest role's days each. A hint for planning, not a rule.`}</p>}
           <Milestones rows={estimates.milestones} onChange={(rows) => setEstimates((f) => ({ ...f, milestones: rows }))} />
-          {saveButton(find(IDS.estimates), estimatesHeld(estimates), () => estimatesBody(estimates))}
+          {d.estimates && <p className="wr-hint">{`Confirmed by ${d.estimates.confirmed_by} · ${formatDayTime(d.estimates.confirmed_at)}`}</p>}
+          {saveButton(find(IDS.estimates), estimatesHeld(estimates, runningLabels), () => estimatesBody(estimates))}
         </section>
       );
   const splitBlock = d.proposal_id !== null && (

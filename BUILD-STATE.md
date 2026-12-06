@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 6 December 2026 · Tola proposes the estimate
+
+On the Costing line's Estimates station the PM asks Tola to propose the estimate from the confirmed scope: per role of PSL's rate card the people, the days each and a one-line reason, plus a running cost only where the scope clearly needs it (never an invented amount). The PM adjusts and confirms; total days = people × days each goes to Costing as before, and the confirmation (who, when) is the record; no proof upload is asked (design engineer, 6 December: internal records need none), and an older estimate that carries proof still reads. An empty running cost blocks the confirmation ("enter 0 if there is none"). The form shows an indicative duration beside the milestones as a planning hint. API 1.67.0. [Decision D-225](BUILD-DECISIONS.md) [Tests](tests/test_psl_sow.py)
+
 ## 6 December 2026 · Execution settings are the organisation's, for every line
 
 Every line's execution setting and the governed coordinator are set once for the organisation and used by every project, existing and new: the governed coordinator and the platform's limits, recorded as engineering defaults (D-218). No person is named; each line takes its person from the project's Who does what at every run (the PM for project lines, Finance for the invoice publisher, forecast and accounts, the PMO Lead for the leadership report). A project with no PM waits with a plain "Waiting for a project manager" message. Setup → Execution settings shows what is in force (read only). On the live PSL run `manage.py apply_execution_settings --tenant psl`, then `--apply`. Escalation's people stay per project (database guard). API 1.62.0. [Tests](tests/test_execution_settings.py)

@@ -22,12 +22,13 @@ from apps.documents.contracts import validate_template
 from apps.documents.models import PublicationReceipt, Template
 from apps.pmo import commercial, commercial_stations as stations, sow_document as sow
 from apps.pmo.models import SowDocument
+from apps.pmo.sow_models import ProjectEstimates
 from apps.policy import organisation_rules
 from apps.workflows import factory, factory_commercial
 from tests import test_factory_commercial
 from tests.helpers import rev
 from tests.test_proposal_discount import DAYS, rate_card_values
-from apps.pmo.rate_card import checked
+from apps.pmo.rate_card import RUNNING_COSTS, checked
 from tests.test_rate_card import CARD
 
 STAGES = [{'name': 'Upfront', 'percent': '30', 'trigger': 'Before commencement'},
@@ -167,11 +168,14 @@ class PslLineTests(TestCase):
         self.assertIn('requirements', {r['key'] for r in used})
         return stations.record_scope(f['actor'], f['case'].pk, draft, self.key(), rev(f['case']))
 
-    def estimates(self, f, milestones=(), predecessor=None, days=DAYS):
-        proof = f['sources']['engineering_estimate'].pk
-        value = {'roles': [{'role_key': k, 'days': str(v), 'proof_evidence_id': proof, 'rfp_contribution_id': None,
-                            'source_party': 'Engineering lead'} for k, v in days.items()],
-                 'running_costs': {}, 'milestones': list(milestones)}
+    def rows(self, days):
+        """Role rows: a number is one person for that many days; (people, days each) is a team."""
+        return [dict({'role_key': k, 'reason': 'Needed for the scope'}, **(dict(people=v[0], days_each=str(v[1])) if isinstance(v, tuple)
+                                                                           else dict(people=1, days_each=str(v)))) for k, v in days.items()]
+
+    def estimates(self, f, milestones=(), predecessor=None, days=DAYS, running=None):
+        value = {'roles': self.rows(days), 'running_costs': running or {k: '0' for k, _ in RUNNING_COSTS},
+                 'milestones': list(milestones)}
         return stations.record_estimates(f['actor'], f['case'].pk, value, self.key(), rev(f['case']), predecessor)
 
     def proposal(self, f):
@@ -192,10 +196,11 @@ class PslLineTests(TestCase):
         """Stations 1 to 5."""
         self.assertTrue(self.run_line(f).startswith('Scope: waiting for the PM'))
         self.scope(f, scope)
-        self.assertTrue(self.run_line(f).startswith('Estimates: waiting for the team leads'))
+        self.assertTrue(self.run_line(f).startswith('Estimates: waiting for the PM to ask Tola to propose the estimate'))
         row = self.estimates(f)
         self.assertEqual(f['case'].evidence.get(pk=row.inputs_id).kind, 'p14_inputs')
         self.assertIn('waiting for the milestones', self.run_line(f))
+        self.assertEqual(row.payload['confirmed_by'], 'Ada Obi')                   # the confirmation is the record
         draft, _ = self.tola(f, 'milestones', MILESTONES_REPLY)
         self.assertEqual(len(draft['milestones']), 3)             # the backwards row is dropped
         again = self.estimates(f, draft['milestones'], predecessor=row.pk)
@@ -326,6 +331,139 @@ class PslLineTests(TestCase):
         self.assertFalse(new.decisions.exists())
         self.assertIsNone(stations.current_split(new))
 
+    # 6 Dec 2026: Tola proposes the estimate; the PM adjusts and confirms.
+
+    ESTIMATE_REPLY = {'roles': [{'role_key': 'developer', 'people': 2, 'days_each': 20, 'reason': 'Two developers for the modules'},
+                                {'role_key': 'qa', 'people': 1, 'days_each': '15.5', 'reason': 'Testing the modules'},
+                                {'role_key': 'astronaut', 'people': 1, 'days_each': 10, 'reason': 'Not a role of the card'},
+                                {'role_key': 'developer', 'people': 9, 'days_each': 9, 'reason': 'A second developer row'},
+                                {'role_key': 'uiux', 'people': 0, 'days_each': 5, 'reason': 'No people'},
+                                {'role_key': 'pm_ba', 'people': 1, 'days_each': 'many', 'reason': 'No number of days'}],
+                      'running_costs': {'infrastructure': '250000', 'ai': 'lots', 'qa_operations': '0', 'invented': '5'},
+                      'source_ids': [999999]}
+
+    def test_tola_proposes_the_estimate_only_for_rate_card_roles_and_never_before_the_scope(self):
+        f = self.make()
+        revision = self.proposal(f)
+        with mock.patch.dict(os.environ, {'OPENROUTER_MODEL': 'test/model'}), \
+                mock.patch.object(sow_writer.openrouter, 'completion') as call:
+            with self.assertRaisesMessage(ValidationError, 'Confirm the scope first'):
+                sow_writer.propose(f['actor'], f['case'], revision, 'estimates')
+            call.assert_not_called()
+        self.scope(f)
+        requirements = next(r for r in sow.carried_forward(f['actor'], f['case'], revision) if r['key'] == 'requirements')
+        reply = dict(self.ESTIMATE_REPLY, source_ids=[999999, requirements['evidence_id']])
+        draft, used = self.tola(f, 'estimates', reply)
+        self.assertEqual(draft['roles'], [
+            {'role_key': 'developer', 'people': 2, 'days_each': '20', 'reason': 'Two developers for the modules'},
+            {'role_key': 'qa', 'people': 1, 'days_each': '15.5', 'reason': 'Testing the modules'}])
+        self.assertEqual(draft['source_ids'], [requirements['evidence_id']])          # 999999 was not given to Tola
+        self.assertEqual(draft['running_costs'], {'infrastructure': '250000', 'qa_operations': '', 'ai': '', 'third_party_apis': '',
+                                                  'security_testing': '', 'maintenance': ''})
+        self.assertTrue(draft['drafted_by_agent'])
+        self.assertTrue({'roles', 'running_costs', 'scope'} <= {r['key'] for r in used})
+        # no citation, no amount: a figure she cannot rest on a record stays empty
+        draft, _ = self.tola(f, 'estimates', dict(self.ESTIMATE_REPLY, source_ids=[]))
+        self.assertEqual(set(draft['running_costs'].values()), {''})
+        # nothing she can justify: refused as incomplete, never an empty estimate
+        with self.assertRaisesMessage(ValidationError, 'came back incomplete'):
+            self.tola(f, 'estimates', {'roles': [{'role_key': 'astronaut', 'people': 1, 'days_each': 3}], 'source_ids': []})
+
+    def test_confirming_people_times_days_writes_the_totals_and_the_calculation_follows(self):
+        f = self.make()
+        self.run_line(f)
+        self.scope(f)
+        self.run_line(f)
+        row = self.estimates(f, days={'developer': (2, 20), 'pm_ba': 10})
+        self.assertEqual([(r['role_key'], r['people'], r['days_each'], r['total_days']) for r in row.payload['roles']],
+                         [('developer', 2, '20', '40'), ('pm_ba', 1, '10', '10')])
+        self.assertEqual((row.payload['confirmed_by'], bool(row.payload['confirmed_at'])), ('Ada Obi', True))
+        self.assertEqual([r.get('proof_evidence_id') for r in row.payload['roles']], [None, None])     # no proof upload is asked     # the confirmation is the record
+        values = {r['key']: r['value'] for r in json.loads(row.inputs.body)}
+        self.assertEqual((values['days:developer'], values['days:pm_ba']), ('40', '10'))
+        # 2 x 20 days costs the same as one person for 40 days
+        again = self.estimates(f, predecessor=row.pk, days={'developer': 40, 'pm_ba': 10})
+        self.assertEqual(again.inputs_id, row.inputs_id)          # the same totals: the same costing inputs, so the same price
+        other = self.estimates(f, predecessor=again.pk, days={'developer': (2, 21), 'pm_ba': 10})
+        self.assertNotEqual(other.inputs_id, row.inputs_id)
+
+    def test_the_estimate_refuses_bad_people_days_and_an_empty_running_cost(self):
+        f = self.make()
+        self.scope(f)
+        run = {k: '0' for k, _ in RUNNING_COSTS}
+
+        def save(rows=None, running=run):
+            return stations.record_estimates(f['actor'], f['case'].pk, {'roles': rows or self.rows({'developer': (2, 20)}),
+                                                                        'running_costs': running, 'milestones': []},
+                                             self.key(), rev(f['case']))
+        for people in (0, -1, '2', 2.5, True, 201):
+            with self.assertRaisesMessage(ValidationError, 'number of people'):
+                save([dict(self.rows({'developer': 1})[0], people=people)])
+        for days in ('0', '-3', 'ten', '', '1e3', ' '):
+            with self.assertRaisesMessage(ValidationError, 'days each'):
+                save([dict(self.rows({'developer': 1})[0], days_each=days)])
+        with self.assertRaisesMessage(ValidationError, 'choose a role of the rate card'):
+            save([dict(self.rows({'developer': 1})[0], role_key='astronaut')])
+        for empty in ('', ' ', None):
+            with self.assertRaisesMessage(ValidationError, 'enter 0 if there is none'):
+                save(running=dict(run, ai=empty))
+        with self.assertRaisesMessage(ValidationError, 'enter 0 if there is none'):
+            save(running={k: v for k, v in run.items() if k != 'maintenance'})
+        with self.assertRaisesMessage(ValidationError, 'enter an amount'):
+            save(running=dict(run, ai='-1'))
+        self.assertIsNotNone(save(running=dict(run, ai='0')))       # 0 is accepted: a known nothing
+
+    def test_an_estimate_saved_as_days_only_reads_as_one_person(self):
+        f = self.make()
+        self.scope(f)
+        row = self.estimates(f, days={'developer': 30})
+        legacy = {'roles': [{'role_key': 'developer', 'role': 'Developer', 'days': '30', 'proof_evidence_id': 1,
+                             'rfp_contribution_id': None, 'source_party': 'Engineering lead'}]}
+        self.assertEqual(stations.role_rows(legacy)[0]['people'], 1)
+        read = stations.role_rows(legacy)[0]
+        self.assertEqual((read['people'], read['days_each'], read['total_days'], read['proposed_by'], read['proof_evidence_id']),
+                         (1, '30', '30', 'person', 1))
+        # the older record, as it was saved: days only, proof on every row, no confirmation
+        payload = dict(legacy, running_costs=row.payload['running_costs'], milestones=[], milestones_drafted_by_agent=False)
+        ProjectEstimates.objects.create(case=row.case, scope=row.scope, evidence=row.evidence, inputs=row.inputs, payload=payload,
+                                        sha256='legacy', operation_key=self.key(), actor=row.actor, predecessor=row)
+        self.run_line(f)
+        self.client.force_login(f['actor'])
+        f['work'].refresh_from_db()
+        out = self.client.get(f'/api/v1/work/{f["work"].pk}/sow').json()['estimates']
+        self.assertEqual([(r['people'], r['days_each'], r['total_days']) for r in out['roles']], [(1, '30', '30')])
+        self.assertEqual((out['confirmed_by'], out['indicative_weeks']), ('Ada Obi', 6))     # 30 days at 5 working days a week
+        self.assertEqual(stations.indicative_weeks({'roles': [{'role_key': 'a', 'days_each': '12', 'days': '12'}]}, 20), 3)
+        self.assertIsNone(stations.indicative_weeks({'roles': []}, 20))
+
+    def test_http_panel_asks_tola_for_the_estimate_and_confirms_it(self):
+        f = self.make()
+        self.scope(f)
+        self.run_line(f)
+        f['work'].refresh_from_db()
+        self.client.force_login(f['actor'])
+        url = f'/api/v1/work/{f["work"].pk}/sow'
+        read = self.client.get(url).json()
+        self.assertEqual(read['working_days'], 20)
+        with mock.patch.dict(os.environ, {'OPENROUTER_MODEL': 'test/model'}), \
+                mock.patch.object(sow_writer.openrouter, 'completion', return_value=(self.ESTIMATE_REPLY, 'gen-1', 'test/model')):
+            made = self.client.post(f'{url}/draft', {'kind': 'estimates', 'expected_revision': read['expected_revision'],
+                                                     'case_revision': read['case_revision']}, content_type='application/json')
+        self.assertEqual(made.status_code, 200, made.content)
+        proposal = made.json()['draft']
+        self.assertEqual([(r['role_key'], r['people'], r['days_each']) for r in proposal['roles']], [('developer', 2, '20'), ('qa', 1, '15.5')])
+        running = {k: v or '0' for k, v in proposal['running_costs'].items()}
+        body = {'action': 'estimates', 'expected_revision': read['expected_revision'], 'case_revision': read['case_revision'],
+                'operation_key': str(uuid.uuid4()), 'predecessor_id': None, 'milestones': [], 'milestones_drafted_by_agent': False,
+                'roles': [dict(r, proposed_by='tola') for r in proposal['roles']], 'running_costs': running}
+        refused = self.client.post(url, dict(body, running_costs=dict(running, ai='')), content_type='application/json')
+        self.assertNotEqual(refused.status_code, 201)
+        saved = self.client.post(url, body, content_type='application/json')
+        self.assertEqual(saved.status_code, 201, saved.content)
+        out = self.client.get(url).json()['estimates']
+        self.assertEqual([(r['role_key'], r['total_days'], r['proposed_by']) for r in out['roles']], [('developer', '40', 'tola'), ('qa', '15.5', 'tola')])
+        self.assertEqual((out['confirmed_by'], out['indicative_weeks']), ('Ada Obi', 4))
+
     def test_missing_pm_email_and_office_address_block_with_clear_messages(self):
         f = self.make()
         revision = self.through_approvals(f)
@@ -400,6 +538,7 @@ class PslLineTests(TestCase):
         self.run_line(f)
         rows, current, step = self.read_stations(f)
         self.assertEqual((current, rows[0], step['target']), ('estimates', ('scope', 'done'), 'estimates'))
+        self.assertEqual(step['text'], 'Ask Tola to propose the estimate, adjust people and days, then confirm it')
         row = self.estimates(f)
         draft, _ = self.tola(f, 'milestones', MILESTONES_REPLY)
         self.estimates(f, draft['milestones'], predecessor=row.pk)
@@ -426,6 +565,8 @@ class PslLineTests(TestCase):
         step = sow_read.next_step('scope', False, {'closure': None, 'bid': None, 'blockers': [], 'overview': None, 'can_prepare_bid_price': False}, [])
         self.assertEqual((step['for_you'], step['target'], step['button']), (False, None, None))
         self.assertIn('Waiting for the project’s PM', step['text'])
+        step = sow_read.next_step('estimates', False, {'closure': None}, [])
+        self.assertEqual((step['for_you'], step['text']), (False, 'Waiting for the project’s PM to confirm the estimates.'))
         waiting = [{'role': 'PM', 'status': 'approved', 'can_decide': False}, {'role': 'PMO Lead', 'status': 'waiting', 'can_decide': False}]
         step = sow_read.next_step('approvals', False, {'closure': None}, waiting)
         self.assertEqual((step['for_you'], step['target']), (False, None))
