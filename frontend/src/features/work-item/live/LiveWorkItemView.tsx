@@ -348,7 +348,7 @@ function Overview({
   const onRead = useCallback((key: string, readback: unknown) => setReads((all) => (all[key] === readback ? all : { ...all, [key]: readback })), []);
   const page = pslPageOf(reads.sow);
   const first = page ? panelFor(page) : null;
-  const panels = first ? [...item.panels].sort((a, b) => Number(b.key === first) - Number(a.key === first)) : item.panels;
+  const panels = first ? [...item.panels.filter((p) => p.key === first), ...item.panels.filter((p) => p.key !== first)] : item.panels;
   const controls = <ItemControls item={item} reload={reload} onAccessLost={lose} />;
   return (
     <div className="work-columns work-columns--lone">
