@@ -12,6 +12,7 @@ import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 import { workItemCommands } from '@/features/workspace/workItemCommands';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 
+import { control, findControl, queryControl } from './controls';
 // @ts-expect-error plain ESM module without type declarations
 import { resetWorkLive, workLive, workLiveLog } from '../mock/work-live.mjs';
 
@@ -369,10 +370,10 @@ describe('the controls row on the live page', () => {
     const base = fetchStub.getMockImplementation()!;
     fetchStub.mockImplementation(async (request: Request) => (request.method === 'POST' ? new Promise<Response>((resolve) => (release = resolve)) : base(request)));
     open(4121);
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    fireEvent.click(await findControl('Resume'));
     await waitFor(() => expect(screen.getByRole('button', { name: /Working/ })).toBeTruthy());
     expect(buttons().every((b) => (b as HTMLButtonElement).disabled || b.getAttribute('aria-busy') === 'true')).toBe(true);
-    expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(queryControl('Cancel')).toBeNull(); // the More button says Working… and is off while it runs
     fireEvent.click(screen.getByRole('button', { name: /Working/ }));
     expect(posts()).toHaveLength(1);
     release(json(200, { work_id: 4121, state: 'ready', revision: 4 }));
@@ -381,7 +382,7 @@ describe('the controls row on the live page', () => {
 
   it('Resume sends the control body and shows the new state tag from the re-read', async () => {
     open(4121);
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    fireEvent.click(await findControl('Resume'));
     await screen.findByText(/This item is now: Ready to continue\./);
     expect(workLiveLog()).toEqual([{ route: 'control', work_id: 4121, body: { action: 'resume', expected_revision: 3 } }]);
     expect(document.querySelector('.work-state')?.textContent).toBe('Ready to continue');
@@ -389,14 +390,14 @@ describe('the controls row on the live page', () => {
 
   it('Cancel asks first: nothing is sent by opening or by "Keep it"; "Cancel this work" sends one POST and the tag reads Cancelled', async () => {
     open(4121);
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await findControl('Cancel'));
     const dialog = await screen.findByRole('alertdialog', { name: 'Cancel this work?' });
     expect(within(dialog).getByText('This stops the work. It can’t be started again from here.')).toBeTruthy();
     expect(posts()).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep it' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(posts()).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(control('Cancel'));
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel this work' }));
     await waitFor(() => expect(document.querySelector('.work-state')?.textContent).toBe('Cancelled'));
     expect(workLiveLog()).toEqual([{ route: 'control', work_id: 4121, body: { action: 'cancel', expected_revision: 3 } }]);
@@ -405,9 +406,9 @@ describe('the controls row on the live page', () => {
 
   it('4122 draws Pause and Continue; each sends its own body and neither has an action', async () => {
     open(4122);
-    fireEvent.click(await screen.findByRole('button', { name: 'Pause background work' }));
+    fireEvent.click(await findControl('Pause background work'));
     await screen.findByText(/Done\. This item is now: Processing\./);
-    fireEvent.click(screen.getByRole('button', { name: 'Continue background work' }));
+    fireEvent.click(control('Continue background work'));
     await waitFor(() => expect(workLiveLog()).toHaveLength(2));
     expect(workLiveLog().map((l: { body: unknown }) => l.body)).toEqual([
       { expected_revision: 7, enabled: false },
@@ -419,7 +420,10 @@ describe('the controls row on the live page', () => {
     open(4110);
     const check = (await screen.findByRole('button', { name: 'Check what happened' })) as HTMLButtonElement;
     expect(check.disabled).toBe(true);
-    expect(screen.getAllByText('We don’t have this item’s current version yet. Reload and try again.')).toHaveLength(2);
+    const reason = 'We don’t have this item’s current version yet. Reload and try again.';
+    expect(screen.getAllByText(reason)).toHaveLength(1);
+    expect(control('Cancel').disabled).toBe(true); // the engine controls are in the More menu, each held with the same reason
+    expect(screen.getAllByText(reason).length).toBeGreaterThan(1);
     fireEvent.click(check);
     expect(posts()).toHaveLength(0);
   });
@@ -427,7 +431,7 @@ describe('the controls row on the live page', () => {
   it('a dropped connection on Resume locks Resume with its sentence and the page sends no second request', async () => {
     scenario = 'wdrop';
     open(4121);
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    fireEvent.click(await findControl('Resume'));
     await screen.findByText('We couldn’t confirm that this happened. Check the page before trying again.');
     // the re-read shows the item moved (a new revision), which is the only thing that unlocks it
     await waitFor(() => expect(document.querySelector('.work-state')?.textContent).toBe('Ready to continue'));
@@ -437,9 +441,9 @@ describe('the controls row on the live page', () => {
   it('after a 500 on Resume the button is disabled with "Check the page before trying again." beside it, and no second request is sent', async () => {
     scenario = 'w500';
     open(4121);
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    fireEvent.click(await findControl('Resume'));
     await screen.findByText('We couldn’t confirm that this happened. Check the page before trying again.');
-    const resume = screen.getByRole('button', { name: 'Resume' }) as HTMLButtonElement;
+    const resume = control('Resume') as HTMLButtonElement;
     expect(resume.disabled).toBe(true);
     expect(within(row()!).getByText('Check the page before trying again.')).toBeTruthy();
     fireEvent.click(resume);
@@ -454,14 +458,14 @@ describe('the controls row on the live page', () => {
       </ToastProvider>
     );
     const { rerender } = render(view('overview'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    fireEvent.click(await findControl('Resume'));
     await screen.findByText('We couldn’t confirm that this happened. Check the page before trying again.');
-    expect((screen.getByRole('button', { name: 'Resume' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((control('Resume') as HTMLButtonElement).disabled).toBe(true);
     rerender(view('history'));
     await screen.findByRole('list', { name: /History/ });
-    expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
+    expect(queryControl('Resume')).toBeNull();
     rerender(view('overview'));
-    const resume = (await screen.findByRole('button', { name: 'Resume' })) as HTMLButtonElement;
+    const resume = (await findControl('Resume')) as HTMLButtonElement;
     expect(resume.disabled).toBe(true);
     expect(within(row()!).getByText('Check the page before trying again.')).toBeTruthy();
     fireEvent.click(resume);
@@ -478,12 +482,12 @@ describe('the controls row on the live page', () => {
       </ToastProvider>
     );
     const { rerender } = render(view('overview'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    fireEvent.click(await findControl('Resume'));
     await waitFor(() => expect(posts()).toHaveLength(1));
     rerender(view('history'));
     rerender(view('overview'));
-    const cancel = (await screen.findByRole('button', { name: 'Cancel' })) as HTMLButtonElement;
-    expect(cancel.disabled).toBe(true);
+    // the write is still running: the More button says Working… and is off
+    expect(((await screen.findByRole('button', { name: /Working/ })) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(await screen.findByRole('button', { name: /Working/ }));
     expect(posts()).toHaveLength(1);
     release(json(200, { work_id: 4121, state: 'ready', revision: 4 }));
@@ -492,7 +496,7 @@ describe('the controls row on the live page', () => {
 
   it('a 404 on the write replaces the page with "This record is unavailable."', async () => {
     open(4121);
-    const button = await screen.findByRole('button', { name: 'Resume' });
+    const button = await findControl('Resume');
     fetchStub.mockImplementationOnce(async () => json(404, { code: 'not_found', message: 'This record is unavailable.' }));
     fireEvent.click(button);
     await screen.findByRole('heading', { name: 'This record is unavailable.' });
@@ -500,7 +504,7 @@ describe('the controls row on the live page', () => {
 
   it('nothing is written on load or by polling', async () => {
     open(4122);
-    await screen.findByRole('button', { name: 'Pause background work' });
+    await findControl('Pause background work');
     expect(fetchStub.mock.calls.filter(([r]) => r.method !== 'GET')).toHaveLength(0);
   });
 });

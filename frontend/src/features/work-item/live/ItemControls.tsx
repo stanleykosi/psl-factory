@@ -1,13 +1,14 @@
 'use client';
 
-// F-87: the controls row under the header: one button per control the API lists for this person (check what happened, resume,
-// cancel, pause and continue background work). A control the API does not list is not drawn; the server answers 403 or 409.
+// F-87: the controls row under the header: one button per control the API lists for this person (check what happened, release
+// an invoice) and, 6 Dec 2026, a small "More" menu for the engine's own controls (resume, cancel, pause and continue background
+// work), only the ones that fit what the work is doing now. A control the API does not list is not drawn; the server answers 403 or 409.
 // Sending, locking and the words for every outcome are useWorkCommand's.
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ApiError } from '@/api/errors';
 import type { LiveWorkItem } from '@/api/types';
-import { Button, Callout, Dialog, useToastWhen } from '@/components';
+import { Button, Callout, Dialog, MenuButton, useToastWhen, type MenuItem } from '@/components';
 import { workItemCommands } from '@/features/workspace/workItemCommands';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
@@ -17,6 +18,16 @@ const RELEASE = 'invoice.release';
 const RELEASE_REQUESTED = 'Release requested. The invoice is being sent; this page will update.';
 const RELEASE_WAITING = 'Release requested. Waiting for the server.';
 const RELEASE_CHECK = 'Check the page before trying again.';
+const ENGINE = new Set(['work.resume', 'work.cancel', 'work.background.pause', 'work.background.continue']);
+// the background job's own states (the API's `progress.status`): running while it is queued, running or waiting, paused when it is paused
+const RUNNING = new Set(['queued', 'running', 'waiting']);
+
+/** The engine controls that make sense now: no Pause once it is paused, no Resume or Continue while it runs; any other state shows them all. Cancel always. */
+function fits(id: string, status: string | null): boolean {
+  if (id === 'work.background.pause') return status !== 'paused';
+  if (id === 'work.background.continue' || id === 'work.resume') return status === null || !RUNNING.has(status);
+  return true;
+}
 
 export function ItemControls({ item, reload, onAccessLost }: { item: LiveWorkItem; reload: () => Promise<LiveWorkItem | null>; onAccessLost: (error: ApiError) => void }) {
   const commands = useMemo(() => workItemCommands(item), [item]);
@@ -37,6 +48,17 @@ export function ItemControls({ item, reload, onAccessLost }: { item: LiveWorkIte
   // with nothing listed any more (a release that went through), only a problem the last press had is drawn
   if (commands.length === 0 && send.notice?.kind !== 'error') return null;
   const cancel = commands.find((c) => c.id === 'work.cancel');
+  const status = item.progress?.status ?? null;
+  const shown = commands.filter((c) => !ENGINE.has(c.id));
+  const more: MenuItem[] = commands
+    .filter((c) => ENGINE.has(c.id) && fits(c.id, status))
+    .map((command) => ({
+      key: command.id,
+      label: command.label,
+      danger: command.id === 'work.cancel',
+      disabledReason: command.disabledReason ?? send.lockedReason(command.id) ?? (send.busy ? 'Working…' : undefined),
+      onSelect: () => (command.id === 'work.cancel' ? setConfirming(true) : void send.run(command)),
+    }));
   const release = commands.find((c) => c.id === RELEASE);
 
   // Nothing is sent from here until the person confirms; the mark is written first and cleared only by an answer that says it did not happen.
@@ -57,28 +79,40 @@ export function ItemControls({ item, reload, onAccessLost }: { item: LiveWorkIte
 
   return (
     <>
-      {commands.length > 0 && (
+      {(shown.length > 0 || more.length > 0) && (
         <div className="work-controls" role="group" aria-label="Controls">
-          {commands.map((command) => {
+          {shown.map((command) => {
             const lockedReason = send.lockedReason(command.id);
             const heldReason = command.id === RELEASE && held ? (held.kind === 'requested' ? RELEASE_WAITING : RELEASE_CHECK) : null;
             const reason = command.disabledReason ?? lockedReason ?? heldReason;
             return (
               <div key={command.id} className="work-control">
                 <Button
-                  kind={command.id === 'work.cancel' ? 'reject' : 'secondary'}
+                  kind="secondary"
                   size="sm"
                   disabled={send.busy || reason !== null}
                   busy={send.pending === command.id && lockedReason === null}
                   busyLabel="Working…"
                   reason={reason}
-                  onClick={() => (command.id === 'work.cancel' ? setConfirming(true) : command.id === RELEASE ? setConfirmingRelease(true) : void send.run(command))}
+                  onClick={() => (command.id === RELEASE ? setConfirmingRelease(true) : void send.run(command))}
                 >
                   {command.label}
                 </Button>
               </div>
             );
           })}
+          {more.length > 0 && (
+            <div className="work-control">
+              {/* while an engine control is sent, the menu's button says so and nothing else can be sent */}
+              {send.pending !== null && ENGINE.has(send.pending) ? (
+                <Button kind="secondary" size="sm" disabled busy busyLabel="Working…">
+                  More
+                </Button>
+              ) : (
+                <MenuButton label="More" menuLabel="More controls" kind="secondary" size="sm" align="end" items={more} />
+              )}
+            </div>
+          )}
         </div>
       )}
       {send.notice?.kind === 'error' && (

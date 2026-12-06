@@ -10,6 +10,7 @@ import { ToastProvider } from '@/components';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 
+import { control, queryControl } from './controls';
 // @ts-expect-error plain ESM module without type declarations
 import { HYPERCARE_PATH, hypercareLive, resetHypercareLive } from '../mock/hypercare-live.mjs';
 
@@ -57,7 +58,7 @@ const open = async (id: number, wait: RegExp | string = 'Criteria') => {
   );
   await screen.findAllByText(wait);
 };
-const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
+const button = (name: string | RegExp) => (typeof name === 'string' && /background work$/.test(name) ? control(name) : (screen.getByRole('button', { name }) as HTMLButtonElement));
 const text = () => document.body.textContent ?? '';
 
 describe('reading (AC1 to AC4, AC9)', () => {
@@ -174,7 +175,7 @@ describe('pause and continue (AC14 to AC18, AC21)', () => {
     fireEvent.click(button('Continue background work'));
     await screen.findByText(/Done\. This item is now:/);
     expect(await writes()).toEqual([{ path: '/api/v1/work/5205/background', csrf: 't', body: { expected_revision: 8, enabled: true } }]);
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull());
+    await waitFor(() => expect(queryControl('Resume')).toBeNull());
   });
   const fail = async (name: string, expected: RegExp | string, locked = false) => {
     await open(5202);
@@ -209,7 +210,7 @@ describe('pause and continue (AC14 to AC18, AC21)', () => {
     await open(5202);
     scenario = 'wdrop';
     fireEvent.click(button('Pause background work'));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeNull());
+    await waitFor(() => expect(queryControl('Resume')).not.toBeNull());
     await new Promise((r) => setTimeout(r, 30));
     expect(posts()).toHaveLength(1);
     expect(screen.queryByText(/Done\./)).toBeNull();
