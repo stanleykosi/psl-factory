@@ -81,10 +81,10 @@ class OrganisationTemplatesTests(TestCase):
             homes = self.client.get('/api/v1/setup/scopes').json()['organisation_homes']
             self.assertEqual(homes, [{'organisation': self.tenant, 'case_id': str(self.home.pk)}])
             self.assertEqual(self.client.get(f'/api/v1/setup/{self.home.pk}/organisation').status_code, 200)
-        # Opening is not changing: neither role holds the template actions, and a member holds nothing on the home.
+        # Opening is not changing for the PMO Lead or a member; the Admin may replace (6 Dec 2026, below).
         previous = Template.objects.get(case=self.home)
         proof = add_evidence(self.setup, self.home.pk, 'policy_decision', 'Proof.', 'synthetic:template')
-        for person in (self.ada, kemi, member):
+        for person in (kemi, member):
             self.client.force_login(person)
             with patch('adapters.case_uploads.put'):
                 response = self.client.post(f'/api/v1/projects/{self.home.pk}/templates/replacements', {
@@ -117,6 +117,23 @@ class OrganisationTemplatesTests(TestCase):
         # Running it again changes nothing.
         self.assertEqual(organisation_rules.apply_templates(self.tenant, False), [])
         self.assertEqual(Template.objects.filter(case=first).count(), 2)
+
+    def test_the_admin_replaces_the_organisations_template_and_it_reaches_every_project(self):
+        """6 Dec 2026 (design engineer): the Admin may replace the organisation's templates."""
+        self.start()
+        project = intake.create_case(self.ada, self.tenant, 'ACME-P1', 'Kora · tracker', 'project')
+        previous = Template.objects.get(case=self.home)
+        self.client.force_login(self.ada)
+        proof = add_evidence(self.ada, self.home.pk, 'policy_decision', 'PSL’s updated SOW.', 'synthetic:template')
+        self.home.refresh_from_db(fields=['revision'])
+        with patch('adapters.case_uploads.put'), patch('adapters.case_uploads.read', return_value=PDF):
+            response = self.client.post(f'/api/v1/projects/{self.home.pk}/templates/replacements', {
+                'previous': previous.pk, 'proof': proof.pk, 'request_key': uuid4(), 'revision': self.home.revision,
+                'file': SimpleUploadedFile('sow.pdf', PDF)})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(Template.objects.filter(case=self.home).count(), 2)
+        head = Template.objects.filter(case=project, name=sow.TEMPLATE_NAME).order_by('-version').first()
+        self.assertEqual(TemplateFile.objects.get(template=head).filename, 'sow.pdf')
 
     def test_a_project_the_copy_cannot_reach_is_recorded_and_the_next_run_catches_it_up(self):
         from apps.core.models import Audit
