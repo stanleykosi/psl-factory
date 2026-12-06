@@ -2,14 +2,16 @@
 import Link from 'next/link';
 
 import type { ApiError } from '@/api/errors';
-import { Button, Callout, EmptyState, Loading, Skeleton } from '@/components';
+import { Button, Callout, EmptyState, GateSlot, Loading, Skeleton } from '@/components';
 
 import type { DestinationInfo } from './destinations';
 import { SIGN_IN_URL } from './sample';
 
+/** A panel that is still reading. Inside a PageGate it holds the page's skeleton until it goes away. */
 export function LoadingState() {
   return (
     <div className="shell-loading">
+      <GateSlot />
       <Skeleton widths={[90, 70, 80]} />
       <Loading>Loading…</Loading>
     </div>

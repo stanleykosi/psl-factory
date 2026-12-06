@@ -19,8 +19,11 @@ import {
   EmptyState,
   FactsStrip,
   formatDayTime,
+  GateSlot,
+  PageGate,
   PersonAvatar,
   Segmented,
+  Skeleton,
   StationTrack,
   Tabs,
   Tag,
@@ -183,6 +186,14 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost }: { panel: P
 
   if (!adapter) return null;
   const { Actions } = adapter;
+  // the first read holds the page's gate; a panel still waiting after the ceiling keeps a placeholder card in its place
+  const settled = ready !== null || failed || notYours;
+  if (!settled) return (
+    <>
+      <GateSlot />
+      <Skeleton widths={[40, 90, 70]} />
+    </>
+  );
   if (notYours) return <p className="work-panel-hidden">{PANEL_NOT_YOURS}</p>;
   return (
     <>
@@ -240,14 +251,19 @@ const isBusy = (error: ApiError) => BUSY.has(error.kind) || error.status === 503
 function TrackingBlock({ item, tracking, error, onRetry }: { item: LiveWorkItem; tracking: LiveTracking | null; error: ApiError | null; onRetry: () => void }) {
   if (item.tracking_url === null) return null;
   if (!tracking) {
-    return error ? (
+    return error === null ? (
+      <>
+        <GateSlot />
+        <Skeleton widths={[90, 60]} />
+      </>
+    ) : (
       <Callout kind="warning">
         We couldn’t load where this work is held.{isBusy(error) && ' Try again shortly.'}{' '}
         <Button kind="secondary" size="sm" onClick={onRetry}>
           Try again
         </Button>
       </Callout>
-    ) : null;
+    );
   }
   const stations = stationsOf(tracking, item);
   return (
@@ -470,15 +486,23 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
   const base = `/work/${workId}`;
   usePhoneBack(tab === 'history' ? { label: 'Work item', href: base } : { label: 'Queue', href: '/my-work' });
 
-  if (state.status === 'loading') return <LoadingState />;
   if (state.status === 'error') return <ErrorState error={state.error} pathname={tab === 'history' ? `${base}/history` : base} onRetry={() => void retry()} what="this work item" />;
-  const { item, loadedAt, refreshFailed } = state;
+  // One gate for the page: the skeleton stays until the item, its tracking and every panel have answered, then all of it is drawn together.
+  const ready = state.status === 'ready';
   return (
-    <>
-      <Header item={item} tracking={tracking.tracking} base={base} tab={tab} />
-      {refreshFailed && <Callout kind="warning">We couldn’t refresh this item. Showing what we had at {formatDayTime(loadedAt)}.</Callout>}
-      {tab === 'overview' ? ctx && <Overview item={item} ctx={ctx} reload={reload} lose={lose} tracking={tracking.tracking} trackingError={tracking.error} retryTracking={() => void tracking.retry()} /> : <History id={workId} />}
-    </>
+    <PageGate key={workId} hold={!ready}>
+      {ready && (
+        <>
+          <Header item={state.item} tracking={tracking.tracking} base={base} tab={tab} />
+          {state.refreshFailed && <Callout kind="warning">We couldn’t refresh this item. Showing what we had at {formatDayTime(state.loadedAt)}.</Callout>}
+          {tab === 'overview' ? (
+            ctx && <Overview item={state.item} ctx={ctx} reload={reload} lose={lose} tracking={tracking.tracking} trackingError={tracking.error} retryTracking={() => void tracking.retry()} />
+          ) : (
+            <History id={workId} />
+          )}
+        </>
+      )}
+    </PageGate>
   );
 }
 
