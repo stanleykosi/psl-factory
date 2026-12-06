@@ -149,7 +149,12 @@ def start_bid_work(assigner, pm, case, bid):
         return None
     try:
         with transaction.atomic():
-            head = commercial_intake.latest(case) or commercial_intake.capture(pm, case.pk, dict.fromkeys(FIELDS), None)
+            head = commercial_intake.latest(case)
+            if head is None:
+                # PSL's way of working: the first, otherwise empty inputs select the project's PSL SOW template, so the
+                # work opens at the Costing line's Scope station. Without that template the line starts as before.
+                template = commercial_intake.psl_template(case)
+                head = commercial_intake.capture(pm, case.pk, {**dict.fromkeys(FIELDS), 'template_id': template.pk if template else None}, None)
             case.refresh_from_db(fields=['revision'])
             work = factory_commercial.start(pm, case.pk, f'bid-work:{bid.pk}', head.pk, bid.reference)
     except (PermissionDenied, ValidationError) as exc:

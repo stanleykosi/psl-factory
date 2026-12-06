@@ -249,6 +249,12 @@ def psl_line(case, data):
                 Template.objects.filter(case=case, pk=data['template_id'], definition__layout=LAYOUT).exists())
 
 
+def no_template_note(case):
+    """Said in the work's waiting text when the project has no PSL SOW template (so the work does not open at Scope)."""
+    from .commercial_intake import psl_template
+    return '' if psl_template(case) else ' (this project has no PSL SOW template, so the work does not open at Scope)'
+
+
 def bid_state(case):
     """'none' (no bid), 'won', 'lost' or 'open' for the project's bid."""
     from .models import RFPCase, RFPDisposition
