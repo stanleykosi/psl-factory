@@ -1,5 +1,11 @@
 # PSL Operations Factory build state
 
+The Costing line runs PSL's stations (scope, estimates and milestones, costing, billing split, approvals, bid outcome for RFP projects, SOW overview) and drafts the client SOW in PSL's own layout as a landscape PDF. Needs PSL's office address recorded for the organisation and PSL's template loaded on the organisation's home workspace (every project copies it). [Decision](BUILD-DECISIONS.md)
+
+
+## 5 December 2026 · Templates and PSL's office address are the organisation's
+
+Setup → Templates shows the organisation's templates once, from its home workspace, with no workspace to choose; the Admin and the PMO Lead open it (the Admin's role now includes reading documents on the home workspace). Loading or replacing a template there gives every project of the organisation the same current version, existing and new, by the set-up account. PSL's office address (10B Admiralty Way, Lagos) is permanent: recorded when a PSL organisation is started, or for an existing one with `manage.py record_organisation_address --tenant psl --apply`; there is no field to type it. API 1.58.0. [Tests](tests/test_organisation_templates.py)
 ## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
 
 The Railway design worker passed all 128 main model checks, all 12 additional Finance checks and all 144 application checks. Across the 140 model checks, every planted mistake and missing record received its expected result, and every correct record was accepted.

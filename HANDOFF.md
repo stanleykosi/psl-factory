@@ -1,4 +1,7 @@
 
+## 5 December 2026 · Organisation templates and PSL's address
+
+Run on the live database (the design engineer): `manage.py record_organisation_address --tenant psl` (lists), then `--apply`; and `manage.py load_psl_sow_template --tenant psl --apply` (loads PSL's SOW template on the home workspace and copies the organisation's templates to every project). Both are safe to re-run. Next: the other Setup tabs are still per project (see the inventory in the pull request); a project whose template copy was refused is listed on the home workspace's audit (`organisation.templates_not_applied`) and the command copies again.
 ## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
 
 The Railway design worker passed all 128 main model checks, all 12 additional Finance checks and all 144 application checks. Across the 140 model checks, every planted mistake and missing record received its expected result, and every correct record was accepted.

@@ -93,4 +93,7 @@ def submit(actor, case, proof, file, request_key, revision, *, previous=None, na
         version = register_template(actor, case.pk, name, definition, proof.pk, revision)
         TemplateFile.objects.create(case=case, template=version, previous=previous, upload=upload,
                                     request_key=request_key, filename=file.name)
-        return version
+    # 5 Dec 2026: a template uploaded on the organisation's home workspace is every project's template.
+    from apps.policy.organisation_rules import apply_templates_from
+    apply_templates_from(case)
+    return version

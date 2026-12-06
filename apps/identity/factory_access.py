@@ -84,8 +84,10 @@ LEAD_ACTIONS = {
     # the active organisation rules (apps/policy/organisation_rules.py).
     # They also enter the rate card of the organisation's costing rule (Setup, costing rule): `costing.capture` and the
     # costing reads that the capture needs. Confirming the rule and its price check stays with the named owners.
+    # 5 Dec 2026: they also open the organisation's templates on the home workspace (Setup, Templates); replacing one
+    # still needs `document.template`, which no staff role holds.
     'admin': frozenset({'case.read', 'evidence.add', 'policy.read', 'policy.configure', 'policy.activate',
-                        'costing.read', 'costing.source.read', 'costing.capture'}),
+                        'costing.read', 'costing.source.read', 'costing.capture', 'document.read'}),
 }
 
 # The CEO's standalone role may start and run every line on every project in the organisation. It carries the lines' intake

@@ -227,7 +227,7 @@ class PslLineTests(TestCase):
         draft, _ = self.tola(f, 'overview', OVERVIEW_REPLY)
         stations.record_narrative(f['actor'], f['case'].pk, revision.pk, draft, self.key(), rev(f['case']))
         finding = self.run_line(f)
-        self.assertIn('Add the organisation’s office address in Setup', finding)
+        self.assertIn('office address is not recorded yet', finding)
         self.assertIsNone(factory_commercial.document(f['work']))
 
         self.address(f)
@@ -335,9 +335,22 @@ class PslLineTests(TestCase):
         stations.record_narrative(f['actor'], f['case'].pk, revision.pk, draft, self.key(), rev(f['case']))
         found = sow.blockers(f['case'], revision)
         self.assertTrue(any('email address to the PM’s account' in m for m in found), found)
-        self.assertTrue(any('office address in Setup' in m for m in found), found)
+        self.assertTrue(any('office address is not recorded yet' in m for m in found), found)
         with self.assertRaises(ValidationError):
             sow.build(f['case'], revision)
+
+    def test_the_organisations_permanent_office_address_is_what_the_sow_prints(self):
+        f = self.make()
+        revision = self.through_approvals(f)
+        draft, _ = self.tola(f, 'overview', OVERVIEW_REPLY)
+        stations.record_narrative(f['actor'], f['case'].pk, revision.pk, draft, self.key(), rev(f['case']))
+        self.assertTrue(any('office address is not recorded yet' in m for m in sow.blockers(f['case'], revision)))
+        with mock.patch.dict(sow.OFFICE_ADDRESSES, {f['case'].tenant: '10B Admiralty Way, Lagos'}):
+            organisation_rules.register(f['actor'], f['case'], f['actor'])
+            self.assertEqual(organisation_rules.record_address(f['case'].tenant, f['case'].synthetic), '10B Admiralty Way, Lagos')
+            self.assertIsNone(organisation_rules.record_address(f['case'].tenant, f['case'].synthetic))   # recorded once
+        self.assertEqual(sow.blockers(f['case'], revision), [])
+        self.assertEqual(sow.build(f['case'], revision)['prepared_by']['office'], '10B Admiralty Way, Lagos')
 
     def test_the_layout_is_for_sows_only_and_the_template_loads_once(self):
         with self.assertRaisesMessage(ValidationError, 'statements of work only'):

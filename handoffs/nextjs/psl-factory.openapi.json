@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.58.0",
+    "version": "1.59.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -39378,9 +39378,6 @@
                         }
                       ]
                     },
-                    "can_change": {
-                      "type": "boolean"
-                    },
                     "template_loaded": {
                       "type": "boolean"
                     },
@@ -39394,7 +39391,6 @@
                   },
                   "required": [
                     "office_address",
-                    "can_change",
                     "template_loaded",
                     "can_load_template",
                     "template_label"
@@ -39444,7 +39440,7 @@
         }
       },
       "post": {
-        "summary": "Record the organisation's office address, or load PSL's SOW template on this workspace",
+        "summary": "Load PSL's SOW template for the organisation: this workspace and every project of it",
         "operationId": "sow_change_organisation",
         "parameters": [
           {
@@ -39547,38 +39543,16 @@
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "action": {
-                        "const": "office_address"
-                      },
-                      "office_address": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 300
-                      }
-                    },
-                    "required": [
-                      "action",
-                      "office_address"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "action": {
-                        "const": "load_template"
-                      }
-                    },
-                    "required": [
-                      "action"
-                    ],
-                    "additionalProperties": false
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "load_template"
                   }
-                ]
+                },
+                "required": [
+                  "action"
+                ],
+                "additionalProperties": false
               }
             }
           }
@@ -45032,7 +45006,7 @@
     },
     "/api/v1/projects/{case_id}/finance-readings/{reading_id}/approval": {
       "post": {
-        "summary": "Record the Finance reviewer\u2019s corrections and approve the current reading",
+        "summary": "Record the Finance reviewer’s corrections and approve the current reading",
         "operationId": "finance_readings_approve",
         "parameters": [
           {

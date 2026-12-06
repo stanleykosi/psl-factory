@@ -1,7 +1,7 @@
 'use client';
 
-// /setup/templates (SCR-34-desktop, SCR-34-mobile), per workspace (F-74): the catalogue takes a project, so this tab always chooses a
-// workspace. Every element comes from a returned field. `sample` is read, never set: the tag and banner show only for a template the API
+// /setup/templates (SCR-34-desktop, SCR-34-mobile), the organisation's (5 Dec 2026): its home workspace holds the templates once and
+// every project has the same current version, so there is no workspace to choose. Every element comes from a returned field. `sample` is read, never set: the tag and banner show only for a template the API
 // says is a test template. Replacing a version sends the file with its proof; the new version shows only once the re-read lists it.
 import { Suspense, useEffect, useReducer, useRef, useState } from 'react';
 
@@ -21,7 +21,7 @@ import { useTemplates } from './useTemplates';
 export function TemplatesPageView() {
   return (
     <Suspense>
-      <ScopedPage workspaceOnly>{({ caseId }) => <TemplatesBody caseId={caseId} />}</ScopedPage>
+      <ScopedPage home>{({ caseId }) => <TemplatesBody caseId={caseId} />}</ScopedPage>
     </Suspense>
   );
 }

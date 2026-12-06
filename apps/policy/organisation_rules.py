@@ -25,9 +25,9 @@ from .models import OrganisationRuleSet, ScopeVersion
 from . import scopes
 
 # `costing.read` lets the costing rule's studio link be drafted on the project (read only).
-# `document.template` loads PSL's SOW template (PSL's Scope of Work layout, 5 Dec 2026) on the new project.
+# `document.read` and `document.template` give the project the organisation's templates (5 Dec 2026).
 APPLIER_ACTIONS = ('case.read', 'evidence.add', 'policy.read', 'policy.configure', 'policy.activate', 'costing.read',
-                   'document.template')
+                   'document.read', 'document.template')
 
 
 def current_set(tenant, synthetic):
@@ -204,46 +204,128 @@ def report(case):
     return {row.data['component']: row.data['source_revision'] for row in rows}
 
 
-def load_sow_template(case):
-    """PSL's SOW template (PSL's Scope of Work layout, version 1) on a project of an organisation with a set-up account.
+def record_address(tenant, synthetic):
+    """The organisation's permanent office address on its home workspace, by the set-up account (5 Dec 2026).
 
-    Loaded by the set-up account, as the organisation rules are. Returns the template, or None when there is no
-    organisation set-up, the workspace is not a project or the template is already there.
+    The address is PSL's organisation constant (apps/pmo/sow_document.OFFICE_ADDRESSES); an organisation without one is
+    left alone. Returns the address recorded now, or None when nothing changed (already recorded, or no constant).
     """
+    from apps.pmo.sow_document import OFFICE_ADDRESSES, office_address, set_office_address
+
+    rule_set = current_set(tenant, synthetic)
+    address = OFFICE_ADDRESSES.get(tenant)
+    if rule_set is None or address is None or office_address(rule_set.home) == address:
+        return None
+    set_office_address(rule_set.applier, rule_set.home_id, address)
+    return address
+
+
+# Templates are the organisation's (5 Dec 2026): the home workspace holds them once, and loading or replacing one there
+# gives every project of the organisation, existing and new, the same current version by the set-up account.
+
+def load_sow_template(case):
+    """PSL's SOW template (PSL's Scope of Work layout, version 1) on the organisation's home workspace; None when there."""
     from apps.pmo.sow_document import load_template
 
     rule_set = current_set(case.tenant, case.synthetic)
-    if rule_set is None or case.kind != 'project' or case.pk == rule_set.home_id:
+    if rule_set is None or case.pk != rule_set.home_id:
         return None
-    _grant(rule_set.applier, case)
-    template = load_template(rule_set.applier, case)
-    if template is not None:
-        event(rule_set.applier, case, 'organisation.sow_template_loaded', template=template.pk)
+    return load_template(rule_set.applier, case)
+
+
+def _same(project_head, source):
+    from apps.documents.models import TemplateFile
+
+    if project_head is None or project_head.definition != source.definition:
+        return False
+    mine = TemplateFile.objects.filter(template=project_head).select_related('upload').first()
+    theirs = TemplateFile.objects.filter(template=source).select_related('upload').first()
+    return (mine is None and theirs is None) or (
+        mine is not None and theirs is not None and mine.upload.sha256 == theirs.upload.sha256)
+
+
+def _copy_template(applier, case, source):
+    import uuid
+
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    from adapters.case_uploads import read
+    from apps.agents.upload_views import upload_file
+    from apps.documents.controlled import register_template
+    from apps.documents.models import Template, TemplateFile
+
+    previous = Template.objects.filter(case=case, name=source.name).order_by('-version').first()
+    case.refresh_from_db(fields=['revision'])
+    proof = add_evidence(applier, case.pk, 'policy_decision',
+                         f'{source.name}: the organisation’s template, version {source.version}, for every project.',
+                         f'organisation-template:{source.pk}')
+    case.refresh_from_db(fields=['revision'])
+    template = register_template(applier, case.pk, source.name, source.definition, proof.pk, case.revision)
+    attached = TemplateFile.objects.filter(template=source).select_related('upload').first()
+    if attached is not None:
+        upload = upload_file(applier, case, SimpleUploadedFile(attached.filename, read(attached.upload)))
+        TemplateFile.objects.create(case=case, template=template, previous=previous, upload=upload,
+                                    request_key=uuid.uuid4(), filename=attached.filename)
     return template
 
 
-def load_sow_template_safely(case):
-    """As load_sow_template, for project creation: a set-up problem never stops the project being created."""
+def copy_templates(case):
+    """The organisation's current templates on this project where it lacks them; returns the templates registered."""
+    from apps.documents.models import Template
+
+    rule_set = current_set(case.tenant, case.synthetic)
+    if rule_set is None or case.kind != 'project' or case.pk == rule_set.home_id:
+        return []
+    home = Template.objects.filter(case_id=rule_set.home_id).order_by('name', '-version').distinct('name')
+    made = []
+    for source in home:
+        head = Template.objects.filter(case=case, name=source.name).order_by('-version').first()
+        if _same(head, source):
+            continue
+        _grant(rule_set.applier, case)
+        made.append(_copy_template(rule_set.applier, case, source))
+    for template in made:
+        event(rule_set.applier, case, 'organisation.template_copied', template=template.pk)
+    return made
+
+
+def copy_templates_safely(case):
+    """As copy_templates, for project creation: a set-up problem never stops the project being created."""
     try:
         with transaction.atomic():
-            return load_sow_template(case)
-    except (ValidationError, PermissionDenied):
-        return None
+            return copy_templates(case)
+    except (ValidationError, PermissionDenied, OSError):
+        return []
 
 
-def load_sow_templates(tenant, synthetic):
-    """PSL's SOW template on every existing project of the organisation that lacks it: [(case, loaded or refusal)]."""
+def apply_templates(tenant, synthetic):
+    """The organisation's templates on every project that lacks them: [(case, templates registered or refusal text)]."""
     if current_set(tenant, synthetic) is None:
         return []
     out = []
     for case in Case.objects.filter(tenant=tenant, synthetic=synthetic, kind='project').order_by('created_at', 'pk'):
         try:
             with transaction.atomic():
-                template = load_sow_template(case)
-        except (ValidationError, PermissionDenied) as exc:
+                made = copy_templates(case)
+        except (ValidationError, PermissionDenied, OSError) as exc:
             out.append((case, '; '.join(getattr(exc, 'messages', [str(exc)]))))
             continue
-        if template is not None:
-            out.append((case, None))
+        if made:
+            out.append((case, made))
     return out
 
+
+def apply_templates_from(case):
+    """After a template is registered on the home workspace: give every project of the organisation the current one.
+
+    Nothing for any other workspace. A project the copy refuses is recorded on the home and left as it was; running
+    `manage.py load_psl_sow_template --tenant <key> --apply` copies again.
+    """
+    rule_set = current_set(case.tenant, case.synthetic)
+    if rule_set is None or rule_set.home_id != case.pk:
+        return []
+    results = apply_templates(case.tenant, case.synthetic)
+    refused = [row.pk.hex for row, outcome in results if isinstance(outcome, str)]
+    if refused:
+        event(rule_set.applier, case, 'organisation.templates_not_applied', projects=refused)
+    return results

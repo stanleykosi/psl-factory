@@ -47,11 +47,13 @@ const ALPHA = workspace(7301, 'PSL Nigeria', 'Alpha Rollout', true);
 const BETA = workspace(7302, 'PSL Nigeria', 'Beta Pilot', false);
 const GAMMA = workspace(7303, 'PSL Ghana', 'Gamma Launch', true);
 
+// 5 Dec 2026: each company's home workspace, where its templates are kept once (Setup, Templates).
+const home = (n, organisation) => ({ organisation, case_id: caseOf(n) });
 const VARIANTS = {
-  default: { organisations: ['PSL Nigeria'], workspaces: [ALPHA, BETA], organisation_policies: [policy(7301, 'PSL Nigeria', 500)] },
-  two: { organisations: ['PSL Nigeria', 'PSL Ghana'], workspaces: [ALPHA, BETA, GAMMA], organisation_policies: [policy(7301, 'PSL Nigeria', 500), policy(7303, 'PSL Ghana', 510)] },
+  default: { organisations: ['PSL Nigeria'], workspaces: [ALPHA, BETA], organisation_policies: [policy(7301, 'PSL Nigeria', 500)], organisation_homes: [home(7301, 'PSL Nigeria')] },
+  two: { organisations: ['PSL Nigeria', 'PSL Ghana'], workspaces: [ALPHA, BETA, GAMMA], organisation_policies: [policy(7301, 'PSL Nigeria', 500), policy(7303, 'PSL Ghana', 510)], organisation_homes: [home(7301, 'PSL Nigeria'), home(7303, 'PSL Ghana')] },
   nopolicy: { organisations: ['PSL Nigeria'], workspaces: [ALPHA, BETA], organisation_policies: [] },
-  readonly: { organisations: ['PSL Nigeria'], workspaces: [{ ...ALPHA, can_configure: false }, BETA], organisation_policies: [policy(7301, 'PSL Nigeria', 500)] },
+  readonly: { organisations: ['PSL Nigeria'], workspaces: [{ ...ALPHA, can_configure: false }, BETA], organisation_policies: [policy(7301, 'PSL Nigeria', 500)], organisation_homes: [home(7301, 'PSL Nigeria')] },
   nocompany: { organisations: [], workspaces: [ALPHA, BETA], organisation_policies: [] },
   empty: { organisations: [], workspaces: [], organisation_policies: [] },
 };

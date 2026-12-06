@@ -1,5 +1,8 @@
 # Actual test execution ledger
 
+5 December 2026 (organisation templates and PSL's address). One process at a time on psl_lane_orgtpl: tests.test_organisation_templates (6: the Admin and PMO Lead open the organisation's templates once and a member cannot change them; a replacement on the home reaches every project including one created later; load_psl_sow_template lists then copies; PSL records its address at start; the address command lists then records once; the organisation read has no address to type), plus test_psl_sow (9), test_start_organisation, test_controlled_documents, test_setup_rules, test_design_client_documents, test_template_workbench_lists, test_setup_overview, test_presale_decisions, test_lead_invites, test_costing_setup: 95 pass. test_seed_demo_templates has the same 4 failures on the base commit a6bb031a (the demo seed now makes 36 psl-demo workspaces, not 4). Frontend: setup-live, setup-templates-mock, psl-sow, setup-mock vitest files and tsc.
+
+
 ## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
 
 The Railway design worker passed all 128 main model checks, all 12 additional Finance checks and all 144 application checks. Across the 140 model checks, every planted mistake and missing record received its expected result, and every correct record was accepted.

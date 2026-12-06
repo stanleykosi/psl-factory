@@ -5,7 +5,8 @@ The one step that cannot happen on a screen, because nobody can sign in yet. It 
 1. a technical set-up account and the organisation's technical authority (create workspaces, manage access, invite
    staff), recorded by a technical superuser that is deactivated again at the end;
 2. the organisation's home workspace, its Administration team, and the home as the place for organisation-wide rules
-   (the set-up account copies them into each new project, apps/policy/organisation_rules.py);
+   and templates (the set-up account copies them into each new project, apps/policy/organisation_rules.py); PSL's
+   permanent office address is recorded there too;
 3. an invitation for the first administrator, as lead of that team, and prints the link to accept it.
 
 No password is created: both technical accounts have unusable passwords, and the administrator sets their own when they
@@ -100,6 +101,10 @@ class Command(BaseCommand):
         home = intake.create_case(setup, tenant, HOME.format(tenant_upper=tenant.upper()), home_title, 'project')
         team = teams.create_team(setup, home.pk, 'admin', 'Administration')
         organisation_rules.register(setup, home, setup)
+        # 5 Dec 2026: the organisation's permanent office address (PSL's) and PSL's SOW template, which every project copies.
+        organisation_rules.record_address(tenant, synthetic)
+        home.refresh_from_db(fields=['revision'])
+        organisation_rules.load_sow_template(home)
         home.refresh_from_db(fields=['revision'])
         invitation, token = staff.invite_person(setup, home.pk, username, name, email, home.revision, role='admin',
                                                 mode='lead', team_id=team.pk)

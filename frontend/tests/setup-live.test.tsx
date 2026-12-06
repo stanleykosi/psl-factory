@@ -12,7 +12,7 @@ import type { DelegationItem, OrganisationPolicy, RuleItem, Workspace } from '@/
 import { draftBody, endOfDay, personName, startOfDay, statusWord } from '@/features/setup/delegation';
 import { useProof } from '@/features/setup/ProofFields';
 import { areaRoute, inArea, notSetCount, ownPage, roleNames, stateWord, statusText } from '@/features/setup/rules';
-import { loadScopes, MAX_SCOPE_PAGES, resolveCompany, resolveWorkspace, type ScopeData } from '@/features/setup/scope';
+import { loadScopes, MAX_SCOPE_PAGES, resolveCompany, resolveHome, resolveWorkspace, type ScopeData } from '@/features/setup/scope';
 import { kindWord, ownDownload, updatedText } from '@/features/setup/templates';
 
 const rule = (status: string, patch: Partial<RuleItem> = {}): RuleItem => ({ label: 'Rule', area: 'Finance', component: status, status, version: null, value: null, details: [], roles: [], url: null, ...patch });
@@ -83,6 +83,14 @@ describe('the company and its authority workspace', () => {
     const data = scopes({ organisations: ['psl'], workspaces: [workspace('home')], policies: [], homes: [{ organisation: 'psl', case_id: 'home' }] });
     expect(resolveCompany(data, 'psl')).toEqual({ company: 'psl', caseId: 'home', canConfigure: true });
     expect(resolveCompany(scopes({ organisations: ['psl'], policies: [] }), 'psl')?.caseId).toBeUndefined();
+  });
+
+  it('the organisation’s templates are read once, through its home workspace, whoever the person is (5 Dec 2026)', () => {
+    const data = scopes({ organisations: [], homes: [{ organisation: 'psl', case_id: 'home' }, { organisation: 'acme', case_id: 'acme-home' }] });
+    expect(resolveHome(data, null)).toEqual({ company: 'psl', caseId: 'home' });
+    expect(resolveHome(data, 'acme')).toEqual({ company: 'acme', caseId: 'acme-home' });
+    expect(resolveHome(data, 'unknown')?.caseId).toBe('home');
+    expect(resolveHome(scopes({ homes: [] }), null)).toBeUndefined();
   });
 
   it('can configure only when the matching workspace says so; not found means no', () => {

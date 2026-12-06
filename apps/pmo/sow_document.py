@@ -65,7 +65,11 @@ SOURCE_CHARS = 6000
 
 
 
-# The organisation's office address (Setup).
+# The organisation's office address. PSL's is permanent (design engineer, 5 Dec 2026): it is not typed anywhere, it is
+# recorded for the organisation from this constant when the organisation is started
+# (apps/policy/organisation_rules.record_address, `manage.py record_organisation_address`).
+OFFICE_ADDRESSES = {'psl': '10B Admiralty Way, Lagos'}
+
 
 def office_address(case):
     row = OrganisationDetails.objects.filter(tenant=case.tenant, synthetic=case.synthetic).order_by('-pk').first()
@@ -225,7 +229,8 @@ def blockers(case, revision):
         if not who['name'] or not who['email']:
             found.append(f'Add a full name and an email address to the PM’s account ({pm.username}); the SOW says who prepared it.')
     if not office_address(case):
-        found.append('Add the organisation’s office address in Setup; the SOW prints it under “Prepared by”.')
+        found.append('The organisation’s office address is not recorded yet; the SOW prints it under “Prepared by”. '
+                     'Ask the administrator to record it (manage.py record_organisation_address).')
     return found
 
 

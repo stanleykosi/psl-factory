@@ -43,6 +43,15 @@ export function resolveCompany(data: ScopeData, asked: string | null | undefined
   return { company, caseId, canConfigure };
 }
 
+export type HomeScope = { company: string; caseId: string };
+
+/** The home workspace of the company asked for (or the first) among those the person may read; undefined when they read none. */
+export function resolveHome(data: ScopeData, asked: string | null | undefined): HomeScope | undefined {
+  const homes = data.homes ?? [];
+  const home = homes.find((h) => h.organisation === asked) ?? homes[0];
+  return home ? { company: home.organisation, caseId: home.case_id } : undefined;
+}
+
 export type WorkspaceScope = { caseId: string | undefined; canConfigure: boolean };
 
 /** The workspace asked for (tried even when it is not listed, so its read decides), or the first listed. */

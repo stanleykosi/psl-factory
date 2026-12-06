@@ -1,5 +1,6 @@
 # Build progress log
 
+5 December 2026. Setup → Templates is the organisation's: one list from the home workspace, no workspace picker, opened by the Admin and the PMO Lead; loading or replacing a template reaches every project, existing and new. PSL's office address (10B Admiralty Way, Lagos) is permanent and recorded for the organisation, not typed. API 1.58.0. [Tests](tests/test_organisation_templates.py)
 ## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
 
 Railway design verified candidate `e4542c64` with API 1.58.0. The Railway design worker passed all 128 main model checks, all 12 additional Finance checks and all 144 application checks. Across the 140 model checks, every planted mistake and missing record received its expected result, and every correct record was accepted.
