@@ -3887,6 +3887,74 @@
       "w": 1440,
       "x": 15840,
       "y": 0
+    },
+    "STATION-e-desktop.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "station-e",
+      "title": "E · Guided steps · desktop",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "STATION-e-phone.dc.html": {
+      "h": 844,
+      "page": "station-e",
+      "title": "E · Guided steps · phone",
+      "w": 390,
+      "x": 1520,
+      "y": 0
+    },
+    "STATION-f-desktop.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "station-f",
+      "title": "F · Live receipt · desktop",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "STATION-f-phone.dc.html": {
+      "h": 844,
+      "page": "station-f",
+      "title": "F · Live receipt · phone",
+      "w": 390,
+      "x": 1520,
+      "y": 0
+    },
+    "STATION-g-desktop.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "station-g",
+      "title": "G · Plan board · desktop",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "STATION-g-phone.dc.html": {
+      "h": 844,
+      "page": "station-g",
+      "title": "G · Plan board · phone",
+      "w": 390,
+      "x": 1520,
+      "y": 0
+    },
+    "STATION-h-desktop.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "station-h",
+      "title": "H · Review by exception · desktop",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "STATION-h-phone.dc.html": {
+      "h": 844,
+      "page": "station-h",
+      "title": "H · Review by exception · phone",
+      "w": 390,
+      "x": 1520,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -3985,7 +4053,11 @@
     "p-mywork-fin0",
     "p-setup-fin0",
     "open-x2-x4",
-    "p-item-history"
+    "p-item-history",
+    "station-e-thesis",
+    "station-f-thesis",
+    "station-g-thesis",
+    "station-h-thesis"
   ],
   "notes": {
     "a-thesis": {
@@ -4693,6 +4765,38 @@
       "w": 240,
       "x": 0,
       "y": 9920
+    },
+    "station-e-thesis": {
+      "fill": "gray",
+      "page": "station-e",
+      "text": "Thesis: a PM who costs a few projects a week wants to be led, not handed a table. Tola proposes each role, you tune People and Days each, and the total ticks as you go.\n\nFun: tactile steppers, a big live result, role tabs that check off, Tola beside you with her Why? answer.\n\nTradeoff: slower than a table for someone who knows all seven roles; eight steps (seven roles and running costs).\n\nBuilt from: REF-33 Typeform one-question focus, REF-38 Wise live result, REF-35 Things check-off, REF-11 Devin step ticks.\n\nSame bar, same content in E, F, G, H. Reference opens in one click; Pause, Resume and Cancel sit in More.",
+      "w": 440,
+      "x": 2000,
+      "y": 0
+    },
+    "station-f-thesis": {
+      "fill": "gray",
+      "page": "station-f",
+      "text": "Thesis: a PM wants to see the whole estimate at once and watch what each change does to the total, like a checkout summary.\n\nFun: small steppers on every row, a receipt that updates live with the saving called out, a 12-block length bar.\n\nTradeoff: denser than E and G; seven rows plus a Why? answer use most of the screen.\n\nBuilt from: REF-34 Stripe Checkout live summary, REF-38 Wise live result, REF-09 Ramp agent-filled fields the person confirms.\n\nSame bar, same content in E, F, G, H. Reference opens in one click; Pause, Resume and Cancel sit in More.",
+      "w": 440,
+      "x": 2000,
+      "y": 0
+    },
+    "station-g-thesis": {
+      "fill": "gray",
+      "page": "station-g",
+      "text": "Thesis: people times days is area, so draw it. A PM sees who is busy when, and a change shows as a bar that grows.\n\nFun: bars you drag or nudge, Tola's version left as a dashed ghost behind yours, a Tola that reacts to your change.\n\nTradeoff: week positions are only Tola's sketch (planning sets real dates); the most visual and the least like a form; phone shows bars small and edits one role in a sheet.\n\nBuilt from: REF-39 Runn capacity grid, REF-04 Temporal lanes over time, REF-38 Wise live result.\n\nSame bar, same content in E, F, G, H. Reference opens in one click; Pause, Resume and Cancel sit in More.",
+      "w": 440,
+      "x": 2000,
+      "y": 0
+    },
+    "station-h-thesis": {
+      "fill": "gray",
+      "page": "station-h",
+      "text": "Thesis: most of Tola's estimate is fine; a PM's attention belongs on the few lines she is unsure about.\n\nFun: a progress row of seven squares that fills in as you check, a clear 1 of 2, and Confirm that wakes up when the last flagged role is checked.\n\nTradeoff: the PM must trust Tola's confidence; the five agreed roles are one tap away but not on show.\n\nBuilt from: REF-23 Linear Triage review inbox, REF-09 Ramp auto-coding with a person confirming, REF-35 Things check-off, REF-36 Duolingo progress.\n\nSame bar, same content in E, F, G, H. Reference opens in one click; Pause, Resume and Cancel sit in More.",
+      "w": 440,
+      "x": 2000,
+      "y": 0
     }
   },
   "order": [
@@ -5145,7 +5249,15 @@
     "SCR-07-status-first-directions.dc.html",
     "SCR-07-tabs-dark-band.dc.html",
     "STATION-page-concepts.dc.html",
-    "SETUP-costing-rule-simple.dc.html"
+    "SETUP-costing-rule-simple.dc.html",
+    "STATION-e-desktop.dc.html",
+    "STATION-e-phone.dc.html",
+    "STATION-f-desktop.dc.html",
+    "STATION-f-phone.dc.html",
+    "STATION-g-desktop.dc.html",
+    "STATION-g-phone.dc.html",
+    "STATION-h-desktop.dc.html",
+    "STATION-h-phone.dc.html"
   ],
   "pages": [
     {
@@ -5227,6 +5339,22 @@
     {
       "id": "mascots",
       "name": "Mascots"
+    },
+    {
+      "id": "station-e",
+      "name": "Station page · E · Guided steps"
+    },
+    {
+      "id": "station-f",
+      "name": "Station page · F · Live receipt"
+    },
+    {
+      "id": "station-g",
+      "name": "Station page · G · Plan board"
+    },
+    {
+      "id": "station-h",
+      "name": "Station page · H · Review by exception"
     }
   ],
   "title": "PSL operations factory design"
