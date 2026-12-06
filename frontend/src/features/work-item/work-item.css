@@ -87,9 +87,11 @@
 @media (min-width: 1080px) {
   .work-columns { grid-template-columns: minmax(0, 1fr) 324px; }
   .work-board .work-columns { grid-template-columns: minmax(0, 1fr) 324px; gap: var(--space-22px); }
-  .work-columns--lone, .work-board .work-columns--lone { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .work-columns--lone, .work-board .work-columns--lone { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 }
 .work-columns--lone > .work-column:first-child { display: contents; }
+/* the lone column's cards stack with the same breathing room as any other column (6 Dec 2026): 16px, 12px on a phone */
+.work-columns--lone { gap: var(--space-4); }
 .work-columns--lone > .work-aside { margin-bottom: var(--space-5); }
 
 /* mascots */
