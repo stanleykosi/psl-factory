@@ -1704,7 +1704,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ask Tola to draft the scope, the milestones or the SOW overview for the PM to check (nothing is saved) */
+        /** Ask Tola to draft the scope, the estimates, the milestones or the SOW overview for the PM to check (nothing is saved) */
         post: operations["sow_draft"];
         delete?: never;
         options?: never;
@@ -16108,10 +16108,15 @@ export interface operations {
                             roles: {
                                 role_key: string;
                                 role: string;
-                                days: string;
-                                proof_evidence_id: number;
+                                people: number;
+                                days_each: string;
+                                total_days: string;
+                                reason: string;
+                                /** @enum {string} */
+                                proposed_by: "tola" | "person";
+                                proof_evidence_id: number | null;
                                 rfp_contribution_id: number | null;
-                                source_party: string;
+                                source_party: string | null;
                             }[];
                             running_costs: {
                                 infrastructure: string;
@@ -16128,7 +16133,12 @@ export interface operations {
                             }[];
                             milestones_drafted_by_agent: boolean;
                             for_current_scope: boolean;
+                            confirmed_by: string;
+                            /** Format: date-time */
+                            confirmed_at: string;
+                            indicative_weeks: number | null;
                         } | null;
+                        working_days: number | null;
                         roles: {
                             key: string;
                             name: string;
@@ -16136,10 +16146,6 @@ export interface operations {
                         roles_problem: string | null;
                         running_cost_labels: {
                             key: string;
-                            label: string;
-                        }[];
-                        team_inputs: {
-                            id: number;
                             label: string;
                         }[];
                         proposal_id: number | null;
@@ -16262,11 +16268,11 @@ export interface operations {
                     predecessor_id: number | null;
                     roles: {
                         role_key: string;
-                        days: string;
-                        proof_evidence_id: number | null;
-                        proof_upload_id?: number | null;
-                        rfp_contribution_id: number | null;
-                        source_party: string | null;
+                        people: number;
+                        days_each: string;
+                        reason?: string;
+                        /** @enum {string} */
+                        proposed_by?: "tola" | "person";
                     }[];
                     running_costs: {
                         infrastructure: string;
@@ -16377,7 +16383,7 @@ export interface operations {
                     expected_revision: number;
                     case_revision: number;
                     /** @enum {string} */
-                    kind: "scope" | "milestones" | "overview";
+                    kind: "scope" | "estimates" | "milestones" | "overview";
                 };
             };
         };
@@ -16390,7 +16396,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        kind: "scope" | "milestones" | "overview";
+                        kind: "scope" | "estimates" | "milestones" | "overview";
                         draft: {
                             design_deliverables: {
                                 title: string;
@@ -16405,6 +16411,23 @@ export interface operations {
                                 description: string;
                             }[];
                             out_of_scope: string[];
+                            source_ids: number[];
+                            drafted_by_agent: boolean;
+                        } | {
+                            roles: {
+                                role_key: string;
+                                people: number;
+                                days_each: string;
+                                reason: string;
+                            }[];
+                            running_costs: {
+                                infrastructure: string;
+                                qa_operations: string;
+                                ai: string;
+                                third_party_apis: string;
+                                security_testing: string;
+                                maintenance: string;
+                            };
                             source_ids: number[];
                             drafted_by_agent: boolean;
                         } | {

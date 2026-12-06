@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // 5 Dec 2026: the Costing line in PSL's way of working: the path in plain words, the line's records and what it waits for,
-// the checks before sending (scope, estimates with proof, a billing split adding up to 100%, the SOW overview), the bodies
+// the checks before sending (scope, estimates as people and days, a billing split adding up to 100%, the SOW overview), the bodies
 // and the forms that send them.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,10 @@ import {
   estimatesBody,
   estimatesForm,
   estimatesHeld,
+  indicativeWeeks,
+  NEW_ROLE,
+  totalDays,
+  withEstimateDraft,
   hundredths,
   IDS,
   overviewHeld,
@@ -38,8 +42,8 @@ const T = (title: string) => ({ title, description: `${title}: what the client r
 const AT = { recorded_by: 'Ada Obi', recorded_at: '2026-12-05T09:00:00Z' };
 const SCOPE: ScopeRecord = { id: 3, ...AT, design_deliverables: [T('UX')], development_deliverables: [], modules: [T('Learning')], out_of_scope: ['Native apps'], source_ids: [4], drafted_by_agent: true };
 const ESTIMATES: EstimatesRecord = {
-  id: 5, ...AT, for_current_scope: true, milestones_drafted_by_agent: true,
-  roles: [{ role_key: 'pm_ba', role: 'PM / BA', days: '100', proof_evidence_id: 8, rfp_contribution_id: null, source_party: 'Engineering lead' }],
+  id: 5, ...AT, for_current_scope: true, milestones_drafted_by_agent: true, confirmed_by: 'Ada Obi', confirmed_at: '2026-12-05T09:00:00Z', indicative_weeks: 20,
+  roles: [{ role_key: 'pm_ba', role: 'PM / BA', people: 2, days_each: '50', total_days: '100', reason: 'Runs the project', proposed_by: 'tola', proof_evidence_id: 8, rfp_contribution_id: null, source_party: 'Engineering lead' }],
   running_costs: { infrastructure: '0', qa_operations: '0', ai: '0', third_party_apis: '0', security_testing: '0', maintenance: '0' },
   milestones: [{ name: 'Design', start_week: 1, end_week: 3 }, { name: 'Build', start_week: 3, end_week: 12 }],
 };
@@ -47,9 +51,9 @@ const ESTIMATES: EstimatesRecord = {
 function read(patch: Partial<SowRead> = {}): SowRead {
   return {
     expected_revision: 4, case_revision: 31, path: 'direct', path_label: 'Direct proposal', psl_layout: true, stations: [], current_station: null, next_step: null, waiting: null,
-    can_record: true, record_reason: null, scope: null, estimates: null, roles: [{ key: 'pm_ba', name: 'PM / BA' }], roles_problem: null,
+    can_record: true, record_reason: null, scope: null, estimates: null, roles: [{ key: 'pm_ba', name: 'PM / BA' }], roles_problem: null, working_days: 20,
     running_cost_labels: [{ key: 'infrastructure', label: 'Infrastructure running cost' }, { key: 'qa_operations', label: 'QA running cost' }, { key: 'ai', label: 'AI cost' }],
-    team_inputs: [], proposal_id: null, proposal_number: null, total: null, proposal_reason: 'No proposal is ready yet.', split: null, split_locked: false,
+    proposal_id: null, proposal_number: null, total: null, proposal_reason: 'No proposal is ready yet.', split: null, split_locked: false,
     overview: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false, ...patch,
   };
 }
@@ -109,13 +113,48 @@ describe('checks before sending', () => {
     expect(scopeHeld({ ...form, out_of_scope: ' \n ' })).toBe('List what is out of scope, one item per line.');
     expect(scopeBody(form).out_of_scope).toEqual(['Native apps']);
   });
-  it('estimates keep their proof, need days above 0 and weeks in order', () => {
+  it('estimates are people x days each, need days above 0 and weeks in order', () => {
     const form = estimatesForm(ESTIMATES, ['infrastructure', 'qa_operations', 'ai']);
     expect(estimatesHeld(form)).toBeNull();
-    expect(estimatesBody(form).roles[0]).toEqual({ role_key: 'pm_ba', days: '100', proof_evidence_id: 8, proof_upload_id: null, rfp_contribution_id: null, source_party: 'Engineering lead' });
-    expect(estimatesHeld({ ...form, roles: [{ ...form.roles[0], days: '0' }] })).toContain('above 0');
-    expect(estimatesHeld({ ...form, roles: [{ ...form.roles[0], proof: 'upload', upload_id: null }] })).toContain('Attach the team lead’s estimate');
+    expect(estimatesBody(form).roles[0]).toEqual({
+      role_key: 'pm_ba', people: 2, days_each: '50', reason: 'Runs the project', proposed_by: 'tola',
+    });
+    expect(totalDays(form.roles[0])).toBe('100');
+    expect(totalDays({ people: '2', days_each: '12.5' })).toBe('25');
+    expect(totalDays({ people: '3', days_each: '0.333' })).toBe('0.999');
+    expect(totalDays({ people: '', days_each: '5' })).toBeNull();
+    expect(estimatesHeld({ ...form, roles: [{ ...form.roles[0], days_each: '0' }] })).toContain('above 0');
+    expect(estimatesHeld({ ...form, roles: [{ ...form.roles[0], people: '0' }] })).toContain('number of people');
     expect(estimatesHeld({ ...form, milestones: [{ name: 'Build', start_week: '5', end_week: '2' }] })).toContain('start week and an end week');
+  });
+  it('a row takes no proof: the confirmation is the record, and an older estimate with proof still reads', () => {
+    const row = { ...NEW_ROLE, role_key: 'qa', people: '1', days_each: '10' };
+    const form = { ...estimatesForm(null, ['infrastructure']), roles: [row], running_costs: { infrastructure: '0' } };
+    expect(estimatesHeld(form)).toBeNull();
+    expect(Object.keys(estimatesBody(form).roles[0]).sort()).toEqual(['days_each', 'people', 'proposed_by', 'reason', 'role_key']);
+    expect(estimatesForm(ESTIMATES, ['ai']).roles[0]).toMatchObject({ role_key: 'pm_ba', people: '2', days_each: '50' });
+  });
+  it('an empty running cost blocks the confirmation: enter 0 if there is none', () => {
+    const form = estimatesForm(ESTIMATES, ['infrastructure', 'qa_operations', 'ai']);
+    expect(estimatesHeld({ ...form, running_costs: { ...form.running_costs, ai: '' } }, { ai: 'AI cost' })).toBe('AI cost: enter 0 if there is none.');
+    expect(estimatesHeld({ ...form, running_costs: { ...form.running_costs, ai: '0' } })).toBeNull();
+    expect(estimatesForm(null, ['ai']).running_costs).toEqual({ ai: '' });
+  });
+  it('Tola’s proposal fills the rows and only the running costs she could justify; the milestones stay', () => {
+    const base = { ...estimatesForm(null, ['infrastructure', 'ai']), milestones: [{ name: 'Build', start_week: '1', end_week: '4' }] };
+    const form = withEstimateDraft(base, { roles: [{ role_key: 'developer', people: 2, days_each: '45', reason: 'Two developers' }], running_costs: { infrastructure: '250000', ai: '' } });
+    expect(form.roles).toHaveLength(1);
+    expect(form.roles[0]).toMatchObject({ role_key: 'developer', people: '2', days_each: '45', proposed_by: 'tola' });
+    expect(form.running_costs).toEqual({ infrastructure: '250000', ai: '' });
+    expect(form.milestones).toHaveLength(1);
+    expect(estimatesHeld(form, { ai: 'AI cost' })).toBe('AI cost: enter 0 if there is none.');
+  });
+  it('the indicative duration is the longest role’s days each in weeks at the card’s working days', () => {
+    const rows = [{ people: '2', days_each: '45' }, { people: '1', days_each: '60' }];
+    expect(indicativeWeeks(rows, 20)).toBe(12);
+    expect(indicativeWeeks([{ people: '1', days_each: '21' }], 20)).toBe(5);
+    expect(indicativeWeeks(rows, null)).toBeNull();
+    expect(indicativeWeeks([], 20)).toBeNull();
   });
   it('the overview needs a brief, an overview and objectives', () => {
     expect(overviewHeld({ brief: '', overview: 'x', objectives: [T('A')], source_ids: [], drafted_by_agent: false })).toBe('Write the one-line brief for the cover.');
@@ -153,5 +192,40 @@ describe('the forms', () => {
     );
     expect(screen.getByText(/billing split is fixed/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Add billing stage/ })).toBeNull();
+  });
+  it('asks Tola for the estimate, shows people, days each, total days and why, and confirms what the PM left', async () => {
+    const draft = {
+      kind: 'estimates',
+      draft: { roles: [{ role_key: 'pm_ba', people: 2, days_each: '20', reason: 'Two for the modules' }], running_costs: { infrastructure: '250000', qa_operations: '', ai: '' }, source_ids: [], drafted_by_agent: true },
+      sources: [],
+    };
+    const fetchStub = vi.fn<(request: Request) => Promise<Response>>(async (request) =>
+      new Response(request.url.endsWith('/draft') ? JSON.stringify(draft) : '{}', { status: request.url.endsWith('/draft') ? 200 : 201, headers: { 'Content-Type': 'application/json' } }),
+    );
+    vi.stubGlobal('fetch', fetchStub);
+    setCsrfToken('t');
+    const d = read({ scope: SCOPE });
+    render(
+      <ToastProvider>
+        <SowActions readback={d} ctx={ctx} commands={sowCommands(d, ctx)} reload={async () => null} onAccessLost={() => undefined} />
+      </ToastProvider>,
+    );
+    expect(screen.getByRole('button', { name: /Confirm the estimate/ }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Ask Tola to propose the estimate/ }));
+    await screen.findByText('Total days: 40');
+    expect((screen.getByLabelText('People') as HTMLInputElement).value).toBe('2');
+    expect((screen.getByLabelText('Days each') as HTMLInputElement).value).toBe('20');
+    expect((screen.getByLabelText(/^Why/) as HTMLInputElement).value).toBe('Two for the modules');
+    expect(screen.getByText(/Indicative duration: about 4 weeks/)).toBeTruthy();
+    expect((screen.getByLabelText(/Cloud infrastructure|Infrastructure running cost/) as HTMLInputElement).value).toBe('250000');
+    expect(screen.getByRole('button', { name: /Confirm the estimate/ }).hasAttribute('disabled')).toBe(true); // two running costs still empty
+    for (const name of [/QA running cost/, /AI cost/]) fireEvent.change(screen.getByLabelText(name), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: /Confirm the estimate/ }));
+    await vi.waitFor(() => expect(fetchStub.mock.calls.length).toBe(2));
+    const body = JSON.parse(await fetchStub.mock.calls[1][0].text());
+    expect(body).toMatchObject({ action: 'estimates', running_costs: { infrastructure: '250000', qa_operations: '0', ai: '0' } });
+    expect(body.roles[0]).toMatchObject({ role_key: 'pm_ba', people: 2, days_each: '20', reason: 'Two for the modules', proposed_by: 'tola' });
+    expect(body.roles[0]).not.toHaveProperty('proof_evidence_id');
+    vi.unstubAllGlobals();
   });
 });

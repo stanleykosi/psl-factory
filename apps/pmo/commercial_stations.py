@@ -4,9 +4,10 @@ The Costing and commercial submission line runs, in order:
 
 1. Scope: the deliverables (design and development), core functional modules and what is out of scope. Tola proposes
    them from the received bid document and the requirements, cited; the PM confirms or edits. Versioned on the project.
-2. Estimates: days per role from the team leads' estimates, recorded by the PM with proof (an uploaded estimate or the
-   bid's recorded team input, apps/pmo/rfp.record_team_input), running costs and the milestones by week (Tola may propose
-   them from the estimates). Confirming the estimates writes the costing inputs and links them to the line's
+2. Estimates: Tola proposes the people and days each per role of PSL's rate card, with a reason per row, and the running
+   costs the scope clearly needs; the PM (or the team lead the PM asks) adjusts and confirms. Total days = people x days
+   each. The confirmation (who, when) is the record; no proof upload is asked (an older estimate keeps its proof). Then the milestones by week (Tola may propose them from the estimates).
+   Confirming the estimates writes the costing inputs and links them to the line's
    commercial inputs, so the existing calculation (ACT08) reads the days per role from here.
 3. Costing: the existing calculation, unchanged.
 4. Commercial proposal: the price and the billing split (stage, percentage, when it is billed; exactly 100%). The split
@@ -26,6 +27,7 @@ from decimal import Decimal
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Evidence
@@ -168,50 +170,63 @@ def card(case, actor=None):
     return [(key, name) for key, name, _ in roles], value, rule
 
 
+PEOPLE_MOST = 200
+CONFIRMATION = ('confirmed_by', 'confirmed_at')
+
+
+def role_rows(payload):
+    """The estimate's role rows as people x days each (an estimate saved as days only reads as one person for those days)."""
+    rows = []
+    for row in payload['roles']:
+        if 'days_each' not in row:
+            row = dict(row, people=1, days_each=row['days'], total_days=row['days'], reason='', proposed_by='person')
+        # internal records need no proof upload (6 Dec): the confirming person and time are the record; an older row keeps its proof
+        rows.append({'proof_evidence_id': None, 'rfp_contribution_id': None, 'source_party': None, **{k: v for k, v in row.items() if k != 'days'}})
+    return rows
+
+
+def indicative_weeks(payload, working_days):
+    """A planning hint, not a rule: the longest role's days each, in whole weeks (a week is a quarter of the card's working days a month)."""
+    longest = max((Decimal(row['days_each']) for row in role_rows(payload)), default=Decimal(0))
+    return int((longest * 4 / Decimal(working_days)).to_integral_value(rounding='ROUND_CEILING')) if longest else None
+
+
 def checked_estimates(case, value, actor):
     from .rate_card import RUNNING_COSTS
-    from .rfp_models import RFPContribution
-
     if not isinstance(value, dict):
         raise ValidationError('Enter the estimates.')
     roles, _, _ = card(case, actor)
     names = dict(roles)
     rows, seen = [], set()
-    for index, row in enumerate(_list(value, 'roles', 'roles with days'), 1):
+    for index, row in enumerate(_list(value, 'roles', 'roles with people and days'), 1):
         if not isinstance(row, dict) or row.get('role_key') not in names or row['role_key'] in seen:
             raise ValidationError(f'Estimate {index}: choose a role of the rate card, once.')
         key = row['role_key']
         seen.add(key)
-        days = row.get('days')
+        people = row.get('people')
+        if type(people) is not int or not 1 <= people <= PEOPLE_MOST:
+            raise ValidationError(f'{names[key]}: enter the number of people as a whole number from 1.')
+        days = row.get('days_each')
         if not isinstance(days, str) or not DAYS.fullmatch(days.strip()) or Decimal(days) <= 0:
-            raise ValidationError(f'{names[key]}: enter the days as a number above 0, such as 20 or 12.5.')
-        proof, contribution, upload = row.get('proof_evidence_id'), row.get('rfp_contribution_id'), row.get('proof_upload_id')
-        if upload is not None:
-            # The team lead's estimate as a file the PM uploaded: it becomes the proof record when the estimates are saved.
-            from apps.agents.models import CaseUpload
-            if type(upload) is not int or not CaseUpload.objects.filter(case=case, actor=actor, pk=upload).exists():
-                raise ValidationError(f'{names[key]}: attach a file you uploaded to this project.')
-            proof = {'upload': upload}
-            party = _clean(row.get('source_party'), LIMITS['item'], f'who gave the estimate for {names[key]}')
-        elif contribution is not None:
-            found = RFPContribution.objects.filter(pk=contribution, intake__rfp__case=case).first() if type(contribution) is int else None
-            if found is None:
-                raise ValidationError(f'{names[key]}: choose the bid’s recorded team input.')
-            party = found.source_party or found.team
-            proof = found.evidence_id
-        else:
-            if type(proof) is not int or not public_evidence(Evidence.objects.filter(case=case, pk=proof)).exists():
-                raise ValidationError(f'{names[key]}: attach the team lead’s estimate as proof.')
-            party = _clean(row.get('source_party'), LIMITS['item'], f'who gave the estimate for {names[key]}')
-        rows.append({'role_key': key, 'role': names[key], 'days': _number_text(Decimal(days.strip())),
-                     'proof_evidence_id': proof, 'rfp_contribution_id': contribution, 'source_party': party})
+            raise ValidationError(f'{names[key]}: enter the days each as a number above 0, such as 20 or 12.5.')
+        each = Decimal(days.strip())
+        reason = row.get('reason') or ''
+        if not isinstance(reason, str) or len(' '.join(reason.split())) > LIMITS['item']:
+            raise ValidationError(f'{names[key]}: keep the reason to {LIMITS["item"]} characters or fewer.')
+        proposed = row.get('proposed_by') or 'person'
+        if proposed not in ('tola', 'person'):
+            raise ValidationError(f'{names[key]}: say whether Tola or a person proposed the row.')
+        rows.append({'role_key': key, 'role': names[key], 'people': people, 'days_each': _number_text(each),
+                     'total_days': _number_text(each * people), 'reason': ' '.join(reason.split()), 'proposed_by': proposed})
     running = {}
     given = value.get('running_costs') or {}
     if not isinstance(given, dict):
         raise ValidationError('Enter the running costs.')
     for key, label in RUNNING_COSTS:
-        amount = given.get(key, '0')
-        if not isinstance(amount, str) or not MONEY.fullmatch(amount.strip()):
+        amount = given.get(key)
+        if not isinstance(amount, str) or not amount.strip():
+            raise ValidationError(f'{label}: enter 0 if there is none.')    # unknown is never zero
+        if not MONEY.fullmatch(amount.strip()):
             raise ValidationError(f'{label}: enter an amount such as 0 or 250000.')
         running[key] = _number_text(Decimal(amount.strip()))
     return {'roles': rows, 'running_costs': running,
@@ -321,8 +336,8 @@ def before_costing(work, data):
                 '(Tola can propose them from the bid and the requirements).')
     estimates = current_estimates(work.case)
     if estimates is None or estimates.scope_id != scope.pk:
-        return ('Estimates: waiting for the team leads’ estimates (days per role, with proof) and the milestones, '
-                'recorded by the PM' + (' for the changed scope.' if estimates else '.'))
+        return ('Estimates: waiting for the PM to ask Tola to propose the estimate, adjust people and days, then confirm it'
+                + (' for the changed scope.' if estimates else '.'))
     if not estimates.payload['milestones']:
         return 'Estimates: waiting for the milestones with their start and end weeks (Tola can propose them from the estimates).'
     if data.get('inputs') != estimates.inputs_id:
@@ -440,7 +455,8 @@ def record_estimates(actor, case_id, value, operation_key, expected, predecessor
     _pm(actor, case)
     old = ProjectEstimates.objects.filter(operation_key=operation_key).first()
     if old:
-        if (old.actor_id, old.payload, old.predecessor_id) != (actor.pk, payload, predecessor_id):
+        said = {k: v for k, v in old.payload.items() if k not in CONFIRMATION}
+        if (old.actor_id, said, old.predecessor_id) != (actor.pk, payload, predecessor_id):
             raise ValidationError('IDEMPOTENCY_CONFLICT: this request was already used for different estimates.')
         return old
     if case.revision != expected:
@@ -452,7 +468,7 @@ def record_estimates(actor, case_id, value, operation_key, expected, predecessor
     if head is None:
         raise ValidationError('Start the Costing line first; the estimates feed its commercial inputs.')
     def costed(value):
-        return [(r['role_key'], r['days']) for r in value['roles']], value['running_costs']
+        return [(r['role_key'], r['total_days']) for r in role_rows(value)], value['running_costs']
     same = in_force is not None and in_force.scope_id == scope.pk and costed(in_force.payload) == costed(payload)
     if same:
         # Only the milestones changed: the costing inputs (and so the price and its approvals) stay as they are.
@@ -460,16 +476,11 @@ def record_estimates(actor, case_id, value, operation_key, expected, predecessor
     else:
         # New days, running costs or scope: new costing inputs, so a new calculation and a new proposal to approve.
         _, rate_card, rule = card(case, actor)
-        rows = inputs_for(rate_card, {r['role_key']: r['days'] for r in payload['roles']}, payload['running_costs'],
+        rows = inputs_for(rate_card, {r['role_key']: r['total_days'] for r in payload['roles']}, payload['running_costs'],
                           rule=rule.payload)
         inputs = add_evidence(actor, case.pk, 'p14_inputs', json.dumps(rows, separators=(',', ':')), 'psl-estimates/v1')
-    for row in payload['roles']:
-        if isinstance(row['proof_evidence_id'], dict):
-            from apps.agents.models import CaseUpload
-            file = CaseUpload.objects.get(case=case, pk=row['proof_evidence_id']['upload'])
-            row['proof_evidence_id'] = add_evidence(actor, case.pk, 'team_estimate', json.dumps(
-                {'role': row['role'], 'source_party': row['source_party'], 'file': {'upload_id': file.pk, 'name': file.name,
-                 'sha256': file.sha256, 'size': file.size}}, sort_keys=True), 'psl-estimates/v1:proof').pk
+    # Confirming records who agreed the numbers and when: that is the proof of the estimate.
+    payload = dict(payload, confirmed_by=(actor.get_full_name() or actor.username).strip(), confirmed_at=timezone.now().isoformat())
     proof = add_evidence(actor, case.pk, 'project_estimates', json.dumps({'estimates': payload, 'scope': scope.pk}, sort_keys=True),
                          'psl-estimates/v1')
     row = ProjectEstimates.objects.create(case=case, scope=scope, evidence=proof, inputs=inputs, payload=payload,

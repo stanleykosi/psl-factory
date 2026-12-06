@@ -1,5 +1,5 @@
 // 5 Dec 2026: the Costing line in PSL's way of working (GET /work/{id}/sow). The panel names the path ("Answering a client
-// RFP" or "Direct proposal") and shows the line's records: the scope (station 1), the team leads' estimates and milestones
+// RFP" or "Direct proposal") and shows the line's records: the scope (station 1), the estimates (people and days per role) and milestones
 // (station 2), the billing split on the proposal (station 4, fixed once decisions start) and the SOW overview (station 7),
 // with what the line waits for, how it closed if it did, and the SOW PDF. Presentation only: the price, every rule and who
 // may act come from the read; unknown stays unknown.
@@ -22,7 +22,15 @@ const NO_TOKEN = 'We don’t have this item’s current version yet. Reload and 
 
 // Form values: weeks, days and percentages stay as typed until sent.
 export type MilestoneRow = { name: string; start_week: string; end_week: string };
-export type RoleRow = { role_key: string; days: string; proof: 'upload' | 'team' | 'kept'; upload_id: number | null; team_input: string; source_party: string; kept_evidence_id: number | null };
+// 6 Dec 2026: each row is a role, people and days each (total days = people x days each); the confirming person and time are the
+// record, so a row takes no proof upload.
+export type RoleRow = {
+  role_key: string;
+  people: string;
+  days_each: string;
+  reason: string;
+  proposed_by: 'tola' | 'person';
+};
 export type ScopeForm = { design_deliverables: Titled[]; development_deliverables: Titled[]; modules: Titled[]; out_of_scope: string; source_ids: number[]; drafted_by_agent: boolean };
 export type EstimatesForm = { roles: RoleRow[]; running_costs: Record<string, string>; milestones: MilestoneRow[]; milestones_drafted_by_agent: boolean };
 export type OverviewForm = { brief: string; overview: string; objectives: Titled[]; source_ids: number[]; drafted_by_agent: boolean };
@@ -62,29 +70,79 @@ export const scopeBody = (f: ScopeForm) => ({
 const milestoneRows = (rows: { name: string; start_week: number; end_week: number }[]): MilestoneRow[] =>
   rows.map((m) => ({ name: m.name, start_week: String(m.start_week), end_week: String(m.end_week) }));
 
+const AMOUNT = /^\d{1,15}(\.\d{1,2})?$/;
+const WHOLE = /^\d{1,3}$/;
+const DAYS = /^\d{1,4}(\.\d{1,3})?$/;
+const ZERO = /^0+(\.0+)?$/;
+
+/** People x days each, in thousandths of a day, or null while either is not a number yet. */
+function thousandths(r: Pick<RoleRow, 'people' | 'days_each'>): number | null {
+  const days = /^(\d{1,4})(?:\.(\d{1,3}))?$/.exec(r.days_each.trim());
+  if (!WHOLE.test(r.people.trim()) || !days) return null;
+  return parseInt(r.people, 10) * (parseInt(days[1], 10) * 1000 + parseInt((days[2] ?? '').padEnd(3, '0'), 10));
+}
+
+/** "40", "31" or "12.5": the total days of a row, or null while it cannot be worked out. */
+export function totalDays(r: Pick<RoleRow, 'people' | 'days_each'>): string | null {
+  const t = thousandths(r);
+  if (t === null) return null;
+  const whole = Math.floor(t / 1000);
+  const rest = String(t % 1000).padStart(3, '0').replace(/0+$/, '');
+  return rest ? `${whole}.${rest}` : String(whole);
+}
+
+/** A planning hint, not a rule: the longest role's days each in whole weeks (a week is a quarter of the card's working days a month). */
+export function indicativeWeeks(rows: Pick<RoleRow, 'people' | 'days_each'>[], workingDays: number | null): number | null {
+  const longest = Math.max(0, ...rows.map((r) => (DAYS.test(r.days_each.trim()) ? parseFloat(r.days_each) : 0)));
+  return workingDays && longest > 0 ? Math.ceil((longest * 4) / workingDays - 1e-9) : null;
+}
+
 export function estimatesForm(e: EstimatesRecord | null, keys: string[]): EstimatesForm {
   return {
     roles: e
-      ? e.roles.map((r) => ({ role_key: r.role_key, days: r.days, proof: 'kept', upload_id: null, team_input: '', source_party: r.source_party, kept_evidence_id: r.proof_evidence_id }))
+      ? e.roles.map((r) => ({
+          role_key: r.role_key,
+          people: String(r.people),
+          days_each: r.days_each,
+          reason: r.reason,
+          proposed_by: r.proposed_by,
+        }))
       : [],
-    running_costs: Object.fromEntries(keys.map((k) => [k, e?.running_costs[k as keyof EstimatesRecord['running_costs']] ?? '0'])),
+    // unknown is never zero: a running cost the PM has not entered stays empty and blocks the confirmation
+    running_costs: Object.fromEntries(keys.map((k) => [k, e?.running_costs[k as keyof EstimatesRecord['running_costs']] ?? ''])),
     milestones: e ? milestoneRows(e.milestones) : [],
     milestones_drafted_by_agent: e?.milestones_drafted_by_agent ?? false,
   };
 }
 
+/** Tola's proposal as the form: her rows and the running costs she could justify (the rest stay empty). Milestones are kept. */
+export function withEstimateDraft(
+  f: EstimatesForm,
+  draft: { roles: { role_key: string; people: number; days_each: string; reason: string }[]; running_costs: Record<string, string> },
+): EstimatesForm {
+  return {
+    ...f,
+    roles: draft.roles.map((r) => ({ ...NEW_ROLE, role_key: r.role_key, people: String(r.people), days_each: r.days_each, reason: r.reason, proposed_by: 'tola' })),
+    running_costs: Object.fromEntries(Object.keys(f.running_costs).map((k) => [k, draft.running_costs[k] || ''])),
+  };
+}
+
+export const NEW_ROLE: RoleRow = { role_key: '', people: '1', days_each: '', reason: '', proposed_by: 'person' };
+
 export const withMilestones = (f: EstimatesForm, rows: { name: string; start_week: number; end_week: number }[]): EstimatesForm => ({ ...f, milestones: milestoneRows(rows), milestones_drafted_by_agent: true });
 
-export function estimatesHeld(f: EstimatesForm): string | null {
-  if (f.roles.length === 0) return 'Add the days for at least one role.';
+export function estimatesHeld(f: EstimatesForm, labels: Record<string, string> = {}): string | null {
+  if (f.roles.length === 0) return 'Add the people and days for at least one role.';
   for (const r of f.roles) {
     if (!r.role_key) return 'Choose the role for every estimate.';
-    if (!/^\d{1,4}(\.\d{1,3})?$/.test(r.days.trim()) || /^0+(\.0+)?$/.test(r.days.trim())) return 'Enter the days as a number above 0, such as 20 or 12.5.';
-    if (r.proof === 'upload' && (r.upload_id === null || !r.source_party.trim())) return 'Attach the team lead’s estimate and say who gave it.';
-    if (r.proof === 'team' && !r.team_input) return 'Choose the bid’s recorded team input.';
+    if (!WHOLE.test(r.people.trim()) || parseInt(r.people, 10) < 1) return 'Enter the number of people as a whole number from 1.';
+    if (!DAYS.test(r.days_each.trim()) || ZERO.test(r.days_each.trim())) return 'Enter the days each as a number above 0, such as 20 or 12.5.';
   }
   if (new Set(f.roles.map((r) => r.role_key)).size !== f.roles.length) return 'Enter each role once.';
-  if (Object.values(f.running_costs).some((v) => !/^\d{1,15}(\.\d{1,2})?$/.test(v.trim()))) return 'Enter each running cost as an amount such as 0 or 250000.';
+  for (const [key, v] of Object.entries(f.running_costs)) {
+    if (!v.trim()) return `${labels[key] ?? 'A running cost'}: enter 0 if there is none.`;
+    if (!AMOUNT.test(v.trim())) return 'Enter each running cost as an amount such as 0 or 250000.';
+  }
   for (const m of f.milestones) {
     const start = week(m.start_week);
     const end = week(m.end_week);
@@ -96,11 +154,10 @@ export function estimatesHeld(f: EstimatesForm): string | null {
 export const estimatesBody = (f: EstimatesForm) => ({
   roles: f.roles.map((r) => ({
     role_key: r.role_key,
-    days: r.days.trim(),
-    proof_evidence_id: r.proof === 'kept' ? r.kept_evidence_id : null,
-    proof_upload_id: r.proof === 'upload' ? r.upload_id : null,
-    rfp_contribution_id: r.proof === 'team' ? parseInt(r.team_input, 10) : null,
-    source_party: r.proof === 'team' ? null : r.source_party.trim(),
+    people: parseInt(r.people, 10),
+    days_each: r.days_each.trim(),
+    reason: r.reason.trim(),
+    proposed_by: r.proposed_by,
   })),
   running_costs: Object.fromEntries(Object.entries(f.running_costs).map(([k, v]) => [k, v.trim()])),
   milestones: f.milestones.map((m) => ({ name: m.name.trim(), start_week: week(m.start_week) ?? 0, end_week: week(m.end_week) ?? 0 })),
@@ -156,7 +213,7 @@ export function sowSections(d: SowRead): Section[] {
   const items = [
     fact('path', 'Path', d.path_label),
     fact('scope', 'Scope', d.scope ? `${d.scope.design_deliverables.length + d.scope.development_deliverables.length} deliverables · ${d.scope.modules.length} modules · ${d.scope.out_of_scope.length} out of scope` : 'Not confirmed'),
-    fact('estimates', 'Estimates', d.estimates ? `${d.estimates.roles.length} roles${d.estimates.for_current_scope ? '' : ' (for an earlier scope)'}` : 'Not recorded'),
+    fact('estimates', 'Estimates', d.estimates ? `${d.estimates.roles.length} roles${d.estimates.for_current_scope ? '' : ' (for an earlier scope)'}` : 'Not confirmed'),
     fact('weeks', 'Duration', weeks),
     fact('total', 'Total cost', d.total ?? UNKNOWN),
     fact('split', 'Billing split', d.split ? d.split.billing_stages.map((s) => `${s.percent}% ${s.name}`).join(' · ') : 'Not proposed'),
@@ -194,7 +251,7 @@ export function sowCommands(d: SowRead, ctx: { workId: number }): CommandDescrip
   if (d.can_prepare_bid_price) {
     out.push(makeCommand({ id: IDS.bidPrice, label: 'Prepare the bid price from the approved proposal', url, tokens, fixed: {}, successStatuses: [201] }));
   }
-  if (d.scope) out.push(make(IDS.estimates, 'Save the estimates', { predecessor_id: d.estimates?.id ?? null }));
+  if (d.scope) out.push(make(IDS.estimates, 'Confirm the estimate', { predecessor_id: d.estimates?.id ?? null }));
   if (d.proposal_id !== null && d.proposal_reason === null) {
     if (!d.split_locked) out.push(make(IDS.split, 'Save the billing split', { proposal_id: d.proposal_id, predecessor_id: d.split?.id ?? null }));
     out.push(make(IDS.overview, 'Save the SOW overview', { proposal_id: d.proposal_id, predecessor_id: d.overview?.id ?? null }));
