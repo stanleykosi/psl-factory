@@ -3,8 +3,8 @@
 PSL's decisions (design engineer, 4 Dec 2026): the PMO Lead assigns a received bid to a PM; the PM and the PMO Lead record
 the outcome. They live in the `rfp` section of the decision-action matrix (D05.decision_action_matrix). This module only
 drafts a new matrix version on the organisation's home workspace from the chosen roles, carrying every other section of
-the version in force unchanged; the version still goes through Mark reviewed and Put in force (the generic policy review),
-and `share` then registers the version in force as the organisation's rule through the existing scoped-source lifecycle so
+the version in force unchanged; the version still goes through Mark reviewed and Put in force (the generic policy review);
+putting it in force on the home also runs `share` (6 Dec 2026), which registers the version in force as the organisation's rule through the existing scoped-source lifecycle so
 each new project starts with it. Nothing here appoints a person: roles still name people through Who does what.
 """
 import uuid

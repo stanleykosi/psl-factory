@@ -347,3 +347,7 @@ Actual owners/admin scopes/login profiles, audiences, calendars, financial oracl
 
 ## 5 December 2026 · The assigner waits on the bid costing work
 Works: the PMO Lead who assigned a received bid also sees the PM's open costing work (`commercial/v1`, key `bid-work:`) in My work, Waiting on others, and the tab count includes it. The assigner is the actor of the latest assignment on the bid (`with_bid_assigner`, `bid_work_waits` in `apps/workflows/factory_views.py`; used by the Django queue and the API queue and counts). It is not shown to the PM (theirs is Needs me), to a lead who took the bid themselves, once the work is verified or cancelled, or to someone who can no longer read it (the shared work scope). API shape unchanged (stays 1.54.0); no migration.
+
+## 6 December 2026 · Costing rule and Pre-sale decisions are the organisation's
+
+Both Setup tabs open the organisation's home workspace with no workspace to choose. A pre-sale version put in force reaches existing and new projects without a separate step.

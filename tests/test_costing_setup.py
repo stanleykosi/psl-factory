@@ -106,6 +106,23 @@ class CostingSetupTests(TestCase):
         return self.send(user, {'action': 'publish', 'rule_id': rule_id, 'oracle_id': oracle_id,
                                 'evidence_id': self.proof.pk}, status)
 
+    def test_the_organisation_costing_rule_opens_from_the_home_with_nothing_to_choose(self):
+        # 6 Dec 2026: Setup reads the home workspace the scopes name; an organisation with no rule yet shows what is missing.
+        self.client.force_login(self.ada)
+        scopes = self.client.get(f'{BASE}/setup/scopes').json()
+        self.assertEqual(scopes['organisation_homes'], [{'organisation': 'acme', 'case_id': str(self.home.pk)}])
+        start = self.read(self.ada)
+        self.assertEqual((start['is_home'], start['card'], start['rule'], start['examples']), (True, None, None, None))
+        self.assertEqual(start['publication']['state'], 'not_published')
+        self.assertTrue(start['can']['rate_card'])
+        # A plain person on the home who holds no costing authority can neither read the rule's details nor change it.
+        plain = self.person('plain@acme.example', 'case.read', 'policy.read', 'costing.read')
+        self.client.force_login(plain)
+        self.assertEqual(self.client.get(self.url()).status_code, 403)
+        self.send(plain, {'action': 'rate_card', 'card': CARD, 'predecessor_id': None, 'evidence_id': self.proof.pk,
+                          'owner_id': self.pat.pk, 'owner_role': 'PMO', 'price_check_owner_id': self.fin.pk,
+                          'price_check_role': 'Finance'}, 403)
+
     def test_the_admin_attaches_the_signed_decision_on_the_home_workspace(self):
         # 4 Dec 2026: the rate card's proof upload answered 404 for the admin, whose access comes through a staff role.
         from unittest.mock import patch
