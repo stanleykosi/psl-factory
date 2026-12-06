@@ -20,7 +20,10 @@ from .rfp_outcomes import assert_public_submission_sources, historical_submissio
 
 def workspaces(actor):
     if role_managed(actor):
-        return department_cases(actor, 'pmo-lead')
+        # 6 Dec 2026: a PMO member also reads the bids of the projects they manage (Who does what names them PM,
+        # apps/identity/pm_projects.py), so Tola can draft the PM's scope from the bid they were assigned.
+        from apps.identity.pm_projects import managed_cases
+        return department_cases(actor, 'pmo-lead') | Case.objects.filter(pk__in=managed_cases(actor), kind='project')
     return granted(actor, ['case.read', 'rfp.read']).filter(kind='project')
 
 
