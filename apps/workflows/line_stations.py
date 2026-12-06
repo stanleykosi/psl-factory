@@ -416,6 +416,110 @@ def _planning(work, row):
             'record': bool(requests) and all(r['status'] == 'referenced_accepted' for r in requests),
             'readiness': handed, 'handoff': handed}
 
+
+# Release gates (delivery-release/v1). Board: LINE-delivery-release (5 steps). Native: factory_delivery.checks and prepared.
+@line('delivery-release/v1',
+      agent('investigate', 'Investigate progress', 'Tola', 'investigating the delivery progress'),
+      auto('owner', 'PMO Lead assigned', 'checking that a PMO Lead is assigned'),
+      Station('decision', 'Planning decision', PERSON, 'the PMO Lead', 'Review the Planning exit, then approve, return or reject it.',
+              'decide the Planning exit', 'planning-exit', 'Go to the decision'),
+      agent('readiness', 'Release readiness', 'Tola', 'preparing the release readiness record'),
+      verify())
+def _release(work, row):
+    panel = row['delivery']
+    decided = panel['checks'].get('planning_decision', {}).get('status') == 'ready'
+    return {'investigate': investigated(work) or decided, 'owner': bool(panel['planning_owner_names']) or decided, 'decision': decided,
+            'readiness': bool(panel['ready'])}
+
+
+# Go-live acceptance (delivery-go-live/v1). Board: LINE-delivery-go-live (6 steps). Native: factory_go_live.projection.
+@line('delivery-go-live/v1',
+      agent('investigate', 'Investigate', 'Tola', 'investigating the go-live evidence'),
+      agent('draft', 'Draft the go-live document', 'Tola', 'drafting the go-live document'),
+      Station('review', 'Review the document', PERSON, 'the document reviewer', 'Review the go-live document, then approve or return it.',
+              'review the go-live document', 'go-live-signoff', 'Go to the review'),
+      auto('send', 'Send to the client', 'sending the go-live document to the client', 'the configured publisher'),
+      Station('signatures', 'PM & client signatures', PERSON, 'the PM', 'Record the PM’s and the client’s signatures with their proof.',
+              'record the signatures', 'go-live-signoff', 'Go to the sign-off'),
+      verify())
+def _go_live(work, row):
+    panel = row['go_live']
+    version = panel['document']
+    return {'investigate': investigated(work) or version is not None, 'draft': version is not None,
+            'review': approved(version) or panel['publication'] is not None, 'send': bool(panel['delivery_complete']),
+            'signatures': bool(panel['acceptance'])}
+
+
+# Hypercare (delivery-hypercare/v1). Board: LINE-delivery-hypercare (6 steps). Native: factory_hypercare checks and assessment.
+@line('delivery-hypercare/v1',
+      agent('investigate', 'Investigate', 'Tola', 'investigating the release'),
+      Station('release', 'Record the release', PERSON, 'the release recorder', 'Record the actual release with its proof.', 'record the release',
+              'stability', 'Go to the release'),
+      Station('acceptance', 'Go-live acceptance', PERSON, 'the PM', 'Record the client’s go-live acceptance.', 'record the go-live acceptance',
+              'stability', 'Go to the acceptance'),
+      auto('criteria', 'Hypercare criteria', 'checking the hypercare criteria'),
+      agent('evaluate', 'Evaluate hypercare', 'Tola', 'evaluating the stability observations'),
+      verify())
+def _hypercare(work, row):
+    panel = row['hypercare']
+    ready = {name: check.get('status') == 'ready' for name, check in panel['checks'].items()}
+    assessment = panel['assessment']
+    return {'investigate': investigated(work) or ready.get('release', False), 'release': ready.get('release', False),
+            'acceptance': ready.get('acceptance', False), 'criteria': ready.get('stability', False),
+            'evaluate': assessment is not None and assessment.snapshot.get('qualified') is True}
+
+
+# Support handover (delivery-handover/v1). Board: LINE-delivery-handover (6 steps; the review when required). A project whose
+# signed contract routes the handover itself (support_handover) skips the document steps: the PM confirms Support's receipt.
+@line('delivery-handover/v1',
+      agent('investigate', 'Investigate', 'Tola', 'investigating the handover records'),
+      agent('draft', 'Draft the handover', 'Tola', 'drafting the handover'),
+      Station('review', 'Review', PERSON, 'the document reviewer', 'Review the handover document, then approve or return it.',
+              'review the handover document', 'support-publication', 'Go to the review'),
+      auto('publish', 'Publish', 'sending the handover to Support', 'the configured publisher'),
+      Station('ack', 'Support acknowledges', PERSON, 'Support', 'Record Support’s reply: received, or the gaps they found.',
+              'acknowledge the handover', 'support-receipt', 'Go to the receipt'),
+      verify())
+def _handover(work, row):
+    panel = row['handover']
+    if panel.get('contract_state'):
+        return {'investigate': True, 'draft': SKIP, 'review': SKIP, 'publish': SKIP, 'ack': panel['contract_state'] in ('received', 'direct')}
+    version, receipts = panel['document'], panel['receipts']
+    return {'investigate': investigated(work) or version is not None, 'draft': version is not None,
+            'review': approved(version) or panel['publication'] is not None, 'publish': bool(receipts),
+            'ack': bool(receipts) and all(x['ack'] and x['ack'].data['status'] == 'received' for x in receipts)}
+
+
+# Archive (delivery-archive/v1). Board: LINE-delivery-archive (4 steps). Native: factory_archive checks and assessed.
+@line('delivery-archive/v1',
+      agent('investigate', 'Investigate', 'Tola', 'checking the project’s artifacts'),
+      auto('rule', 'Storage rule', 'checking the storage and retention rule'),
+      auto('archive', 'Archive the artifacts', 'archiving the artifacts', 'the configured operator'),
+      verify())
+def _archive(work, row):
+    panel = row['archive']
+    archived = panel['assessment'] is not None
+    return {'investigate': investigated(work) or archived, 'rule': panel['checks'].get('storage', {}).get('status') == 'ready' or archived,
+            'archive': archived}
+
+
+# Closure (delivery-closure/v1). Board: LINE-delivery-closure (6 steps). Native: factory_closure.projection.
+@line('delivery-closure/v1',
+      agent('investigate', 'Investigate', 'Tola', 'investigating the closure evidence'),
+      agent('draft', 'Draft the closure report', 'Tola', 'drafting the closure report'),
+      Station('decision', 'Closure decision', PERSON, 'the PMO Lead', 'Review the closure report, then approve, return or reject it.',
+              'decide on the closure', 'closure-checklist', 'Go to the decision'),
+      auto('owners', 'Check owners', 'checking every item has its owner'),
+      auto('finalize', 'Finalise closure', 'finalising the closure', 'the configured PM operator'),
+      verify())
+def _closure(work, row):
+    panel = row['closure']
+    decided = panel['decision'] is not None and panel['decision'].data['verdict'] == 'approve' and not panel['needs_correction']
+    closed = panel['closure'] is not None
+    return {'investigate': investigated(work) or panel['document'] is not None, 'draft': panel['document'] is not None,
+            'decision': decided or closed, 'owners': closed or decided and bool(panel['report'].get('ready_to_prepare')), 'finalize': closed}
+
+
 # --- Finance and HR lines ----------------------------------------------------------------------------------------------------
 
 # Invoice (pmo-finance/v1). Board: LINE-pmo-finance (10 steps). Native: factory.py's invoice work and its tasks.

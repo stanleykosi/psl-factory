@@ -206,6 +206,76 @@ class PmoLines(TestCase):
         self.assertEqual(walk(work('planning/v1'), answered)[0], 'readiness')
 
 
+class DeliveryLines(TestCase):
+    def test_release_gates(self):
+        def row(decision='held', owners=(), ready=None):
+            return {'delivery': {'checks': {'planning_decision': {'status': decision}}, 'planning_owner_names': list(owners), 'ready': ready}}
+        self.assertEqual(walk(work('delivery-release/v1'), row())[0], 'investigate')
+        self.assertEqual(walk(work('delivery-release/v1', investigated=True), row())[0], 'owner')
+        current, _ = walk(work('delivery-release/v1', investigated=True), row(owners=['Ada Obi']))
+        self.assertEqual(current, 'decision')
+        mine, other = steps(work('delivery-release/v1', investigated=True), row(owners=['Ada Obi']), panels=('planning-exit',))
+        self.assertEqual((mine['target'], other['text']), ('planning-exit', 'Waiting for the PMO Lead to decide the Planning exit.'))
+        self.assertEqual(walk(work('delivery-release/v1'), row('ready'))[0], 'readiness')
+        self.assertEqual(walk(work('delivery-release/v1'), row('ready', ready=object()))[0], 'verify')
+        self.assertIsNone(walk(work('delivery-release/v1', status='verified'), row('ready', ready=object()))[0])
+
+    def test_go_live(self):
+        def row(version=None, publication=None, delivered=False, acceptance=None):
+            return {'go_live': {'document': version, 'publication': publication, 'delivery_complete': delivered, 'acceptance': acceptance}}
+        self.assertEqual(walk(work('delivery-go-live/v1'), row())[0], 'investigate')
+        self.assertEqual(walk(work('delivery-go-live/v1'), row(Version()))[0], 'review')
+        self.assertEqual(walk(work('delivery-go-live/v1'), row(Version('approve')))[0], 'send')
+        _, other = steps(work('delivery-go-live/v1'), row(Version('approve'), object(), True))
+        self.assertEqual(other['text'], 'Waiting for the PM to record the signatures.')
+        self.assertIsNone(walk(work('delivery-go-live/v1', status='verified'), row(Version('approve'), object(), True, object()))[0])
+
+    def test_hypercare(self):
+        def row(release='held', acceptance='held', stability='held', qualified=None):
+            checks = {'release': {'status': release}, 'acceptance': {'status': acceptance}, 'stability': {'status': stability}}
+            return {'hypercare': {'checks': checks, 'assessment': None if qualified is None else SimpleNamespace(snapshot={'qualified': qualified})}}
+        self.assertEqual(walk(work('delivery-hypercare/v1'), row())[0], 'investigate')
+        self.assertEqual(walk(work('delivery-hypercare/v1', investigated=True), row())[0], 'release')
+        self.assertEqual(walk(work('delivery-hypercare/v1'), row('ready'))[0], 'acceptance')
+        self.assertEqual(walk(work('delivery-hypercare/v1'), row('ready', 'ready', 'ready', False))[0], 'evaluate')   # not met is not done
+        self.assertEqual(walk(work('delivery-hypercare/v1'), row('ready', 'ready', 'ready', True))[0], 'verify')
+
+    def test_handover_document_path_and_contract_path(self):
+        receipt = lambda status: {'ack': SimpleNamespace(data={'status': status})}
+        def row(version=None, publication=None, receipts=(), contract=None):
+            return {'handover': {'document': version, 'publication': publication, 'receipts': list(receipts), 'contract_state': contract}}
+        self.assertEqual(walk(work('delivery-handover/v1'), row())[0], 'investigate')
+        self.assertEqual(walk(work('delivery-handover/v1'), row(Version()))[0], 'review')
+        current, _ = walk(work('delivery-handover/v1'), row(Version('approve'), object(), [receipt('gaps')]))
+        self.assertEqual(current, 'ack')                                   # Support recorded gaps: not received
+        _, other = steps(work('delivery-handover/v1'), row(Version('approve'), object(), [receipt('gaps')]))
+        self.assertEqual(other['text'], 'Waiting for Support to acknowledge the handover.')
+        self.assertEqual(walk(work('delivery-handover/v1'), row(Version('approve'), object(), [receipt('received')]))[0], 'verify')
+        current, rows = walk(work('delivery-handover/v1'), row(contract='awaiting_receipt'))
+        self.assertEqual((current, rows['draft'], rows['publish']), ('ack', 'skipped', 'skipped'))
+
+    def test_archive(self):
+        def row(storage='held', archived=None):
+            return {'archive': {'checks': {'storage': {'status': storage}}, 'assessment': archived}}
+        self.assertEqual(walk(work('delivery-archive/v1', investigated=True), row())[0], 'rule')
+        _, other = steps(work('delivery-archive/v1', investigated=True), row())
+        self.assertEqual(other['text'], 'The factory is checking the storage and retention rule. Nothing is needed from you now.')
+        self.assertEqual(walk(work('delivery-archive/v1', investigated=True), row('ready'))[0], 'archive')
+        self.assertIsNone(walk(work('delivery-archive/v1', status='verified'), row('ready', object()))[0])
+
+    def test_closure(self):
+        def row(version=None, verdict=None, closed=None, ready=False, correction=False):
+            decision = SimpleNamespace(data={'verdict': verdict}) if verdict else None
+            return {'closure': {'document': version, 'decision': decision, 'closure': closed, 'report': {'ready_to_prepare': ready},
+                                'needs_correction': correction}}
+        self.assertEqual(walk(work('delivery-closure/v1', investigated=True), row())[0], 'draft')
+        self.assertEqual(walk(work('delivery-closure/v1'), row(Version()))[0], 'decision')
+        self.assertEqual(walk(work('delivery-closure/v1'), row(Version(), 'return', correction=True))[0], 'decision')
+        self.assertEqual(walk(work('delivery-closure/v1'), row(Version(), 'approve'))[0], 'owners')
+        self.assertEqual(walk(work('delivery-closure/v1'), row(Version(), 'approve', ready=True))[0], 'finalize')
+        self.assertEqual(walk(work('delivery-closure/v1'), row(Version(), 'approve', object(), True))[0], 'verify')
+
+
 class FinanceLines(TestCase):
     def test_management_accounts(self):
         def row(tasks=(), reviews=(), mapping=None, formula=None, document=None):
