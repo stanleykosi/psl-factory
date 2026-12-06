@@ -1,4 +1,12 @@
 
+## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
+
+The Railway design worker passed all 128 main model checks, all 12 additional Finance checks and all 144 application checks. Across the 140 model checks, every planted mistake and missing record received its expected result, and every correct record was accepted.
+
+The cases cover exact-repeat submissions, the version covered by an approval, positive and negative amounts, month-specific totals, mixed thousands and millions, and reports that contain only payroll totals. The application checks follow private uploads, reviewed drafts, approvals and delivery to a named recipient. These checks use fictional records. OpenRouter supplied the model readings. Controlled failures test how the application recovers.
+
+[Full per-case results and earlier failures](docs/acceptance/evidence/specialist-full-release-design-2026-12-06.json)
+
 ## 5 December 2026 · Costing line stations and the client SOW in PSL's layout
 
 Costing work → **Scope, estimates and SOW (PSL layout)** panel, path shown as "Answering a client RFP" or "Direct proposal": 1 scope (Ask Tola, check, save), 2 estimates with proof and milestones (Ask Tola to plan), then the costing runs, 4 billing split before the approvals, 7 SOW overview (Ask Tola, check, save). The factory then drafts the controlled SOW; **Download the SOW (PDF)**. Before using it on psl_fresh: office address on the organisation home (Setup → Templates), `manage.py apply_organisation_rules --tenant <tenant>` (or `load_psl_sow_template`) for existing projects, choose the PSL template in the commercial inputs, list it in the project's D11 storage rule. RFP projects: after the approvals press **Prepare the bid price from the approved proposal** and select it on the RFP response line; after a win the line continues to the SOW. Follow-up: planning reads the milestones.

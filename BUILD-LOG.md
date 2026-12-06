@@ -1,5 +1,11 @@
 # Build progress log
 
+## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
+
+Railway design verified candidate `e4542c64` with API 1.58.0. The Railway design worker passed all 128 main model checks, all 12 additional Finance checks and all 144 application checks. Across the 140 model checks, every planted mistake and missing record received its expected result, and every correct record was accepted.
+
+[Full per-case results and earlier failures](docs/acceptance/evidence/specialist-full-release-design-2026-12-06.json)
+
 5 December 2026. Verified the comparative-period, aggregate payroll and bank-posting checks against additional examples. Constrained coordinator replies to authorised source references. Applied the existing 5,000-token allowance to Tola's new statement-of-work writer and the live trial-balance acceptance workflow.
 
 5 December 2026. Joined GitHub's commercial workflow changes with the specialist fixes. Added a structured Finance reading with page citations for scans and required cited evidence when a specialist reports uncertainty.

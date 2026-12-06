@@ -1,5 +1,13 @@
 # Specialist reliability changes
 
+## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
+
+The Railway design worker passed all 128 main model checks, all 12 additional Finance checks and all 144 application checks. Across the 140 model checks, every planted mistake and missing record received its expected result, and every correct record was accepted.
+
+The cases cover exact-repeat submissions, the version covered by an approval, positive and negative amounts, month-specific totals, mixed thousands and millions, and reports that contain only payroll totals. The application checks follow private uploads, reviewed drafts, approvals and delivery to a named recipient. These checks use fictional records. OpenRouter supplied the model readings. Controlled failures test how the application recovers.
+
+[Full per-case results and earlier failures](../acceptance/evidence/specialist-full-release-design-2026-12-06.json)
+
 The eight specialist assignments and the coordinator still cover the same 63 PMO and 45 Finance processes. The changes affect how they establish a claim, what evidence they retain, and which discrepancies reach a person.
 
 ## Follow-up on three correct records

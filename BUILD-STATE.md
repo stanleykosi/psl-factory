@@ -1,5 +1,11 @@
 # PSL Operations Factory build state
 
+## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
+
+The Railway design worker passed all 128 main model checks, all 12 additional Finance checks and all 144 application checks. Across the 140 model checks, every planted mistake and missing record received its expected result, and every correct record was accepted.
+
+[Full per-case results and earlier failures](docs/acceptance/evidence/specialist-full-release-design-2026-12-06.json)
+
 The coordinator limits its routing and review replies to each packet's assigned roles and cited lines. Factual readers use low-variation model settings. Finance checks complete allocations, exact bank postings and the labelled period column for printed totals. Payroll handoff review flags an individual-pay claim against an expressly aggregate-only report.
 
 Finance document readings specify the main table scale and each row's scale separately. Specialist readings of short evidence packets select the source lines they used, including when they need more information. API 1.58.0 includes Finance file review, commercial costing and client statements of work.

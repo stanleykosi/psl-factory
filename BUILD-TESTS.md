@@ -1,5 +1,13 @@
 # Actual test execution ledger
 
+## 6 December 2026 · Full Railway design check for the eight specialists and the coordinator
+
+The Railway design worker passed all 128 main model checks, all 12 additional Finance checks and all 144 application checks. Across the 140 model checks, every planted mistake and missing record received its expected result, and every correct record was accepted.
+
+The cases cover exact-repeat submissions, the version covered by an approval, positive and negative amounts, month-specific totals, mixed thousands and millions, and reports that contain only payroll totals. The application checks follow private uploads, reviewed drafts, approvals and delivery to a named recipient. These checks use fictional records. OpenRouter supplied the model readings. Controlled failures test how the application recovers.
+
+[Full per-case results and earlier failures](docs/acceptance/evidence/specialist-full-release-design-2026-12-06.json)
+
 ## 5 December 2026 · Full release check
 
 The routed model passed all 140 checks on design. A separate bid publication test stopped while obtaining the original delivery job. Its test driver now follows the worker’s normal lease rule. When a worker times out it can check the job again only after its claim expires. The assertions still require one original recipient receipt, an uncertain delivery, an explicit lookup and no second delivery.
