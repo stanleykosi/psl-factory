@@ -43,6 +43,7 @@ const read = {
   people: [{ id: 21, name: 'Kemi Lead' }, { id: 22, name: 'Chidi Finance' }], roles: ['PMO', 'Finance'], proofs: [{ id: 5, version: 1 }],
   outputs: outputs.map(([key, label]) => ({ key, label })), running: [{ key: 'ai', label: 'AI cost' }],
   contingency_bases: [{ key: 'resource_cost', label: 'Resource cost' }, { key: 'resource_and_operational_cost', label: 'Resource and operational costs' }],
+  default_contingency: { rate: '0.1', base: 'resource_cost' },
 };
 const legacyCard = { roles: card.roles, working_days: 20, margins: card.margins, currency: 'NGN' };
 
@@ -105,45 +106,48 @@ describe('the costing rule steps', () => {
     current = { ...read, card: null, rule: null, examples: null, can: { ...read.can, rule_review: false } };
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Enter the rate card' }));
+    expect((await screen.findByLabelText('Contingency (%)') as HTMLInputElement).value).toBe('10');
+    expect(screen.getByRole('combobox', { name: 'Contingency applies to' }).textContent).toContain('Resource cost');
     fireEvent.click(await screen.findByRole('button', { name: 'Save the rate card' }));
     expect(await screen.findByText('Give every role a name and a monthly rate.')).toBeTruthy();
     expect(screen.getByText('Choose the rule owner.')).toBeTruthy();
-    expect(screen.queryByLabelText('Contingency (%)')).toBeNull();
+    expect(screen.queryByText('Enter PSL’s contingency percentage, such as 10. Enter 0 only if PSL decided on none.')).toBeNull();
     expect(sent.filter((c) => c.method === 'POST')).toHaveLength(0);
   });
 });
 
-describe('rate cards with and without contingency', () => {
+describe('contingency (5 Dec 2026; 10% is test data only)', () => {
   it('shows the contingency on the card and as its own line in the examples', async () => {
     open();
     expect(await screen.findByText('10% of resource cost')).toBeTruthy();
     expect(screen.getAllByText('Contingency').length).toBeGreaterThan(1);
   });
 
-  it('offers confirmation for a card without contingency', async () => {
-    current = { ...read, card: legacyCard, examples: null, rule: { ...read.rule, has_contingency: false } };
+  it('holds a waiting rate card without contingency and says how to fix it', async () => {
+    current = { ...read, card: legacyCard, rule: { ...read.rule, has_contingency: false }, can: { ...read.can, rule_review: false } };
     open();
-    expect(await screen.findByRole('button', { name: 'Confirm the rule' })).toBeTruthy();
-    expect(screen.queryByText('Contingency')).toBeNull();
+    expect(await screen.findByText(/has no contingency, so it can’t be confirmed/)).toBeTruthy();
+    expect(screen.getByText('Needs contingency')).toBeTruthy();
+    expect(screen.getByText('Not set in this version')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirm the rule' })).toBeNull();
   });
 
   it('keeps a rate card confirmed before contingency in use, without showing a contingency of 0', async () => {
     current = { ...read, card: legacyCard, rule: { ...read.rule, status: 'confirmed', has_contingency: false }, can: { ...read.can, rule_review: false } };
     open();
-    expect(await screen.findByText('1. Rate card')).toBeTruthy();
+    expect(await screen.findByText(/confirmed before contingency was added/)).toBeTruthy();
     expect(screen.queryByText('0% of resource cost')).toBeNull();
   });
 
-  it('saves a new rate card version without adding a contingency', async () => {
+  it('sends the contingency typed as a percentage with what it applies to', async () => {
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Change the rate card' }));
-    expect(screen.queryByLabelText('Contingency (%)')).toBeNull();
-    fireEvent.click(await screen.findByRole('combobox', { name: 'Proof' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Recorded decision 5 (version 1)' }));
+    const field = await screen.findByLabelText('Contingency (%)');
+    expect((field as HTMLInputElement).value).toBe('10');
+    fireEvent.change(field, { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save the rate card' }));
-    expect(await screen.findByText(/The rate card is saved/)).toBeTruthy();
-    expect(sent.find((c) => c.method === 'POST')?.body).toMatchObject({ card: legacyCard, evidence_id: 5 });
-    expect((sent.find((c) => c.method === 'POST')?.body as { card: object }).card).not.toHaveProperty('contingency');
+    expect(await screen.findByText(/Enter PSL’s contingency percentage/)).toBeTruthy();
+    expect(sent.filter((c) => c.method === 'POST')).toHaveLength(0);
   });
 });
 

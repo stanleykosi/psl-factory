@@ -700,6 +700,8 @@ Each entry keeps the frontend developer's original question and ID. The question
 
 **Answer**  Start from Setup scopes, then use the authorised source workspace and its current organisation policy/version for the rule. Do not pick an arbitrary project as the company pricing authority.
 
+On Railway design, the costing setup API returns `default_contingency` for new rate cards. It starts at 10% of resource cost and feeds the saved price checks before the existing approvals.
+
 #### B-52
 
 **Question**  `POST .../costing/proposals/{id}` needs `evidence_id` and `reason`: what evidence does a reviewer supply for a verdict?

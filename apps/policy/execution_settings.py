@@ -1,0 +1,303 @@
+"""Organisation-wide execution settings for every Factory line (design engineer decision, 6 Dec 2026; D-218).
+
+Every line's agent work reads its execution profile (`OPS.factory_*_execution`) and, for the governed coordinator, the
+coordination setting (`OPS.factory_coordinator`). An operational organisation had none of them, so no line could run.
+Here they are set once for the organisation through the organisation-rules mechanism (apps/policy/organisation_rules.py):
+the set-up account puts each line's setting in force on the home workspace and registers an identical copy as the
+organisation's rule, on a recorded `policy_decision`; every new project gets a copy when it is created and existing
+projects get one with `manage.py apply_execution_settings --tenant <key> --apply` (only where a project never had a
+version of its own, which is kept).
+
+The values are ENGINEERING DEFAULTS, not PSL business policy: the governed coordinator, and the limits the platform's
+fixtures (fixtures/factory-*.json) already use. Business choices a fixture carries (an accounting allocation mode or
+audience, a template, a submission route) are left empty, so a line that needs one waits for it.
+
+People are never stored. A setting leaves every person field empty and the line's person is resolved by role at each
+run from the project's current Who does what (`D05.role_principal_assignments`): the project manager for project lines,
+Finance for Finance lines, the PMO Lead for the leadership report. A reassignment takes effect at the next run, and the
+work's bound profile never changes (no `policy_changed` stop). Where Who does what names nobody in the role, the work waits
+with a plain message naming the role; it never falls back to another person. The governed coordinator's accountable
+person is the person the work already runs as (who must hold the line's execute permission there).
+
+Synthetic organisations keep their seeded settings: nothing here applies to them.
+"""
+import json
+from pathlib import Path
+
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.utils import timezone
+
+from apps.core.models import Audit
+from apps.core.services import add_evidence, event
+
+from . import organisation_rules, scopes
+
+COORDINATOR = 'OPS.factory_coordinator'
+GOVERNED = 'governed_factory_v1'
+IN_FORCE = 'policy.execution_settings_in_force'
+COPIED = 'policy.organisation_rule_copied'
+PM, FINANCE, PMO_LEAD = 'PM', 'Finance', 'PMO Lead'
+FIELDS = ('information_resolver_id', 'executor_id', 'preparer_id')
+FIELD_LABELS = {'information_resolver_id': 'Information resolver', 'executor_id': 'Publisher',
+                'preparer_id': 'Preparer'}
+ROLE_LABELS = {PM: 'project manager', FINANCE: 'Finance lead', PMO_LEAD: 'PMO lead'}
+
+# The platform's engineering defaults for a line with no fixture of its own (the values its tests run on).
+LIMITS = {'max_steps': 40, 'max_tokens': 20000, 'tokens_per_call': 100, 'max_children': 100, 'max_depth': 1,
+          'lease_seconds': 120, 'max_age_seconds': 86400}
+
+# line -> (fixture or None, the people resolved by role: {field: D05 role}). Only fields a line uses are resolved.
+# The commercial line has no information step of its own; its PM is named resolver too (6 Dec decision).
+LINES = {
+    'process-handoff/v1': ('factory-native-station', {'information_resolver_id': PM}),
+    'pmo-issues/v1': ('factory-issues', {}),
+    'pmo-leadership-report/v1': ('factory-leadership', {'preparer_id': PMO_LEAD, 'executor_id': PMO_LEAD}),
+    'finance-ledger/v1': (None, {}),
+    'finance-bu/v1': ('factory-bu', {}),
+    'engagement/v1': ('factory-engagement', {}),
+    'pmo-minutes/v1': (None, {'executor_id': PM}),
+    # People stay per project: a database guard (escalation_factory_guard) reads the named people from the profile.
+    'pmo-escalation/v1': ('factory-escalation', {}),
+    'pmo-weekly-report/v1': ('factory-reporting', {'preparer_id': PM, 'executor_id': PM}),
+    'finance-schedules/v1': (None, {}),
+    'finance-ppe/v1': (None, {}),
+    'finance-forecast/v1': ('factory-forecast', {'preparer_id': FINANCE, 'executor_id': FINANCE}),
+    'finance-payroll/v1': ('factory-payroll', {}),
+    'pmo-emergency/v1': ('factory-emergency', {'preparer_id': PM, 'executor_id': PM}),
+    'pmo-change/v1': ('factory-change', {'preparer_id': PM, 'executor_id': PM}),
+    'rfp-response/v1': ('factory-rfp', {'information_resolver_id': PM, 'executor_id': PM}),
+    'finance-accounts/v1': ('factory-accounting', {'information_resolver_id': FINANCE, 'executor_id': FINANCE}),
+    'pmo-finance/v1': (None, {'information_resolver_id': PM, 'executor_id': FINANCE}),
+    'planning/v1': ('factory-planning', {}),
+    'commercial/v1': ('factory-commercial', {'information_resolver_id': PM, 'executor_id': PM}),
+    'delivery-release/v1': ('factory-delivery', {}),
+    'delivery-hypercare/v1': ('factory-hypercare', {}),
+    'delivery-archive/v1': ('factory-archive', {'executor_id': PM}),
+    'delivery-handover/v1': ('factory-handover', {'executor_id': PM}),
+    'delivery-closure/v1': ('factory-closure', {'executor_id': PM}),
+    'delivery-go-live/v1': ('factory-go-live', {'preparer_id': PM, 'executor_id': PM}),
+}
+# Lines with no fixture: the evidence their work reads (from the line modules).
+EVIDENCE = {'finance-ledger/v1': ['agent_private_ledger_intake'], 'finance-schedules/v1': ['agent_private_schedules_intake'],
+            'finance-ppe/v1': ['ppe_register'], 'pmo-minutes/v1': ['agent_private_minutes_intake', 'meeting_notes'],
+            'pmo-finance/v1': ['completion']}
+# Business choices a fixture carries that are not ours to make: left empty.
+UNSET = {'finance-accounts/v1': {'allocation_mode': None, 'audience': None, 'template_id': None, 'bu_metrics': None},
+         'rfp-response/v1': {'template_id': None, 'route_key': None}, 'pmo-minutes/v1': {'extraction_provider': None}}
+REVIEW_ROLES = {'pmo-finance/v1': 'Finance', 'finance-accounts/v1': 'Finance'}
+
+
+class RoleMissing(ValidationError):
+    """The line's person is resolved by role and Who does what names nobody (or several people) in it here."""
+
+
+def component(line):
+    from apps.workflows.factory_definitions import definition
+
+    return definition(line)['component']
+
+
+def value_for(line):
+    """The engineering-default execution setting of one line, with every person left empty."""
+    fixture, _ = LINES[line]
+    if fixture:
+        value = json.loads(Path(settings.BASE_DIR, 'fixtures', fixture + '.json').read_text())
+        value.pop('classification', None)
+    else:
+        value = dict(LIMITS, definition=line, required_evidence_kinds=EVIDENCE[line],
+                     information_resolver_id=None, executor_id=None, review_role=REVIEW_ROLES.get(line))
+    value.update(UNSET.get(line, {}), provider=GOVERNED, enabled=True)
+    from .operator_validators import SCHEMAS
+
+    shape = SCHEMAS[component(line)][1]
+    for field in FIELDS:
+        if field in value or field in shape.get('required', ()):
+            value[field] = None
+    return value
+
+
+def coordinator_value():
+    from .factory_coordinator_validators import SCOPE
+
+    return {'mode': 'openrouter_coordination_v1', 'contract_id': None, 'planner_id': None, 'data_scope': SCOPE,
+            'max_output_chars': 2048}
+
+
+def settings_list():
+    """[(component, line or None, value)] for every line and the coordinator, in a fixed order."""
+    rows = [(component(line), line, value_for(line)) for line in LINES]
+    return rows + [(COORDINATOR, None, coordinator_value())]
+
+
+COMPONENTS = frozenset([component(line) for line in LINES] + [COORDINATOR])
+
+
+# -- putting them in force ---------------------------------------------------------------------------------------------
+
+def organisation_sources(tenant, synthetic=False):
+    """{component: active organisation source} for the execution settings."""
+    return {source.configuration.component: source for source in organisation_rules.active_sources(tenant, synthetic)
+            if source.configuration.component in COMPONENTS}
+
+
+def plan(tenant):
+    """What putting the settings in force would do: [(component, line, 'set' | 'kept')]."""
+    present = organisation_sources(tenant)
+    return [(name, line, 'kept' if name in present else 'set') for name, line, _ in settings_list()]
+
+
+@transaction.atomic
+def put_in_force(tenant):
+    """The organisation's execution settings on its home workspace, by the set-up account; returns the components set.
+
+    Only for an operational organisation, and only for a setting the organisation has no rule for yet. The home uses its
+    own version in force where it has one; otherwise the setting is put in force there too.
+    """
+    from .operator_drafts import draft_operator_policy
+    from .services import resolve, transition
+
+    rule_set = organisation_rules.current_set(tenant, False)
+    if rule_set is None:
+        raise ValidationError(f'"{tenant}" has no home workspace for organisation rules (operational organisations only).')
+    home, applier = rule_set.home, rule_set.applier
+    missing = [row for row in settings_list() if row[0] not in organisation_sources(tenant)]
+    if not missing:
+        return []
+    organisation_rules._grant(applier, home)
+    names = ', '.join(name for name, _, _ in missing)
+    decision = add_evidence(applier, home.pk, 'policy_decision',
+                            'Execution settings for every line, organisation-wide (design engineer decision, 6 Dec 2026; '
+                            'D-218): the governed coordinator and the platform\'s engineering-default limits, recorded as '
+                            'engineering defaults, not PSL business policy. People are resolved by role from Who does '
+                            f'what at each run; no person is named here. Settings: {names}.',
+                            f'execution-settings:{tenant}')
+    now = timezone.now()
+    for name, _, value in missing:
+        if resolve(name, home).status != 'ACTIVE':
+            own = draft_operator_policy(applier, home.pk, name, value, decision.pk, now)
+            transition(applier, own.pk, 'validated')
+            transition(applier, own.pk, 'active')
+            event(applier, home, IN_FORCE, configuration=own.pk, component=name)
+        twin = draft_operator_policy(applier, home.pk, name, value, decision.pk, now)
+        transition(applier, twin.pk, 'validated')
+        source = scopes.create(applier, twin.pk, 'organization', tenant, [])
+        scopes.transition(applier, source.pk, 'validated')
+        scopes.transition(applier, source.pk, 'active')
+    event(applier, home, 'policy.execution_settings_registered', components=[name for name, _, _ in missing],
+          evidence=decision.pk)
+    return [name for name, _, _ in missing]
+
+
+def apply_to_existing_projects(tenant):
+    """The settings on every existing project that never had a version of its own (organisation_rules' own rule)."""
+    return organisation_rules.apply_to_existing_projects(tenant, False, components=COMPONENTS)
+
+
+def pending_projects(tenant):
+    """[(project, components it would get)] for a listing without changes."""
+    from apps.core.models import Case
+
+    rule_set = organisation_rules.current_set(tenant, False)
+    if rule_set is None:
+        return []
+    sources = organisation_sources(tenant)
+    out = []
+    for case in Case.objects.filter(tenant=tenant, synthetic=False, kind='project').exclude(
+            pk=rule_set.home_id).order_by('created_at', 'pk'):
+        wanted = [name for name, _, _ in settings_list()
+                  if not organisation_rules.has_own(case, name)
+                  and not (name in sources and organisation_rules._holds(case, sources[name]))]
+        if wanted:
+            out.append((case, wanted))
+    return out
+
+
+# -- resolving people at run time --------------------------------------------------------------------------------------
+
+def organisation_setting(config):
+    """Whether this configuration is the organisation's execution setting (the home's own, or a project's copy)."""
+    if config.component not in COMPONENTS or config.case.synthetic:
+        return False
+    return Audit.objects.filter(case_id=config.case_id, action__in=(IN_FORCE, COPIED),
+                                data__configuration=config.pk).exists()
+
+
+def holder(case, role):
+    """The one current person Who does what names in `role` here, or raise RoleMissing in plain words.
+
+    Several project managers (a reassigned bid keeps the earlier row): the one the latest assignment named.
+    """
+    from .role_assignments import COMPONENT, eligibility
+    from .role_sync import PM_NAMED
+    from .services import reference_values, resolve
+
+    label = ROLE_LABELS.get(role, role)
+    result = resolve(COMPONENT, case)
+    values = reference_values(result.configuration) if result.status == 'ACTIVE' else []
+    ids = {v['user_id'] for v in values if v['role'] == role}
+    active = set(get_user_model().objects.filter(pk__in=ids, is_active=True).values_list('pk', flat=True))
+    people = sorted(pk for pk in active if eligibility(case, values, pk, active=True)['eligible_role_bundle'])
+    if len(people) > 1 and role == PM:
+        latest = Audit.objects.filter(case=case, action=PM_NAMED, data__pm__in=people).order_by('-pk').first()
+        people = [latest.data['pm']] if latest else people
+    if not people:
+        raise RoleMissing(f'owner_needed: Waiting for a {label}: Who does what names no {label} for this project. '
+                          f'Name one in Setup, Who does what; the work carries on the next time it runs.')
+    if len(people) > 1:
+        raise RoleMissing(f'owner_needed: Waiting for one {label}: Who does what names more than one {label} for this '
+                          f'project. Keep one in Setup, Who does what; the work carries on the next time it runs.')
+    return people[0]
+
+
+def people(work, config, value, *, recovery=False):
+    """The execution value with each empty person field resolved by role, for the organisation's setting only.
+
+    In recovery (reading or reconciling) a role nobody holds stays empty instead of stopping the read; the step that
+    needs the person refuses on its own.
+    """
+    roles = LINES.get(work.definition, (None, {}))[1]
+    if not roles or not organisation_setting(config):
+        return value
+    resolved = dict(value)
+    for field, role in roles.items():
+        if resolved.get(field) is None:
+            try:
+                resolved[field] = holder(work.case, role)
+            except RoleMissing:
+                if not recovery:
+                    raise
+    return resolved
+
+
+def planner(work, policy, value):
+    """The organisation's coordinator setting names no one: its accountable person is who the work runs as."""
+    if value['planner_id'] is None and organisation_setting(policy):
+        return dict(value, planner_id=work.execution_actor.pk)
+    return value
+
+
+# -- Setup: what is in force --------------------------------------------------------------------------------------------
+
+def summary(tenant, synthetic):
+    """One row per line (and the coordinator): whether the organisation's setting is in force, and its values."""
+    from apps.workflows.factory_definitions import DEFINITIONS
+
+    from .services import reference_values
+
+    sources = organisation_sources(tenant, synthetic)
+    rows = []
+    for name, line, default in settings_list():
+        source = sources.get(name)
+        value = reference_values(source.configuration)[0] if source else None
+        roles = LINES[line][1] if line else {}
+        rows.append({
+            'component': name, 'line': line,
+            'title': DEFINITIONS[line]['title'] if line else 'Agent coordination (all lines)',
+            'in_force': source is not None, 'version': source.revision if source else None,
+            'value': value, 'default': default,
+            'people': [{'field': FIELD_LABELS[field], 'role': role} for field, role in roles.items()],
+        })
+    return rows

@@ -14,7 +14,7 @@ import { NotOpenState } from '@/shell/FrameStates';
 
 import './setup.css';
 
-export type SetupTab = 'roles' | 'rules' | 'costing-rule' | 'pre-sale' | 'delegation' | 'who-does-what' | 'payroll-visibility' | 'staff' | 'templates' | 'your-team';
+export type SetupTab = 'roles' | 'rules' | 'costing-rule' | 'pre-sale' | 'delegation' | 'who-does-what' | 'payroll-visibility' | 'staff' | 'templates' | 'execution-settings' | 'your-team';
 
 export const SETUP_TABS: readonly { key: SetupTab; label: string; href: string }[] = [
   { key: 'roles', label: 'Roles', href: '/setup/roles' },
@@ -27,6 +27,8 @@ export const SETUP_TABS: readonly { key: SetupTab; label: string; href: string }
   { key: 'payroll-visibility', label: 'Payroll visibility', href: '/setup/payroll-visibility' },
   { key: 'staff', label: 'Staff accounts', href: '/setup/staff' },
   { key: 'templates', label: 'Templates', href: '/setup/templates' },
+  // 6 Dec 2026: what every line's agent work runs on, organisation-wide (read only for now).
+  { key: 'execution-settings', label: 'Execution settings', href: '/setup/execution-settings' },
   // 5 Dec 2026: the one tab a team lead who is not an administrator sees (their own team's members and invitations).
   { key: 'your-team', label: 'Your team', href: '/setup/your-team' },
 ];

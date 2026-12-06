@@ -1,6 +1,8 @@
 'use client';
 
-// Enter role rates, working days, margins, currency, named owners and the signed decision.
+// Enter or change the rate card: the roles with their monthly rates, working days, the three margins (typed as percentages), the
+// contingency (use the saved setting or PSL's default), the currency, who owns
+// the rule and its price check, and the signed decision the card stands on. The server checks every value.
 import { useState } from 'react';
 
 import { Button, Drawer, MoneyField, Select, TextField } from '@/components';
@@ -8,18 +10,21 @@ import { Button, Drawer, MoneyField, Select, TextField } from '@/components';
 import { OutcomeNotice, type Notice } from '../Notice';
 import { ProofFields, useProof } from '../ProofFields';
 import { failureNotice, useSetupWrite } from '../writes';
-import { sendCommand, type CostingRuleRead } from './api';
+import { sendCommand, type ContingencyBase, type CostingRuleRead } from './api';
 import { fractionToPercent, percentToFraction, roleKey } from './model';
 
 type Role = Extract<Parameters<typeof sendCommand>[1], { action: 'rate_card' }>['owner_role'];
 type Row = { key: string | null; name: string; rate: string };
-type Errors = Partial<Record<'roles' | 'days' | 'standard' | 'baseline' | 'floor' | 'currency' | 'owner' | 'ownerRole' | 'check' | 'checkRole', string>>;
+type Errors = Partial<Record<'roles' | 'days' | 'standard' | 'baseline' | 'floor' | 'contingency' | 'currency' | 'owner' | 'ownerRole' | 'check' | 'checkRole', string>>;
 
 export function RateCardDrawer({ caseId, read, onClose, onDone }: { caseId: string; read: CostingRuleRead; onClose: () => void; onDone: (message: string) => void }) {
   const { card, rule } = read;
   const [rows, setRows] = useState<Row[]>(card ? card.roles.map((r) => ({ key: r.key, name: r.name, rate: r.monthly_rate })) : [{ key: null, name: '', rate: '' }]);
   const [days, setDays] = useState(card ? String(card.working_days) : '');
   const [margins, setMargins] = useState({ standard: card ? fractionToPercent(card.margins.standard) : '', baseline: card ? fractionToPercent(card.margins.baseline) : '', floor: card ? fractionToPercent(card.margins.floor) : '' });
+  const initialContingency = card?.contingency ?? read.default_contingency;
+  const [contingency, setContingency] = useState(fractionToPercent(initialContingency.rate));
+  const [base, setBase] = useState<ContingencyBase>(initialContingency.base);
   const [currency, setCurrency] = useState(card?.currency ?? 'NGN');
   const [owner, setOwner] = useState<string | undefined>(rule ? String(rule.owner.id) : undefined);
   const [ownerRole, setOwnerRole] = useState<string | undefined>(rule?.owner.role);
@@ -41,6 +46,8 @@ export function RateCardDrawer({ caseId, read, onClose, onDone }: { caseId: stri
     if (!/^\d{1,2}$/.test(days.trim()) || Number(days) < 1 || Number(days) > 31) found.days = 'Enter a whole number from 1 to 31.';
     const fractions = { standard: percentToFraction(margins.standard), baseline: percentToFraction(margins.baseline), floor: percentToFraction(margins.floor) };
     (['standard', 'baseline', 'floor'] as const).forEach((name) => { if (fractions[name] === null) found[name] = 'Enter a percentage such as 20.'; });
+    const contingencyRate = percentToFraction(contingency);
+    if (contingencyRate === null) found.contingency = 'Enter PSL’s contingency percentage, such as 10. Enter 0 only if PSL decided on none.';
     if (!/^[A-Z]{3}$/.test(currency)) found.currency = 'Three capital letters, such as NGN.';
     if (!owner) found.owner = 'Choose the rule owner.';
     if (!ownerRole) found.ownerRole = 'Choose the owner’s role.';
@@ -62,7 +69,7 @@ export function RateCardDrawer({ caseId, read, onClose, onDone }: { caseId: stri
       const evidence = await proof.attach(revision, (next) => { revision = next; });
       return sendCommand(caseId, {
         action: 'rate_card', revision, predecessor_id: rule?.id ?? null, evidence_id: evidence,
-        card: { roles: roleRows, working_days: parseInt(days, 10), margins: { standard: fractions.standard!, baseline: fractions.baseline!, floor: fractions.floor! }, currency },
+        card: { roles: roleRows, working_days: parseInt(days, 10), margins: { standard: fractions.standard!, baseline: fractions.baseline!, floor: fractions.floor! }, contingency: { rate: contingencyRate!, base }, currency },
         owner_id: Number(owner), owner_role: ownerRole! as Role, price_check_owner_id: Number(check), price_check_role: checkRole! as Role,
       });
     });
@@ -90,6 +97,8 @@ export function RateCardDrawer({ caseId, read, onClose, onDone }: { caseId: stri
         <TextField label="Standard margin (%)" value={margins.standard} inputMode="decimal" error={errors.standard} onChange={(e) => setMargins({ ...margins, standard: e.target.value })} />
         <TextField label="Baseline margin (%)" value={margins.baseline} inputMode="decimal" error={errors.baseline} hint="Used if the client pushes back." onChange={(e) => setMargins({ ...margins, baseline: e.target.value })} />
         <TextField label="Minimum margin, the floor (%)" value={margins.floor} inputMode="decimal" error={errors.floor} hint="Never price below this." onChange={(e) => setMargins({ ...margins, floor: e.target.value })} />
+        <TextField label="Contingency (%)" value={contingency} inputMode="decimal" error={errors.contingency} hint="PSL’s allowance for the unexpected. Enter 0 only if PSL decided on none." onChange={(e) => setContingency(e.target.value)} />
+        <Select label="Contingency applies to" placeholder="Choose what it applies to" value={base} options={read.contingency_bases.map((b) => ({ value: b.key, label: b.label }))} onChange={(v) => setBase(v as ContingencyBase)} />
         <TextField label="Currency" value={currency} maxLength={3} error={errors.currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
         <Select label="Rule owner" placeholder="Choose a person" value={owner} options={people} error={errors.owner} onChange={setOwner} />
         <Select label="Owner’s role" placeholder="Choose a role" value={ownerRole} options={roles} error={errors.ownerRole} onChange={setOwnerRole} />
