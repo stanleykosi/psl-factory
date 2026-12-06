@@ -43,6 +43,8 @@ import { ACTOR_TAGS, nextStepKind, STATE_TAGS } from '../labels';
 import { NoAccessState, WorkErrorCard } from '../WorkItemStates';
 import { DeliveryObservationPanel } from './DeliveryObservationPanel';
 import { ItemControls } from './ItemControls';
+import { ReplaceBidDocument } from '@/features/rfp/ReplaceBidDocument';
+import type { BidDocument } from '@/features/rfp/receivedBids';
 import { decisionHref, activityOf, factsOf, historyCaption, historyLine, HISTORY_FILTERS, lineName, safeHref, stationsOf, words } from './model';
 import { useLiveHistory } from './useLiveHistory';
 import { useLiveTracking } from './useLiveTracking';
@@ -347,6 +349,7 @@ function Overview({
   const [reads, setReads] = useState<Record<string, unknown>>({});
   const onRead = useCallback((key: string, readback: unknown) => setReads((all) => (all[key] === readback ? all : { ...all, [key]: readback })), []);
   const page = pslPageOf(reads.sow);
+  const sowBid = (reads.sow as { bid_document?: BidDocument | null } | undefined)?.bid_document ?? null;
   const first = page ? panelFor(page) : null;
   const panels = first ? [...item.panels.filter((p) => p.key === first), ...item.panels.filter((p) => p.key !== first)] : item.panels;
   const controls = <ItemControls item={item} reload={reload} onAccessLost={lose} />;
@@ -355,6 +358,7 @@ function Overview({
       <div className="work-column">
         {page ? <PslStationBar page={page} /> : <TrackingBlock item={item} tracking={tracking} error={trackingError} onRetry={retryTracking} />}
         {page && <PslNextStep page={page} more={controls} />}
+        {page && sowBid && <ReplaceBidDocument doc={sowBid} reload={reload} />}
         <AgentCard item={item} tracking={tracking} />
         {!page && controls}
         <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />

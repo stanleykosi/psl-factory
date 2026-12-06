@@ -715,6 +715,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/received-bids/{case_id}/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read whether you may replace the received bid document, and the bid’s replacements */
+        get: operations["received_bids_document"];
+        put?: never;
+        /** Replace the received bid document with a new version; the old file stays in history */
+        post: operations["received_bids_replace_document"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/received-bids/assignments": {
         parameters: {
             query?: never;
@@ -9257,6 +9275,13 @@ export interface operations {
                             bytes: number;
                             download_url: string;
                         };
+                        replacements: {
+                            intake_id: number;
+                            /** Format: date-time */
+                            replaced_at: string;
+                            by: string;
+                            reason: string;
+                        }[];
                     };
                 };
             };
@@ -9267,6 +9292,126 @@ export interface operations {
             405: components["responses"]["Http405"];
             409: components["responses"]["Http409"];
             422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    received_bids_document: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        case_id: string;
+                        intake_id: number;
+                        /** @enum {string} */
+                        deadline_status: "unknown" | "stated" | "not_stated";
+                        deadline_at: string | null;
+                        allowed: boolean;
+                        reason: string | null;
+                        replacements: {
+                            intake_id: number;
+                            /** Format: date-time */
+                            replaced_at: string;
+                            by: string;
+                            reason: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    received_bids_replace_document: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description The bid version you were looking at. */
+                    intake: string;
+                    reason: string;
+                    /** @description The updated deadline; omit or leave empty to keep the current one. */
+                    deadline_at?: string | "";
+                    /**
+                     * Format: binary
+                     * @description The correct private Word or PDF file, up to 5 MiB.
+                     */
+                    document: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        receipt_id: number;
+                        /** Format: uuid */
+                        case_id: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */
@@ -16193,6 +16338,23 @@ export interface operations {
                             differs: boolean;
                         } | null;
                         can_prepare_bid_price: boolean;
+                        bid_document: {
+                            /** Format: uuid */
+                            case_id: string;
+                            intake_id: number;
+                            /** @enum {string} */
+                            deadline_status: "unknown" | "stated" | "not_stated";
+                            deadline_at: string | null;
+                            allowed: boolean;
+                            reason: string | null;
+                            replacements: {
+                                intake_id: number;
+                                /** Format: date-time */
+                                replaced_at: string;
+                                by: string;
+                                reason: string;
+                            }[];
+                        } | null;
                     };
                 };
             };

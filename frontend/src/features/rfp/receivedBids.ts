@@ -13,6 +13,7 @@ export type LoggedBid = Json<'/api/v1/received-bids', 'post'>;
 export type BidRow = Json<'/api/v1/received-bids/assignments', 'get'>['items'][number];
 export type BidPage = Json<'/api/v1/received-bids/assignments', 'get'>;
 export type AssignmentRead = Json<'/api/v1/received-bids/{case_id}/assignment', 'get'>;
+export type BidDocument = Json<'/api/v1/received-bids/{case_id}/document', 'get'>;
 export type AssignBody = paths['/api/v1/received-bids/{case_id}/assignment']['post']['requestBody']['content']['application/json'];
 export type Assigned = paths['/api/v1/received-bids/{case_id}/assignment']['post']['responses'][201]['content']['application/json'];
 
@@ -100,6 +101,29 @@ export function assignPm(caseId: string, body: AssignBody): Promise<Assigned> {
     liveApi.POST('/api/v1/received-bids/{case_id}/assignment', {
       params: { path: { case_id: caseId }, ...csrfHeader },
       body,
+      signal: AbortSignal.timeout(START_TIMEOUT_MS),
+    }),
+  );
+}
+
+/** The multipart body of a replacement: the deadline only when it was changed. */
+export function replaceFormData(input: { intake: number; reason: string; deadlineAt?: string; document: File }): FormData {
+  const form = new FormData();
+  form.append('intake', String(input.intake));
+  form.append('reason', input.reason);
+  if (input.deadlineAt) form.append('deadline_at', input.deadlineAt);
+  form.append('document', input.document);
+  return form;
+}
+
+/** One POST per call, never repeated here: the bid is read again before another is offered. */
+export function replaceBidDocument(caseId: string, input: Parameters<typeof replaceFormData>[0]) {
+  const body = replaceFormData(input);
+  return call(
+    liveApi.POST('/api/v1/received-bids/{case_id}/document', {
+      params: { path: { case_id: caseId }, ...csrfHeader },
+      body: { document: '' } as never,
+      bodySerializer: () => body,
       signal: AbortSignal.timeout(START_TIMEOUT_MS),
     }),
   );
