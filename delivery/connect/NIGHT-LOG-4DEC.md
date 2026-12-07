@@ -1,0 +1,224 @@
+# Night log — 4 December 2026
+
+## Morning summary (read this first)
+
+**Everything below is merged into `main` and live on your PSL at http://localhost:3002.**
+
+| What | PR | Where on screen |
+|---|---|---|
+| Invitations you send can be accepted (database fix) | #231 | — |
+| Setup works for you as admin; your company settings open on PSL | #231 | Setup |
+| Invited people table, status, *Get a new link* | #231 | Setup → Staff accounts |
+| PSL's costing rule: rate card, Finance examples, two confirmations, use for PSL | #230 | Setup → Costing rule |
+| Department leads read rules (read-only); Finance Lead enters examples | #230 | — |
+| One person can hold two decision roles (From/Until dates) | #232 | Setup → Who does what |
+| Team leads invite their own members | #233 | Setup → Your team (for leads) |
+| Client discount on proposals; below the 10% floor needs the CEO's own approval | #234 | Proposal page (after costing) |
+
+**Your next steps:** Kosisochukwu and Temisan (and Bayo, Frank, Dele) open their links → Who does what (PMO Lead,
+Finance) and switch it on in Rules → Costing rule (guide: `GUIDE-2-COSTING-RULE.md`) → first RFP.
+
+**Decisions to glance at:** items 6 (two-role dates default to one year), 11 (read-only rules in the database),
+24 (below floor = cheaper than cost × 1.10, shown as "% over cost"), 25 (billing stages stay entered by Finance).
+**My mistakes, caught and fixed:** items 9 and 16.
+
+**Not done yet:** a different rate for one role on one project (decided, not built); walking every screen in a
+browser (I checked them through the server and tests, not by clicking).
+
+---
+
+You said at bedtime: follow my recommendations on any decision, keep track of every decision, keep the work going.
+Each decision below says what I chose, why, and how to undo it. Newest at the bottom.
+
+## Where things stood at bedtime
+
+- Fresh, real PSL organisation running at http://localhost:3002 (database `psl_fresh`). You are its administrator.
+- Teams created: Administration (you), PMO, Finance, HR. Invited and not yet joined: Kosisochukwu Alimba (PMO Lead),
+  Temisan Agbeyegbe (Finance Lead).
+- The demo (`psl_demo6`) is stopped and untouched.
+- Merged today: #227 invites and Roles, #228 organisation start and organisation-wide rules, #229 Who does what.
+- Open: the admin-access branch (`fix/setup-admin-access`, no PR yet) and #230 costing rule.
+
+## Decisions
+
+1. **Invitations sent by the Administration lead can be accepted.** A database safety check only accepted an invitation
+   when the sender held a per-workspace grant; you work through your team role, so Kosisochukwu's and Temisan's links
+   would have failed when they opened them. The check now also accepts the active lead of the organisation's
+   Administration team on that workspace; every other condition is unchanged. *Undo:* reverse migration
+   `identity.0022_admin_lead_invitations`.
+2. **Department leads read the organisation's rules in Setup, read-only** (your decision this evening). PMO Lead and
+   Finance Lead get `policy.read`; never configure or activate.
+3. **The Finance Lead enters the costing price-check examples** (`costing.oracle.capture`), consistent with your
+   3 December decision that Finance does the price check.
+4. **The costing rule names PSL's real decision roles** ("PMO Lead", "Head of PMO", "Finance"), not only one-word roles.
+5. **Applied tonight to your PSL:** the invitation fix (decision 1) is on `psl_fresh` (migration 0022 applied, backend
+   restarted). Checked on a throwaway copy of your PSL: an invitation from you was accepted; the copy was deleted.
+   Kosisochukwu's and Temisan's existing links should now work.
+6. **One person can hold two decision roles** (e.g. PMO Lead and Head of PMO): Who does what will ask for a "From" and
+   "Until" date for the combined roles, defaulting to today and one year ahead. The platform itself requires an end
+   date for combined roles (so they get reviewed again); I chose one year as the default. *Change:* any dates you like
+   when you save.
+7. **PR #231 opened** (admin access, invited-people table, invitation fix). I will merge it when its tests and CI pass,
+   as you asked ("merge whatever needs to be merged").
+8. **PR #232 opened: one person, two decision roles.** Who does what now allows e.g. PMO Lead and Head of PMO for one
+   person, with From/Until dates (default today to one year ahead, editable), and shows existing combined roles with
+   their end date. Small server change: the appointments list now includes each combined role's dates. 21 server
+   tests and 53 screen tests pass. Merge order tonight: #231, then #230 (costing), then #232.
+9. **Caught and corrected my own mistake in decision 1.** The first version of the invitation fix was rebuilt from an
+   older copy of the database check and silently removed "team leads may invite their own members" (added on
+   21 November, migration 0019). The wider tests caught it before anything merged. The corrected fix builds on the
+   current check and also covers leads inviting their members when the Administration lead stands behind them.
+   Your PSL database has the first version applied; I am re-applying the corrected one there (reverse to the 0019
+   state, then forward) once its tests pass. Nothing you did is affected: the only person who joined is you.
+10. **Corrected invitation fix applied to your PSL** and checked again on a throwaway copy (an invitation from you was
+    accepted; copy deleted). Backend restarted. PR #231 is merging when CI passes.
+11. **Read-only rules reach the database too.** The database keeps its own list of what a Finance Lead's role may do.
+    I added "read rules" to it (migration workflows 0113) to match your read-only decision; "change rules" and "switch
+    rules on" stay excluded, and a test now checks that. A safety test that forbade any rule-related action on that
+    list now allows exactly "read rules" and still forbids the rest. *Undo:* reverse migration 0113.
+12. **Costing rule (#230) merging** when CI passes; then it goes on your PSL with migration 0113.
+13. **Costing rule merged (#230) and live on your PSL** (Setup → Costing rule). Guide part 2 written:
+    `delivery/connect/GUIDE-2-COSTING-RULE.md`.
+14. **Disk clean-up:** free space had dropped to 4.9 GB. I removed 23 old helper checkouts whose work is already
+    merged and that had no unsaved changes (their branches stay in git). Free space is now 19 GB. Kept: the demo,
+    the fresh PSL, design files, launch film, and one unmerged branch (be-hr-readers).
+15. **Started: team leads invite their own members** (e.g. Kosisochukwu invites PMs), with their team's pending
+    invitations and "Get a new link". Builder running.
+16. **My mistake: #232 (two roles per person) merged although its last test run reported 1 failure.** My merge script
+    waited for the tests but did not stop on a failure. CI passed. I am finding the failing test on main now and will
+    fix it in a follow-up PR; from here on the merge scripts stop on any test failure. The two-roles change is not yet
+    put on your PSL until this is resolved.
+17. **The #232 test failure was an outdated test, not a bug.** It expected a PMO Lead to be refused from Who does what;
+    since your read-only decision (merged with #230), leads can read it. Updated the test to check what you decided:
+    a lead can read the page but cannot draft or change it. Small follow-up PR after its run.
+18. **Leads invite their own members: PR #233.** A team lead gets Setup → "Your team": their members, waiting
+    invitations with status and "Get a new link", and "Invite a team member" (name, sign-in name, email → join link).
+    I sent it back once: the first version showed a non-admin lead only "Your team", which would have hidden Costing
+    rule from Kosisochukwu and Temisan; leads also see Rules, Who does what and Costing rule (read-only where it is
+    not theirs to change).
+19. **Checked on a throwaway copy of your PSL:** a PMO Lead who joins through your invitation can open Rules, Costing
+    rule and Who does what (read-only; no buttons to change them). Copy deleted.
+20. **#233 (leads invite their members) merges only if all its tests and CI pass** — the merge script now refuses on
+    any test failure. The outdated appointments test fix (item 17) is folded into #233 instead of a separate PR.
+21. **Merged and live on your PSL:** #233 leads invite their own members (Setup → "Your team"), and #232 one person
+    with two decision roles. All setup screens checked after the update. All 31 tests and CI passed for #233.
+    Invitations waiting on your PSL: Temisan, Kosisochukwu, Bayo Uriel, Frank Sola, Dele Momodu.
+22. **Started: discounts** (your decision of 4 Dec): the PM records a client-agreed discount on the proposal; below
+    PSL's 10% floor it needs the CEO's explicit approval. Building on a branch; not merged without passing tests.
+23. **Discount PR #234 built** (150 tests pass): PM records the client-agreed discount (percent or amount, reason, the
+    client's request as proof) on the proposal; below the floor the proposal is held until the CEO separately approves;
+    the SOW states the agreed price; billing is held if stage amounts don't add up to the discounted total.
+24. **Decision: how "below floor" is judged.** PSL's spreadsheet sets prices as a markup on cost (cost × 1.20 / 1.15 /
+    1.10) but its SOW health check divides by price; mixing them made PSL's own baseline price read "Below baseline".
+    I chose to judge a discounted price against the rule's own prices: below floor = cheaper than cost × 1.10, shown as
+    "x% over cost". Example: 10% off ₦20,790,000 = ₦18,711,000 = 8.0% over cost → Below floor → CEO approval needed.
+    (I told you "about 7.4%" earlier; that was margin on price — 8.0% over cost is the consistent figure.)
+    *Change:* if PSL prefers margin on price, it's one setting in the discount code.
+25. **Billing stages stay entered by Finance** (a discount holds invoicing until the stages add up to the discounted
+    total). Working stages out automatically needs PSL's split per project — you said it varies — so not invented.
+26. **Discount merged (#234) and live on your PSL** (migration pmo 0087 applied, backend restarted). It appears on a
+    project's proposal once there is a costing calculation — so you'll see it when the first RFP reaches costing.
+
+## 4 Dec daytime (user awake)
+
+27. **Per-project rate built and live (#236, pmo 0088, API 1.42.0).** The PM asks for a different monthly rate for one
+    role on one project (reason + proof); the project's Head of PMO approves, or the CEO when the Head of PMO asked.
+    The costing recalculates; fixed once the SOW is signed. Applied to psl_fresh.
+28. **Admin proof upload fixed (#235).** The rate card's PDF upload answered 404 for the admin (organisation workspace
+    reached through a staff role). Live.
+29. **User decision: roles decide who does what.** PMO Lead = Head of PMO (one role), Finance Lead = Finance, CEO, CTO;
+    Who does what only for exceptions. Built on branch `roles-from-staff`, NOT merged: 6 new test failures (four
+    database-side approval checks still read only Who does what; PMO Lead who is PM on a project must not become its
+    Head of PMO; the assign-PM queue). 12 other failures also fail on main.
+30. **Stopgap (user: "Yes, stopgap"):** Kosisochukwu named PMO Lead and Temisan Finance in Who does what so they can
+    confirm the costing rule today; remove once roles-from-staff is live.
+31. **User decision (4 Dec evening): auto-filled Who does what.** The platform keeps Who does what (D05) filled from staff
+    roles — PMO Lead → PMO Lead + Head of PMO, Finance Lead → Finance, HR lead → HR, CEO, CTO; PMs from Assign PM — so
+    every existing approval check (including database guards) works unchanged. Who does what is for exceptions only.
+    Replaces branch `roles-from-staff` (abandoned). Build running in branch `roles-auto-fill`.
+32. **Kosisochukwu can log received bids** (start_organisation `--allow-bids`, run on psl_fresh). Logging failed with
+    "stale revision" — fixed (create_case refreshes the project version after organisation rules are copied). The
+    organisation home no longer shows in Projects. PR pending.
+33. **Main was broken by direct pushes** (eaa6526f..981a54bc, 9 lint errors + money-guard). User: "fix the lint errors
+    and merge" → #238 merged; tab fill #237 merged. AI thinking states in #239 (awaiting design sign-off).
+34. **Bvndle App bid logged** (REF-555-34); waiting for PM assignment — needs a PM who has joined, and Who does what on
+    the project (resolved by item 31).
+35. **User decision (4 Dec evening): pre-sale decisions.** PMO Lead assigns received bids to a PM; the PM records the
+    bid outcome and the PMO Lead may too; the PMO Lead may stand in as PM on any project (assign themselves). PSL's
+    independence rule still applies: where the PMO Lead is the PM, someone else takes the Head of PMO step. A Setup
+    screen for these (organisation-wide, copied into projects, apply to existing) is being built in `presale-decisions`.
+    PSL people: Kosisochukwu = PMO Lead, Camala Chelsea = PM (joined), Temisan = Finance Lead, Dele = CEO, Uriel = HR,
+    Frank = CTO (not invited yet), lawal = Finance member.
+
+36. **5 Dec 02:05 WAT — Assistant fixes live (#242).** User asked: no project to pick in a new conversation; general vs project questions answered accordingly; Tola asks which project when unclear; stop showing "sources changed" after a real answer. Built, 21 targeted backend tests + 145 frontend tests + CI green, merged. Live: backup `psl-factory-backups/psl_fresh-2026-12-05-pre-242.dump`, live worktrees moved to main 7b3a842c, 8 migrations applied (pmo 0088–0093, workflows 0114–0115), backend/app/worker restarted. Also found the Tola worker was started without the uploads settings, so it could not read bid documents; `.claude/launch.json` fresh-worker now loads uploads.env.
+
+37. **5 Dec 07:05 WAT — Roles auto-fill live (#244).** Who does what fills from staff roles. Regression: 2105 tests, failure set identical to main. Merged; CI then showed one frontend mock missing `from_staff` (my merge raced a CI watcher that dropped on a network error; lesson: confirm the run conclusion, not the watcher exit). Fix PR #245. Live: backup `psl_fresh-2026-12-05-pre-244.dump`, worktrees at 349dd762, `sync_staff_roles --tenant psl` (dry run then real): Anchoria and Bvndle got D05 (Kosisochukwu PMO Lead + Head of PMO, Temisan Finance); home already in line. Restarted.
+
+38. **5 Dec (user decision):** commercial costing approval becomes PM → PMO Lead → Finance → CEO. Read PSL's PMO operations document from the PM (SharePoint): SOW comes after a won bid; costing needs contingency; discounts need management approval; lost bids close with a reason; SOW must follow PSL's Scope of Work template (not yet: generic sections, no template loaded on psl_fresh). Builder started for the Finance step.
+
+39. **5 Dec (user decisions):** contingency in costing and a PSL-layout SOW approved (builders started). Scope and estimates merged into the Costing line as its first stations; billing split entered with the price and approved in the PM → PMO Lead → Finance → CEO chain; the SOW is drafted after a win from those stations. SOW builder redirected accordingly.
+40. **5 Dec (user):** Costing line supports both paths — formal RFP (response, outcome, then SOW) and direct proposal (SOW is the proposal; signature = win). SOW builder told.
+
+41. 5 Dec 12:50 — Pre-sale decisions merged (#243, 4313cbfc) after its own 37 tests passed on the combined code and CI passed on 4848142. psl_fresh backed up (pre-243.dump), migrated (agents 0024 from main), app restarted, API 1.50.0. The full 1,013-test run took 3.8 h and its 27 failures were in areas pre-sale doesn't touch; from now on, targeted runs only, each lane on its own test database (two lanes were colliding on test_psl).
+
+42. 5 Dec — Design engineer: on the formal RFP path, approve the price first; the bid response uses the approved price and scope; the SOW follows the win. Sent to the SOW build (#246). Contingency (#247) merging after its checks on the combined code.
+
+43. 5 Dec 13:55 — Contingency merged (#247, 73b0ef68; 43 tests OK on combined code, CI success on 87852b0a). Backup pre-247.dump; live restarted; API 1.51.0.
+
+44. 5 Dec 16:10 — Assign PM fix merged (#248, 1858e3f4; 39 tests OK on combined code; CI success on a8e9fa46 after rewording 'PMO staff'). Backup pre-248.dump; live restarted; API 1.52.0. Live check: Bvndle and Anchoria offer Camala Chelsea and Kosisochukwu Alimba.
+
+45. 5 Dec 17:25 — Assign PM: no proof, assignment starts the costing work (#249, dbe13888; CI success; 21+66 targeted tests). Backup pre-249.dump. Ran start_assigned_bid_work --tenant psl --apply: Anchoria's costing work started for Camala. Live restarted; API 1.54.0. Gap noted: assigner sees it in Active, not Waiting on others.
+
+46. 5 Dec 17:50 — Finance chain merged (#250, 90149200; 91 tests OK on combined code; CI success on 096cda40). Backup pre-250.dump; workflows 0116 applied on psl_fresh; live restarted; API 1.55.0.
+
+47. 5 Dec 22:05 — Design engineer approved the sample SOW: Costing line + SOW merged (#246, 69064a9b; 7 modules OK on combined code; CI success on 5d03978a). Backup pre-246.dump; pmo 0094 applied; load_psl_sow_template --apply loaded it on Bvndle and Anchoria; reportlab 5.1.0 (pinned in requirements.deploy.txt) installed in the local venv for the SOW PDF; live restarted; API 1.57.0.
+
+48. 5 Dec 22:20 — Waiting on others for the assigner merged (#251, a6bb031a; 40 tests OK on combined code; same 2 role-scoped failures as main; CI success on 20215e31). Backup pre-251.dump; live restarted. All of today's builds are live.
+
+49. 5 Dec — Design engineer: PSL address fixed (10B Admiralty Way, Lagos), no input; Templates organisation-wide (Admin got 'no access' on it); all of Setup should be organisation-wide (inventory first). Camala's name and email already on her account. Builder started (fix/org-templates-address).
+
+50. 6 Dec 00:45 — Org-wide Templates + fixed address merged (#252, 6453df2f; 54 tests OK on combined code with main 9d891ee6; CI success on 4fbc123f; API 1.59.0). Backup pre-252.dump; agents 0025 applied (from main); ran record_organisation_address --apply (10B Admiralty Way, Lagos) and load_psl_sow_template --apply (home loaded; projects already had it); live restarted.
+
+51. 6 Dec — Design engineer: the Admin may replace templates. #253 merged (bd731a3f; 20 targeted tests OK; CI success on 5a4cd9fa); code-only, backend restarted.
+
+52. 6 Dec — Costing rule + Pre-sale decisions organisation-wide merged (#254, 1b1aedc5; 73 tests OK; CI success on cea7033c). Backup pre-254.dump; live restarted.
+
+53. 6 Dec — Card spacing (16px desktop / 12px phone) on work item pages, design engineer signed off on screenshots: #255 merged (8f084b13; CI success); app restarted.
+
+54. 6 Dec — Scope fix merged (#256, 884548cb); put_bid_work_on_psl_line --apply moved Anchoria (Camala) and Bvndle (Gato Honey) onto PSL's line. Found: no OPS.factory_*_execution profiles on real PSL (home or projects) -> every line stuck 'Execution rules need review'. Design engineer approved organisation-wide execution settings, PM (by role) as resolver, governed coordinator, engineering-default limits. Builder started (feat/org-execution-settings). Loading-skeleton builder also running (design/load-all-at-once).
+
+55. 6 Dec — Page-ready skeleton (work item + project pages) signed off on screenshots: #257 merged (605604fa; CI success); backend, worker and app restarted (also picks up #256 in the running backend). ~20 other pages listed for the same treatment.
+
+56. 6 Dec — One skeleton per page + header gap + ~25 pages: #259 merged (b64ff2d8; CI success on 61716a5f, which already contained main 24507423). Backup pre-259.dump; restarted. Backend dev (stanleykosi, 98b41ba7) merged 'Price PSL work from resource and operational costs without a required contingency': PSL asked to drop the mandatory contingency, following the workbook. The unconfirmed 10% rule version (entered 5 Dec) still carries 10% if confirmed; a new card without contingency is needed if PSL wants none.
+
+57. 6 Dec — Design engineer: keep the 10% contingency (resource cost base) on PSL's rate card. Checked after 98b41ba7: the 5 Dec version still computes contingency and can still be confirmed; contingency is optional, not removed. Next: Temisan enters price-check examples with the 10% figures, Kosisochukwu + Temisan confirm, Admin uses it for the organisation.
+
+58. 6 Dec — Costing rule 2 (10% contingency) confirmed (PMO Lead 13:29, Finance 13:44) and in use for the organisation (scope source 3). Found: Anchoria and Bvndle pinned the old 4 Dec source -> P14-Q01 INVALID ('Choose a current reviewed studio calculator source'). Builder started (fix/projects-follow-costing-rule): unpriced projects follow the new org rule; priced ones keep theirs.
+
+59. 6 Dec — Execution settings merged (#258, b54b4033; 10 new tests + 246/253 targeted, 7 known env/pre-existing; CI success on 19870bfd). Backup pre-258.dump. apply_execution_settings --tenant psl --apply: 27 settings on home, Anchoria, Bvndle. Work 1 (Anchoria) and 2 (Bvndle) now resolve their profile: governed coordinator, resolver Camala / Gato. Live restarted. Open: per-line role table and default limits need PSL confirmation (D-218); escalation people still per project.
+
+60. 6 Dec — Merged #260 (projects follow the org costing rule; 31 tests OK; CI success on 2466586c) and #261 (PM reads own bid so Tola can draft scope; 36 tests OK; CI success on 26f77462). Backup pre-260.dump. follow_organisation_costing_rule --apply: Anchoria + Bvndle now on rule v2 (10% contingency), resolve ACTIVE. Incident: demo-live/frontend/node_modules was emptied ~18:16 (likely npm ci/clean through a worktree symlink); fresh-app could not start. Reinstalling with npm ci under heavy-lock. Rule for builders: never write into a symlinked node_modules.
+
+61. 6 Dec — Costing page around PSL stations (+ More menu on every work page) signed off on screenshots: #262 merged (1921803a; 34 combined tests OK; CI success on 6989c836); restarted. Worktree cleanup rule: remove a symlinked node_modules link BEFORE git worktree remove, never --force with the link present.
+
+62. 6 Dec — Made a fictional test RFP for practice: demo-files/test-rfp-harbourline-fleet-tracking.pdf (Harbourline Fleet Tracker, HFF-RFP-2026-014, deadline 21 Dec 2026 17:00 WAT). Explained costing board (13 Nov, 7 steps) vs built stations (4–5 Dec decisions); design engineer: don't update the board now. Found the PMO Lead SOW review exists in the flow but isn't its own station; asked the line-stations builder to split it out. Replace-bid-document builder running.
+
+63. 6 Dec — Design concepts published to the main canvas (version 1796588192-e3c0): STATION-page-concepts (A focus card + rail, B conversation-first, C sheet, D side-by-side; desktop + phone, Harbourline Estimates) and SETUP-costing-rule-simple (daily rates, 20/15/10, 10% contingency, sample check fixed to cost × (1 + margin)). Merged with page-saved canvas.json (kept 4 SCR-07 boards). Waiting for the design engineer's pick.
+
+64. 6 Dec — New Estimates station (Tola proposes people × days per role with a reason; edit and confirm; no proof uploads; empty running cost blocks confirm): #265 merged (088e4ab7; 31 + 29 tests; CI success on e18d2bd1). Backup pre-265.dump; live restarted. Open: confirm 'a week = 5 working days' for the indicative length; station-page concept choice pending.
+
+65. 6 Dec — Design engineer: first station concepts too scattered; asked for new references and 3–4 concepts, each on its own board, keeping today's block station bar. New refs REF-23..42; concepts E Guided steps, F Live receipt, G Plan board, H Review by exception, each its own page (desktop + phone), published (canvas version 1796592778-1c49). CON-SP-A..D marked rejected. Line stations (#263) approved; builder merging main before I merge.
+
+66. 6 Dec — Design engineer chose CON-SP-F Live receipt for the station page.
+
+67. 7 Dec — Line stations merged (#263, 459798b1; CI success on 029bcd7f); backup pre-263; restarted. Live receipt (F) drawn for Scope, Price & split, Approvals (Finance), SOW review (PMO Lead) and Setup costing rule; published (canvas 1796600547-dc47). Replace-bid PR #264 conflicts with main; to resolve.
+
+68. 7 Dec — Replace the bid document merged (#264, 84ee31a5; 74 tests OK; CI success on ec667e81); backup pre-264; restarted. Design: More is an icon; no button text wraps; white divider between neighbouring done stations; Download PDF on SOW review; add-a-line options board (recommend 4).
+
+69. 7 Dec — Design engineer: draw the missing costing stations (Costing, Bid outcome, SOW, Client signs), put costing on one page, and design every line's stations on its own page (station types A–E); build each line as its design is confirmed, starting with costing, while other lines are designed. Two designers running (costing page; station types + line pages in 3 batches).
+
+70. 7 Dec — Published costing line page (line-costing, 9 stations + setup) and station types + 16 line pages (PMO + delivery). Main canvas now at 40 pages (the max). Finance/HR line pages going to the Finance canvas.
+
+71. 7 Dec — All line station pages published: 16 on the main canvas (regenerated, full station lists) + 8 Finance/HR on the Finance canvas (version 1796605346-98c0). Waiting for the design engineer to confirm costing, then each line.
+
+72. 7 Dec — Design engineer confirmed the costing line design ("Yes, start building"). Two builders started from main 84ee31a5: (a) costing station pages in Live receipt, all nine stations (feat/costing-live-receipt, Sonnet, API 1.70.0 if needed); (b) Setup → Costing rule with daily rates per role, PMO Lead + Finance confirm with no uploads, monthly cards migrated to the same daily rates (feat/costing-rule-daily-rates, Opus — money rule, API 1.71.0). Other lines wait for the design engineer's confirmation, page by page.
