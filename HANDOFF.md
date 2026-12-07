@@ -746,3 +746,6 @@ Putting a costing rule version in use for the organisation now moves every proje
 
 ## 6 December 2026 · Replace the bid document
 Deliver with the next release: no migration, no command to run. After deploy the PM or the PMO Lead opens the bid's Costing work page and uses "Replace the bid document". Not built: replacing after a bid response has started, and a button on the Unassigned list (replacement before assignment works through the API only).
+
+## 7 December 2026 · Costing rule in daily rates
+Deliver with API 1.71.0: no migration and no command. After deploy Setup → Costing rule shows the rule in use with its monthly rates as daily rates; nothing changes for projects until someone changes a value, which makes a daily draft for the PMO Lead and then Finance to confirm and Administration to use. Needs a PSL decision: (1) who may change the rule (built: Administration; the board shows Finance with editable values, so the PMO Lead and Finance see them read-only with the reason); (2) who presses Use for PSL (built: Administration); (3) the SOW's "indicative weeks" came from working days a month, so a daily card shows none until PSL gives a working week. Other lane: the project-rates panel (features/costing) still says "a month"; on a daily card the API's `rate_unit` is `day` and the amounts are a day's.
