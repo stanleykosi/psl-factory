@@ -70,7 +70,10 @@ function CostingStation({ d, reads, daily }: Pick<Props, 'd' | 'reads' | 'daily'
                 const rate = daily[r.role_key] ?? null;
                 return (
                   <li key={r.role_key} className="sl-row sl-calc">
-                    <span>{r.role}</span>
+                    <span>
+                      {r.role}
+                      <span className="sl-calc__sub">{`${r.total_days} days × ${rate === null ? UNKNOWN : naira(Math.round(rate * 100) / 100)}`}</span>
+                    </span>
                     <span className="sl-calc__num">{r.total_days}</span>
                     <span className="sl-est__x" aria-hidden="true">×</span>
                     <span className="sl-calc__num">{rate === null ? UNKNOWN : naira(Math.round(rate * 100) / 100)}</span>
