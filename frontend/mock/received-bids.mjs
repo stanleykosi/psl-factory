@@ -6,7 +6,7 @@
 // with fields), rb_denied (403 on the POST), rb_orgs_denied (403 on the organisations), rb_too_large (413), rb_unsupported (415),
 // rb_receipt_down (500 on the receipt read). Assign: assign_stale (409 once, the revision moves on), assign_lost_reply (503 but the
 // assignment is stored), assign_uncertain (503, nothing stored), assign_invalid (422 with fields), assign_denied (403),
-// assign_missing (404). Reads: rb_setup, rb_no_nominees, rb_no_steps, rb_one_role, rb_assigned.
+// assign_missing (404). Reads: rb_setup, rb_no_nominees, rb_no_steps, rb_one_role, rb_assigned, rb_no_count (the open-project counts could not be read).
 export const RECEIVED_BIDS_PATH = /^\/api\/v1\/received-bids(\/.*)?$/;
 
 const BODIES = {
@@ -42,7 +42,7 @@ const BIDS = Array.from({ length: 13 }, (_, i) => ({
   owner_access_required: i === 2,
 }));
 const PAGE = 12;
-const NOMINEES = [{ id: 301, label: 'Amara Okoye' }, { id: 302, label: 'Tunde Bello' }];
+const NOMINEES = [{ id: 301, label: 'Amara Okoye', open_projects: 2 }, { id: 302, label: 'Tunde Bello', open_projects: 0 }];
 const STEPS = [{ key: 'prepare_rfp', label: 'The PM prepares the RFP response', api_url: null }];
 
 let logged = [];
@@ -185,7 +185,7 @@ function detail(bid, scenario) {
     setup_required: scenario === 'rb_setup',
     assignment: existing,
     roles: scenario === 'rb_one_role' ? ['Head of PMO'] : ['Head of PMO', 'PMO Lead'],
-    nominees: scenario === 'rb_no_nominees' ? [] : NOMINEES,
+    nominees: scenario === 'rb_no_nominees' ? [] : scenario === 'rb_no_count' ? NOMINEES.map((n) => ({ ...n, open_projects: null })) : NOMINEES,
     next_steps: scenario === 'rb_no_steps' ? [] : STEPS,
   };
 }

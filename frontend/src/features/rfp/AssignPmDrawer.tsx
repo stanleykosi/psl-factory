@@ -44,6 +44,18 @@ export const ASSIGN_PM_TEXT = {
   close: 'Close',
 } as const;
 
+/** One PM's option: the name, then their open projects as a quiet number on the right. No number when it could not be read. */
+export function pmOption(n: AssignmentRead['nominees'][number]) {
+  const count = n.open_projects;
+  if (count === null || count === undefined) return { value: String(n.id), label: n.label };
+  return {
+    value: String(n.id),
+    label: n.label,
+    hint: <span className="rfp-assign__load">{count}</span>,
+    ariaLabel: `${n.label}, ${count} ${count === 1 ? 'project' : 'projects'}`,
+  };
+}
+
 /** The messages without the one for a control the person just changed. */
 const without = (messages: Record<string, string>, control: string) => Object.fromEntries(Object.entries(messages).filter(([name]) => name !== control));
 
@@ -236,7 +248,7 @@ export function AssignPmDrawer({ caseId, reloadList, onClose, pathname }: Props)
               id={ids.candidate}
               label={ASSIGN_PM_TEXT.owner}
               hint={ASSIGN_PM_TEXT.count(data.nominees.length)}
-              options={data.nominees.map((n) => ({ value: String(n.id), label: n.label }))}
+              options={data.nominees.map(pmOption)}
               value={draft.candidate}
               placeholder={ASSIGN_PM_TEXT.choose}
               disabled={locked}

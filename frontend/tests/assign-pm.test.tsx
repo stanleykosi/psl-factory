@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
-import { assignProblems } from '@/features/rfp/AssignPmDrawer';
+import { assignProblems, pmOption } from '@/features/rfp/AssignPmDrawer';
 import { deadlineText, UnassignedBids } from '@/features/rfp/UnassignedBids';
 
 // @ts-expect-error plain ESM module without type declarations
@@ -59,7 +59,7 @@ async function choose(name: string, option: string) {
 }
 /** A valid form: the PM, the role and a reason. The bid's own document is the proof, set by the server. */
 async function fill() {
-  await choose('Accountable PM', 'Amara Okoye');
+  await choose('Accountable PM', 'Amara Okoye, 2 projects');
   await choose('You are assigning as', 'Head of PMO');
   fireEvent.change(screen.getByLabelText('Reason for choosing this PM'), { target: { value: 'Led the last Northwind bid.' } });
 }
@@ -106,11 +106,32 @@ describe('the Unassigned list (AC9, AC16)', () => {
   });
 });
 
+describe('the open-project count beside each PM', () => {
+  it('draws no number, and a plain option name, when the count could not be read', async () => {
+    scenario = 'rb_no_count';
+    await drawer();
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Accountable PM' }));
+    const options = await screen.findAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual(['Amara Okoye', 'Tunde Bello']);
+    expect(options.every((o) => !o.hasAttribute('aria-label'))).toBe(true);
+    expect(document.querySelector('.rfp-assign__load')).toBeNull();
+  });
+  it('says "1 project" for one', () => {
+    expect(pmOption({ id: 1, label: 'Camala Chelsea', open_projects: 1 }).ariaLabel).toBe('Camala Chelsea, 1 project');
+    expect(pmOption({ id: 1, label: 'Camala Chelsea', open_projects: 0 }).ariaLabel).toBe('Camala Chelsea, 0 projects');
+    expect(pmOption({ id: 1, label: 'Camala Chelsea', open_projects: null }).ariaLabel).toBeUndefined();
+  });
+});
+
 describe('reading the assignment (AC10, AC14, AC15)', () => {
   it('shows nominees and roles as served, asks for no proof, preselects nothing, and no role or hint beside a nominee', async () => {
     await drawer();
     fireEvent.click(await screen.findByRole('combobox', { name: 'Accountable PM' }));
-    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Amara Okoye', 'Tunde Bello']);
+    const options = await screen.findAllByRole('option');
+    // The name, then the PM's open projects as a bare number; 0 is drawn as 0 and the option is read with its count.
+    expect(options.map((o) => o.textContent)).toEqual(['Amara Okoye2', 'Tunde Bello0']);
+    expect(options.map((o) => o.getAttribute('aria-label'))).toEqual(['Amara Okoye, 2 projects', 'Tunde Bello, 0 projects']);
+    expect(options[0].querySelector('.rfp-assign__load')?.textContent).toBe('2');
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     expect(screen.getByRole('combobox', { name: 'Accountable PM' }).textContent).toContain('Choose a PM');
     expect(screen.getByRole('combobox', { name: 'You are assigning as' }).textContent).toContain('Choose a role');

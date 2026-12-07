@@ -9541,6 +9541,7 @@ export interface operations {
                         nominees: {
                             id: number;
                             label: string;
+                            open_projects: number | null;
                         }[];
                         next_steps: {
                             key: string;

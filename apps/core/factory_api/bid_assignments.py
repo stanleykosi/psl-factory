@@ -10,7 +10,7 @@ from apps.pmo.rfp_assignment_views import AssignmentForm
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, endpoint, nullable, obj
 
 CURSOR = {**TEXT, 'maxLength': 1024}
-CHOICE = obj({'id': ID, 'label': TEXT})
+CANDIDATE = obj({'id': ID, 'label': TEXT, 'open_projects': nullable({'type': 'integer', 'minimum': 0})})
 BID = obj({
     'case_id': UUID, 'intake_id': ID, 'revision': REVISION, 'title': TEXT, 'reference': TEXT,
     'received_at': DATETIME, 'deadline_status': TEXT, 'deadline': nullable(DATETIME),
@@ -19,7 +19,7 @@ BID = obj({
 ASSIGNMENT = obj({'id': ID, 'person_id': ID, 'role': TEXT, 'intake_id': ID})
 ASSIGNMENT_SCREEN = obj({
     'bid': BID, 'setup_required': BOOLEAN, 'assignment': nullable(ASSIGNMENT),
-    'roles': array(TEXT), 'nominees': array(CHOICE),
+    'roles': array(TEXT), 'nominees': array(CANDIDATE),
     'next_steps': array(obj({'key': TEXT, 'label': TEXT, 'api_url': nullable(TEXT)})),
 })
 
@@ -62,10 +62,12 @@ def detail(http, case_id):
         steps = [{'key': 'grant_access', 'label': 'Arrange project manager access to this bid.', 'api_url': None}]
     else:
         steps = [{'key': 'assign_pm', 'label': 'Choose the responsible project manager and record the assignment.', 'api_url': None}]
+    open_projects = queue.open_projects(case, people)
     return {'bid': bid_payload(bid, access_required), 'setup_required': False,
             'next_steps': steps,
             'assignment': assignment_payload(current) if current else None, 'roles': roles if not current else [],
-            'nominees': [{'id': person.pk, 'label': person.get_full_name() or person.username} for person in people]}
+            'nominees': [{'id': person.pk, 'label': person.get_full_name() or person.username,
+                          'open_projects': open_projects[person.pk]} for person in people]}
 
 
 @endpoint(method='POST', request=obj({'intake': ID, 'revision': REVISION, 'candidate': ID, 'role': TEXT,
