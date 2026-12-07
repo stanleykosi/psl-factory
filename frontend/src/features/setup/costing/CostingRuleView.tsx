@@ -7,7 +7,7 @@
 // server's; the page never calculates a cost. Station chrome: Overview | History and the More menu.
 import { Suspense, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
-import { Button, formatDayTime, MenuButton, PageGate, Tabs, Tag, TextField, useIsPhone, useToast } from '@/components';
+import { Button, FileUpload, formatDayTime, MenuButton, PageGate, Table, Tabs, Tag, TextField, useIsPhone, useToast } from '@/components';
 import { useMoneyInput } from '@/features/costing/moneyInput';
 import { SampleLabel } from '@/shell/SampleLabel';
 import { useMe } from '@/shell/AppShell';
@@ -136,17 +136,17 @@ function WorkbookCard({ caseId, read, refresh }: {
   caseId: string; read: CostingRuleRead; refresh: () => Promise<unknown>;
 }) {
   const { workbook, card } = read;
-  const form = useRef<HTMLFormElement>(null);
-  const [file, setFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const { busy, run } = useSetupWrite();
   const monthly = new Map(workbook?.monthly_rates.map(({ key, monthly_rate }) => [key, monthly_rate]));
 
-  async function upload() {
-    if (!file) return;
+  async function upload(file: File) {
+    setUploading(file.name);
     setNotice(null);
     const result = await run(() => uploadCostingWorkbook(caseId, read.revision, file));
     if (!result) return;
+    setUploading(null);
     if (!result.ok) {
       const failure = failureNotice(result.error);
       setNotice(result.error.kind === 'too_large' || result.error.kind === 'unsupported'
@@ -154,8 +154,6 @@ function WorkbookCard({ caseId, read, refresh }: {
       await refresh();
       return;
     }
-    form.current?.reset();
-    setFile(null);
     await refresh();
     setNotice(result.value.projects_waiting
       ? { tone: 'warning', text: 'The workbook is in use. Some projects need their costing setup refreshed.' }
@@ -169,23 +167,27 @@ function WorkbookCard({ caseId, read, refresh }: {
         {workbook && <p>{workbook.working_days} working days per month. Rates from {workbook.period}.</p>}
         {workbook && <a href={workbook.download_url}>Download {workbook.filename}</a>}
         {read.can_upload_workbook && (
-          <form ref={form} className="crule-workbook__form" onSubmit={(event) => { event.preventDefault(); void upload(); }}>
-            <label htmlFor="official-costing-file">{workbook ? 'Replacement workbook' : 'Costing workbook'}</label>
-            <input id="official-costing-file" type="file" accept=".xlsx" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
-            <Button type="submit" kind="primary" busy={busy} disabled={!file || busy}>Upload and use</Button>
-          </form>
+          <FileUpload
+            label={workbook ? 'Replacement workbook' : 'Costing workbook'}
+            accept={['.xlsx']}
+            maxBytes={5 * 1024 * 1024}
+            hint="Uploading puts these rates in use."
+            pending={busy}
+            state={uploading ? { status: 'uploading', name: uploading } : { status: 'empty' }}
+            onFile={(file) => void upload(file)}
+            onRemove={() => setUploading(null)}
+          />
         )}
         {notice && <OutcomeNotice notice={notice} />}
         {workbook && card && (
           <>
-            <div className="crule-workbook__table">
-              <table aria-label="Official role rates">
-                <thead><tr><th scope="col">Role</th><th scope="col">Monthly rate</th><th scope="col">Daily rate</th></tr></thead>
-                <tbody>{card.roles.map((role) => (
-                  <tr key={role.key}><th scope="row">{role.name}</th><td>{naira(monthly.get(role.key))}</td><td>{naira(role.daily_rate)}</td></tr>
-                ))}</tbody>
-              </table>
-            </div>
+            <Table caption="Official role rates" empty="The workbook has no role rates." rows={card.roles} rowKey={(role) => role.key}
+              columns={[
+                { key: 'role', header: 'Role', cell: (role) => role.name },
+                { key: 'monthly', header: 'Monthly rate', num: true, cell: (role) => naira(monthly.get(role.key)) },
+                { key: 'daily', header: 'Daily rate', num: true, cell: (role) => naira(role.daily_rate) },
+              ]}
+            />
             <dl className="crule-workbook__assumptions">
               <div><dt>Standard margin</dt><dd>{fractionToPercent(card.margins.standard)}%</dd></div>
               <div><dt>Baseline margin</dt><dd>{fractionToPercent(card.margins.baseline)}%</dd></div>
