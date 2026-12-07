@@ -396,7 +396,8 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
       }
       work={
         <fieldset className="sl-ro" disabled={!estimatesCommand}>
-          {d.roles_problem && <p className="wr-hint">{d.roles_problem}</p>}
+          {/* 7 Dec 2026: when the costing rule can't be read the roles have no names, so the station's reason stands in their place */}
+          {d.roles_problem ? <p className="wr-hint">{d.roles_problem}</p> : <>
           <div className="sl-est sl-est--head" aria-hidden="true">
             <span>Role</span>
             <span>People</span>
@@ -419,7 +420,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
                 return (
                   <li key={n} className={was ? 'sl-row sl-row--changed sl-row--stack' : 'sl-row sl-row--stack'}>
                     <button type="button" className="sl-line" aria-expanded={open} onClick={() => setOpenRow(openRow === n ? null : n)}>
-                      <strong>{roleName[r.role_key] ?? r.role_key}</strong>
+                      <strong>{roleName[r.role_key] ?? `Role ${n + 1}`}</strong>
                       <span className="sl-line__fig">{open ? `${totalDays(r) ?? '?'} d` : `${r.people} × ${r.days_each}`}{rateKnown ? ` · ${naira(cost)}` : ''}</span>
                     </button>
                     {open && (
@@ -463,7 +464,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
                     <span className="sl-est">
                       {r.role_key ? (
                         <span className="sl-est__name">
-                          <strong>{roleName[r.role_key] ?? r.role_key}</strong>
+                          <strong>{roleName[r.role_key] ?? `Role ${n + 1}`}</strong>
                           {was ? (
                             <span className="sl-was">
                               <span className="sl-tag">Changed</span> {`was ${was.people} × ${was.days_each}`}
@@ -504,6 +505,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               )}
             </li>
           </ul>
+          </>}
           <div className="sl-strip" role="group" aria-label="Running costs">
             {phone ? (
               <button type="button" className="sl-line sl-line--quiet" aria-expanded={runOpen} onClick={() => setRunOpen(!runOpen)}>

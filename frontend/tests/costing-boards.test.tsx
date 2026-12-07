@@ -29,10 +29,12 @@ const me = { name: 'Kemi Adebayo', destinations: [], startable_lines: [], csrf_t
 const RESPONSE_DESK = { case_revision: 89, current_revision_id: 2, can_record: false, receipts: [], owned_files: [], witness: null, witness_files: [], parties: [], responses: [], packet: null, signature_proofs: [], requirements: [], adoption: null };
 let posts: string[] = [];
 let slowPost: Promise<void> | null = null;
+let alterRead: ((body: Record<string, unknown>) => Record<string, unknown>) | null = null;
 
 beforeEach(() => {
   posts = [];
   slowPost = null;
+  alterRead = null;
   resetScopedWriteLocks();
   setCsrfToken('t');
   vi.stubGlobal(
@@ -49,7 +51,7 @@ beforeEach(() => {
         return json(201, { case_revision: 90, record_ids: [1] });
       }
       const [status, body] = pslCostingLive({ method: request.method.toLowerCase(), url, persona: 'pm' }) as [number, unknown];
-      return json(status, body);
+      return json(status, alterRead && url.pathname.endsWith('/sow') && 'roles' in (body as object) ? alterRead(body as Record<string, unknown>) : body);
     }),
   );
 });
@@ -214,6 +216,15 @@ describe('the role rows of Estimates', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to all of Tola’s numbers' }));
     expect(roles.getByRole('button', { name: 'Remove Senior Developer' })).toBeTruthy();
     expect(screen.queryByText('1 LINE CHANGED')).toBeNull();
+  });
+  it('shows the station’s plain reason, never role keys, when the costing rule cannot be read', async () => {
+    const reason = 'Set up the costing rule first; the estimates are days per role of PSL’s rate card.';
+    alterRead = (body) => ({ ...body, roles: [], roles_problem: reason });
+    await open(4731);
+    await screen.findByText(reason);
+    expect(screen.queryByRole('list', { name: 'Roles' })).toBeNull();
+    const page = document.body.textContent ?? '';
+    for (const key of ['pm_ba', 'senior_developer', 'infrastructure']) expect(page).not.toContain(key);
   });
   it('holds the confirmation if a role is ever twice', () => {
     const row = { role_key: 'developer', people: '1', days_each: '10', reason: '', proposed_by: 'person' as const };
