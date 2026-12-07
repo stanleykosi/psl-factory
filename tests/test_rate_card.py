@@ -66,3 +66,15 @@ class RateCardTests(SimpleTestCase):
         held = calculate(rule(), [dict(row, value=None) if row['key'] == 'days:qa' else row
                                   for row in inputs_for(CARD, {}, {})])
         self.assertEqual(held['status'], 'held')   # unknown is never zero
+
+
+class IndicativeWeeksTests(SimpleTestCase):
+    """7 Dec 2026: the SOW's indicative length on a card of daily rates assumes a 5-day week (a planning hint, PSL to confirm)."""
+
+    def test_weeks_from_working_days_or_an_assumed_five_day_week(self):
+        from apps.pmo.commercial_stations import indicative_weeks
+
+        payload = {'roles': [{'role_key': 'developer', 'days': 11}, {'role_key': 'qa', 'days': 4}]}
+        self.assertEqual(indicative_weeks(payload, 22), 2)     # a monthly card: a week is 22 / 4 = 5.5 working days
+        self.assertEqual(indicative_weeks(payload, None), 3)   # a daily card: 11 days over an assumed 5-day week
+        self.assertIsNone(indicative_weeks({'roles': []}, None))

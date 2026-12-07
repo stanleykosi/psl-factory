@@ -17,9 +17,11 @@ export const IDS = { request: 'project-rates.request', approve: 'project-rates.a
 const NO_TOKEN = 'We don’t have this item’s current version yet. Reload and try again.';
 const VERDICT_WORDS: Record<string, string> = { approve: 'approved', return: 'returned', withdraw: 'withdrawn' };
 
-const perMonth = (value: string) => `${formatAmount(value)} a month`;
+/** "a day" on a card of daily rates (7 Dec 2026, `rate_unit`), "a month" on a monthly card. */
+export const unitWord = (d: Pick<RatesRead, 'rate_unit'>) => (d.rate_unit === 'day' ? 'day' : 'month');
 
 export function rateSections(d: RatesRead): Section[] {
+  const perMonth = (value: string) => `${formatAmount(value)} a ${unitWord(d)}`;
   if (!d.rates_visible) {
     return [{ key: 'rates', kind: 'text', title: 'Rates on this project', items: [{ id: 'restricted', text: 'Shown to people who can read the costing.' }] }];
   }
@@ -38,7 +40,7 @@ export function rateSections(d: RatesRead): Section[] {
     return out;
   });
   const history = d.history.filter((h) => h.verdict !== 'approve').slice(0, 5).map((h) => ({ id: `h-${h.id}`, text: `${h.role} at ${perMonth(h.monthly_rate)}: ${VERDICT_WORDS[h.verdict]} by ${h.by} · ${formatDayTime(h.at)}. ${h.note}` }));
-  const sections: Section[] = [{ key: 'rates', kind: 'facts', title: `Rates on this project${d.working_days ? ` · ${d.working_days} working days a month` : ''}`, items }];
+  const sections: Section[] = [{ key: 'rates', kind: 'facts', title: `Rates on this project${d.working_days && unitWord(d) === 'month' ? ` · ${d.working_days} working days a month` : ''}`, items }];
   const notes = [...text, ...history];
   if (notes.length > 0 || d.fixed) {
     sections.push({ key: 'rates-record', kind: 'text', items: notes.length > 0 ? notes : [{ id: 'fixed', text: 'The statement of work is signed, so the project’s rates are fixed.' }] } as Section);
@@ -64,11 +66,12 @@ export function rateCommands(d: RatesRead, ctx: { workId: number }): CommandDesc
 }
 
 /** Why the request cannot be sent yet, in words, or null. */
-export function requestHeld(e: { role: string | undefined; monthly: string; reason: string; uploadId: number | null; current?: string }): string | null {
+export function requestHeld(e: { role: string | undefined; monthly: string; reason: string; uploadId: number | null; current?: string; unit?: 'day' | 'month' | null }): string | null {
   if (!e.role) return 'Choose the role.';
   const raw = e.monthly.replace(/,/g, '').trim();
-  if (raw === '') return 'Enter the monthly rate.';
-  if (!/^\d{1,18}(\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) return 'Enter a monthly rate such as 2500000.';
+  const [word, example] = e.unit === 'day' ? ['daily', '125000'] : ['monthly', '2500000'];
+  if (raw === '') return `Enter the ${word} rate.`;
+  if (!/^\d{1,18}(\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) return `Enter a ${word} rate such as ${example}.`;
   if (e.current !== undefined && Number(raw) === Number(e.current)) return 'That is already the rate on this project.';
   if (e.reason.trim() === '') return 'Say why this project needs a different rate.';
   if (e.reason.length > NOTE_LIMIT) return `Use ${NOTE_LIMIT} characters or fewer.`;
