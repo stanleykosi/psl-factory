@@ -1,5 +1,6 @@
-// The costing-rule calls on the live contract (1.36.0): read the rate card, price check, confirmations and use for the
-// organisation; and the commands that enter, confirm and publish them. One request each; nothing here retries.
+// The costing-rule calls on the live contract (1.71.0): read the organisation's rule (daily rates, margins, the sample check
+// worked out by the server's calculator, the two confirmations and history); and the commands that save a change as a new
+// draft, confirm it as PMO Lead or Finance, and use it for PSL. One request each; nothing here retries.
 import { call, csrfHeader, liveApi } from '@/api/client';
 import type { operations } from '@/api/live-schema';
 
@@ -7,10 +8,9 @@ type Json<K extends keyof operations, S extends number = 200> = operations[K]['r
 
 export type CostingRuleRead = Json<'costing_setup_costing_rule'>;
 export type Card = NonNullable<CostingRuleRead['card']>;
-export type Example = NonNullable<CostingRuleRead['examples']>['items'][number];
+export type Confirmation = CostingRuleRead['confirmations'][number];
+export type SampleCheck = NonNullable<CostingRuleRead['sample']>;
 export type Command = operations['costing_setup_command']['requestBody']['content']['application/json'];
-export type CommandBody<A extends Command['action']> = Omit<Extract<Command, { action: A }>, 'action' | 'revision'>;
-export type ContingencyBase = CostingRuleRead['default_contingency']['base'];
 
 const path = (caseId: string) => ({ path: { case_id: caseId } });
 

@@ -81,6 +81,7 @@ import { PUBLISH_PATH, publishLive, publishLog, resetPublishLive } from './accou
 import { parseMultipart as parseAccountsMultipart } from './received-bids.mjs';
 import { STAFF_PATH, staffLive } from './staff.mjs';
 import { SETUP_LIVE_PATH, resetSetupLive, setupLive, setupLiveReplacements } from './setup-live.mjs';
+import { COSTING_RULE_PATH, costingRuleLive, resetCostingRuleLive } from './costing-rule-live.mjs';
 import { LEADERSHIP_PATH, leadershipLive, resetLeadershipLive } from './leadership-live.mjs';
 import { COSTING_PATH, costingLive, resetCostingLive } from './costing-live.mjs';
 import { PSL_COSTING_PATH, pslCostingLive } from './psl-costing-live.mjs';
@@ -371,6 +372,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         resetAccountsLive();
         resetPublishLive();
         resetSetupLive();
+        resetCostingRuleLive();
         resetLeadershipLive();
         resetCommercialLive();
         resetCostingLive();
@@ -469,6 +471,13 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         return send(res, ...reply);
       }
       if (method === 'get' && url.pathname === '/__mock/setup-live-replacements') return send(res, 200, setupLiveReplacements());
+      // 7 Dec 2026: Setup's costing rule on the PSL Nigeria home (7301, costing-rule-live.mjs).
+      if (COSTING_RULE_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        return send(res, ...costingRuleLive({ method, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, raw }));
+      }
       // F-74: Setup's rules, delegation and templates in the live shapes (ids 7301 to 7303, setup-live.mjs); every other id falls through.
       if (SETUP_LIVE_PATH.test(url.pathname)) {
         const cookies = parseCookies(req.headers.cookie);
