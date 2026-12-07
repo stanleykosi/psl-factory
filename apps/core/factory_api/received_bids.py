@@ -1,11 +1,12 @@
 """The same private bid intake and current organisation delegation as Start work."""
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
+from django.utils.dateparse import parse_datetime
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 
 from apps.core.views import accessible_case
-from apps.pmo import rfp_fresh_intake, rfp_intake_context, rfp_intake_upload
+from apps.pmo import rfp_fresh_intake, rfp_intake_context, rfp_intake_upload, rfp_replace_document as replacing
 from apps.pmo.models import RFPIntake
 from apps.workflows.factory_fresh_bid_views import ReceivedBidForm
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
@@ -19,7 +20,8 @@ FACTS = obj({'prospect_name': nullable(TEXT), 'submission_method': nullable(METH
 @endpoint(response=obj({'id': ID, 'case_id': UUID, 'reference': TEXT, 'number': REVISION, 'current': BOOLEAN,
                         'received_at': DATETIME, 'deadline_status': choice('unknown', 'stated', 'not_stated'),
                         'deadline_at': nullable(DATETIME), 'customer_instructions': nullable(FACTS), 'note': nullable(TEXT),
-                        'original': obj({'filename': TEXT, 'bytes': ID, 'download_url': TEXT})}),
+                        'original': obj({'filename': TEXT, 'bytes': ID, 'download_url': TEXT}),
+                        'replacements': array(obj({'intake_id': ID, 'replaced_at': DATETIME, 'by': TEXT, 'reason': TEXT}), limit=50)}),
           summary='Read one exact private received bid receipt and its authorised original file link')
 def receipt(request, case_id, receipt_id):
     actor = request.user
@@ -41,7 +43,8 @@ def receipt(request, case_id, receipt_id):
             'deadline_status': intake.deadline_status, 'deadline_at': intake.deadline_at,
             'note': intake.note if intake.note and intake.note != rfp_fresh_intake.RECEIPT_NOTE else None,
             'customer_instructions': instructions, 'original': {'filename': attachment.name, 'bytes': attachment.size,
-                'download_url': reverse('rfp_intake_attachment', args=[case.pk, intake.pk])}}
+                'download_url': reverse('rfp_intake_attachment', args=[case.pk, intake.pk])},
+            'replacements': replacing.replacements(intake.rfp)[:50]}
 
 
 @endpoint(response=obj({'items': array(obj({'id': ID, 'organisation': TEXT}))}),
@@ -82,3 +85,37 @@ def record(request):
     receipt = form.record(request.user)
     return {'receipt_id': receipt.pk, 'case_id': receipt.rfp.case_id,
             'django_url': f"{reverse('rfp', args=[receipt.rfp.case_id])}?received={receipt.pk}"}
+
+
+DOCUMENT = obj({'case_id': UUID, 'intake_id': ID, 'deadline_status': choice('unknown', 'stated', 'not_stated'),
+                'deadline_at': nullable(DATETIME), 'allowed': BOOLEAN, 'reason': nullable(TEXT),
+                'replacements': array(obj({'intake_id': ID, 'replaced_at': DATETIME, 'by': TEXT, 'reason': TEXT}), limit=50)})
+
+
+@endpoint(response=DOCUMENT, summary='Read whether you may replace the received bid document, and the bid’s replacements')
+def document(request, case_id):
+    case = rfp_intake_upload.bid_workspace(request.user, case_id)
+    found = replacing.state(request.user, case)
+    if found is None:
+        raise PermissionDenied
+    return {**found, 'replacements': replacing.replacements(case.rfpcase)[:50]}
+
+
+@endpoint(method='POST', multipart=True, request=obj({
+    'intake': {'type': 'string', 'pattern': '^[0-9]{1,18}$', 'description': 'The bid version you were looking at.'},
+    'reason': {**TEXT, 'maxLength': 4000},
+    'deadline_at': {'anyOf': [DATETIME, {'type': 'string', 'const': ''}],
+                    'description': 'The updated deadline; omit or leave empty to keep the current one.'},
+    'document': {'type': 'string', 'format': 'binary', 'description': 'The correct private Word or PDF file, up to 5 MiB.'},
+}, optional=('deadline_at',)), response=obj({'receipt_id': ID, 'case_id': UUID}), status=201,
+    summary='Replace the received bid document with a new version; the old file stays in history')
+def replace_document(request, case_id):
+    case = rfp_intake_upload.bid_workspace(request.user, case_id)
+    deadline = request.POST.get('deadline_at') or None
+    if deadline is not None:
+        deadline = parse_datetime(deadline)
+        if deadline is None:
+            raise Problem(422, 'invalid_input', 'Check the deadline.', fields=[{'name': 'deadline_at', 'message': 'Enter a valid date and time.'}])
+    new = replacing.replace(request.user, case.pk, int(request.POST['intake']), request.FILES['document'],
+                            request.POST['reason'], deadline)
+    return {'receipt_id': new.pk, 'case_id': case.pk}

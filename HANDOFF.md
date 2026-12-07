@@ -743,3 +743,6 @@ Run on the live database (the design engineer): `manage.py put_bid_work_on_psl_l
 
 ## 6 December 2026 · Projects follow the organisation's new costing rule
 Putting a costing rule version in use for the organisation now moves every project with no priced work onto it. For the live data from before this change: `manage.py follow_organisation_costing_rule --tenant psl` (lists each project: moves, keeps its earlier rule because it has priced work, keeps its own rule, or already current), then `--apply`; a second run changes nothing. Open: a project with priced work keeps its earlier rule, which no longer resolves, so its Costing station waits; moving it needs a person (draft the project's successor from the current source, then the existing policy-impact reassessment, which has no screen yet). Rule for "priced work" in BUILD-DECISIONS.
+
+## 6 December 2026 · Replace the bid document
+Deliver with the next release: no migration, no command to run. After deploy the PM or the PMO Lead opens the bid's Costing work page and uses "Replace the bid document". Not built: replacing after a bid response has started, and a button on the Unassigned list (replacement before assignment works through the API only).

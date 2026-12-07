@@ -69,6 +69,7 @@ ROUTES = (
     ('received-bids/organisations', received_bids.organisations),
     ('received-bids', received_bids.record),
     ('received-bids/<uuid:case_id>/receipts/<int:receipt_id>', received_bids.receipt),
+    ('received-bids/<uuid:case_id>/document', received_bids.document, received_bids.replace_document),
     ('received-bids/assignments', bid_assignments.pending),
     ('received-bids/<uuid:case_id>/assignment', bid_assignments.detail, bid_assignments.assign),
     ('received-bids/<uuid:case_id>/team-inputs', bid_responses.team_inputs, bid_responses.record_team_input),
@@ -436,7 +437,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.68.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.69.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

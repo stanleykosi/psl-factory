@@ -28,6 +28,7 @@ from .commercial_decisions import approvals as approval_rows
 from .delivery import RESPONSE, recorded
 from .http import BOOLEAN, DATETIME, ID, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 from .proposal_discount import allowed, current_proposal, person
+from .received_bids import DOCUMENT
 from .reviews import VERSIONS
 
 SHORT = {**TEXT, 'maxLength': 400}
@@ -149,6 +150,14 @@ def next_step(key, mine, d, rows):
     return step('Waiting for the SOW to be sent and signed by the client.')
 
 
+def bid_document(actor, case):
+    """6 Dec 2026: whether this reader may replace the bid's document (the PMO Lead who assigns it, or its PM), and the bid's replacements."""
+    from apps.pmo import rfp_replace_document as replacing
+
+    found = replacing.state(actor, case)
+    return None if found is None else {**found, 'replacements': replacing.replacements(case.rfpcase)[:50]}
+
+
 @endpoint(response=obj({
     **VERSIONS, 'path': choice('rfp', 'direct'), 'path_label': TEXT, 'psl_layout': nullable(BOOLEAN),
     'stations': array(STATION, limit=10), 'current_station': nullable(choice(*STATION_KEYS)), 'next_step': nullable(NEXT_STEP), 'waiting': nullable(TEXT),
@@ -165,7 +174,8 @@ def next_step(key, mine, d, rows):
     'overview': nullable(obj({**RECORDED, **OVERVIEW})),
     'blockers': array(TEXT), 'closure': nullable(obj({'kind': choice('bid_lost', 'client_declined'), 'reason': TEXT, 'at': DATETIME})),
     'sources': array(SOURCE, limit=20), 'document_version_id': nullable(ID), 'pdf_url': nullable(TEXT),
-    'bid': nullable(obj({'sent': TEXT, 'approved': nullable(TEXT), 'differs': BOOLEAN})), 'can_prepare_bid_price': BOOLEAN}),
+    'bid': nullable(obj({'sent': TEXT, 'approved': nullable(TEXT), 'differs': BOOLEAN})), 'can_prepare_bid_price': BOOLEAN,
+    'bid_document': nullable(DOCUMENT)}),
     summary="Read the Costing line's scope, estimates, billing split and SOW overview, what still stops the SOW, and its PDF")
 def detail(request, work_id):
     actor = request.user
@@ -210,6 +220,7 @@ def detail(request, work_id):
         'pdf_url': f'/api/v1/work/{work.pk}/sow/pdf' if pinned or (blocker is None and revision is not None and not found) else None,
         'bid': stations.bid_price_check(case) if key == 'rfp' else None,
         'can_prepare_bid_price': blocker is None and key == 'rfp' and stations.bid_state(case) == 'open' and allowed(stations.approved_price, case),
+        'bid_document': bid_document(actor, case) if key == 'rfp' else None,
     }
     # 6 Dec 2026: the server says where the line stands and what this reader does next; the page only draws it.
     if layout:

@@ -16,6 +16,7 @@ from apps.agents.models import CaseUpload
 from apps.core.models import Audit, Case, Evidence
 from apps.core.services import add_evidence, event, lock_case
 from apps.documents.contracts import digest
+from apps.identity.services import require
 
 from . import rfp, rfp_staged_uploads as staged
 from .clocks import aware
@@ -39,10 +40,15 @@ def bound_attachment(case, intake, *, check_uploader):
                                        created_by_id=intake.actor_id).only('id', 'sha256').first()
     if not evidence:
         return None
-    if check_uploader:
-        authorize_write(intake.actor, case)
     binding = Audit.objects.filter(case=case, actor_id=intake.actor_id, action=ADMISSION,
         data__intake=intake.pk, data__evidence=evidence.pk, data__evidence_sha256=evidence.sha256).first()
+    if check_uploader:
+        if binding is not None and binding.data.get('replaces'):
+            # A replacement is added by the bid's PM or the PMO Lead, who need not hold the intake action.
+            require_read(intake.actor, case)
+            require(intake.actor, case, 'evidence.add')
+        else:
+            authorize_write(intake.actor, case)
     if binding is None or type(binding.data.get('upload')) is not int:
         return None
     return CaseUpload.objects.filter(pk=binding.data['upload'], case=case, actor_id=intake.actor_id,

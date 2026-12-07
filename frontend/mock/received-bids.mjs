@@ -156,12 +156,14 @@ function logBid({ rawBytes, contentType, scenario, csrfOk }) {
     deadline_at: fields.deadline_status === 'stated' ? fields.deadline_at : null,
     customer_instructions: named ? { prospect_name: fields.prospect_name ?? null, submission_method: fields.submission_method ?? null, submission_target: fields.submission_target ?? null, source_version: 1 } : null,
     note: fields.note || null,
+    replacements: [],
     original: { filename: form.files.document.filename, bytes: Math.max(form.files.document.bytes, 1), download_url: `/api/v1/received-bids/${caseId}/receipts/${id}/original` },
   });
   return reply(200, answer);
 }
 
 const FIXTURE_RECEIPT = {
+  replacements: [],
   id: 501,
   case_id: FIRST,
   reference: 'RFP-2026-041',
@@ -246,6 +248,10 @@ export function receivedBids({ method, url, raw, rawBytes, contentType, scenario
     if (!(from >= 0)) return send(422, { ...BODIES[422], fields: [{ name: 'cursor', message: 'This cursor is not valid.' }] });
     const items = open.slice(from, from + PAGE).map((b) => ({ ...b, revision: revisionOf(b) }));
     return send(200, { items, cursor: from + PAGE < open.length ? String(from + PAGE) : null, checked: items.length });
+  }
+  if (/^\/([^/]+)\/document$/.test(path)) {
+    // 6 Dec 2026: replacing the bid document; the mock records nothing and answers as the server does.
+    return method === 'post' ? send(201, { receipt_id: 502, case_id: path.split('/')[1] }) : send(404, BODIES[404]);
   }
   const receipt = /^\/([^/]+)\/receipts\/(\d+)$/.exec(path);
   if (receipt && method === 'get') {

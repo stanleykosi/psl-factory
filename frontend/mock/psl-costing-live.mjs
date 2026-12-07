@@ -44,7 +44,7 @@ const sow = (patch) => ({
   scope: null, estimates: null, roles: [{ key: 'pm_ba', name: 'PM / BA' }, { key: 'developer', name: 'Developer' }, { key: 'qa', name: 'QA' }], roles_problem: null, working_days: 20,
   running_cost_labels: [{ key: 'infrastructure', label: 'Cloud infrastructure and hosting' }, { key: 'qa_operations', label: 'QA running cost' }, { key: 'ai', label: 'AI cost' }],
   proposal_id: null, proposal_number: null, total: null, proposal_reason: 'No proposal is ready yet.', split: null, split_locked: false,
-  overview: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false,
+  overview: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false, bid_document: null,
   stations: [], current_station: null, next_step: null, ...patch,
 });
 const atScope = sow({
