@@ -270,3 +270,4 @@
   .sl-what { row-gap: var(--space-1); }
   .sl-what > span { grid-column: 1 / -1; order: 3; }
 }
+.sl-slot:not(:empty) { padding: var(--space-3) var(--space-4); }
