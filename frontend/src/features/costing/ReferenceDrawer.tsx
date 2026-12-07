@@ -8,19 +8,21 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import { Button } from '@/components';
 
-export type RefKey = 'bid' | 'rates' | 'rule' | 'approvals' | 'estimate';
-const SECTION_OF: Record<RefKey, string> = { bid: 'sow', estimate: 'sow', rates: 'project-rates', rule: 'project-rates', approvals: 'commercial-decisions' };
+export type RefKey = 'bid' | 'rates' | 'rule' | 'approvals' | 'estimate' | 'response';
+const SECTION_OF: Record<RefKey, string> = { bid: 'sow', estimate: 'sow', rates: 'project-rates', rule: 'project-rates', approvals: 'commercial-decisions', response: 'commercial-response' };
 const SECTIONS: { panel: string; title: string }[] = [
   { panel: 'sow', title: 'Bid document and the line’s records' },
   { panel: 'project-rates', title: 'Rates' },
   { panel: 'proposal-discount', title: 'Discount agreed with the client' },
   { panel: 'commercial-decisions', title: 'Approvals so far' },
+  // 7 Dec 2026: the client's response panel was drawn as cards under every station; its records sit here, its form on the Client signs station
+  { panel: 'commercial-response', title: 'The client’s response and signatures' },
 ];
 /** The panels the drawer holds; any other panel of the line draws where it always did. */
 export const DRAWER_PANELS = new Set(SECTIONS.map((x) => x.panel));
-export const REF_LABELS: Record<RefKey, string> = { bid: 'Bid document', rates: 'Rates', rule: 'Costing rule', approvals: 'Approvals so far', estimate: 'Estimate' };
+export const REF_LABELS: Record<RefKey, string> = { bid: 'Bid document', rates: 'Rates', rule: 'Costing rule', approvals: 'Approvals so far', estimate: 'Estimate', response: 'The client’s response' };
 
-type Value = { open: (key: RefKey) => void; target: (panel: string) => HTMLElement | null };
+type Value = { open: (key: RefKey) => void; target: (panel: string) => HTMLElement | null; place: (panel: string, el: HTMLElement | null) => void };
 const ReferenceContext = createContext<Value | null>(null);
 
 /** The drawer's context: null outside a page that uses the drawer. */
@@ -36,7 +38,7 @@ export function ReferenceProvider({ children, extra }: { children: ReactNode; ex
   const [open, setOpen] = useState<string | null>(null);
   const [targets, setTargets] = useState<Record<string, HTMLElement | null>>({});
   const setTarget = useCallback((panel: string, el: HTMLElement | null) => setTargets((all) => (all[panel] === el ? all : { ...all, [panel]: el })), []);
-  const value = useMemo<Value>(() => ({ open: (key) => setOpen(SECTION_OF[key]), target: (panel) => targets[panel] ?? null }), [targets]);
+  const value = useMemo<Value>(() => ({ open: (key) => setOpen(SECTION_OF[key]), target: (panel) => targets[panel] ?? null, place: setTarget }), [targets, setTarget]);
   useEffect(() => {
     if (open) document.getElementById(`ref-${open}`)?.scrollIntoView?.({ block: 'start' });
   }, [open]);
@@ -87,4 +89,12 @@ export function ReferenceLink() {
       Reference
     </Button>
   );
+}
+
+/** A place on a station page that another panel draws its form into (the Client signs station holds the client's response form). */
+export function PanelSlot({ name }: { name: string }) {
+  const ref = useReference();
+  const place = ref?.place;
+  const set = useCallback((el: HTMLDivElement | null) => place?.(name, el), [name, place]);
+  return ref ? <div ref={set} className="sl-slot" /> : null;
 }

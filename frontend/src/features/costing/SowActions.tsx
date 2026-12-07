@@ -8,12 +8,12 @@
 // 7 Dec 2026 (CON-SP-F, "Live receipt"): each station is one page in the shared station layout (work on the left, a receipt that updates as
 // the PM changes a row on the right with the one primary action); the station shown is the current one until the reader picks another in
 // the block bar. The saves and every check are unchanged.
-import { useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
-import { AgentAvatar, Button, buttonClass, Callout, formatDayTime, IconButton, Select, Tag, TextArea, TextField, useIsPhone, useToast, useToastWhen } from '@/components';
-import { Receipt, StationLayout, type PrimaryAction } from '@/features/work-item/live/StationLayout';
+import { AgentAvatar, Button, buttonClass, formatDayTime, Icon, IconButton, Select, Tag, TextArea, TextField, useIsPhone, useToast } from '@/components';
+import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction } from '@/features/work-item/live/StationLayout';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
@@ -49,7 +49,7 @@ import {
 } from './sow';
 import { ReferenceLink, ReferenceRow } from './ReferenceDrawer';
 import { stationFormId, useViewedStation } from './stationPage';
-import { LinesGroup, MilestoneRows, Stepper, TitledGroup, type Changed } from './StationRows';
+import { LinesGroup, MilestoneRows, MoneyBox, Stepper, TitledGroup, type Changed } from './StationRows';
 import { useStationReads } from './stationReads';
 import { StationsAfter } from './StationsAfter';
 
@@ -94,7 +94,10 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const [scope, setScope] = useState(() => scopeForm(d.scope));
   const [out, setOut] = useState(() => outRows(scopeForm(d.scope).out_of_scope));
   const [estimates, setEstimates] = useState<EstimatesForm>(() => estimatesForm(d.estimates, d.running_cost_labels.map((r) => r.key)));
-  const [stages, setStages] = useState<Stage[]>(() => d.split?.billing_stages ?? []);
+  // 7 Dec 2026: with no split yet, the confirmed milestones are the default stages (their names; the PM sets each %)
+  const [stages, setStages] = useState<Stage[]>(
+    () => d.split?.billing_stages ?? (d.estimates?.milestones ?? []).map((m) => ({ name: m.name, percent: '', trigger: `When ${m.name} is complete (week ${m.end_week})` })),
+  );
   const [overview, setOverview] = useState(() => overviewForm(d.overview));
   const [drafting, setDrafting] = useState<DraftKind | null>(null);
   const [draftProblem, setDraftProblem] = useState<string | null>(null);
@@ -110,9 +113,10 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const phone = useIsPhone();
   const [openRow, setOpenRow] = useState<number | null>(null);
   const [runOpen, setRunOpen] = useState(false);
+  const [runAll, setRunAll] = useState(false);
+  const [secOpen, setSecOpen] = useState<number[]>([1]);
   const station = viewed ?? d.current_station ?? d.stations[d.stations.length - 1]?.key ?? 'scope';
   const reads = useStationReads(ctx.workId, d.expected_revision, station);
-  useToastWhen(send.notice?.kind === 'success' ? send.notice.text : null);
   const find = (id: string) => commands.find((c) => c.id === id);
   const pdf = d.pdf_url && d.pdf_url.startsWith('/api/v1/') ? d.pdf_url : null;
   const pdfLink = pdf && (
@@ -157,8 +161,9 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   /** The receipt's one primary action. Without the command (not the PM, or nothing to save yet) it says why it cannot be pressed. */
   const primary = (command: CommandDescriptor | undefined, label: string, held: string | null, body: () => Record<string, unknown>): PrimaryAction => {
     if (!command) return { label, onClick: noop, reason: d.record_reason ?? NOT_YOURS };
+    // 7 Dec 2026: the pressed button's loader is the only feedback while it saves; no waiting words are added under it
     const reason = command.disabledReason ?? send.lockedReason(command.id) ?? held;
-    return { label, onClick: () => void send.run(command, body()), reason: send.busy && reason === null ? 'Working…' : reason, busy: send.pending === command.id, busyLabel: 'Saving…' };
+    return { label, onClick: () => void send.run(command, body()), reason, busy: send.pending === command.id, busyLabel: 'Saving…', disabled: send.busy };
   };
   const tolaButton = (kind: DraftKind, label: string) => (
     <Button kind="secondary" busy={drafting === kind} busyLabel="Tola is drafting…" disabled={drafting !== null || send.busy || !find(kind === 'overview' ? IDS.overview : kind === 'scope' ? IDS.scope : IDS.estimates)} onClick={() => void askTola(kind)}>
@@ -218,7 +223,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
         <span className="sl-bar">
           {phone && <ReferenceLink />}
           {!phone && changedRows > 0 && <Tag tone="person">{plural(changedRows, 'ROW')} CHANGED</Tag>}
-          {tolaButton('scope', 'Ask Tola to propose the scope')}
+          {GROUPS.every((g) => scope[g.key].length === 0) && tolaButton('scope', 'Ask Tola to propose the scope')}
           <IconButton icon="plus" label="Add a line" disabled={!scopeCommand} onClick={() => addTo(lastGroup)} />
         </span>
       }
@@ -332,29 +337,43 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
     const dayDiff = (thousandthsOf(now) ?? 0) / 1000 - (thousandthsOf(was) ?? 0) / 1000;
     const money = rateKnown ? rowCost(now, daily[now.role_key] ?? null) : null;
     const wasMoney = rateKnown ? rowCost(was, daily[was.role_key] ?? null) : null;
-    return `You changed it from ${was.people} × ${was.days_each} to ${now.people} × ${now.days_each}: ${dayDiff > 0 ? '+' : ''}${dayDiff} team days${money !== null && wasMoney !== null ? `, ${naira(Math.round((money - wasMoney) * 100) / 100)}` : ''}.`;
+    const diff = money !== null && wasMoney !== null ? Math.round((money - wasMoney) * 100) / 100 : null;
+    return `You changed it to ${now.people} × ${now.days_each}: ${dayDiff > 0 ? '+' : ''}${dayDiff} team days${diff !== null ? `, ${diff > 0 ? '+' : ''}${naira(diff)}` : ''}${weeks !== null ? `. About ${weeks} weeks in all; the longest role runs ${longest} days.` : '.'}`;
   };
-  const whyPanel = (n: number, r: RoleRow) => (
-    <div className="sl-why">
-                      {r.reason && (
-                        <p>
-                          <strong>{`${r.proposed_by === 'tola' ? 'Tola' : 'You'} · why ${r.people} × ${r.days_each}?`}</strong> {r.reason}
-                        </p>
-                      )}
-                      {effectText(n) && <p className="sl-why__effect">{effectText(n)}</p>}
-                      <TextField label="Why" value={r.reason} maxLength={160} hint={r.proposed_by === 'tola' ? 'Proposed by Tola' : undefined} onChange={(e) => setRole(n, { reason: e.target.value })} />
-                      <p>
-                        <Button kind="link" aria-label={`Remove role ${n + 1}`} onClick={() => setEstimates((f) => ({ ...f, roles: f.roles.filter((_, i) => i !== n) }))}>
-                          Remove this role
-                        </Button>
-                      </p>
-                    </div>
-  );
+  /** Why? for a role: Tola's reason for her numbers and the effect of the change, as one full-width row directly under the role (7 Dec 2026). */
+  const whyPanel = (n: number, r: RoleRow) => {
+    const was = wasOf(n);
+    const asked = was ?? r;
+    const effect = effectText(n);
+    return (
+      <div className="sl-why sl-why--agent" id={`why-role-${n}`}>
+        {r.proposed_by === 'tola' && <AgentAvatar agent="tola" size={32} />}
+        <div className="sl-why__text">
+          <p>
+            <strong>{`${r.proposed_by === 'tola' ? 'Tola' : 'You'} · why ${asked.people} × ${asked.days_each}?`}</strong> {r.reason || 'No reason was given for this row.'}
+          </p>
+          {effect && <p className="sl-why__effect">{effect}</p>}
+          {r.proposed_by === 'person' && (
+            <p>
+              <Button kind="link" aria-label={`Remove role ${n + 1}`} onClick={() => setEstimates((f) => ({ ...f, roles: f.roles.filter((_, i) => i !== n) }))}>
+                Remove this role
+              </Button>
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  };
   const backToTolaNumbers = tolaEstimate && (
     <Button kind="link" onClick={() => setEstimates((f) => ({ ...f, roles: tolaEstimate }))}>
       Back to all of Tola’s numbers
     </Button>
   );
+  // the running costs: each cost a row of the strip (label, ₦, the amount); the ones at 0 fold away behind one line, as the board says "others are 0"
+  const isZero = (v: string) => /^0+(\.0+)?$/.test(v.trim());
+  const runningKeys = d.running_cost_labels.map((c) => c.key);
+  const zeros = runningKeys.filter((k) => isZero(estimates.running_costs[k] ?? ''));
+  const shownCosts = d.running_cost_labels.filter((c) => runAll || !zeros.includes(c.key));
   const estimatesStation = (
     <StationLayout
       id={stationFormId('estimates')}
@@ -364,12 +383,12 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
         <span className="sl-bar">
           {phone && <ReferenceLink />}
           {!phone && changedLines > 0 && <Tag tone="person">{plural(changedLines, 'LINE')} CHANGED</Tag>}
-          {tolaButton('estimates', 'Ask Tola to propose the estimate')}
+          {estimates.roles.length === 0 && tolaButton('estimates', 'Ask Tola to propose the estimate')}
         </span>
       }
       work={
         <fieldset className="sl-ro" disabled={!estimatesCommand}>
-          {d.roles_problem && <Callout kind="warning">{d.roles_problem}</Callout>}
+          {d.roles_problem && <p className="wr-hint">{d.roles_problem}</p>}
           <div className="sl-est sl-est--head" aria-hidden="true">
             <span>Role</span>
             <span>People</span>
@@ -380,7 +399,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
             <span>Cost</span>
             <span />
           </div>
-          <ul className="sl-rows" aria-label="Roles">
+          <ul className="sl-rows sl-rows--table" aria-label="Roles">
             {estimates.roles.map((r, n) => {
               const was = wasOf(n);
               const cost = rowCost(r, daily[r.role_key] ?? null);
@@ -409,11 +428,11 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
                         <div className="sl-open__foot">
                           {was && (
                             <span className="sl-was">
-                              <span className="sl-tag">Changed</span> {`was ${was.people} × ${was.days_each}`}
+                              <span className="sl-tag">Changed</span> {`· was ${was.people} × ${was.days_each}`}
                             </span>
                           )}
                           <span className="sl-row__gap" />
-                          <Button kind="text" aria-expanded={whyOpen === n} onClick={() => setWhyOpen(whyOpen === n ? null : n)}>
+                          <Button kind="text" aria-expanded={whyOpen === n} aria-controls={`why-role-${n}`} onClick={() => setWhyOpen(whyOpen === n ? null : n)}>
                             Why?
                           </Button>
                           {was && (
@@ -429,35 +448,38 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
                 );
               }
               return (
-                <li key={n} className={was ? 'sl-row sl-row--changed' : 'sl-row'}>
-                  <span className="sl-est">
-                    {r.role_key ? (
-                      <span className="sl-est__name">
-                        <strong>{roleName[r.role_key] ?? r.role_key}</strong>
-                        {rate !== null && <span className="sl-est__rate">{`${naira(Math.round(rate))} a day`}</span>}
-                        {was && (
-                          <span className="sl-was">
-                            <span className="sl-tag">Changed</span> {`was ${was.people} × ${was.days_each}`}
-                          </span>
-                        )}
+                <Fragment key={n}>
+                  <li className={was ? 'sl-row sl-row--changed' : 'sl-row'}>
+                    <span className="sl-est">
+                      {r.role_key ? (
+                        <span className="sl-est__name">
+                          <strong>{roleName[r.role_key] ?? r.role_key}</strong>
+                          {was ? (
+                            <span className="sl-was">
+                              <span className="sl-tag">Changed</span> {`was ${was.people} × ${was.days_each}`}
+                            </span>
+                          ) : (
+                            rate !== null && <span className="sl-est__rate">{`${naira(Math.round(rate))} a day`}</span>
+                          )}
+                        </span>
+                      ) : (
+                        <Select label={`Role ${n + 1}`} hideLabel options={roleOptions} value={undefined} placeholder="Choose a role" onChange={(v) => setRole(n, { role_key: v })} />
+                      )}
+                      <Stepper label="People" value={r.people} onChange={(v) => setRole(n, { people: v })} />
+                      <span className="sl-est__x" aria-hidden="true">×</span>
+                      <Stepper label="Days each" value={r.days_each} step={5} from={0} decimal onChange={(v) => setRole(n, { days_each: v })} />
+                      <span className="sl-est__x" aria-hidden="true">=</span>
+                      <span className="sl-est__days">{`${totalDays(r) ?? '?'} d`}</span>
+                      <span className="sl-est__cost">{rateKnown ? naira(cost) : ''}</span>
+                      <span>
+                        <Button kind="text" aria-expanded={whyOpen === n} aria-controls={`why-role-${n}`} onClick={() => setWhyOpen(whyOpen === n ? null : n)}>
+                          Why?
+                        </Button>
                       </span>
-                    ) : (
-                      <Select label={`Role ${n + 1}`} hideLabel options={roleOptions} value={undefined} placeholder="Choose a role" onChange={(v) => setRole(n, { role_key: v })} />
-                    )}
-                    <Stepper label="People" value={r.people} onChange={(v) => setRole(n, { people: v })} />
-                    <span className="sl-est__x" aria-hidden="true">×</span>
-                    <Stepper label="Days each" value={r.days_each} step={5} from={0} decimal onChange={(v) => setRole(n, { days_each: v })} />
-                    <span className="sl-est__x" aria-hidden="true">=</span>
-                    <span>{`${totalDays(r) ?? '?'} d`}</span>
-                    <span className="sl-est__cost">{rateKnown ? naira(cost) : ''}</span>
-                    <span>
-                      <Button kind="text" aria-expanded={whyOpen === n} onClick={() => setWhyOpen(whyOpen === n ? null : n)}>
-                        Why?
-                      </Button>
                     </span>
-                  </span>
-                  {whyOpen === n && whyPanel(n, r)}
-                </li>
+                  </li>
+                  {whyOpen === n && <li className="sl-whyrow">{whyPanel(n, r)}</li>}
+                </Fragment>
               );
             })}
             <li className="sl-row sl-row--add">
@@ -466,7 +488,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               </Button>
             </li>
           </ul>
-          <div className="sl-strip">
+          <div className="sl-strip" role="group" aria-label="Running costs">
             {phone ? (
               <button type="button" className="sl-line sl-line--quiet" aria-expanded={runOpen} onClick={() => setRunOpen(!runOpen)}>
                 <span>Running costs</span>
@@ -474,27 +496,32 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               </button>
             ) : (
               <div className="sl-strip__head">
-                <span className="sl-label">Running costs · enter 0 if there is none</span>
-                <span className="sl-label">Tola’s amounts</span>
+                <span className="sl-label">{zeros.length > 0 && !runAll ? 'Running costs · others are 0' : 'Running costs · enter 0 if there is none'}</span>
+                {tolaEstimate && <span className="sl-label">Tola’s amounts</span>}
               </div>
             )}
-            <div className="sl-strip__body" hidden={phone && !runOpen}>
-              {d.running_cost_labels.map((c) => (
-                <label key={c.key} className="sl-strip__item">
-                  <span>{c.label}</span>
-                  <span aria-hidden="true">₦</span>
-                  <input
-                    aria-label={`${c.label} (₦, 0 if none)`}
-                    inputMode="decimal"
-                    value={estimates.running_costs[c.key] ?? ''}
-                    onChange={(e) => setEstimates((f) => ({ ...f, running_costs: { ...f.running_costs, [c.key]: e.target.value } }))}
-                  />
-                </label>
+            <ul className="sl-costs" hidden={phone && !runOpen}>
+              {shownCosts.map((c) => (
+                <li key={c.key} className="sl-cost">
+                  <span className="sl-cost__label">{c.label}</span>
+                  <MoneyBox label={`${c.label} (₦, 0 if none)`} value={estimates.running_costs[c.key] ?? ''} onChange={(v) => setEstimates((f) => ({ ...f, running_costs: { ...f.running_costs, [c.key]: v } }))} />
+                </li>
               ))}
-            </div>
+            </ul>
+            {zeros.length > 0 && (!phone || runOpen) && (
+              <div className="sl-strip__foot">
+                <Button kind="text" aria-expanded={runAll} onClick={() => setRunAll(!runAll)}>
+                  {runAll ? 'Hide the costs at ₦0' : `Show the ${plural(zeros.length, 'cost')} at ₦0`}
+                </Button>
+              </div>
+            )}
           </div>
-          {d.estimates && <div className="sl-ms">{tolaButton('milestones', 'Ask Tola to plan the milestones')}</div>}
-          <MilestoneRows rows={estimates.milestones} onChange={(rows) => setEstimates((f) => ({ ...f, milestones: rows }))} />
+          <MilestoneRows
+            rows={estimates.milestones}
+            readOnly={!estimatesCommand}
+            onChange={(rows) => setEstimates((f) => ({ ...f, milestones: rows }))}
+            ask={d.estimates ? tolaButton('milestones', 'Ask Tola to plan the milestones') : undefined}
+          />
         </fieldset>
       }
       receipt={
@@ -525,7 +552,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
             { key: 'running', label: 'Running costs', value: naira(mine.running) },
             { key: 'sum', label: 'Team + running', value: rateKnown ? naira(mine.subtotal) : 'Unknown', strong: true, sub: 'Margin, contingency and the price are worked out at the next station, Costing.' },
           ]}
-          action={primary(estimatesCommand, 'Confirm the estimate', estimatesHeld(estimates, runningLabels), () => estimatesBody(estimates))}
+          action={primary(estimatesCommand, 'Confirm estimate', estimatesHeld(estimates, runningLabels), () => estimatesBody(estimates))}
           note={
             <>
               {d.estimates && <>{confirmedBy(d.estimates.confirmed_by, d.estimates.confirmed_at)}. </>}
@@ -545,8 +572,9 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
           reference={<ReferenceRow keys={['bid', 'rates', 'approvals']} />}
         >
           <div>
-            <p className="sl-label">
-              Indicative length <strong className="sl-receipt__value" style={{ float: 'right' }}>{weeks !== null ? `≈ ${weeks} weeks` : 'Unknown'}</strong>
+            <p className="sl-length">
+              <span className="sl-label">Indicative length</span>
+              <strong className="sl-receipt__value">{weeks !== null ? `≈ ${weeks} weeks` : 'Unknown'}</strong>
             </p>
             <div className="sl-bars" aria-hidden="true">
               {Array.from({ length: 12 }, (_, i) => (
@@ -554,7 +582,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               ))}
             </div>
             <p className="sl-receipt__note">
-              {weeks !== null ? `Indicative duration: about ${weeks} weeks. Longest role is ${longest} days; a week is ${week ?? '?'} working days${assumedWeek ? ' (assumed; PSL to confirm)' : ''}. A hint for planning, not a rule.` : 'Enter the days to see an indicative length.'}
+              {weeks !== null ? `Longest role is ${longest} days; a week is ${week ?? '?'} working days${assumedWeek ? ' (assumed; PSL to confirm)' : ''}.` : 'Enter the days to see an indicative length.'}
             </p>
           </div>
         </Receipt>
@@ -568,120 +596,227 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const splitCommand = find(IDS.split);
   const figures = reads.figures?.figures_visible ? reads.figures.standard : null;
   const price = amountOf(figures?.price_before ?? d.total);
+  const cost = amountOf(figures?.project_cost);
+  // 7 Dec 2026: a billing stage picks one of the confirmed milestones (its name and weeks). The API keeps a stage as a name, a percentage and
+  // when it is billed, with no link to a milestone, so picking one fills the name and "when it is billed" (exception in BUILD-STATE).
+  const milestones = d.estimates?.milestones ?? [];
+  const milestoneOf = (name: string) => milestones.find((m) => m.name === name.trim()) ?? null;
+  const weeksText = (m: { start_week: number; end_week: number }) => (m.start_week === m.end_week ? `week ${m.start_week}` : `weeks ${m.start_week}–${m.end_week}`);
+  const pickMilestone = (n: number, name: string) => {
+    const m = milestoneOf(name);
+    const auto = stages[n] && (stages[n].trigger === '' || milestones.some((x) => stages[n].trigger === `When ${x.name} is complete (week ${x.end_week})`));
+    setStage(n, { name, ...(m && auto ? { trigger: `When ${m.name} is complete (week ${m.end_week})` } : {}) });
+  };
+  const partOf = (s: Stage) => (price !== null && /^\d{1,3}(\.\d{1,2})?$/.test(s.percent.trim()) ? Math.round(price * Number(s.percent)) / 100 : null);
+  const bands = figures
+    ? ([
+        ['standard', 'Standard', 'Normal price target', figures.price_before, figures.bands?.standard],
+        ['baseline', 'Baseline', 'Lowest the PM may offer alone', figures.price_baseline, figures.bands?.baseline],
+        ['floor', 'Floor', 'Below this is not offered', figures.price_floor, figures.bands?.floor],
+      ] as const)
+    : [];
   const splitStation =
     d.proposal_id === null ? (
-      <StationLayout id={stationFormId('split')} label="Price and billing split" title="Price and billing split" work={body(d.proposal_reason ?? 'There is no proposal to split yet.')} receipt={<Receipt title="Price" note="The price is worked out at the Costing station once the estimate is confirmed." />} />
+      <StationLayout id={stationFormId('split')} label="Price and billing split" title="Price and billing split" work={body(d.proposal_reason ?? 'There is no proposal to split yet.')} receipt={<Receipt title="Price · updates as you change" note="The price is worked out at the Costing station once the estimate is confirmed." />} />
     ) : (
       <StationLayout
         id={stationFormId('split')}
         label="Billing split"
-        title="Price and billing split"
-        badge={figures && <Tag tone="neutral">PRICE FROM THE COSTING RULE</Tag>}
+        title="Price and billing split · change the steps"
+        badge={figures && <Tag tone="agent">PRICE FROM THE COSTING RULE</Tag>}
         work={
           <>
             {figures && (
-              <ul className="sl-table" aria-label="Prices from the costing rule">
-                {[
-                  ['Standard · normal price target', figures.price_before, figures.bands?.standard],
-                  ['Baseline · lowest the PM may offer alone', figures.price_baseline, figures.bands?.baseline],
-                  ['Floor · below this is not offered', figures.price_floor, figures.bands?.floor],
-                ].map(([label, value, band]) => (
-                  <li key={label} className="sl-table__row">
-                    <span>{`${label}${band ? ` (+${band}%)` : ''}`}</span>
-                    <span>{naira(amountOf(value))}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {!splitCommand && d.split && body('Decisions have started, so the billing split is fixed. A revised proposal can carry a new one.')}
-            {splitCommand && (
-              <fieldset className="sl-ro wr-block">
-                <legend className="wr-head">Billing split on the proposal</legend>
-                <ul className="sl-rows" aria-label="Billing stages">
-                  {stages.map((s, n) => {
-                    const part = price !== null && /^\d{1,3}(\.\d{1,2})?$/.test(s.percent.trim()) ? (price * Number(s.percent)) / 100 : null;
+              <>
+                <div className="sl-colhead">
+                  <span>{`Price · quoted at Standard · total cost ${naira(cost)}`}</span>
+                  <span>Margin on total cost</span>
+                </div>
+                <ul className="sl-prices" aria-label="Prices from the costing rule">
+                  {bands.map(([key, name, hint, value, band]) => {
+                    const amount = amountOf(value);
                     return (
-                      <li key={n} className="sl-row">
-                        <span className="wr-block" style={{ flex: '1 1 100%' }}>
-                          <TextField label={`Stage ${n + 1}`} value={s.name} maxLength={160} hint="For example Upfront" onChange={(e) => setStage(n, { name: e.target.value })} />
-                          <TextField label="Percentage" inputMode="decimal" value={s.percent} hint={part !== null ? `${naira(Math.round(part * 100) / 100)} of the price` : 'For example 30'} onChange={(e) => setStage(n, { percent: e.target.value })} />
-                          <TextField label="When it is billed" value={s.trigger} maxLength={160} hint="For example Before User Acceptance Testing (UAT)" onChange={(e) => setStage(n, { trigger: e.target.value })} />
+                      <li key={key} className={key === 'standard' ? 'sl-price sl-price--chosen' : 'sl-price'}>
+                        <span className="sl-price__name">
+                          <strong>{`${name}${band ? ` · +${band}%` : ''}`}</strong>
+                          <span>{hint}</span>
                         </span>
-                        <Button kind="text" onClick={() => setStages((rows) => rows.filter((_, i) => i !== n))}>{`Remove stage ${n + 1}`}</Button>
+                        <span className="sl-price__value">{naira(amount)}</span>
+                        <span className="sl-price__margin">{amount !== null && cost !== null ? `margin ${naira(Math.round((amount - cost) * 100) / 100)}` : ''}</span>
                       </li>
                     );
                   })}
-                  <li className="sl-row sl-row--add">
-                    <Button kind="text" icon="plus" onClick={() => setStages((rows) => [...rows, { name: '', percent: '', trigger: '' }])}>
-                      Add billing stage
-                    </Button>
-                  </li>
                 </ul>
-              </fieldset>
+              </>
             )}
+            <div className="sl-colhead">
+              <span>Billing split · edit the steps · must total 100%</span>
+              <span>{price !== null ? `of ${naira(price)}` : ''}</span>
+            </div>
+            {!splitCommand && d.split && body('Decisions have started, so the billing split is fixed. A revised proposal can carry a new one.')}
+            <fieldset className="sl-ro" disabled={!splitCommand}>
+              <datalist id="split-milestones">
+                {milestones.map((m) => (
+                  <option key={m.name} value={m.name} label={`${m.name} · ${weeksText(m)}`} />
+                ))}
+              </datalist>
+              <ul className="sl-rows sl-rows--table" aria-label="Billing stages">
+                {stages.map((s, n) => {
+                  const m = milestoneOf(s.name);
+                  return (
+                    <Fragment key={n}>
+                      <li className="sl-row sl-stage">
+                        <span className="sl-stage__name">
+                          <input className="psl-input" list="split-milestones" aria-label={`Billing stage ${n + 1}: a milestone`} placeholder="Pick a milestone" value={s.name} maxLength={160} onChange={(e) => pickMilestone(n, e.target.value)} />
+                          <span className="sl-stage__weeks">{m ? `Milestone · ${weeksText(m)}` : s.trigger ? `Billed: ${s.trigger}` : 'Not a milestone'}</span>
+                        </span>
+                        <Stepper label={`Stage ${n + 1} percent`} value={s.percent} step={5} from={0} decimal onChange={(v) => setStage(n, { percent: v })} />
+                        <span className="sl-est__x" aria-hidden="true">%</span>
+                        <span className="sl-est__cost">{naira(partOf(s))}</span>
+                        <Button kind="text" aria-expanded={whyOpen === 100 + n} onClick={() => setWhyOpen(whyOpen === 100 + n ? null : 100 + n)}>
+                          Why?
+                        </Button>
+                      </li>
+                      {whyOpen === 100 + n && (
+                        <li className="sl-whyrow">
+                          <div className="sl-why">
+                            <p>{m ? `Billed against the milestone ${m.name} (${weeksText(m)}) from the confirmed estimate.` : 'A billing step that is not one of the confirmed milestones.'}</p>
+                            <TextField label="When it is billed" value={s.trigger} maxLength={160} hint="Shown to the client in the SOW" onChange={(e) => setStage(n, { trigger: e.target.value })} />
+                            <p>
+                              <Button kind="link" onClick={() => setStages((rows) => rows.filter((_, i) => i !== n))}>{`Remove stage ${n + 1}`}</Button>
+                            </p>
+                          </div>
+                        </li>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </ul>
+              <div className="sl-stagefoot">
+                {splitCommand && (
+                  <Button kind="link" onClick={() => setStages((rows) => [...rows, { name: '', percent: '', trigger: '' }])}>
+                    + Add a billing step
+                  </Button>
+                )}
+                <span className="sl-row__gap" />
+                <strong>{total ? `Total ${total.text.replace('Adds up to ', '').replace(' (must be 100%)', '')}` : 'Total: enter each %'}</strong>
+                {total?.exact && <span className="sl-chip sl-chip--ok">✓ Adds to 100%</span>}
+                <span className="sl-est__cost">{naira(price)}</span>
+              </div>
+            </fieldset>
           </>
         }
         receipt={
           <Receipt
             title="Price · updates as you change"
             lines={[
-              ...(figures?.project_cost ? [{ key: 'cost', label: 'Total cost', value: naira(amountOf(figures.project_cost)), sub: 'Internal. Never shown to the client.' }] : []),
-              { key: 'price', label: 'Quoted price · Standard', value: naira(price) },
-              ...(figures?.margin_percent ? [{ key: 'margin', label: 'Margin on cost', value: `${figures.margin_percent}%` }] : []),
-              { key: 'split', label: 'Billing split', value: total ? (total.exact ? '✓ Adds to 100%' : total.text) : 'Not yet' },
+              ...(figures?.breakdown?.resource_cost ? [{ key: 'team', label: 'Team cost', value: naira(amountOf(figures.breakdown.resource_cost)) }] : []),
+              ...(figures?.breakdown?.operational_cost ? [{ key: 'run', label: 'Running costs', value: naira(amountOf(figures.breakdown.operational_cost)) }] : []),
+              ...(figures?.breakdown?.contingency ? [{ key: 'cont', label: `Contingency${figures.breakdown.contingency_percent ? ` · ${figures.breakdown.contingency_percent}% of team cost` : ''}`, value: naira(amountOf(figures.breakdown.contingency)) }] : []),
+              ...(figures?.project_cost ? [{ key: 'cost', label: 'Total cost', value: naira(amountOf(figures.project_cost)) }] : []),
+              { key: 'price', label: 'Chosen price · Standard', value: naira(price), strong: true },
+              ...(figures?.margin_percent && price !== null && cost !== null ? [{ key: 'margin', label: `Margin · ${Number(figures.margin_percent)}% on cost`, value: naira(Math.round((price - cost) * 100) / 100) }] : []),
+              { key: 'split', label: 'Billing split', value: total?.exact ? <span className="sl-chip sl-chip--ok">✓ Adds to 100%</span> : <span className="sl-receipt__plain">{total ? total.text : 'Enter each %'}</span> },
             ]}
-            summary={{ label: 'Quoted price · Standard', value: naira(price), side: total ? (total.exact ? '✓ Adds to 100%' : total.text) : undefined }}
+            summary={{ label: 'Chosen price · Standard', value: naira(price), side: total ? (total.exact ? '✓ Adds to 100%' : total.text) : undefined }}
             action={splitCommand ? primary(splitCommand, splitCommand.label, splitHeld(stages), () => splitBody(stages)) : undefined}
             reference={<ReferenceRow keys={['rule', 'estimate', 'approvals']} />}
             note={
               <>
                 {d.split && <>{confirmedBy(d.split.recorded_by, d.split.recorded_at)}. </>}
-                Saving the split records your name and the time; the approvals follow.
+                Records your name and the time. The approvals follow: PM, PMO Lead, Finance, then CEO.
               </>
             }
-          />
+            lead={figures && <Tag tone="waiting">INTERNAL · NEVER SHOWN TO THE CLIENT</Tag>}
+          >
+            {d.estimates && <p className="sl-receipt__note">{`Team days ${daysText(mine.days)}${d.estimates.indicative_weeks ? ` · ≈ ${d.estimates.indicative_weeks} weeks` : ''}. Price = total cost × (1 + margin).`}</p>}
+          </Receipt>
         }
       />
     );
 
-  // ---- SOW overview
+  // ---- SOW: the twelve sections of PSL's SOW layout as one list (STATION-f-sow). Cover, Overview and Objectives are the PM's to check and save;
+  // the others are written from the records confirmed at the earlier stations and open read only.
   const overviewCommand = find(IDS.overview);
+  const editable = d.proposal_id !== null && !!overviewCommand;
+  const drafted = d.overview?.drafted_by_agent || overview.drafted_by_agent;
+  const listOf = (rows: string[]) => (rows.length > 0 ? <ul className="sl-sec__list">{rows.map((r) => <li key={r}>{r}</li>)}</ul> : <p className="wr-hint">Nothing recorded yet.</p>);
+  const fromRecords = 'Written in PSL’s layout from the records confirmed at the earlier stations.';
+  const sections: { title: string; who: string; body: ReactNode }[] = [
+    { title: 'Cover', who: drafted ? 'Tola drafted' : 'You write', body: editable ? <TextField label="One-line brief (cover)" value={overview.brief} maxLength={300} onChange={(e) => setOverview({ ...overview, brief: e.target.value })} /> : <p>{overview.brief || 'Not written yet.'}</p> },
+    { title: 'Overview', who: drafted ? 'Tola drafted' : 'You write', body: editable ? <TextArea label="Project overview" limit={3000} value={overview.overview} onChange={(e) => setOverview({ ...overview, overview: e.target.value })} /> : <p>{overview.overview || 'Not written yet.'}</p> },
+    { title: 'Objectives', who: drafted ? 'Tola drafted' : 'You write', body: editable ? <TitledList title="Project objectives" one="objective" rows={overview.objectives} onChange={(rows) => setOverview({ ...overview, objectives: rows })} /> : listOf(overview.objectives.map((o) => o.title)) },
+    { title: 'Design deliverables', who: 'From the scope', body: listOf((d.scope?.design_deliverables ?? []).map((x) => x.title)) },
+    { title: 'Development deliverables', who: 'From the scope', body: listOf((d.scope?.development_deliverables ?? []).map((x) => x.title)) },
+    { title: 'Core modules', who: 'From the scope', body: listOf((d.scope?.modules ?? []).map((x) => x.title)) },
+    { title: `Timeline${d.estimates?.indicative_weeks ? ` (${d.estimates.indicative_weeks} weeks)` : ''}`, who: 'From the estimate', body: listOf((d.estimates?.milestones ?? []).map((m) => `${m.name} · weeks ${m.start_week}–${m.end_week}`)) },
+    { title: 'Pricing & billing', who: 'From the split', body: listOf((d.split?.billing_stages ?? []).map((x) => `${x.name} · ${x.percent}% · ${x.trigger}`)) },
+    { title: 'Communication & governance', who: 'PSL’s layout', body: <p className="wr-hint">{fromRecords}</p> },
+    { title: 'Out of scope', who: 'From the scope', body: listOf(d.scope?.out_of_scope ?? []) },
+    { title: 'Client acknowledgement', who: 'PSL’s layout', body: <p className="wr-hint">{fromRecords}</p> },
+    { title: 'Prepared by', who: 'PSL’s layout', body: <p className="wr-hint">{fromRecords}</p> },
+  ];
   const overviewStation = (
     <StationLayout
       id={stationFormId('overview')}
       label="SOW overview"
-      title="Tola’s SOW draft · check it before PMO review"
-      badge={tolaButton('overview', 'Ask Tola to draft the overview')}
+      title={<span className="sl-work__who"><AgentAvatar agent="tola" size={32} />{`Tola’s SOW draft · check it before PMO review`}</span>}
+      badge={
+        <span className="sl-bar">
+          <Tag tone="person">{`${sections.length} SECTIONS · ${secOpen.length} OPEN`}</Tag>
+          {editable && !overview.overview && tolaButton('overview', 'Ask Tola to draft the overview')}
+        </span>
+      }
       work={
-        d.proposal_id === null || !overviewCommand ? (
-          body(d.proposal_reason ?? 'The SOW overview is saved once the proposal is ready.')
-        ) : (
-          <fieldset className="sl-ro wr-block">
-            <TextField label="One-line brief (cover)" value={overview.brief} maxLength={300} onChange={(e) => setOverview({ ...overview, brief: e.target.value })} />
-            <TextArea label="Project overview" limit={3000} value={overview.overview} onChange={(e) => setOverview({ ...overview, overview: e.target.value })} />
-            <TitledList title="Project objectives" one="objective" rows={overview.objectives} onChange={(rows) => setOverview({ ...overview, objectives: rows })} />
-            {body('The design and development deliverables, core modules, timeline, pricing and billing, and what is out of scope come from the records you confirmed.')}
-          </fieldset>
-        )
+        <>
+          <div className="sl-colhead">
+            <span>Sections in PSL’s SOW layout</span>
+            <span>Open a section to check it</span>
+          </div>
+          {d.proposal_id === null && body(d.proposal_reason ?? 'The SOW overview is saved once the proposal is ready.')}
+          <ol className="sl-secs" aria-label="Sections in PSL’s SOW layout">
+            {sections.map((sec, n) => {
+              const isOpen = secOpen.includes(n);
+              return (
+                <li key={sec.title} className={isOpen ? 'sl-sec sl-sec--open' : 'sl-sec'}>
+                  <button type="button" className="sl-sec__head" aria-expanded={isOpen} onClick={() => setSecOpen(isOpen ? secOpen.filter((x) => x !== n) : [...secOpen, n])}>
+                    <span className="sl-sec__num">{String(n + 1).padStart(2, '0')}</span>
+                    <strong>{sec.title}</strong>
+                    <span className="sl-row__gap" />
+                    <span className="sl-sec__who">{sec.who}</span>
+                    <Icon name="chev" />
+                  </button>
+                  {isOpen && <div className="sl-sec__body">{sec.body}</div>}
+                </li>
+              );
+            })}
+          </ol>
+        </>
       }
       receipt={
         <Receipt
-          title="SOW · what the client will see"
+          title="SOW · PM checks · your turn"
           lines={[
             { key: 'price', label: 'Price', value: d.total ?? 'Unknown' },
-            { key: 'billing', label: 'Billing', value: d.split ? d.split.billing_stages.map((s) => s.percent).join(' / ') : 'Not proposed' },
+            { key: 'billing', label: 'Billing', value: d.split ? d.split.billing_stages.map((x) => x.percent).join(' / ') : 'Not proposed' },
             { key: 'len', label: 'Length', value: d.estimates?.indicative_weeks ? `≈ ${d.estimates.indicative_weeks} weeks` : 'Not entered' },
           ]}
+          lead={
+            <div className="sl-receipt__row">
+              <span className="sl-label">What the client will see</span>
+              {pdfLink}
+            </div>
+          }
           action={primary(overviewCommand, overviewCommand?.label ?? 'Save the SOW overview', overviewHeld(overview), () => overviewBody(overview))}
           reference={<ReferenceRow keys={['bid', 'rule', 'approvals']} />}
           note={
             <>
               {d.overview && <>{`Saved by ${d.overview.recorded_by} · ${formatDayTime(d.overview.recorded_at)}. `}</>}
-              Internal figures (cost, contingency, margin) never reach the client.
+              Records your name and the time. The SOW is then drafted in PSL’s layout for the PMO Lead’s review.
             </>
           }
         >
-          {pdfLink}
+          <p className="sl-state sl-state--done">✓ Internal figures (cost, contingency, margin) never reach the client</p>
         </Receipt>
       }
     />
@@ -690,18 +825,14 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const other = (
     <StationsAfter station={station} d={d} reads={reads} find={find} primary={primary} send={send} pdfLink={pdfLink} daily={daily} confirmedBy={confirmedBy} />
   );
-  const page = station === 'scope' ? scopeStation : station === 'estimates' ? estimatesStation : station === 'split' ? splitStation : station === 'sow' ? overviewStation : other;
+  const page = station === 'scope' ? scopeStation : station === 'estimates' ? estimatesStation : station === 'split' ? splitStation : station === 'sow' ? overviewStation : ['costing', 'bid', 'signs'].includes(station) ? other : null;
 
+  // 7 Dec 2026: what a press or Tola's draft could not do is one line in the receipt, under its button; the page has no other cards
+  const problemLine = draftProblem ?? (problem ? `${problem.text}${problem.detail ? ` ${problem.detail}` : ''}` : null);
+  if (!page) return null;
   return (
     <div className="wr-actions">
-      {draftProblem && <Callout kind="problem">{draftProblem}</Callout>}
-      {page}
-      {problem && (
-        <Callout kind="problem">
-          {problem.text}
-          {problem.detail && <> {problem.detail}</>}
-        </Callout>
-      )}
+      <ReceiptProblem.Provider value={problemLine}>{page}</ReceiptProblem.Provider>
     </div>
   );
 }

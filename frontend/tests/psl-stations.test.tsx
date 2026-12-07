@@ -78,17 +78,18 @@ describe('the station bar', () => {
     expect(textOf(blocks()[0])).toContain('Your turn');
     expect(textOf(blocks()[1])).toContain('Not yet');
   });
-  it('says Waiting, in the pale blue block, when it is not the viewer’s turn', async () => {
+  it('draws the current station orange when it is not the viewer’s turn, saying who has it (7 Dec 2026: never the pale blue block)', async () => {
     await open(4722);
-    const current = blocks().find((x) => x.className.includes('sl-block--waiting'))!;
+    const current = blocks()[4];
+    expect(current.className).toContain('sl-block--you');
     expect(textOf(current)).toContain('Approvals');
-    expect(textOf(current)).toContain('Waiting');
-    expect(document.querySelector('.sl-block--you')).toBeNull();
+    expect(textOf(current)).toContain('With the PMO Lead');
+    expect(document.querySelector('.sl-block--waiting')).toBeNull();
   });
   it('lets the reader look at another station, and the current one stays marked', async () => {
     await open(4725);
     fireEvent.click(within(blocks()[0]).getByRole('button'));
-    await screen.findByRole('button', { name: 'Ask Tola to propose the scope' });
+    await screen.findByRole('button', { name: 'Confirm scope' }); // a scope already drafted: no Ask Tola button (7 Dec 2026)
     expect(blocks()[3].querySelector('[aria-current="step"]')).toBeTruthy();
   });
 });
@@ -116,7 +117,7 @@ describe('the header', () => {
   });
   it('a reader with no action is told who it waits for, with no jump button', async () => {
     await open(4722);
-    expect(textOf(blocks().find((x) => x.className.includes('sl-block--waiting')))).toContain('Waiting');
+    expect(textOf(blocks()[4])).toContain('With the PMO Lead');
     expect(screen.getByText('WAITING', { selector: '.work-state' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Go to/ })).toBeNull();
   });
@@ -162,7 +163,7 @@ describe('Estimates', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ask Tola to propose the estimate/ }));
     await screen.findByText(/Changed|Team cost/);
     await waitFor(() => expect(within(screen.getByLabelText('Receipt')).getByText(/enter 0 if there is none/)).toBeTruthy());
-    expect(screen.getByRole('button', { name: /Confirm the estimate/ }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /Confirm estimate/ }).hasAttribute('disabled')).toBe(true);
   });
 });
 
@@ -176,10 +177,10 @@ describe('the other stations', () => {
   it('Price and billing split shows the three prices and the split that adds to 100%', async () => {
     await open(4725);
     expect(await screen.findByLabelText('Prices from the costing rule')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Add billing stage' }));
-    fireEvent.change(screen.getByLabelText('Percentage'), { target: { value: '100' } });
+    // the confirmed milestones are the default stages; the PM sets each %
+    ['30', '40', '30'].forEach((v, n) => fireEvent.change(screen.getByRole('textbox', { name: `Stage ${n + 1} percent` }), { target: { value: v } }));
     expect(within(screen.getByLabelText('Receipt')).getByText('✓ Adds to 100%')).toBeTruthy();
-    expect(screen.getByText('₦27,946,800 of the price')).toBeTruthy();
+    expect(screen.getByText('₦11,178,720')).toBeTruthy();
   });
   it('Bid outcome shows the approved price', async () => {
     await open(4726);

@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+7 December 2026 (Costing pages to the boards and the estimate-to-calculation fix, fix/costing-pages-to-boards, D-226). One process on psl_lane_costfix (`--keepdb`):
+- tests.test_psl_costing_advance (new) with test_costing, test_costing_setup, test_psl_sow and test_factory_commercial: 95 tests, OK (1629 s).
+- The new test reproduces live work 3: a line whose commercial inputs name only PSL's SOW template. On the old code, after the estimate was confirmed, it failed with "Costing awaits source information: plan, engineering_estimate, security_estimate". With the fix the calculation runs ('known'), and a change of days recalculates while a person's own source is kept. The second test shows `link_psl_estimate_sources` moves on a line confirmed before the fix and is idempotent. The third covers the Costing station's words.
+- Frontend: vitest on the touched files only, 9 files, 105 tests passed: costing-boards (new, 14), psl-stations, psl-sow, live-receipt-math, live-receipt-phone, styles-drift, focus-rules, commercial-response, setup-costing. tsc clean; eslint clean on the touched files.
+- Screens: every station at 1440 and 390 (390 wide exactly) against the mock, including 4732 (mirrors live work 3) and 4733 (calculating), each next to its board.
+
 6 December 2026 (line stations merged with main's estimate proposal, API 1.68.0). One process on psl_lane_lstations (`--keepdb`): tests.test_line_stations, tests.test_psl_sow, tests.test_factory_minutes and tests.test_factory_escalation ran 107 tests, all passing. Vitest line-stations, psl-stations and psl-sow ran 37 tests, all passing. tsc is clean.
 
 6 December 2026 (line stations for every line, D-219, API 1.65.0). One process at a time on psl_lane_lstations (`--keepdb`). The run covered tests.test_line_stations, tests.test_psl_sow, tests.test_factory_minutes, tests.test_factory_issues, tests.test_factory_escalation and tests.test_handover_publish: 123 tests, of which 120 passed and 3 failed.

@@ -504,17 +504,92 @@ def record_estimates(actor, case_id, value, operation_key, expected, predecessor
                          'psl-estimates/v1')
     row = ProjectEstimates.objects.create(case=case, scope=scope, evidence=proof, inputs=inputs, payload=payload,
                                           sha256=digest(payload), operation_key=operation_key, actor=actor, predecessor=in_force)
-    if not same:
+    sources = intake.read(actor, case, head)
+    linked = estimate_sources(actor, case, row, sources, refresh=not same) if psl_line(case, sources) else {}
+    if not same or linked:
         case.refresh_from_db(fields=['revision'])
         from .commercial_models import CommercialCase
-        sources = intake.read(actor, case, head)
         # The proposal in force is the predecessor of the re-priced one (a changed scope prepares a revised proposal).
         current = CommercialCase.objects.filter(case=case).values_list('current_id', flat=True).first()
-        intake.capture(actor, case.pk, dict(sources, inputs=inputs.pk, predecessor_id=current), head.pk, case.revision)
+        intake.capture(actor, case.pk, dict(sources, inputs=inputs.pk, predecessor_id=current, **linked), head.pk, case.revision)
     event(actor, case, 'commercial.estimates_recorded', estimates=row.pk, scope=scope.pk, inputs=inputs.pk, replaces=row.predecessor_id)
     case.refresh_from_db(fields=['revision'])
     bump(case)
     return row
+
+
+# 7 Dec 2026 (engineering proposal, BUILD-DECISIONS D-226): the calculation (ACT08) and the proposal pin a plan, an engineering estimate
+# and a security estimate. A bid assigned on PSL's line starts with none of them, so the line waited at Costing for ever after the PM
+# confirmed the estimate. On PSL's line the PM's confirmed estimate is that record: confirming it links it as each source the
+# commercial inputs do not name. A source a person linked is never replaced; one linked from an earlier estimate follows new days.
+ESTIMATE_SOURCE = 'psl-estimates-source/v1'
+ESTIMATE_KINDS = ('plan', 'engineering_estimate', 'security_estimate')
+
+
+def estimate_sources(actor, case, row, sources, refresh=True):
+    """{kind: evidence id} for each of the plan and estimates the confirmed estimate `row` stands for (empty: nothing to link)."""
+    ours = set(Evidence.objects.filter(case=case, source=ESTIMATE_SOURCE, pk__in=[sources.get(k) for k in ESTIMATE_KINDS
+                                                                                    if sources.get(k)]).values_list('pk', flat=True))
+    kinds = [k for k in ESTIMATE_KINDS if sources.get(k) is None or refresh and sources[k] in ours]
+    # who agreed which days: no amounts (the running costs and the rates stay in the private costing inputs)
+    roles = [{k: r[k] for k in ('role', 'people', 'days_each', 'total_days')} for r in row.payload['roles']]
+    return {kind: add_evidence(actor, case.pk, kind, json.dumps(
+        {'stands_for': kind, 'project_estimates': row.pk, 'scope': row.scope_id, 'roles': roles,
+         'confirmed_by': row.payload['confirmed_by'], 'confirmed_at': row.payload['confirmed_at'],
+         'note': 'The PM confirmed this estimate at the Estimates station of PSL’s Costing line.'}, sort_keys=True), ESTIMATE_SOURCE).pk
+        for kind in kinds}
+
+
+@transaction.atomic
+def link_estimate_sources(actor, case_id):
+    """For a line whose estimate was confirmed before the link existed: link the confirmed estimate as the missing sources, as the PM.
+    Returns the new commercial inputs, or None when there is nothing to link."""
+    from . import commercial_intake as intake
+    case = lock_case(actor, case_id, 'commercial.prepare')
+    _pm(actor, case)
+    head, row = intake.latest(case), current_estimates(case)
+    sources = intake.read(actor, case, head) if head else None
+    if row is None or not psl_line(case, sources) or sources.get('inputs') != row.inputs_id:
+        return None
+    linked = estimate_sources(actor, case, row, sources, refresh=False)
+    if not linked:
+        return None
+    case.refresh_from_db(fields=['revision'])
+    new = intake.capture(actor, case.pk, dict(sources, **linked), head.pk, case.revision)
+    event(actor, case, 'commercial.estimate_sources_linked', estimates=row.pk, intake=new.pk, kinds=sorted(linked))
+    return new
+
+
+# What the Costing station says while it is the current one (7 Dec 2026): never a bare "Waiting". The work's own finding, in words, with who acts.
+SOURCE_WORDS = {'plan': 'the delivery plan', 'engineering_estimate': 'the engineering estimate', 'security_estimate': 'the security estimate',
+                'inputs': 'the costing inputs', 'requirements': 'the requirements', 'sow': 'the SOW source document'}
+CALCULATING = 'Calculating the cost from PSL’s costing rule. Nothing is needed from you now.'
+
+
+def _named(text):
+    names = list(dict.fromkeys(SOURCE_WORDS.get(k.strip(), k.strip().replace('_', ' ')) for k in text.split('(')[0].split(',') if k.strip()))
+    return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' and ' + names[-1]
+
+
+def costing_words(status, finding):
+    """The Costing station's state in plain words and who can move it on, from the work's status and finding."""
+    finding = (finding or '').strip()
+    if status in ('queued', 'ready', 'running') or finding.startswith(('Calculate through', 'Recalculate')):
+        return CALCULATING
+    if 'rule/oracle' in finding or 'costing rule' in finding.lower() and 'set up' in finding.lower():
+        return 'Waiting for the PMO Lead and Finance to confirm PSL’s costing rule (Setup, Costing rule). The cost is calculated as soon as they do.'
+    if finding.startswith('Costing awaits source information: '):
+        return (f'Waiting for {_named(finding.split(": ", 1)[1])} on this line’s commercial inputs. The PM adds them; '
+                'the cost is calculated as soon as they are in.')
+    if finding.startswith('Commercial preparation awaits source information: '):
+        return (f'The cost is calculated. The proposal waits for {_named(finding.split(": ", 1)[1])} on this line’s commercial inputs; '
+                'the PM adds them.')
+    if finding.startswith('Declared costing has unknown'):
+        return ('The calculation met an unknown amount, so there is no price yet. The PM checks the estimate’s days and running costs; '
+                'the PMO Lead and Finance check the costing rule’s rates.')
+    if finding.startswith('Required source evidence is stale: '):
+        return f'Waiting for a current copy of {_named(finding.split(": ", 1)[1])}. The PM records it again.'
+    return f'Waiting: {finding}' if finding else CALCULATING
 
 
 def _open_revision(case, revision_id):

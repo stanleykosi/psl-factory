@@ -121,7 +121,8 @@ def next_step(key, mine, d, rows):
         return (step('Ask Tola to propose the estimate, adjust people and days, then confirm it', True, 'estimates', 'Go to the estimates') if mine
                 else step('Waiting for the project’s PM to confirm the estimates.'))
     if key == 'costing':
-        return step('The cost is being calculated from PSL’s rate card. Nothing is needed from you now.')
+        # 7 Dec 2026: what the calculation is doing or waiting for, and who moves it on (never a bare "Waiting")
+        return step(stations.costing_words(d.get('work_status'), d.get('finding')))
     if key == 'split':
         return (step('Propose the billing split: the stages and when each is billed, adding up to 100%.', True, 'split', 'Go to the billing split') if mine
                 else step('Waiting for the project’s PM to propose the billing split.'))
@@ -230,7 +231,8 @@ def detail(request, work_id):
         rows, current = stations.progress(case, data, factory_commercial.proposal(work), version)
         projection = factory_commercial.projection(actor, work) if current in ('approvals', 'review') else None
         approvals = approval_rows(actor, work, projection) if current == 'approvals' else []
-        step = next_step(current, blocker is None, {**out, 'can_review_sow': bool(projection and projection['can_document_review'])}, approvals)
+        step = next_step(current, blocker is None, {**out, 'can_review_sow': bool(projection and projection['can_document_review']),
+                                                         'work_status': work.status, 'finding': work.finding}, approvals)
     return {**out, 'stations': rows, 'current_station': current, 'next_step': step}
 
 

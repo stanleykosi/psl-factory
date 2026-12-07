@@ -8,6 +8,7 @@
 import { Suspense, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { Button, formatDayTime, MenuButton, PageGate, Tabs, Tag, TextField, useIsPhone, useToast } from '@/components';
+import { useMoneyInput } from '@/features/costing/moneyInput';
 import { SampleLabel } from '@/shell/SampleLabel';
 import { useMe } from '@/shell/AppShell';
 
@@ -302,10 +303,12 @@ function RateRow({ role, readOnly, described, focus, onName, onRate, onRateBlur,
     if (focus) name.current?.focus();
   }, [focus]);
   const label = role.name.trim() || 'the new role';
+  // 7 Dec 2026: the daily rate groups thousands as it is typed (100,000) with the caret kept; the draft sends it without the commas
+  const money = useMoneyInput(role.rate, onRate);
   return (
     <div className="crule-row">
       <TextField ref={name} label="Role name" fieldClassName="crule-field" className="crule-input" value={role.name} readOnly={readOnly} aria-describedby={described} onChange={(e) => onName(e.target.value)} onBlur={onCommit} onKeyDown={onEnter(onCommit)} />
-      <TextField label={`Daily rate for ${label}`} fieldClassName="crule-field" className="crule-input crule-input--num" inputMode="numeric" value={role.rate} readOnly={readOnly} aria-describedby={described} onChange={(e) => onRate(e.target.value)} onBlur={onRateBlur} onKeyDown={onEnter(onRateBlur)} />
+      <TextField label={`Daily rate for ${label}`} fieldClassName="crule-field" className="crule-input crule-input--num" {...money} readOnly={readOnly} aria-describedby={described} onBlur={onRateBlur} onKeyDown={onEnter(onRateBlur)} />
       <Button kind="bare" className="crule-remove" aria-label={`Remove ${label}`} disabled={!canRemove} aria-describedby={described} onClick={onRemove}>
         ×
       </Button>
