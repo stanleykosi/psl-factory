@@ -319,7 +319,11 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
     setWhyOpen(null);
     setOpenRow(null);
   };
-  const removeButton = (n: number, r: RoleRow) => <IconButton icon="close" label={`Remove ${roleName[r.role_key] ?? `role ${n + 1}`}`} onClick={() => removeRole(n)} />;
+  const removeButton = (n: number, r: RoleRow) => (
+    <Button kind="text" className="sl-est__remove" aria-label={`Remove ${roleName[r.role_key] ?? `role ${n + 1}`}`} onClick={() => removeRole(n)}>
+      <Icon name="close" />
+    </Button>
+  );
   const setRole = (n: number, change: Partial<RoleRow>) => setEstimates((f) => ({ ...f, roles: f.roles.map((r, i) => (i === n ? { ...r, ...change } : r)) }));
   const unit = reads.rates?.rate_unit ?? 'month';
   const weeks = indicativeWeeks(estimates.roles, d.working_days, unit);
