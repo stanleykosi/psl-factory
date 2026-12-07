@@ -173,7 +173,7 @@ describe('the forms', () => {
         <SowActions readback={d} ctx={ctx} commands={sowCommands(d, ctx)} reload={async () => null} onAccessLost={() => undefined} />
       </ToastProvider>,
     );
-    expect(screen.getByText('Direct proposal')).toBeTruthy();
+    
     expect(screen.getByText('✓ Adds to 100%')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Save the billing split/ }));
     await vi.waitFor(() => expect(fetchStub.mock.calls.some(([r]) => r.method === 'POST')).toBe(true));

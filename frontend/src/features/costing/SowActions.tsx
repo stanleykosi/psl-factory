@@ -1,4 +1,5 @@
 'use client';
+/* eslint-disable no-restricted-syntax -- the running-cost strip draws the board's compact labelled ₦ inputs, which the shared field (label above) cannot */
 
 // 5 Dec 2026: the PM's records on the Costing line in PSL's way of working: the scope, the estimates and milestones, the
 // billing split on the proposal and the SOW overview. Tola drafts the scope, the estimate (people and days per role, 6 Dec),
@@ -11,12 +12,12 @@ import { useState } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
-import { Button, buttonClass, Callout, formatDayTime, IconButton, Select, Tag, TextArea, TextField, useToast, useToastWhen } from '@/components';
+import { AgentAvatar, Button, buttonClass, Callout, formatDayTime, IconButton, Select, Tag, TextArea, TextField, useToast, useToastWhen } from '@/components';
 import { Receipt, StationLayout, type PrimaryAction } from '@/features/work-item/live/StationLayout';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
-import { amountOf, dailyRate, daysText, naira, rowCost, saving, totals } from './receipt';
+import { amountOf, dailyRate, daysText, naira, rowCost, saving, thousandthsOf, totals } from './receipt';
 import {
   estimatesBody,
   estimatesForm,
@@ -39,15 +40,15 @@ import {
   type DraftKind,
   type DraftResult,
   type EstimatesForm,
-  type MilestoneRow,
   type RoleRow,
   type ScopeForm,
   type SowRead,
   type Stage,
   type Titled,
 } from './sow';
+import { ReferenceRow } from './ReferenceDrawer';
 import { stationFormId, useViewedStation } from './stationPage';
-import { LinesGroup, Stepper, TitledGroup, type Changed } from './StationRows';
+import { LinesGroup, MilestoneRows, Stepper, TitledGroup, type Changed } from './StationRows';
 import { useStationReads } from './stationReads';
 import { StationsAfter } from './StationsAfter';
 
@@ -55,7 +56,7 @@ type GroupKey = 'design_deliverables' | 'development_deliverables' | 'modules';
 const GROUPS: { key: GroupKey; title: string; one: string }[] = [
   { key: 'design_deliverables', title: 'Design deliverables', one: 'design deliverable' },
   { key: 'development_deliverables', title: 'Development deliverables', one: 'development deliverable' },
-  { key: 'modules', title: 'Core functional modules', one: 'module' },
+  { key: 'modules', title: 'Core modules', one: 'module' },
 ];
 const OUT = 'Out of scope';
 const NOT_YOURS = 'Only the project’s PM records this.';
@@ -77,30 +78,6 @@ function TitledList({ title, one, rows, onChange }: { title: string; one: string
       ))}
       <div className="wr-buttons">
         <Button kind="secondary" onClick={() => onChange([...rows, { title: '', description: '' }])}>{`Add ${one}`}</Button>
-      </div>
-    </fieldset>
-  );
-}
-
-function Milestones({ rows, onChange }: { rows: MilestoneRow[]; onChange: (rows: MilestoneRow[]) => void }) {
-  const set = (n: number, change: Partial<MilestoneRow>) => onChange(rows.map((row, i) => (i === n ? { ...row, ...change } : row)));
-  return (
-    <fieldset className="wr-block">
-      <legend className="wr-head">Milestones by week</legend>
-      {rows.map((m, n) => (
-        <div key={n} className="wr-block">
-          <TextField label={`Milestone ${n + 1}`} value={m.name} maxLength={160} onChange={(e) => set(n, { name: e.target.value })} />
-          <TextField label="Start week" inputMode="numeric" value={m.start_week} onChange={(e) => set(n, { start_week: e.target.value })} />
-          <TextField label="End week" inputMode="numeric" value={m.end_week} onChange={(e) => set(n, { end_week: e.target.value })} />
-          <div className="wr-buttons">
-            <Button kind="text" onClick={() => onChange(rows.filter((_, i) => i !== n))}>{`Remove milestone ${n + 1}`}</Button>
-          </div>
-        </div>
-      ))}
-      <div className="wr-buttons">
-        <Button kind="secondary" onClick={() => onChange([...rows, { name: '', start_week: '', end_week: '' }])}>
-          Add milestone
-        </Button>
       </div>
     </fieldset>
   );
@@ -190,6 +167,8 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   // ---- Scope
   const scopeNow: ScopeForm = { ...scope, out_of_scope: out.join('\n') };
   const scopeCommand = find(IDS.scope);
+  const sourceText = d.sources.map((x) => x.label).join(' · ');
+  const whyScope = d.scope?.drafted_by_agent || tolaScope ? `Tola drafted this from ${sourceText || 'the bid and the requirements'}. Edit the text if it is not right.` : 'You wrote this row.';
   const changedOf = (group: GroupKey) => (n: number): Changed => {
     const was = tolaScope?.[group];
     if (!was) return null;
@@ -211,12 +190,26 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
       setScope((f) => ({ ...f, [group]: [...f[group as GroupKey], { title: '', description: '' }] }));
     }
   };
-  const changedRows = tolaScope ? GROUPS.reduce((sum, g) => sum + scope[g.key].filter((_, n) => changedOf(g.key)(n)).length, 0) : 0;
+  const changes = tolaScope ? GROUPS.flatMap((g) => scope[g.key].map((r, n) => ({ row: r, was: tolaScope[g.key][n] })).filter((c) => c.was && (c.was.title !== c.row.title || c.was.description !== c.row.description))) : [];
+  const added = tolaScope ? GROUPS.reduce((sum, g) => sum + Math.max(0, scope[g.key].length - tolaScope[g.key].length), 0) + Math.max(0, out.length - outRows(tolaScope.out_of_scope).length) : 0;
+  const removed = tolaScope ? GROUPS.reduce((sum, g) => sum + Math.max(0, tolaScope[g.key].length - scope[g.key].length), 0) + Math.max(0, outRows(tolaScope.out_of_scope).length - out.length) : 0;
+  const changedRows = changes.length;
+  const backToTolaScope = tolaScope && (
+    <Button
+      kind="link"
+      onClick={() => {
+        setScope(tolaScope);
+        setOut(outRows(tolaScope.out_of_scope));
+      }}
+    >
+      Back to all of Tola’s rows
+    </Button>
+  );
   const scopeStation = (
     <StationLayout
       id={stationFormId('scope')}
       label="Scope"
-      title={<>Tola’s scope · change anything</>}
+      title={<span className="sl-work__who"><AgentAvatar agent="tola" size={32} />Tola’s scope · change anything</span>}
       badge={
         <span className="sl-bar">
           {changedRows > 0 && <Tag tone="person">{plural(changedRows, 'ROW')} CHANGED</Tag>}
@@ -225,7 +218,11 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
         </span>
       }
       work={
-        <fieldset className="sl-ro wr-block" disabled={!scopeCommand}>
+        <fieldset className="sl-ro" disabled={!scopeCommand}>
+          <div className="sl-colhead">
+            <span>Row · edit the text</span>
+            <span>Source</span>
+          </div>
           {GROUPS.map((g) => (
             <TitledGroup
               key={g.key}
@@ -238,9 +235,11 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               onAdd={() => addTo(g.key)}
               readOnly={!scopeCommand}
               autoFocusRow={fresh?.group === g.key ? fresh.row : null}
+              source={sourceText}
+              why={whyScope}
             />
           ))}
-          <LinesGroup title={OUT} one="out-of-scope line" rows={out} onChange={setOut} onAdd={() => addTo(OUT)} readOnly={!scopeCommand} autoFocusRow={fresh?.group === OUT ? fresh.row : null} />
+          <LinesGroup title={OUT} one="out-of-scope line" rows={out} onChange={setOut} onAdd={() => addTo(OUT)} readOnly={!scopeCommand} autoFocusRow={fresh?.group === OUT ? fresh.row : null} source={sourceText} why={whyScope} />
         </fieldset>
       }
       receipt={
@@ -256,17 +255,51 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
           note={
             <>
               {d.scope && <>{confirmedBy(d.scope.recorded_by, d.scope.recorded_at)}. </>}
-              {tolaScope && changedRows > 0 ? `${plural(changedRows, 'row')} changed from Tola. ` : ''}
-              Estimates reads this list next. Out-of-scope rows are not costed. Records your name and the time when you confirm. Nothing to upload.
+              Records your name and the time when you confirm. Nothing to upload.
             </>
           }
-        />
+          back={backToTolaScope}
+          reference={<ReferenceRow keys={['bid', 'approvals']} />}
+        >
+          {d.sources.length > 0 && (
+            <div>
+              <p className="sl-label">Sources used</p>
+              <p className="sl-source">
+                {d.sources.map((x) => (
+                  <span key={x.key} className="sl-source__chip">{x.label}</span>
+                ))}
+              </p>
+            </div>
+          )}
+          {tolaScope && (
+            <div>
+              <p className="sl-label">Changed from Tola</p>
+              <p className="sl-receipt__note">
+                {changedRows === 0 && added === 0 && removed === 0 ? (
+                  'Nothing changed.'
+                ) : (
+                  <>
+                    <strong>{plural(changedRows, 'row')}.</strong>{' '}
+                    {changes.slice(0, 2).map((c) => (
+                      <span key={c.row.title}>
+                        “{c.row.title}”; Tola had <s>“{c.was.title}”</s>.{' '}
+                      </span>
+                    ))}
+                    {added === 0 && removed === 0 ? 'Nothing added or removed.' : `${added} added, ${removed} removed.`}
+                  </>
+                )}
+              </p>
+              <p className="sl-receipt__note">Estimates reads this list next. Out-of-scope rows are not costed.</p>
+            </div>
+          )}
+        </Receipt>
       }
     />
   );
 
   // ---- Estimates
   const roleOptions = d.roles.map((r) => ({ value: r.key, label: r.name }));
+  const roleName = Object.fromEntries(d.roles.map((r) => [r.key, r.name]));
   const setRole = (n: number, change: Partial<RoleRow>) => setEstimates((f) => ({ ...f, roles: f.roles.map((r, i) => (i === n ? { ...r, ...change } : r)) }));
   const weeks = indicativeWeeks(estimates.roles, d.working_days);
   const runningLabels = Object.fromEntries(d.running_cost_labels.map((c) => [c.key, c.label]));
@@ -274,50 +307,101 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const mine = totals(estimates.roles, daily, estimates.running_costs);
   const tolas = tolaEstimate ? totals(tolaEstimate, daily, estimates.running_costs) : null;
   const rateKnown = reads.rates?.rates_visible === true;
-  const rolesChanged = (n: number): { was: string } | null => {
+  const wasOf = (n: number) => {
     const was = tolaEstimate?.find((r) => r.role_key === estimates.roles[n].role_key);
     const now = estimates.roles[n];
-    if (!was || (was.people === now.people && was.days_each === now.days_each)) return null;
-    return { was: `${was.people} × ${was.days_each}` };
+    return was && (was.people !== now.people || was.days_each !== now.days_each) ? was : null;
   };
+  const changedLines = estimates.roles.filter((_, n) => wasOf(n)).length;
+  const longest = Math.max(0, ...estimates.roles.map((r) => (Number.isFinite(parseFloat(r.days_each)) ? parseFloat(r.days_each) : 0)));
+  const weekDays = d.working_days ? Math.round((d.working_days / 4) * 10) / 10 : null;
   const estimatesCommand = find(IDS.estimates);
+  const savedBy = tolas ? saving(mine.teamCost, tolas.teamCost) : null;
+  const effectText = (n: number) => {
+    const was = wasOf(n);
+    const now = estimates.roles[n];
+    if (!was) return null;
+    const dayDiff = (thousandthsOf(now) ?? 0) / 1000 - (thousandthsOf(was) ?? 0) / 1000;
+    const money = rateKnown ? rowCost(now, daily[now.role_key] ?? null) : null;
+    const wasMoney = rateKnown ? rowCost(was, daily[was.role_key] ?? null) : null;
+    return `You changed it from ${was.people} × ${was.days_each} to ${now.people} × ${now.days_each}: ${dayDiff > 0 ? '+' : ''}${dayDiff} team days${money !== null && wasMoney !== null ? `, ${naira(Math.round((money - wasMoney) * 100) / 100)}` : ''}.`;
+  };
+  const backToTolaNumbers = tolaEstimate && (
+    <Button kind="link" onClick={() => setEstimates((f) => ({ ...f, roles: tolaEstimate }))}>
+      Back to all of Tola’s numbers
+    </Button>
+  );
   const estimatesStation = (
     <StationLayout
       id={stationFormId('estimates')}
       label="Estimates"
-      title={<>Tola’s estimate · change anything</>}
-      badge={tolaButton('estimates', 'Ask Tola to propose the estimate')}
+      title={<span className="sl-work__who"><AgentAvatar agent="tola" size={32} />Tola’s estimate · change anything</span>}
+      badge={
+        <span className="sl-bar">
+          {changedLines > 0 && <Tag tone="person">{plural(changedLines, 'LINE')} CHANGED</Tag>}
+          {tolaButton('estimates', 'Ask Tola to propose the estimate')}
+        </span>
+      }
       work={
-        <fieldset className="sl-ro wr-block" disabled={!estimatesCommand}>
+        <fieldset className="sl-ro" disabled={!estimatesCommand}>
           {d.roles_problem && <Callout kind="warning">{d.roles_problem}</Callout>}
-          {body('Tola proposes the people and days for each role from the confirmed scope. Adjust them (or ask the team lead), then confirm: your name and the time are recorded.')}
+          <div className="sl-est sl-est--head" aria-hidden="true">
+            <span>Role</span>
+            <span>People</span>
+            <span />
+            <span>Days each</span>
+            <span />
+            <span>Days</span>
+            <span>Cost</span>
+            <span />
+          </div>
           <ul className="sl-rows" aria-label="Roles">
             {estimates.roles.map((r, n) => {
-              const changed = rolesChanged(n);
+              const was = wasOf(n);
               const cost = rowCost(r, daily[r.role_key] ?? null);
+              const rate = daily[r.role_key] ?? null;
               return (
-                <li key={n} className={changed ? 'sl-row sl-row--changed' : 'sl-row'}>
-                  <span className="sl-est" style={{ flex: '1 1 100%' }}>
-                    <Select label={`Role ${n + 1}`} hideLabel options={roleOptions} value={r.role_key || undefined} placeholder="Choose a role" onChange={(v) => setRole(n, { role_key: v })} />
+                <li key={n} className={was ? 'sl-row sl-row--changed' : 'sl-row'}>
+                  <span className="sl-est">
+                    {r.role_key ? (
+                      <span className="sl-est__name">
+                        <strong>{roleName[r.role_key] ?? r.role_key}</strong>
+                        {rate !== null && <span className="sl-est__rate">{`${naira(Math.round(rate))} a day`}</span>}
+                        {was && (
+                          <span className="sl-was">
+                            <span className="sl-tag">Changed</span> {`was ${was.people} × ${was.days_each}`}
+                          </span>
+                        )}
+                      </span>
+                    ) : (
+                      <Select label={`Role ${n + 1}`} hideLabel options={roleOptions} value={undefined} placeholder="Choose a role" onChange={(v) => setRole(n, { role_key: v })} />
+                    )}
                     <Stepper label="People" value={r.people} onChange={(v) => setRole(n, { people: v })} />
                     <span className="sl-est__x" aria-hidden="true">×</span>
                     <Stepper label="Days each" value={r.days_each} step={5} from={0} decimal onChange={(v) => setRole(n, { days_each: v })} />
                     <span className="sl-est__x" aria-hidden="true">=</span>
-                    <span className="sl-receipt__value">{`${totalDays(r) ?? '?'} d`}</span>
+                    <span>{`${totalDays(r) ?? '?'} d`}</span>
                     <span className="sl-est__cost">{rateKnown ? naira(cost) : ''}</span>
                     <span>
                       <Button kind="text" aria-expanded={whyOpen === n} onClick={() => setWhyOpen(whyOpen === n ? null : n)}>
                         Why?
                       </Button>
                     </span>
-                    <Button kind="text" aria-label={`Remove role ${n + 1}`} onClick={() => setEstimates((f) => ({ ...f, roles: f.roles.filter((_, i) => i !== n) }))}>
-                      Remove
-                    </Button>
                   </span>
-                  {changed && <span className="sl-was">{`Changed · was ${changed.was}`}</span>}
                   {whyOpen === n && (
-                    <div className="sl-row__more">
+                    <div className="sl-why">
+                      {r.reason && (
+                        <p>
+                          <strong>{`${r.proposed_by === 'tola' ? 'Tola' : 'You'} · why ${r.people} × ${r.days_each}?`}</strong> {r.reason}
+                        </p>
+                      )}
+                      {effectText(n) && <p className="sl-why__effect">{effectText(n)}</p>}
                       <TextField label="Why" value={r.reason} maxLength={160} hint={r.proposed_by === 'tola' ? 'Proposed by Tola' : undefined} onChange={(e) => setRole(n, { reason: e.target.value })} />
+                      <p>
+                        <Button kind="link" aria-label={`Remove role ${n + 1}`} onClick={() => setEstimates((f) => ({ ...f, roles: f.roles.filter((_, i) => i !== n) }))}>
+                          Remove this role
+                        </Button>
+                      </p>
                     </div>
                   )}
                 </li>
@@ -329,44 +413,82 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               </Button>
             </li>
           </ul>
-          <fieldset className="wr-block">
-            <legend className="wr-head">Running costs</legend>
-            <p className="wr-hint">Enter 0 if there is none. Tola fills one in only when the scope clearly needs it.</p>
-            {d.running_cost_labels.map((c) => (
-              <TextField
-                key={c.key}
-                label={`${c.label} (₦, 0 if none)`}
-                inputMode="decimal"
-                value={estimates.running_costs[c.key] ?? ''}
-                onChange={(e) => setEstimates((f) => ({ ...f, running_costs: { ...f.running_costs, [c.key]: e.target.value } }))}
-              />
-            ))}
-          </fieldset>
-          {d.estimates && <div className="wr-buttons">{tolaButton('milestones', 'Ask Tola to plan the milestones')}</div>}
-          <Milestones rows={estimates.milestones} onChange={(rows) => setEstimates((f) => ({ ...f, milestones: rows }))} />
+          <div className="sl-strip">
+            <div className="sl-strip__head">
+              <span className="sl-label">Running costs · enter 0 if there is none</span>
+              <span className="sl-label">Tola’s amounts</span>
+            </div>
+            <div className="sl-strip__body">
+              {d.running_cost_labels.map((c) => (
+                <label key={c.key} className="sl-strip__item">
+                  <span>{c.label}</span>
+                  <span aria-hidden="true">₦</span>
+                  <input
+                    aria-label={`${c.label} (₦, 0 if none)`}
+                    inputMode="decimal"
+                    value={estimates.running_costs[c.key] ?? ''}
+                    onChange={(e) => setEstimates((f) => ({ ...f, running_costs: { ...f.running_costs, [c.key]: e.target.value } }))}
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+          {d.estimates && <div className="sl-ms">{tolaButton('milestones', 'Ask Tola to plan the milestones')}</div>}
+          <MilestoneRows rows={estimates.milestones} onChange={(rows) => setEstimates((f) => ({ ...f, milestones: rows }))} />
         </fieldset>
       }
       receipt={
         <Receipt
           title="Estimate · updates as you change"
           lines={[
-            { key: 'days', label: 'Team days', value: daysText(mine.days), sub: tolas && tolas.days !== mine.days ? `Tola had ${daysText(tolas.days)}` : undefined },
-            { key: 'cost', label: 'Team cost', value: rateKnown ? naira(mine.teamCost) : 'Unknown', sub: !rateKnown ? 'Rates are shown to people who can read the costing.' : tolas && tolas.teamCost !== mine.teamCost ? `Tola had ${naira(tolas.teamCost)}` : undefined },
-            ...(tolas && rateKnown && saving(mine.teamCost, tolas.teamCost) !== null && saving(mine.teamCost, tolas.teamCost) !== 0
-              ? [{ key: 'saving', label: 'Against Tola’s numbers', value: naira(saving(mine.teamCost, tolas.teamCost)) }]
-              : []),
+            {
+              key: 'days',
+              label: 'Team days',
+              value: (
+                <span className="sl-receipt__value">
+                  {tolas && tolas.days !== mine.days && <s>{daysText(tolas.days)}</s>}
+                  {daysText(mine.days)}
+                </span>
+              ),
+            },
+            {
+              key: 'cost',
+              label: 'Team cost',
+              value: (
+                <span className="sl-receipt__value">
+                  {savedBy !== null && savedBy !== 0 && <span className="sl-chip">{naira(savedBy)}</span>}
+                  {rateKnown ? naira(mine.teamCost) : 'Unknown'}
+                </span>
+              ),
+              sub: !rateKnown ? 'Rates are shown to people who can read the costing.' : tolas && tolas.teamCost !== mine.teamCost ? <>Tola had <s>{naira(tolas.teamCost)}</s></> : undefined,
+            },
             { key: 'running', label: 'Running costs', value: naira(mine.running) },
-            { key: 'sum', label: 'Team + running', value: rateKnown ? naira(mine.subtotal) : 'Unknown', strong: true },
-            { key: 'len', label: 'Indicative length', value: weeks !== null ? `≈ ${weeks} weeks` : 'Unknown', sub: weeks !== null ? `Indicative duration: about ${weeks} weeks, from the longest role’s days each. A hint for planning, not a rule.` : undefined },
+            { key: 'sum', label: 'Team + running', value: rateKnown ? naira(mine.subtotal) : 'Unknown', strong: true, sub: 'Margin, contingency and the price are worked out at the next station, Costing.' },
           ]}
           action={primary(estimatesCommand, 'Confirm the estimate', estimatesHeld(estimates, runningLabels), () => estimatesBody(estimates))}
           note={
             <>
               {d.estimates && <>{confirmedBy(d.estimates.confirmed_by, d.estimates.confirmed_at)}. </>}
-              Margin, contingency and the price are worked out at the next station, Costing. Records your name and the time when you confirm. Nothing to upload.
+              Records your name and the time when you confirm. Nothing to upload.
             </>
           }
-        />
+          back={backToTolaNumbers}
+          reference={<ReferenceRow keys={['bid', 'rates', 'approvals']} />}
+        >
+          <div>
+            <p className="sl-label">
+              Indicative length <strong className="sl-receipt__value" style={{ float: 'right' }}>{weeks !== null ? `≈ ${weeks} weeks` : 'Unknown'}</strong>
+            </p>
+            <div className="sl-bars" aria-hidden="true">
+              {Array.from({ length: 12 }, (_, i) => (
+                <i key={i} className={weeks !== null && i < weeks ? '' : 'off'} />
+              ))}
+            </div>
+            <p className="sl-receipt__note">
+              {weeks !== null ? `Indicative duration: about ${weeks} weeks. Longest role is ${longest} days; a week is ${weekDays ?? '?'} working days. A hint for planning, not a rule.` : 'Enter the days to see an indicative length.'}
+            </p>
+          </div>
+        </Receipt>
       }
     />
   );
@@ -440,6 +562,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               { key: 'split', label: 'Billing split', value: total ? (total.exact ? '✓ Adds to 100%' : total.text) : 'Not yet' },
             ]}
             action={splitCommand ? primary(splitCommand, splitCommand.label, splitHeld(stages), () => splitBody(stages)) : undefined}
+            reference={<ReferenceRow keys={['rule', 'estimate', 'approvals']} />}
             note={
               <>
                 {d.split && <>{confirmedBy(d.split.recorded_by, d.split.recorded_at)}. </>}
@@ -480,6 +603,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
             { key: 'len', label: 'Length', value: d.estimates?.indicative_weeks ? `≈ ${d.estimates.indicative_weeks} weeks` : 'Not entered' },
           ]}
           action={primary(overviewCommand, overviewCommand?.label ?? 'Save the SOW overview', overviewHeld(overview), () => overviewBody(overview))}
+          reference={<ReferenceRow keys={['bid', 'rule', 'approvals']} />}
           note={
             <>
               {d.overview && <>{`Saved by ${d.overview.recorded_by} · ${formatDayTime(d.overview.recorded_at)}. `}</>}
@@ -500,7 +624,6 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
 
   return (
     <div className="wr-actions">
-      <p className="wr-hint">{d.path_label}</p>
       {draftProblem && <Callout kind="problem">{draftProblem}</Callout>}
       {page}
       {problem && (

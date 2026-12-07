@@ -18,7 +18,11 @@ export { stationFormId };
 export function pslPageOf(read: unknown): PslPage | null {
   const d = read as Partial<SowRead> | null;
   if (!d || d.psl_layout !== true || !d.next_step || !d.stations || d.stations.length === 0) return null;
-  return { stations: d.stations, current: d.current_station ?? null, next: d.next_step, closed: d.closure != null };
+  // 7 Dec 2026: the bid outcome is a block of its own (nine in all); a path without a bid shows it as Skipped
+  const stations: LinePage['stations'] = d.stations.some((st) => st.key === 'bid')
+    ? d.stations
+    : d.stations.flatMap((st) => (st.key === 'approvals' ? [st, { key: 'bid', label: 'Bid outcome', status: 'skipped' as const }] : [st]));
+  return { stations, current: d.current_station ?? null, next: d.next_step, closed: d.closure != null };
 }
 
 // 7 Dec 2026 (CON-SP-F): the station page being looked at (the current one until the reader picks another in the block bar); each panel's

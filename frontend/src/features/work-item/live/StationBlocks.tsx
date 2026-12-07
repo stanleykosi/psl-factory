@@ -20,7 +20,7 @@ type Block = { key: string; label: string; kind: Kind; text: string };
 export function blocksOf(page: LinePage): Block[] {
   return page.stations.map((s): Block => {
     if (s.status === 'done') return { key: s.key, label: s.label, kind: 'done', text: 'Done' };
-    if (s.status === 'skipped') return { key: s.key, label: s.label, kind: 'todo', text: 'Not on this path' };
+    if (s.status === 'skipped') return { key: s.key, label: s.label, kind: 'todo', text: 'Skipped' };
     if (s.status === 'todo') return { key: s.key, label: s.label, kind: 'todo', text: 'Not yet' };
     if (page.closed) return { key: s.key, label: s.label, kind: 'stopped', text: 'Closed' };
     if (page.next.for_you) return { key: s.key, label: s.label, kind: 'you', text: 'Your turn' };

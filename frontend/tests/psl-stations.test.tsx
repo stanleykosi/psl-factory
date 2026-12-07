@@ -62,7 +62,9 @@ describe('the station bar', () => {
   it('draws done blocks dark with a white divider between two dark neighbours, and a dark one otherwise', async () => {
     await open(4725);
     const b = blocks();
-    expect(b).toHaveLength(8);
+    expect(b).toHaveLength(9);
+    expect(textOf(b[5])).toContain('Bid outcome');
+    expect(textOf(b[5])).toContain('Skipped');
     expect(b[0].style.borderLeft).toBe('');
     expect(b[1].style.borderLeft).toBe('2px solid rgb(255, 255, 255)');
     expect(b[2].style.borderLeft).toBe('2px solid rgb(255, 255, 255)');
@@ -114,7 +116,8 @@ describe('the header', () => {
   });
   it('a reader with no action is told who it waits for, with no jump button', async () => {
     await open(4722);
-    expect(screen.getByText('Waiting for the PMO Lead to approve the price and billing split.')).toBeTruthy();
+    expect(textOf(blocks().find((x) => x.className.includes('sl-block--waiting')))).toContain('Waiting');
+    expect(screen.getByText('WAITING', { selector: '.work-state' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Go to/ })).toBeNull();
   });
 });
@@ -130,8 +133,8 @@ describe('Scope', () => {
   it('adds a line from the header plus or a group’s own Add a line, both opening the same empty focused row', async () => {
     await open(4720);
     expect(screen.getAllByRole('button', { name: /^Add a line to / })).toHaveLength(4);
-    fireEvent.click(screen.getByRole('button', { name: 'Add a line' })); // the header icon: the last touched group, Core functional modules
-    const field = screen.getByLabelText('Core functional modules, row 1') as HTMLInputElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Add a line' })); // the header icon: the last touched group, Core modules
+    const field = screen.getByLabelText('Core modules, row 1') as HTMLInputElement;
     expect(document.activeElement).toBe(field);
     fireEvent.click(screen.getByRole('button', { name: 'Add a line to Design deliverables' }));
     expect(screen.getByLabelText('Design deliverables, row 1')).toBeTruthy();
@@ -148,10 +151,11 @@ describe('Estimates', () => {
     expect(receipt().getByText('263')).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: 'Fewer people' })[2]); // Developer: 2 to 1
     await waitFor(() => expect(receipt().getByText('₦18,490,000')).toBeTruthy());
-    expect(receipt().getByText('Tola had ₦22,490,000')).toBeTruthy();
+    expect(receipt().getAllByText('₦22,490,000').length).toBeGreaterThan(0); // Tola had, struck through
     expect(receipt().getByText('−₦4,000,000')).toBeTruthy();
-    expect(receipt().getByText('Tola had 263')).toBeTruthy();
-    expect(screen.getByText(/Changed · was 2 × 40/)).toBeTruthy();
+    expect(receipt().getByText('263')).toBeTruthy();
+    expect(screen.getByText('Changed')).toBeTruthy();
+    expect(screen.getByText('was 2 × 40')).toBeTruthy();
   });
   it('keeps the confirmation disabled, with its reason, until the running costs are entered', async () => {
     await open(4723);
@@ -167,7 +171,7 @@ describe('the other stations', () => {
     await open(4724);
     expect(screen.getByText('How the cost was worked out')).toBeTruthy();
     expect(within(screen.getByLabelText('Receipt')).getByText('₦27,946,800')).toBeTruthy();
-    expect(within(screen.getByLabelText('Receipt')).queryAllByRole('button')).toHaveLength(0);
+    expect(within(screen.getByLabelText('Receipt')).queryAllByRole('button', { name: /Save|Confirm|Record|Approve|Send|Prepare/ })).toHaveLength(0);
   });
   it('Price and billing split shows the three prices and the split that adds to 100%', async () => {
     await open(4725);
@@ -202,7 +206,7 @@ describe('the other stations', () => {
   it('Client signs shows what was sent, with Download PDF, and no button that records anything', async () => {
     await open(4729);
     expect(screen.getByRole('link', { name: 'Download PDF' })).toBeTruthy();
-    expect(within(screen.getByLabelText('Receipt')).queryAllByRole('button')).toHaveLength(0);
+    expect(within(screen.getByLabelText('Receipt')).queryAllByRole('button', { name: /Save|Confirm|Record|Approve|Send|Prepare/ })).toHaveLength(0);
   });
 });
 

@@ -139,7 +139,7 @@ const SCOPE_DRAFT = {
   source_ids: [], drafted_by_agent: true,
 };
 // 4730 at Scope and 4731 at Estimates with Tola's proposal already saved (the fidelity check and the screenshots look at filled pages)
-const atScopeFilled = sow({ ...atScope, scope: { id: 3, ...BY, ...SCOPE_DRAFT } });
+const atScopeFilled = sow({ ...atScope, scope: { id: 3, ...BY, ...SCOPE_DRAFT }, sources: [{ key: 'rfp3', label: 'RFP §3', evidence_id: null }, { key: 'rfp4', label: 'RFP §4', evidence_id: null }] });
 const atEstimatesFilled = sow({ ...atEstimates, estimates: HARBOUR_ESTIMATES });
 const START = {
   4720: { sow: atScope, decisions: decisions(false), progress: { status: 'running', updated_at: NOW } },

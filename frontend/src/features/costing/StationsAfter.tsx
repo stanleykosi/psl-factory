@@ -13,6 +13,7 @@ import type { CommandDescriptor } from '@/features/workspace/adapter';
 import { amountOf, naira, rowCost } from './receipt';
 import type { StationReads } from './stationReads';
 import { IDS, type SowRead } from './sow';
+import { ReferenceRow } from './ReferenceDrawer';
 import { stationFormId } from './stationPage';
 
 type Props = {
@@ -46,6 +47,10 @@ function CostingStation({ d, reads, daily }: Pick<Props, 'd' | 'reads' | 'daily'
           <p className="wr-hint">The working is shown to people who can read the costing.</p>
         ) : (
           <>
+            <div className="sl-colhead">
+              <span>Role · days × daily rate = cost</span>
+              <span>From the estimate and the costing rule</span>
+            </div>
             <ul className="sl-table" aria-label="Role, days times daily rate, cost">
               {rows.map((r) => {
                 const rate = daily[r.role_key] ?? null;
@@ -77,8 +82,13 @@ function CostingStation({ d, reads, daily }: Pick<Props, 'd' | 'reads' | 'daily'
                 ]
               : [{ key: 'none', label: 'Price', value: UNKNOWN, sub: 'Shown to people who can read the costing.' }]
           }
-          note={d.next_step ? `Calculated by the platform from PSL’s costing rule. Nothing to do now. ${d.next_step.for_you ? d.next_step.text : ''}` : 'Calculated by the platform from PSL’s costing rule.'}
-        />
+          reference={<ReferenceRow keys={['rule', 'estimate']} />}
+          note="Calculated by the platform from PSL’s costing rule. This station runs by itself: it records the platform and the time, and no one has to approve it."
+        >
+          <p className="sl-receipt__note">
+            <strong>✓ Calculated · no action needed here.</strong> Next: Price &amp; billing split, where the PM sets the billing steps.
+          </p>
+        </Receipt>
       }
     />
   );
@@ -94,7 +104,9 @@ function BidStation({ d, find, primary }: Pick<Props, 'd' | 'find' | 'primary'>)
       work={
         <>
           <p className="wr-hint">
-            {command
+            {d.path !== 'rfp'
+              ? 'This is a direct proposal, so there is no bid outcome: this station is skipped and the line goes on to the SOW.'
+              : command
               ? 'The approvals are in. Prepare the bid’s price and scope from the approved proposal, then send the bid response on the RFP response line.'
               : 'The client’s decision is recorded with the bid on the RFP response line. If the bid is won, this line opens the SOW; if it is lost, the project closes with the reason.'}
           </p>
@@ -117,6 +129,7 @@ function BidStation({ d, find, primary }: Pick<Props, 'd' | 'find' | 'primary'>)
           ]}
           action={command ? primary(command, 'Prepare the bid price from the approved proposal', null, () => ({})) : undefined}
           note="The outcome and the client’s award letter are recorded on the RFP response line."
+          reference={<ReferenceRow keys={['bid', 'approvals']} />}
         />
       }
     />
@@ -149,7 +162,7 @@ function SignsStation({ d, pdfLink }: Pick<Props, 'd' | 'pdfLink'>) {
         </>
       }
       receipt={
-        <Receipt title="Client signs · what was sent" note="The client’s signature and the signed SOW are recorded on the client’s response, which stays in the project’s documents.">
+        <Receipt title="Client signs · what was sent" reference={<ReferenceRow keys={['estimate', 'approvals']} />} note="The client’s signature and the signed SOW are recorded on the client’s response, which stays in the project’s documents.">
           {pdfLink}
         </Receipt>
       }

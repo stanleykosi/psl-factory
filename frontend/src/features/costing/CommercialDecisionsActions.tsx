@@ -13,6 +13,7 @@ import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
 import { approvalLine, IDS, myTurn, NOTE_LIMIT, noteHeld, VERDICT_WORDS, type Decisions, type Verdict } from './commercialDecisions';
 import { amountOf, naira } from './receipt';
+import { ReferenceRow } from './ReferenceDrawer';
 import { stationFormId, useViewedStation } from './stationPage';
 import { useStationReads } from './stationReads';
 
@@ -92,7 +93,7 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
             </>
           }
           receipt={
-            <Receipt title="Your decision" action={first} more={rest} note={command ? 'Records your name and the time. Return and Refuse need your reason in the note.' : 'Waiting for the approver. Nothing is needed from you.'}>
+            <Receipt title="Your decision" reference={<ReferenceRow keys={['estimate', 'rule']} />} action={first} more={rest} note={command ? 'Records your name and the time. Return and Refuse need your reason in the note.' : 'Waiting for the approver. Nothing is needed from you.'}>
               {noteField}
             </Receipt>
           }
@@ -124,6 +125,7 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
               ]}
               action={first}
               more={rest}
+              reference={<ReferenceRow keys={['bid', 'rule', 'approvals']} />}
               note="Internal figures (cost, contingency, margin) never reach the client. Records your name and the time."
             >
               {pdfLink}
