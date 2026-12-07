@@ -133,9 +133,12 @@ class CostingSetupTests(TestCase):
         self.client.force_login(plain)
         self.assertEqual(self.client.get(self.url()).status_code, 403)
         self.save(user=plain, status=403)
-        self.assertFalse(self.read(self.pat)['can']['edit'])
-        self.save(user=self.pat, status=403)                                   # the PMO Lead confirms; she does not change it
-        self.assertEqual(self.read(self.pat)['edit_reason'], 'Only Administration changes the costing rule.')
+        # 7 Dec 2026: the PMO Lead and Finance change it (and Administration); a member who reads it does not.
+        self.assertTrue(self.read(self.pat)['can']['edit'] and self.read(self.fin)['can']['edit'])
+        member = self.person('member@acme.example', 'case.read', 'costing.read', 'costing.source.read', 'evidence.add')
+        self.assertEqual((self.read(member)['can']['edit'], self.read(member)['edit_reason']),
+                         (False, 'Only the PMO Lead or Finance changes the costing rule.'))
+        self.save(user=member, status=403)                                     # a 403 never carries the server's reason
 
     def test_the_admin_attaches_files_on_the_home_workspace(self):
         # 4 Dec 2026: an upload to the home answered 404 for the admin, whose access comes through a staff role.
@@ -214,15 +217,17 @@ class CostingSetupTests(TestCase):
         done = self.read(self.ada)
         self.assertEqual(self.confirmations(done)['finance']['by'], 'Fin')
         self.assertEqual((done['can']['use'], done['use_reason']), (True, None))
-        self.assertFalse(self.read(self.fin)['can']['use'])                    # Finance confirms; Administration puts it in use
-        self.use(self.fin, rule_id, status=403)
-        self.use(self.ada, rule_id)
+        member = self.person('member@acme.example', 'case.read', 'costing.read', 'costing.source.read', 'evidence.add')
+        self.assertFalse(self.read(member)['can']['use'])
+        self.use(member, rule_id, status=403)                                  # neither confirmer nor Administration
+        self.assertTrue(self.read(self.fin)['can']['use'])                     # either confirmer may press it
+        self.use(self.fin, rule_id)
         used = self.read(self.ada)
         self.assertEqual((used['rule']['state'], used['in_use']['id']), ('in_use', rule_id))
         self.assertEqual(used['use_reason'], 'This version is in use for PSL.')
-        self.assertEqual([row['text'] for row in used['history']],
-                         ['Version 1 put in use for PSL', 'Version 1 confirmed as Finance', 'Version 1 confirmed as PMO Lead',
-                          'Version 1 saved'])
+        self.assertEqual([(row['text'], row['by']) for row in used['history']],
+                         [('Version 1 put in use for PSL', 'Fin'), ('Version 1 confirmed as Finance', 'Fin'),
+                          ('Version 1 confirmed as PMO Lead', 'Pat'), ('Version 1 saved', 'Ada Admin')])
         # The recorded decision is the two confirmations: who and when, nothing uploaded.
         from apps.core.models import Evidence
         decision = Evidence.objects.filter(case=self.home, kind='policy_decision').order_by('-pk').first()
@@ -299,6 +304,21 @@ class CostingSetupTests(TestCase):
         self.assertEqual(self.read(self.ada)['in_use']['id'], fourth)
         self.assertEqual(costing.configured(project, self.ada)[1].pk, fourth)  # an unpriced project follows the new rule
 
+    def test_the_pmo_lead_and_finance_change_the_rule_and_the_editor_confirms_their_own_role(self):
+        first = self.save(user=self.pat)['id']                                 # the PMO Lead enters it
+        self.confirm(self.pat, first, 'pmo_lead')                              # and confirms her own change
+        self.confirm(self.fin, first, 'finance')
+        second = self.save(with_rate(CARD, 'qa', '52000'), first, user=self.fin)['id']   # Finance changes a rate
+        read = self.read(self.ada)
+        self.assertEqual((read['rule']['id'], read['rule']['saved_by']), (second, 'Fin'))
+        self.assertEqual({row['status'] for row in read['confirmations']}, {'waiting'})   # both cleared
+        self.use(self.fin, second, status=403)                                 # not yet a confirmer of this version
+        self.use(self.ada, second, status=422)                                 # nobody has confirmed it
+        self.confirm(self.pat, second, 'pmo_lead')
+        self.confirm(self.fin, second, 'finance')                              # Finance confirms after changing it
+        self.use(self.pat, second)                                             # the PMO Lead who confirmed uses it
+        self.assertEqual(self.read(self.ada)['in_use']['id'], second)
+
     def test_an_empty_or_zero_rate_and_other_bad_values_are_refused(self):
         for rate in ('', ' ', '0', '0.00'):
             problem = self.save(with_rate(CARD, 'developer', rate), status=422)
@@ -316,8 +336,8 @@ class CostingSetupTests(TestCase):
                   rule_id, status=422)                                         # "100,000" is the same rate
 
 
-class FinanceIndependenceTests(TestCase):
-    """Finance confirms independently of whoever changed the rule."""
+class TwoPeopleTests(TestCase):
+    """The two confirmations come from two different people (7 Dec 2026), even when one person holds both roles."""
     setUp = CostingSetupTests.setUp
     person = CostingSetupTests.person
     appoint = CostingSetupTests.appoint
@@ -327,12 +347,29 @@ class FinanceIndependenceTests(TestCase):
     save = CostingSetupTests.save
     confirm = CostingSetupTests.confirm
 
-    def test_finance_who_changed_the_rule_cannot_confirm_it(self):
-        Grant.objects.create(case=self.home, user=self.fin, action='costing.capture')
-        rule_id = self.save(user=self.fin)['id']
+    def test_one_person_holding_both_roles_cannot_give_both_confirmations(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        for action in ('costing.oracle.capture', 'costing.oracle.review'):
+            Grant.objects.create(case=self.home, user=self.pat, action=action)
+        window = {'roles': ['Finance', 'PMO Lead'], 'valid_from': (timezone.now() - timedelta(days=1)).isoformat(),
+                  'valid_until': (timezone.now() + timedelta(days=30)).isoformat()}
+        refs = [register_reference(self.ada, self.home.pk, f'role:{role}:{user.pk}', schema,
+                                   {'role': role, 'user_id': user.pk, **extra}, self.proof.pk).ref
+                for user, role, schema, extra in (
+                    (self.pat, 'PMO Lead', 'schema:psl/role-assignment/v2', {'eligibility': window}),
+                    (self.pat, 'Finance', 'schema:psl/role-assignment/v2', {'eligibility': window}),
+                    (self.fin, 'Finance', 'schema:psl/role-assignment/v1', {}))]
+        activate(self.ada, self.home, 'D05.role_principal_assignments', refs, self.proof)
+        rule_id = self.save(user=self.pat)['id']
         self.confirm(self.pat, rule_id, 'pmo_lead')
-        self.confirm(self.fin, rule_id, 'finance', status=403)
-        self.assertFalse({row['key']: row for row in self.read(self.fin)['confirmations']}['finance']['can'])
+        problem = self.confirm(self.pat, rule_id, 'finance', status=403)
+        self.assertNotIn('confirmed', {row['key']: row['status'] for row in self.read(self.pat)['confirmations']}['finance'])
+        self.assertFalse({row['key']: row for row in self.read(self.pat)['confirmations']}['finance']['can'])
+        self.confirm(self.fin, rule_id, 'finance')                             # another Finance person may
+        self.assertTrue(problem)
 
 
 class MonthlyCardTests(TestCase):

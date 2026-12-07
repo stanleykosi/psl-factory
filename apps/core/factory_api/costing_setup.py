@@ -9,6 +9,9 @@ moves every project that has not priced work yet onto it (6 Dec 2026).
 
 Who may change, confirm and use the rule comes from the server's existing checks shared with the Django paths (`require` and
 `apps/pmo/costing.authority`, which reads Who does what); nothing here names a person or supplies a rate, margin or approver.
+7 Dec 2026 (design engineer): the PMO Lead and Finance change the values (Administration still may); the two confirmations
+come from two different people, and whoever changed the rule may confirm as their own role; either confirmer (or
+Administration) puts it in use once both have confirmed. The last two are engineering proposals to confirm with PSL.
 A card saved before 7 Dec 2026 (monthly rates and working days) is shown as daily rates, mapped to the kobo as its rule has them.
 """
 import json
@@ -22,7 +25,7 @@ from django.http import Http404
 from django.utils import timezone
 
 from adapters.costing import calculate
-from apps.core.services import add_evidence
+from apps.core.services import add_evidence, event
 from apps.identity.factory_access import readable_cases
 from apps.identity.services import require
 from apps.pmo import costing as native
@@ -33,7 +36,7 @@ from apps.policy import organisation_rules, scopes
 from apps.policy.costing_drafts import draft_costing_policy
 from apps.policy.costing_validators import COMPONENT, SCHEMAS
 from apps.policy.models import RegisteredReference
-from apps.policy.services import active_component, reference_values, transition
+from apps.policy.services import active_component, decision_authority, reference_values, transition
 
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, array, choice, endpoint, nullable, obj
 
@@ -157,8 +160,11 @@ def history(case):
     for row in used:
         rule = rules.get(row.content.get('rule_id'))
         if rule is not None:
-            rows.append({'at': row.evidence.created_at, 'by': person_name(row.evidence.created_by),
-                         'text': f'Version {rule.version} put in use for PSL'})
+            try:
+                by = json.loads(row.evidence.body.split('\n\n', 1)[1])['put_in_use_by']
+            except (IndexError, KeyError, TypeError, ValueError):
+                by = person_name(row.evidence.created_by)
+            rows.append({'at': row.evidence.created_at, 'by': by, 'text': f'Version {rule.version} put in use for PSL'})
     return sorted(rows, key=lambda row: row['at'], reverse=True)[:50]
 
 
@@ -183,7 +189,7 @@ def confirmations(actor, case, rule, check):
         else:
             can = yours and rule_status == 'confirmed'
             reason = (None if can else 'Finance confirms after the PMO Lead.' if rule_status != 'confirmed'
-                      else 'Only Finance, someone other than whoever changed or confirmed the rule, confirms the sample check.')
+                      else 'Only Finance confirms the sample check, as someone other than the PMO Lead who confirmed it.')
         name = review.actor if review else None
         out.append({'key': key, 'role': role, 'status': status, 'by': person_name(name) if name else None,
                     'at': review.created_at if review else None,
@@ -197,6 +203,31 @@ def holders_of(rule, key):
     user_id = rule.payload['owner_id' if key == 'pmo_lead' else 'oracle_owner_id']
     user = get_user_model().objects.filter(pk=user_id).first() if user_id else None
     return [person_name(user)] if user else []
+
+
+EDIT_REFUSED = 'Only the PMO Lead or Finance changes the costing rule.'
+
+
+def editor(actor, case):
+    """The action under which this person changes the organisation's rule, or None: as the PMO Lead or Finance (their review
+    action and Who does what naming them), or as Administration (`costing.capture`). 7 Dec 2026, design engineer."""
+    if not allowed(require, actor, case, 'evidence.add'):
+        return None
+    for action, role in (('costing.rule.review', OWNER_ROLE), ('costing.oracle.review', FINANCE_ROLE)):
+        if allowed(require, actor, case, action) and allowed(decision_authority, actor, case, role):
+            return action
+    return 'costing.capture' if allowed(require, actor, case, 'costing.capture') else None
+
+
+def administers(actor, case):
+    return all(allowed(require, actor, case, a) for a in ('policy.configure', 'policy.activate', 'evidence.add'))
+
+
+def confirmer(actor, rule, check):
+    """Whether this person gave one of the two current confirmations (a proposal to confirm with PSL: either confirmer
+    may put the rule in use)."""
+    reviews = [review_status(rule)[1], review_status(rule, check)[1] if check else None]
+    return any(row is not None and row.actor_id == actor.pk for row in reviews)
 
 
 def finance_may(actor, case, rule):
@@ -228,8 +259,8 @@ def costing_rule(request, case_id):
     used_id, _ = in_use(case)
     used = CostingRule.objects.filter(pk=used_id).first() if used_id else None
     people, both = confirmations(actor, case, rule, check) if rule else ([], False)
-    edit = all(allowed(require, actor, case, a) for a in ('costing.capture', 'evidence.add'))
-    may_use = is_home and all(allowed(require, actor, case, a) for a in ('policy.configure', 'policy.activate', 'evidence.add'))
+    edit = editor(actor, case) is not None
+    may_use = is_home and rule is not None and (administers(actor, case) or confirmer(actor, rule, check))
     current = rule is not None and used_id == rule.pk
     use_reason = None
     if rule is None:
@@ -239,7 +270,7 @@ def costing_rule(request, case_id):
     elif not both:
         use_reason = 'Turns on when both have confirmed.'
     elif not may_use:
-        use_reason = 'Only Administration puts the rule in use for PSL.'
+        use_reason = 'The PMO Lead or Finance who confirmed it puts the rule in use for PSL.'
     return {
         'revision': case.revision, 'organisation': case.tenant, 'is_home': is_home,
         'home_case_id': rule_set.home_id if rule_set else None, 'card': as_daily(card) if card else None,
@@ -248,7 +279,7 @@ def costing_rule(request, case_id):
         'in_use': {'id': used.pk, 'version': used.version} if used else None,
         'confirmations': people, 'sample': sample(card, rule) if card else None,
         'can': {'edit': edit, 'use': use_reason is None}, 'use_reason': use_reason,
-        'edit_reason': None if edit else 'Only Administration changes the costing rule.',
+        'edit_reason': None if edit else EDIT_REFUSED,
         'default_contingency': DEFAULT_CONTINGENCY, 'history': history(case),
     }
 
@@ -273,7 +304,10 @@ def command(request, case_id, *, body):
 def save(actor, case, body):
     """A changed rule: a new draft version (the version in use stays in use), with no confirmation yet."""
     card = checked({'contingency': DEFAULT_CONTINGENCY, **body['card']}, require_contingency=True)
-    native.locked(actor, case.pk, 'costing.capture', body['revision'])
+    action = editor(actor, case)
+    if action is None:
+        raise PermissionDenied(EDIT_REFUSED)
+    native.locked(actor, case.pk, action, body['revision'])
     previous = newest(case)
     if (previous.pk if previous else None) != body['predecessor_id']:
         raise ValidationError('Stale revision; the costing rule changed since you opened it.')
@@ -291,7 +325,7 @@ def save(actor, case, body):
                                source_locator=f'Rate card entered in Setup (evidence {stored.pk})', owner_id=None,
                                oracle_owner_id=None, by_role=True)
     evidence = add_evidence(actor, case.pk, 'p14_rule', json.dumps(rule, sort_keys=True), 'rate-card/v2')
-    return native.capture_rule(actor, case.pk, RULE_REFERENCE, evidence.pk, None, body['predecessor_id'])
+    return native.capture_rule(actor, case.pk, RULE_REFERENCE, evidence.pk, None, body['predecessor_id'], action=action)
 
 
 def current_draft(case, rule_id):
@@ -364,29 +398,34 @@ def use(actor, case, body):
     rule_set = organisation_rules.current_set(case.tenant, case.synthetic)
     if rule_set is None or rule_set.home_id != case.pk:
         raise ValidationError('The organisation’s rules are set on its home workspace.')
-    native.locked(actor, case.pk, 'policy.configure', body['revision'])
-    for action, step in (('policy.configure', 'prepare and validate the rule'), ('policy.activate', 'switch the rule on')):
-        if not allowed(require, actor, case, action):
-            raise PermissionDenied(f'Using this rule for PSL needs someone who can {step} for this workspace.')
+    check = newest_check(rule)
+    # Administration switches it on as itself. A confirmer (proposal to confirm with PSL) asks, and the organisation's set-up
+    # account runs the policy steps, as it does when it moves projects onto the organisation's rule; the decision names them.
+    runner = actor if administers(actor, case) else None
+    if runner is None:
+        if not confirmer(actor, rule, check):
+            raise PermissionDenied('The PMO Lead or Finance who confirmed this rule, or Administration, puts it in use for PSL.')
+        runner = organisation_rules.setup_account(case)
+    native.locked(runner, case.pk, 'policy.configure', body['revision'])
     if in_use(case)[0] == rule.pk:
         raise ValidationError('This version is already in use for PSL.')
-    check = newest_check(rule)
     if check is None or review_status(rule)[0] != 'confirmed' or review_status(rule, check)[0] != 'confirmed':
         raise ValidationError('Use for PSL turns on when the PMO Lead and Finance have both confirmed.')
     reviews = (native.confirmed(rule), native.confirmed(rule, check))
     decision = {'rule_id': rule.pk, 'version': rule.version, 'put_in_use_by': person_name(actor),
                 'confirmed': [{'as': role, 'by': person_name(row.actor), 'at': row.created_at.isoformat(), 'review_id': row.pk}
                               for role, row in zip((OWNER_ROLE, FINANCE_ROLE), reviews)]}
-    proof = add_evidence(actor, case.pk, 'policy_decision',
+    proof = add_evidence(runner, case.pk, 'policy_decision',
                          f'Costing rule version {rule.version} put in use for PSL on the confirmations of the PMO Lead and '
                          f'Finance.\n\n{json.dumps(decision, sort_keys=True)}', 'setup-costing-rule/v2')
     value = {'rule_id': rule.pk, 'rule_sha256': rule.sha256, 'rule_review_id': reviews[0].pk, 'oracle_id': check.pk,
              'oracle_sha256': check.sha256, 'oracle_review_id': reviews[1].pk}
-    draft = draft_costing_policy(actor, case.pk, value, proof.pk, timezone.now() - timedelta(seconds=1))
-    transition(actor, draft.pk, 'validated')
-    source = scopes.create(actor, draft.pk, 'organization', case.tenant, [])
-    scopes.transition(actor, source.pk, 'validated')
-    scopes.transition(actor, source.pk, 'active')
+    draft = draft_costing_policy(runner, case.pk, value, proof.pk, timezone.now() - timedelta(seconds=1))
+    transition(runner, draft.pk, 'validated')
+    source = scopes.create(runner, draft.pk, 'organization', case.tenant, [])
+    scopes.transition(runner, source.pk, 'validated')
+    scopes.transition(runner, source.pk, 'active')
+    event(actor, case, 'costing.rule_put_in_use', rule=rule.pk, source=source.pk, run_by=runner.pk)
     # 6 Dec 2026: the organisation's rule prices every project. Projects that have priced nothing yet follow this version
     # now; a project with priced work keeps its rule and figures (apps/policy/organisation_rules.has_own).
     organisation_rules.apply_to_existing_projects(case.tenant, case.synthetic, [COMPONENT], requested_by=actor,

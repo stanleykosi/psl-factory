@@ -1,7 +1,8 @@
 // 7 Dec 2026: Setup's costing rule for all of PSL in the live shape of contract 1.71.0 (SETUP-costing-f boards):
 // GET|POST /setup/{case}/costing-rule on the PSL Nigeria home (workspace 7301). The board's state: version 1, a draft with
 // the PMO Lead's confirmation and Finance waiting. A save makes a new draft and clears both confirmations; the PMO Lead
-// (persona pmo_lead) and Finance (finance_lead) confirm; the administrator (admin) changes the rule and uses it for PSL.
+// (persona pmo_lead) and Finance (finance_lead) change and confirm it (7 Dec 2026); either confirmer, or the administrator
+// (admin), uses it for PSL once both have confirmed. One person never gives both confirmations.
 // The sample check stands in for the server's calculator (whole kobo, half up at each step) so the mock reads as the
 // server does. Sample data: no business rules, no real rates or people.
 // Scenarios (cookie psl_mock_scenario or header x-mock-scenario): a status number answers every route with it; w403, w409
@@ -85,7 +86,9 @@ function read(persona) {
   const isFinance = persona === 'finance_lead';
   const both = pmo && finance;
   const admin = persona === 'admin';
-  const useReason = current ? 'This version is in use for PSL.' : !both ? 'Turns on when both have confirmed.' : admin ? null : 'Only Administration puts the rule in use for PSL.';
+  const editor = admin || isPmo || isFinance;
+  const confirmed = [pmo?.by, finance?.by].includes(NAMES[persona]);
+  const useReason = current ? 'This version is in use for PSL.' : !both ? 'Turns on when both have confirmed.' : admin || confirmed ? null : 'The PMO Lead or Finance who confirmed it puts the rule in use for PSL.';
   return {
     revision: state.revision, organisation: 'PSL Nigeria', is_home: true, home_case_id: HOME, card: state.card,
     rule: { id: rule.id, version: rule.version, state: current ? 'in_use' : 'draft', saved_by: NAMES.admin, saved_at: '2026-12-06T15:40:00Z' },
@@ -95,10 +98,10 @@ function read(persona) {
         yours: isPmo, can: isPmo && !pmo, reason: pmo || isPmo ? null : 'Only the PMO Lead confirms the rule.' },
       { key: 'finance', role: 'Finance', status: finance ? 'confirmed' : 'waiting', by: finance?.by ?? null, at: finance?.at ?? null, people: [NAMES.finance_lead],
         yours: isFinance, can: isFinance && !!pmo && !finance,
-        reason: finance ? null : !pmo ? 'Finance confirms after the PMO Lead.' : isFinance ? null : 'Only Finance, someone other than whoever changed or confirmed the rule, confirms the sample check.' },
+        reason: finance ? null : !pmo ? 'Finance confirms after the PMO Lead.' : isFinance ? null : 'Only Finance confirms the sample check, as someone other than the PMO Lead who confirmed it.' },
     ],
     sample: sample(state.card),
-    can: { edit: admin, use: useReason === null }, edit_reason: admin ? null : 'Only Administration changes the costing rule.', use_reason: useReason,
+    can: { edit: editor, use: useReason === null }, edit_reason: editor ? null : 'Only the PMO Lead or Finance changes the costing rule.', use_reason: useReason,
     default_contingency: { rate: '0.1', base: 'resource_cost' }, history: state.history,
   };
 }
@@ -117,7 +120,7 @@ function write(body, persona) {
   if (body.revision !== state.revision) return [409, BODIES[409]];
   const by = NAMES[persona] ?? 'Someone';
   if (body.action === 'save') {
-    if (persona !== 'admin') return [403, BODIES[403]];
+    if (!['admin', 'pmo_lead', 'finance_lead'].includes(persona)) return [403, BODIES[403]];
     for (const r of body.card?.roles ?? []) {
       const rate = String(r.daily_rate ?? '').trim();
       if (rate === '') return [422, { code: 'invalid_input', message: `${r.name}: enter the daily rate. An unknown rate is never counted as zero.` }];
@@ -143,7 +146,7 @@ function write(body, persona) {
     }
     state.history.unshift({ at: NOW(), by, text: `Version ${state.rule.version} confirmed as ${body.as === 'pmo_lead' ? 'PMO Lead' : 'Finance'}` });
   } else if (body.action === 'use') {
-    if (persona !== 'admin') return [403, BODIES[403]];
+    if (persona !== 'admin' && ![state.pmo?.by, state.finance?.by].includes(by)) return [403, BODIES[403]];
     if (!state.pmo || !state.finance) return [422, { code: 'invalid_input', message: 'Use for PSL turns on when the PMO Lead and Finance have both confirmed.' }];
     state.inUse = { ...state.rule };
     state.history.unshift({ at: NOW(), by, text: `Version ${state.rule.version} put in use for PSL` });

@@ -79,6 +79,16 @@ def _grant(applier, case):
                                         actor=applier, reason='Organisation rules: the set-up account applies them')
 
 
+def setup_account(case):
+    """The organisation's set-up account, holding its rule actions on this workspace (7 Dec 2026: it switches the costing rule
+    on when the PMO Lead or Finance who confirmed it asks; apps/core/factory_api/costing_setup.use)."""
+    rule_set = current_set(case.tenant, case.synthetic)
+    if rule_set is None:
+        raise ValidationError('This organisation has no home workspace for organisation rules.')
+    _grant(rule_set.applier, case)
+    return rule_set.applier
+
+
 def copy(applier, source, case, decision):
     """An independent copy of the organisation rule as the project's own active rule.
 

@@ -51,7 +51,9 @@ const read: CostingRuleRead = {
   default_contingency: { rate: '0.1', base: 'resource_cost' },
   history: [{ at: '2026-12-06T16:05:00Z', by: 'Kosi Alimba', text: 'Version 1 confirmed as PMO Lead' }, { at: '2026-12-06T15:40:00Z', by: 'Ada Admin', text: 'Version 1 saved' }],
 };
-const asFinance: CostingRuleRead = { ...read, can: { edit: false, use: false }, edit_reason: 'Only Administration changes the costing rule.', confirmations: [read.confirmations[0], confirmation('finance', { yours: true, can: true })] };
+// 7 Dec 2026: Finance and the PMO Lead change the values; a member who only reads sees them read-only with the reason.
+const asFinance: CostingRuleRead = { ...read, confirmations: [read.confirmations[0], confirmation('finance', { yours: true, can: true })] };
+const asMember: CostingRuleRead = { ...read, can: { edit: false, use: false }, edit_reason: 'Only the PMO Lead or Finance changes the costing rule.' };
 
 type Sent = { method: string; path: string; body: unknown };
 let sent: Sent[];
@@ -150,18 +152,32 @@ describe('the costing rule page', () => {
     expect((posts()[0] as { card: typeof card }).card.roles.map((r) => r.key)).toEqual(['developer', 'qa']);
   });
 
-  it('lets Finance confirm with the exact body, and shows the values read-only with the reason', async () => {
+  it('lets Finance change a value (a new draft) and confirm with the exact body', async () => {
     current = asFinance;
     open();
     const rate = (await screen.findByLabelText('Daily rate for Developer')) as HTMLInputElement;
+    expect(rate.readOnly).toBe(false);
+    fireEvent.change(rate, { target: { value: '105000' } });
+    fireEvent.blur(rate);
+    await screen.findByText('Saved as a new draft. Both confirmations are needed again.');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm as Finance' }));
+    expect(await screen.findByText('You confirmed the sample check as Finance.')).toBeTruthy();
+    expect(posts()).toEqual([
+      { action: 'save', revision: 4, predecessor_id: 7, card: { ...card, roles: [card.roles[0], { ...card.roles[1], daily_rate: '105000' }, card.roles[2]] } },
+      { action: 'confirm', revision: 4, rule_id: 7, as: 'finance' },
+    ]);
+  });
+
+  it('shows a member the values read-only with the reason and sends nothing', async () => {
+    current = asMember;
+    open();
+    const rate = (await screen.findByLabelText('Daily rate for Developer')) as HTMLInputElement;
     expect(rate.readOnly).toBe(true);
-    expect(document.getElementById(rate.getAttribute('aria-describedby')!.split(' ').pop()!)!.textContent).toContain('Only Administration changes the costing rule.');
+    expect(document.getElementById(rate.getAttribute('aria-describedby')!.split(' ').pop()!)!.textContent).toBe('Only the PMO Lead or Finance changes the costing rule.');
     expect((screen.getByRole('button', { name: '+ Add a role' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(rate, { target: { value: '1' } });
     fireEvent.blur(rate);
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm as Finance' }));
-    expect(await screen.findByText('You confirmed the sample check as Finance.')).toBeTruthy();
-    expect(posts()).toEqual([{ action: 'confirm', revision: 4, rule_id: 7, as: 'finance' }]);
+    expect(posts()).toHaveLength(0);
   });
 
   it('keeps Finance’s button off until the PMO Lead has confirmed, and says why', async () => {
@@ -173,8 +189,8 @@ describe('the costing rule page', () => {
     expect(screen.getByText('WAITING FOR PMO LEAD')).toBeTruthy();
   });
 
-  it('uses the rule for PSL once both have confirmed', async () => {
-    current = { ...read, confirmations: read.confirmations.map((c) => ({ ...c, status: 'confirmed' as const, by: 'Someone', at: '2026-12-07T09:00:00Z' })), can: { edit: true, use: true }, use_reason: null };
+  it('lets Finance use the rule for PSL once both have confirmed', async () => {
+    current = { ...asFinance, confirmations: asFinance.confirmations.map((c) => ({ ...c, status: 'confirmed' as const, can: false, by: c.key === 'finance' ? 'Temisan Agbeyegbe' : 'Kosi Alimba', at: '2026-12-07T09:00:00Z' })), can: { edit: true, use: true }, use_reason: null };
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Use for PSL' }));
     expect(await screen.findByText('PSL now uses this costing rule.')).toBeTruthy();

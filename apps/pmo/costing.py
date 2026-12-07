@@ -59,8 +59,9 @@ def current_source(r,o=None):
     if o and (o.rule_id!=r.pk or o.sha256!=digest(o.payload) or CostingOracle.objects.filter(rule=r,reference=o.reference,version__gt=o.version).exists()):raise ValidationError('Independent oracle changed; revalidate expectations')
 
 @transaction.atomic
-def capture_rule(a,case_id,reference,evidence_id,expected=None,predecessor=None):
-    c=locked(a,case_id,'costing.capture',expected);readable(a,c,True);validate(KEY,reference);e=subject(c,evidence_id,'p14_rule');v=SuppliedCostingContractAdapter().read_rule(e);graph(v)
+def capture_rule(a,case_id,reference,evidence_id,expected=None,predecessor=None,action='costing.capture'):
+    # 7 Dec 2026: Setup saves PSL's rate card as the PMO Lead or Finance under their review action (costing_setup.editor)
+    c=locked(a,case_id,action,expected);readable(a,c,True);validate(KEY,reference);e=subject(c,evidence_id,'p14_rule');v=SuppliedCostingContractAdapter().read_rule(e);graph(v)
     if not c.synthetic and v['source_class']=='synthetic_fixture':raise ValidationError('Synthetic calculator cannot enter operational scope')
     if v['owner_id'] is not None and v['owner_id']==v['oracle_owner_id']:raise ValidationError('Independent oracle owner must differ from rule owner')
     for param in v['parameters']:subject(c,param['evidence_id'],'p14_parameter')
@@ -100,9 +101,10 @@ def oracle_owner_authority(actor, case, rule, preparer_id, confirmer_id=None):
     readable(actor, case, True)
     require(actor, case, 'costing.oracle.review')
     if by_role(rule):
-        # 7 Dec 2026: whoever is Finance confirms, independent of whoever changed the rule and whoever confirmed it.
-        if actor.pk in [preparer_id, confirmer_id]:
-            raise PermissionDenied('Finance confirms as someone other than the person who changed the rule or confirmed it as PMO Lead.')
+        # 7 Dec 2026 (design engineer): the two confirmations come from two different people. Whoever changed the rule may
+        # confirm as their own role, since the other role's confirmer reviews the change.
+        if actor.pk == confirmer_id:
+            raise PermissionDenied('The two confirmations come from two different people: you confirmed this rule as PMO Lead.')
         return decision_authority(actor, case, rule['oracle_role'])
     if rule['oracle_owner_id'] is None or rule['oracle_role'] is None:
         raise ValidationError('Configure the relevant actual costing evidence owner and role before confirmation')
