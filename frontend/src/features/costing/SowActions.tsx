@@ -859,7 +859,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
       }
       receipt={
         <Receipt
-          title="SOW · PM checks · your turn"
+          title={d.overview ? 'SOW · PM checks · saved' : editable ? 'SOW · PM checks · your turn' : 'SOW · PM checks'}
           lines={[
             { key: 'price', label: 'Price', value: d.total ?? 'Unknown' },
             { key: 'billing', label: 'Billing', value: d.split ? d.split.billing_stages.map((x) => x.percent).join(' / ') : 'Not proposed' },

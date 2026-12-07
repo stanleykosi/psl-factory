@@ -276,7 +276,7 @@ export function sowCommands(d: SowRead, ctx: { workId: number }): CommandDescrip
   if (d.scope) out.push(make(IDS.estimates, 'Confirm the estimate', { predecessor_id: d.estimates?.id ?? null }));
   if (d.proposal_id !== null && d.proposal_reason === null) {
     if (!d.split_locked) out.push(make(IDS.split, 'Save the billing split', { proposal_id: d.proposal_id, predecessor_id: d.split?.id ?? null }));
-    out.push(make(IDS.overview, 'Save the SOW overview', { proposal_id: d.proposal_id, predecessor_id: d.overview?.id ?? null }));
+    out.push(make(IDS.overview, d.overview ? 'Save changes to the overview' : 'Save the SOW overview', { proposal_id: d.proposal_id, predecessor_id: d.overview?.id ?? null }));
   }
   return [...out, ...outcome].map((c) => (tokens.expected_revision == null || tokens.case_revision == null ? { ...c, disabledReason: NO_TOKEN } : c));
 }
