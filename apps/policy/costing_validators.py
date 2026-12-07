@@ -26,12 +26,12 @@ def validate_reference(component,target,case,runtime=False):
     studio = target.schema_ref == STUDIO_SCHEMA
     v=typed(target,STUDIO_SCHEMA,STUDIO_VALUE) if studio else typed(target,*SCHEMAS[component])
     from apps.pmo import costing as d
-    source_case=case
+    source_case=case;kept=False
     if studio:
-        from apps.pmo.costing_studio import source_case as studio_case
-        source_case=studio_case(None,case,v)
+        from apps.pmo.costing_studio import kept as kept_by, source_case as studio_case
+        source_case=studio_case(None,case,v);kept=kept_by(case,v['studio_source_id'])
     r=d.rule_for(source_case,v['rule_id']);o=d.oracle_for(r,v['oracle_id'])
-    try:rr=d.confirmed(r);review=d.confirmed(r,o)
+    try:rr=d.confirmed(r,kept=kept);review=d.confirmed(r,o,kept=kept)
     except PermissionDenied:raise ValidationError('Current costing owner/oracle authority and source access required')
     expected={'rule_id':r.pk,'rule_sha256':r.sha256,'rule_review_id':rr.pk,'oracle_id':o.pk,'oracle_sha256':o.sha256,'oracle_review_id':review.pk}
     if studio:expected['studio_source_id']=v['studio_source_id']

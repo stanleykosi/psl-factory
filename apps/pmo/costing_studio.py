@@ -17,6 +17,13 @@ def usable(case, source, *, allow_pinned=False):
     return False
 
 
+def kept(case, source_id):
+    """Whether this priced project keeps this organisation version after a newer one was put in use (6 Dec 2026). Its rule then
+    stays the project's even though the organisation's rule moved on; its confirmations and hashes are still checked."""
+    source = ScopeVersion.objects.filter(pk=source_id, kind='organization', ref=case.tenant).first()
+    return source is not None and source_health(source) != 'ACTIVE' and usable(case, source, allow_pinned=True)
+
+
 def selected(case, source_id, *, allow_pinned=False):
     from apps.policy.costing_validators import COMPONENT
 
