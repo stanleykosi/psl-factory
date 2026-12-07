@@ -16580,8 +16580,8 @@ export interface operations {
                     /** @enum {string} */
                     result: "won" | "lost";
                     /** Format: date */
-                    decided_on: string;
-                    upload_id: number;
+                    decided_on?: string;
+                    upload_id?: number;
                     note: string;
                 };
             };

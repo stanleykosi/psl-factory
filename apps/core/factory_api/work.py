@@ -123,8 +123,8 @@ def queue_station(work, row):
 
 
 def line_station(work, row):
-    """7 Dec 2026: on the Costing line a row counts the line's own nine stations, as its work page does (apps/workflows/line_stations),
-    not the five generic ones: {'index', 'count', 'name'} of the current station (the last one once all are done), or None."""
+    """7 Dec 2026: a row counts its line's own stations, as its work page does (apps/workflows/line_stations), not the five generic
+    ones: {'index', 'count', 'name'} of the current station (the last one once all are done), or None when the line has none."""
     from apps.workflows import line_stations
     walked = line_stations.progress(work, row)
     if not walked:
@@ -156,10 +156,10 @@ def queue_summary(row, queue_key):
     if work.definition in RESTRICTED_LINES or work.definition == DEPARTMENT_HANDOFF:
         return item
     station = queue_station(work, row)
-    item['station'] = {'key': station, 'index': list(STATION_NAMES).index(station) + 1,
-                       'count': len(STATION_NAMES), 'name': STATION_NAMES[station]}
-    if work.definition == factory_commercial.DEFINITION:
-        item['station'].update(line_station(work, row) or {})
+    # 7 Dec 2026: every line counts its own stations (apps/workflows/line_stations), as its work page does; a line with no station
+    # source of its own shows no station rather than a count of the five generic ones
+    own = line_station(work, row)
+    item['station'] = {'key': station, **own} if own else None
     item['agent'] = work.assistant_agent
     item['action_kind'] = 'fix' if factory_views.exception_inbox_row(row, work.status) else (
         'decide' if station == 'decision' else 'do' if row.get('needs_me') else 'started')
