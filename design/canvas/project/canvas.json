@@ -4091,6 +4091,159 @@
       "h": 1124,
       "title": "F · Live receipt · Client signs · phone",
       "page": "line-costing"
+    },
+    "STATION-types.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 3337,
+      "title": "Station types · Live receipt",
+      "page": "station-types",
+      "expand": "fill"
+    },
+    "LINE-rfp-response-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 8520,
+      "title": "RFP response and project handoff · stations",
+      "page": "line-rfp-response",
+      "expand": "fill"
+    },
+    "LINE-engagement-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 5632,
+      "title": "Engagement identity and planning handoff · stations",
+      "page": "line-engagement",
+      "expand": "fill"
+    },
+    "LINE-planning-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 5360,
+      "title": "Planning and delivery handoff · stations",
+      "page": "line-planning",
+      "expand": "fill"
+    },
+    "LINE-pmo-weekly-report-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 6424,
+      "title": "Weekly client report · stations",
+      "page": "line-pmo-weekly-report",
+      "expand": "fill"
+    },
+    "LINE-pmo-leadership-report-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 5392,
+      "title": "Leadership report · stations",
+      "page": "line-pmo-leadership-report",
+      "expand": "fill"
+    },
+    "LINE-pmo-minutes-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 5632,
+      "title": "Meeting minutes · stations",
+      "page": "line-pmo-minutes",
+      "expand": "fill"
+    },
+    "LINE-pmo-issues-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 2984,
+      "title": "Issue follow-up · stations",
+      "page": "line-pmo-issues",
+      "expand": "fill"
+    },
+    "LINE-pmo-change-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 8096,
+      "title": "Controlled change · stations",
+      "page": "line-pmo-change",
+      "expand": "fill"
+    },
+    "LINE-pmo-emergency-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 6968,
+      "title": "Emergency change · stations",
+      "page": "line-pmo-emergency",
+      "expand": "fill"
+    },
+    "LINE-pmo-escalation-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 6424,
+      "title": "Escalation · stations",
+      "page": "line-pmo-escalation",
+      "expand": "fill"
+    },
+    "LINE-delivery-release-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 4536,
+      "title": "Delivery release readiness · stations",
+      "page": "line-delivery-release",
+      "expand": "fill"
+    },
+    "LINE-delivery-go-live-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 5664,
+      "title": "Go-live acceptance · stations",
+      "page": "line-delivery-go-live",
+      "expand": "fill"
+    },
+    "LINE-delivery-hypercare-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 5632,
+      "title": "Hypercare · stations",
+      "page": "line-delivery-hypercare",
+      "expand": "fill"
+    },
+    "LINE-delivery-handover-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 5664,
+      "title": "Support handover · stations",
+      "page": "line-delivery-handover",
+      "expand": "fill"
+    },
+    "LINE-delivery-archive-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 3504,
+      "title": "Project archive · stations",
+      "page": "line-delivery-archive",
+      "expand": "fill"
+    },
+    "LINE-delivery-closure-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 5328,
+      "title": "Project closure · stations",
+      "page": "line-delivery-closure",
+      "expand": "fill"
     }
   },
   "createdOnFiles": {
@@ -5551,7 +5704,24 @@
     "STATION-f-sow-desktop.dc.html",
     "STATION-f-sow-phone.dc.html",
     "STATION-f-clientsigns-desktop.dc.html",
-    "STATION-f-clientsigns-phone.dc.html"
+    "STATION-f-clientsigns-phone.dc.html",
+    "STATION-types.dc.html",
+    "LINE-rfp-response-stations.dc.html",
+    "LINE-engagement-stations.dc.html",
+    "LINE-planning-stations.dc.html",
+    "LINE-pmo-weekly-report-stations.dc.html",
+    "LINE-pmo-leadership-report-stations.dc.html",
+    "LINE-pmo-minutes-stations.dc.html",
+    "LINE-pmo-issues-stations.dc.html",
+    "LINE-pmo-change-stations.dc.html",
+    "LINE-pmo-emergency-stations.dc.html",
+    "LINE-pmo-escalation-stations.dc.html",
+    "LINE-delivery-release-stations.dc.html",
+    "LINE-delivery-go-live-stations.dc.html",
+    "LINE-delivery-hypercare-stations.dc.html",
+    "LINE-delivery-handover-stations.dc.html",
+    "LINE-delivery-archive-stations.dc.html",
+    "LINE-delivery-closure-stations.dc.html"
   ],
   "pages": [
     {
@@ -5645,6 +5815,74 @@
     {
       "id": "line-costing",
       "name": "Line · Costing and commercial submission"
+    },
+    {
+      "id": "station-types",
+      "name": "Station types · Live receipt"
+    },
+    {
+      "id": "line-rfp-response",
+      "name": "Line · RFP response and project handoff"
+    },
+    {
+      "id": "line-engagement",
+      "name": "Line · Engagement identity and planning handoff"
+    },
+    {
+      "id": "line-planning",
+      "name": "Line · Planning and delivery handoff"
+    },
+    {
+      "id": "line-pmo-weekly-report",
+      "name": "Line · Weekly client report"
+    },
+    {
+      "id": "line-pmo-leadership-report",
+      "name": "Line · Leadership report"
+    },
+    {
+      "id": "line-pmo-minutes",
+      "name": "Line · Meeting minutes"
+    },
+    {
+      "id": "line-pmo-issues",
+      "name": "Line · Issue follow-up"
+    },
+    {
+      "id": "line-pmo-change",
+      "name": "Line · Controlled change"
+    },
+    {
+      "id": "line-pmo-emergency",
+      "name": "Line · Emergency change"
+    },
+    {
+      "id": "line-pmo-escalation",
+      "name": "Line · Escalation"
+    },
+    {
+      "id": "line-delivery-release",
+      "name": "Line · Delivery release readiness"
+    },
+    {
+      "id": "line-delivery-go-live",
+      "name": "Line · Go-live acceptance"
+    },
+    {
+      "id": "line-delivery-hypercare",
+      "name": "Line · Hypercare"
+    },
+    {
+      "id": "line-delivery-handover",
+      "name": "Line · Support handover"
+    },
+    {
+      "id": "line-delivery-archive",
+      "name": "Line · Project archive"
+    },
+    {
+      "id": "line-delivery-closure",
+      "name": "Line · Project closure"
     }
   ],
   "title": "PSL operations factory design"
