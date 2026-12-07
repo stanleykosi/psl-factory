@@ -2,12 +2,14 @@
 
 // /setup/costing-rule (SETUP-costing-f-desktop and -phone, CON-SP-RULE, 7 Dec 2026): one costing rule for all of PSL in the
 // Live receipt layout. On the left a daily rate per role, the margins and the contingency, saved as a new draft when a value
-// changes (which clears both confirmations); on the right the sample check the server works out with the costing calculator,
-// then the PMO Lead's and Finance's confirmations and Use for PSL. Every amount, who may do what and every refusal is the
-// server's; the page never calculates a cost. Station chrome: Overview | History and the More menu.
+// changes (which clears Finance's approval); on the right the sample check the server works out with the costing calculator,
+// then Finance's approval, which also puts the draft in use (design engineer decision 7 Dec 2026, PSL to confirm). Every amount,
+// who may do what and every refusal is the server's; the page never calculates a cost. Station chrome: Overview | History and
+// the More menu. 7 Dec 2026 (concept B, SETUP-costing-upload-concepts): an authorised person checks an Excel workbook in a side
+// panel against the rates in use, then uses it; the page says which file is in use and marks the rates that upload changed.
 import { Suspense, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
-import { Button, FileUpload, formatDayTime, MenuButton, PageGate, Table, Tabs, Tag, TextField, useIsPhone, useToast } from '@/components';
+import { Button, Callout, Drawer, formatDayTime, MenuButton, PageGate, Tabs, Tag, TextField, useIsPhone, useToast, VisuallyHidden } from '@/components';
 import { useMoneyInput } from '@/features/costing/moneyInput';
 import { SampleLabel } from '@/shell/SampleLabel';
 import { useMe } from '@/shell/AppShell';
@@ -17,8 +19,8 @@ import { useRead } from '../read';
 import { SetupReadState } from '../ReadStates';
 import { SetupGate, useKeptQuery, useSetupPhoneBack } from '../SetupFrame';
 import { ScopedPage } from '../SetupScope';
-import { failureNotice, useSetupWrite } from '../writes';
-import { readCostingRule, sendCommand, uploadCostingWorkbook, type Confirmation, type CostingRuleRead } from './api';
+import { failureNotice, isUncertain, useSetupWrite } from '../writes';
+import { checkCostingWorkbook, readCostingRule, sendCommand, uploadCostingWorkbook, type Confirmation, type CostingRuleRead, type WorkbookCheck } from './api';
 import { cardFrom, draftFrom, fractionToPercent, groupRate, naira, ruleStatus, sameCard, type Draft } from './model';
 
 import './costing.css';
@@ -53,6 +55,10 @@ function RulePage({ caseId, read, refresh }: { caseId: string; read: CostingRule
   const [view, setView] = useState<View>('overview');
   const status = ruleStatus(read);
   const editor = useEditor(caseId, read, refresh);
+  const upload = useWorkbookUpload(caseId, read, refresh);
+  const inUseFile = read.workbook && read.rule?.state === 'in_use' ? read.workbook : null;
+  // the rates the file in use changed, with what each was before; only while the page shows that file's rates
+  const changed = new Map(inUseFile?.changes?.rates.map(({ key, previous_rate }) => [key, previous_rate]));
   const tabs = <Tabs label="Costing rule views" className="crule-tabs" selected={view} onSelect={setView} panelId="crule-view" tabs={[{ key: 'overview', label: 'Overview' }, { key: 'history', label: 'History' }]} />;
   const more = <MoreMenu />;
   const role = me.positions[0]?.name;
@@ -80,6 +86,7 @@ function RulePage({ caseId, read, refresh }: { caseId: string; read: CostingRule
               <p className="crule-sub">One rule for the whole organisation. Estimates, costing and the price split read from it. {status.sentence}</p>
             </div>
             <div className="crule-head__side">
+              {upload.button}
               <SampleLabel />
               <Tag tone={status.tone}>{status.tag}</Tag>
               {tabs}
@@ -88,22 +95,21 @@ function RulePage({ caseId, read, refresh }: { caseId: string; read: CostingRule
           </>
         )}
         {phone && <div className="crule-head__tabs">{tabs}</div>}
+        {phone && upload.button}
       </header>
+      {read.workbook && <InUseLine workbook={read.workbook} />}
+      {upload.notice && <OutcomeNotice notice={upload.notice} />}
+      {upload.drawer}
       <div id="crule-view" role="tabpanel" aria-label={view === 'overview' ? 'Overview' : 'History'}>
         {view === 'history' ? (
           <History read={read} />
-        ) : read.workbook || read.can_upload_workbook ? (
-          <div className="crule-cols">
-            <WorkbookCard caseId={caseId} read={read} refresh={refresh} />
-            <aside className="crule-aside"><SampleCheckView read={read} /></aside>
-          </div>
         ) : phone ? (
           <div className="crule-phone">
             <SampleCheckView read={read} />
-            <People read={read} />
-            <Rates read={read} editor={editor} phone />
+            {inUseFile ? <InUseNote filename={inUseFile.filename} /> : <People read={read} />}
+            <Rates read={read} editor={editor} changed={changed} phone />
             <Margins editor={editor} />
-            <Actions caseId={caseId} read={read} refresh={refresh} phone />
+            {!inUseFile && <Actions caseId={caseId} read={read} refresh={refresh} phone />}
           </div>
         ) : (
           <div className="crule-cols">
@@ -113,7 +119,7 @@ function RulePage({ caseId, read, refresh }: { caseId: string; read: CostingRule
                 <Tag tone={status.panelTone}>{status.panel}</Tag>
               </div>
               <div className="crule-rule__body">
-                <Rates read={read} editor={editor} />
+                <Rates read={read} editor={editor} changed={changed} />
                 <Margins editor={editor} />
               </div>
             </section>
@@ -121,8 +127,12 @@ function RulePage({ caseId, read, refresh }: { caseId: string; read: CostingRule
               <SampleCheckView read={read} />
               <div className="crule-aside__gap" />
               <div className="crule-confirm">
-                <People read={read} />
-                <Actions caseId={caseId} read={read} refresh={refresh} />
+                {inUseFile ? <InUseNote filename={inUseFile.filename} /> : (
+                  <>
+                    <People read={read} />
+                    <Actions caseId={caseId} read={read} refresh={refresh} />
+                  </>
+                )}
               </div>
             </aside>
           </div>
@@ -132,72 +142,185 @@ function RulePage({ caseId, read, refresh }: { caseId: string; read: CostingRule
   );
 }
 
-function WorkbookCard({ caseId, read, refresh }: {
-  caseId: string; read: CostingRuleRead; refresh: () => Promise<unknown>;
-}) {
-  const { workbook, card } = read;
-  const [uploading, setUploading] = useState<string | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const { busy, run } = useSetupWrite();
-  const monthly = new Map(workbook?.monthly_rates.map(({ key, monthly_rate }) => [key, monthly_rate]));
+// -- the Excel workbook: check it beside the rates in use, then use it ---------------------------------------------------------
 
-  async function upload(file: File) {
-    setUploading(file.name);
+const WORKBOOK_MAX_BYTES = 5 * 1024 * 1024;
+const CHOOSE_WORKBOOK = 'Choose PSL’s Excel costing workbook (.xlsx, up to 5 MiB).';
+
+/** A figure in naira without the symbol ("60,000"): the column heads say ₦. */
+const figure = (value: string | null | undefined) => (value === null || value === undefined ? '—' : naira(value).replace('₦', ''));
+const percent = (fraction: string | null | undefined) => (fraction === null || fraction === undefined ? '—' : `${fractionToPercent(fraction)}%`);
+
+/** "7 Dec 2026, 14:20" in Lagos time. */
+function uploadedAt(value: string): string {
+  const parts = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Africa/Lagos' }).formatToParts(new Date(value));
+  const at = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${at('day')} ${at('month')} ${at('year')}, ${at('hour')}:${at('minute')}`;
+}
+
+/**
+ * "Upload workbook": choosing a file reads it on the server (nothing is stored), then a side panel lays it beside the rates in use.
+ * "Use these rates" sends the same file with the revision this page was read at, and the rates go straight into use. Success is
+ * said only by the page read again: the green line under the header.
+ */
+function useWorkbookUpload(caseId: string, read: CostingRuleRead, refresh: () => Promise<unknown>) {
+  const input = useRef<HTMLInputElement>(null);
+  const [checked, setChecked] = useState<{ file: File; check: WorkbookCheck } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [problem, setProblem] = useState<Notice | null>(null);
+  const [stale, setStale] = useState(false);
+  const checking = useSetupWrite();
+  const using = useSetupWrite();
+
+  async function choose(file: File | undefined) {
+    if (!file) return;
     setNotice(null);
-    const result = await run(() => uploadCostingWorkbook(caseId, read.revision, file));
-    if (!result) return;
-    setUploading(null);
-    if (!result.ok) {
-      const failure = failureNotice(result.error);
-      setNotice(result.error.kind === 'too_large' || result.error.kind === 'unsupported'
-        ? { tone: 'problem', text: 'Choose PSL’s Excel costing workbook (up to 5 MiB).' } : failure);
-      await refresh();
+    if (!/\.xlsx$/i.test(file.name) || file.size > WORKBOOK_MAX_BYTES) {
+      setNotice({ tone: 'problem', text: CHOOSE_WORKBOOK });
       return;
     }
-    await refresh();
-    setNotice(result.value.projects_waiting
-      ? { tone: 'warning', text: 'The workbook is in use. Some projects need their costing setup refreshed.' }
-      : { tone: 'success', text: 'The uploaded workbook is in use.' });
+    const result = await checking.run(() => checkCostingWorkbook(caseId, file));
+    if (!result) return;
+    if (!result.ok) {
+      setNotice(result.error.kind === 'too_large' || result.error.kind === 'unsupported' ? { tone: 'problem', text: CHOOSE_WORKBOOK } : failureNotice(result.error));
+      return;
+    }
+    setProblem(null);
+    setStale(false);
+    setChecked({ file, check: result.value });
   }
 
+  async function applyRates() {
+    if (!checked) return;
+    const result = await using.run(() => uploadCostingWorkbook(caseId, read.revision, checked.file));
+    if (!result) return;
+    if (!result.ok) {
+      if (result.error.kind === 'stale') {
+        setStale(true);
+        setProblem({ tone: 'problem', text: `${result.error.message} The page now shows the latest. Cancel, then choose the file again.` });
+        await refresh();
+      } else if (isUncertain(result.error)) {
+        setChecked(null);
+        setNotice(failureNotice(result.error));
+        await refresh();
+      } else {
+        setProblem(failureNotice(result.error));
+      }
+      return;
+    }
+    setChecked(null);
+    await refresh();
+    if (result.value.projects_waiting) setNotice({ tone: 'warning', text: 'The workbook is in use. Some projects need their costing setup refreshed.' });
+  }
+
+  const button = read.can_upload_workbook ? (
+    <>
+      {/* eslint-disable-next-line no-restricted-syntax -- the board's header button opens the chooser; the shared FileUpload draws a drop zone, not a button */}
+      <input ref={input} type="file" hidden accept=".xlsx" aria-label="Costing workbook" onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ''; }} />
+      <Button kind="secondary" icon="upload" busy={checking.busy} busyLabel="Checking…" onClick={() => input.current?.click()}>
+        Upload workbook
+      </Button>
+    </>
+  ) : null;
+
+  const drawer = checked && (
+    <Drawer
+      title="Check the workbook"
+      subline={`${checked.file.name} · rates for ${checked.check.period}`}
+      onClose={() => setChecked(null)}
+      className="crule-check"
+      footer={
+        <div className="crule-check__foot">
+          <p className="crule-hint">These rates go straight into use. No second confirmation. We record you and this exact file.</p>
+          <div className="crule-check__buttons">
+            <Button kind="secondary" onClick={() => setChecked(null)}>Cancel</Button>
+            <Button kind="primary" busy={using.busy} disabled={stale} onClick={() => void applyRates()}>Use these rates</Button>
+          </div>
+        </div>
+      }
+    >
+      {problem && <Callout kind={problem.tone}>{problem.text}</Callout>}
+      <WorkbookCheckView check={checked.check} />
+    </Drawer>
+  );
+  return { button, drawer, notice };
+}
+
+function WorkbookCheckView({ check }: { check: WorkbookCheck }) {
+  const inFile = check.roles.filter((role) => role.daily_rate !== null).length;
+  const sentence = [
+    check.rates_changed === 0 ? 'No daily rate changes.' : `${check.rates_changed} of ${inFile} daily rates change.`,
+    check.assumptions_same
+      ? `Margins, contingency${check.now_working_days === null ? '' : ' and working days'} are the same.`
+      : 'Margins, contingency or working days change too: see below.',
+  ].join(' ');
+  const days = (value: number | null) => (value === null ? 'Not recorded' : String(value));
   return (
-    <section className="crule-rule" aria-label="Official costing workbook">
-      <div className="crule-bar"><h2 className="crule-bar__title">Official costing workbook</h2></div>
-      <div className="crule-rule__body crule-workbook">
-        {workbook && <p>{workbook.working_days} working days per month. Rates from {workbook.period}.</p>}
-        {workbook && <a href={workbook.download_url}>Download {workbook.filename}</a>}
-        {read.can_upload_workbook && (
-          <FileUpload
-            label={workbook ? 'Replacement workbook' : 'Costing workbook'}
-            accept={['.xlsx']}
-            maxBytes={5 * 1024 * 1024}
-            hint="Uploading puts these rates in use."
-            pending={busy}
-            state={uploading ? { status: 'uploading', name: uploading } : { status: 'empty' }}
-            onFile={(file) => void upload(file)}
-            onRemove={() => setUploading(null)}
-          />
-        )}
-        {notice && <OutcomeNotice notice={notice} />}
-        {workbook && card && (
-          <>
-            <Table caption="Official role rates" empty="The workbook has no role rates." rows={card.roles} rowKey={(role) => role.key}
-              columns={[
-                { key: 'role', header: 'Role', cell: (role) => role.name },
-                { key: 'monthly', header: 'Monthly rate', num: true, cell: (role) => naira(monthly.get(role.key)) },
-                { key: 'daily', header: 'Daily rate', num: true, cell: (role) => naira(role.daily_rate) },
-              ]}
-            />
-            <dl className="crule-workbook__assumptions">
-              <div><dt>Standard margin</dt><dd>{fractionToPercent(card.margins.standard)}%</dd></div>
-              <div><dt>Baseline margin</dt><dd>{fractionToPercent(card.margins.baseline)}%</dd></div>
-              <div><dt>Minimum margin</dt><dd>{fractionToPercent(card.margins.floor)}%</dd></div>
-              <div><dt>Contingency</dt><dd>{fractionToPercent(card.contingency?.rate ?? read.default_contingency.rate)}% of resource cost</dd></div>
-            </dl>
-          </>
-        )}
-      </div>
-    </section>
+    <div className="crule-check__body">
+      <p className="crule-check__summary">{sentence}</p>
+      {/* eslint-disable-next-line no-restricted-syntax -- the board's two-column compare: row headers and a changed-row tint, which the shared Table has no place for */}
+      <table className="crule-check__table">
+        <caption><VisuallyHidden>Daily rates now and in the workbook</VisuallyHidden></caption>
+        <thead>
+          <tr><th scope="col">Role</th><th scope="col" className="crule-check__num">Now (₦)</th><th scope="col" className="crule-check__num">Workbook (₦)</th></tr>
+        </thead>
+        <tbody>
+          {check.roles.map((role) => (
+            <tr key={role.key} className={role.changed ? 'crule-check__changed' : undefined}>
+              <th scope="row">{role.name}</th>
+              <td className="crule-check__num">{role.now_rate === null ? 'New' : figure(role.now_rate)}</td>
+              <td className="crule-check__num">{role.daily_rate === null ? 'Not in workbook' : figure(role.daily_rate)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {/* eslint-disable-next-line no-restricted-syntax -- the same compare for the margins and working days */}
+      <table className="crule-check__table">
+        <caption><VisuallyHidden>Margins and working days now and in the workbook</VisuallyHidden></caption>
+        <thead>
+          <tr><th scope="col">Margins and working days</th><th scope="col" className="crule-check__num">Now</th><th scope="col" className="crule-check__num">Workbook</th></tr>
+        </thead>
+        <tbody>
+          <tr className={check.now_working_days !== null && check.now_working_days !== check.working_days ? 'crule-check__changed' : undefined}>
+            <th scope="row">Working days per month</th><td className="crule-check__num">{days(check.now_working_days)}</td><td className="crule-check__num">{check.working_days}</td>
+          </tr>
+          {check.margins.map((m) => (
+            <tr key={m.key} className={m.now !== null && Number(m.now) !== Number(m.workbook) ? 'crule-check__changed' : undefined}>
+              <th scope="row">{m.key === 'contingency' ? 'Contingency' : `${m.key === 'floor' ? 'Floor' : m.key === 'baseline' ? 'Baseline' : 'Standard'} margin`}</th>
+              <td className="crule-check__num">{percent(m.now)}</td><td className="crule-check__num">{percent(m.workbook)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** The green line under the header: which file is in use, who uploaded it and when, and what that upload changed. */
+function InUseLine({ workbook }: { workbook: NonNullable<CostingRuleRead['workbook']> }) {
+  const { changes } = workbook;
+  const n = changes?.rates.length ?? 0;
+  return (
+    <div className="crule-inuse">
+      <span>
+        <strong>✓ In use from {workbook.filename}</strong> · uploaded by {workbook.uploaded_by} · {uploadedAt(workbook.uploaded_at)}
+      </span>
+      <span className="crule-inuse__side">
+        {changes && <span>{n} {n === 1 ? 'rate' : 'rates'} changed · {changes.assumptions_same ? 'margins and contingency the same' : 'margins or contingency changed too'}</span>}
+        <a href={workbook.download_url}>Download file</a>
+      </span>
+    </div>
+  );
+}
+
+/** Where the people and buttons were, while the rates on the page are an uploaded workbook's. */
+function InUseNote({ filename }: { filename: string }) {
+  return (
+    <div className="crule-people">
+      <span className="crule-label">IN USE FOR PSL</span>
+      <span className="crule-done">✓ {filename}</span>
+      <span className="crule-hint">No draft waiting. Editing any rate starts a draft; Finance approves it before it replaces this version.</span>
+    </div>
   );
 }
 
@@ -278,7 +401,7 @@ function useEditor(caseId: string, read: CostingRuleRead, refresh: () => Promise
         return;
       }
       await refresh();
-      toast.show('Saved as a new draft. Both confirmations are needed again.');
+      toast.show('Saved as a new draft. Finance has to approve it again.');
     });
   };
 
@@ -294,7 +417,7 @@ function onEnter(commit: () => void) {
   };
 }
 
-function Rates({ read, editor, phone = false }: { read: CostingRuleRead; editor: Editor; phone?: boolean }) {
+function Rates({ read, editor, changed, phone = false }: { read: CostingRuleRead; editor: Editor; changed: Map<string, string | null>; phone?: boolean }) {
   const { draft, can, reasonId } = editor;
   const readOnly = !can || editor.busy;
   const add = () => {
@@ -308,7 +431,7 @@ function Rates({ read, editor, phone = false }: { read: CostingRuleRead; editor:
   };
   const described = can ? undefined : reasonId;
   return (
-    <div className="crule-rates">
+    <div className={changed.size ? 'crule-rates crule-rates--marked' : 'crule-rates'}>
       {phone && (
         <div className="crule-rates__intro">
           <span>
@@ -318,6 +441,7 @@ function Rates({ read, editor, phone = false }: { read: CostingRuleRead; editor:
       )}
       <div className="crule-rates__head">
         <span className="crule-label">ROLE</span>
+        {changed.size > 0 && <span />}
         <span className="crule-label">DAILY RATE (₦)</span>
         <span />
       </div>
@@ -328,6 +452,8 @@ function Rates({ read, editor, phone = false }: { read: CostingRuleRead; editor:
           readOnly={readOnly}
           described={described}
           focus={editor.focusKey === r.key}
+          marked={changed.size > 0}
+          was={changed.has(r.key) ? { previous: changed.get(r.key) ?? null } : undefined}
           onName={(name) => editor.set((d) => ({ ...d, roles: d.roles.map((x) => (x.key === r.key ? { ...x, name } : x)) }))}
           onRate={(rate) => editor.set((d) => ({ ...d, roles: d.roles.map((x) => (x.key === r.key ? { ...x, rate } : x)) }))}
           onRateBlur={() => {
@@ -360,11 +486,14 @@ function Rates({ read, editor, phone = false }: { read: CostingRuleRead; editor:
   );
 }
 
-function RateRow({ role, readOnly, described, focus, onName, onRate, onRateBlur, onCommit, onRemove, canRemove }: {
+function RateRow({ role, readOnly, described, focus, marked, was, onName, onRate, onRateBlur, onCommit, onRemove, canRemove }: {
   role: Draft['roles'][number];
   readOnly: boolean;
   described?: string;
   focus: boolean;
+  /** The page is marking the rates a workbook changed: every row keeps a cell for the marker, so the rates stay in line. */
+  marked: boolean;
+  was?: { previous: string | null };
   onName: (v: string) => void;
   onRate: (v: string) => void;
   onRateBlur: () => void;
@@ -382,6 +511,12 @@ function RateRow({ role, readOnly, described, focus, onName, onRate, onRateBlur,
   return (
     <div className="crule-row">
       <TextField ref={name} label="Role name" fieldClassName="crule-field" className="crule-input" value={role.name} readOnly={readOnly} aria-describedby={described} onChange={(e) => onName(e.target.value)} onBlur={onCommit} onKeyDown={onEnter(onCommit)} />
+      {marked && (
+        <span className="crule-was">
+          {was && <Tag tone="agent">{was.previous === null ? 'New' : 'Changed'}</Tag>}
+          {was?.previous != null && <s className="crule-was__old"><VisuallyHidden>Was </VisuallyHidden>{groupRate(was.previous)}</s>}
+        </span>
+      )}
       <TextField label={`Daily rate for ${label}`} fieldClassName="crule-field" className="crule-input crule-input--num" {...money} readOnly={readOnly} aria-describedby={described} onBlur={onRateBlur} onKeyDown={onEnter(onRateBlur)} />
       <Button kind="bare" className="crule-remove" aria-label={`Remove ${label}`} disabled={!canRemove} aria-describedby={described} onClick={onRemove}>
         ×
@@ -427,7 +562,7 @@ function Margins({ editor }: { editor: Editor }) {
           </span>
         </div>
       ))}
-      <p className="crule-margins__note">All amounts are in naira (₦). Changing any value clears both confirmations.</p>
+      <p className="crule-margins__note">All amounts are in naira (₦). Changing any value clears Finance’s approval.</p>
     </div>
   );
 }
@@ -493,34 +628,41 @@ function People({ read }: { read: CostingRuleRead }) {
   );
 }
 
+/** Finance's approval, the only one (7 Dec 2026): who gave it and when, or who it waits for. */
 function PersonLine({ c }: { c: Confirmation }) {
-  const head = c.key === 'pmo_lead' ? 'RULE OWNER · PMO LEAD' : 'FINANCE';
   return (
     <>
-      <span className="crule-label">{head}</span>
+      <span className="crule-label">FINANCE · APPROVES</span>
       {c.status === 'confirmed' ? (
         <span className="crule-done">
-          ✓ Confirmed by {c.by} · {c.at ? formatDayTime(c.at) : ''}
+          ✓ Approved by {c.by} · {c.at ? formatDayTime(c.at) : ''}
         </span>
       ) : (
         <span className="crule-wait">
-          <strong>{c.people.length ? c.people.join(', ') : c.key === 'pmo_lead' ? 'The PMO Lead' : 'Finance'}</strong> · waiting for confirmation
+          <strong>{c.people.length ? c.people.join(', ') : 'Finance'}</strong> · waiting for approval
         </span>
       )}
     </>
   );
 }
 
+/**
+ * Finance's one button approves the draft and puts it in use (design engineer decision 7 Dec 2026, PSL to confirm): "Confirm and
+ * approve" when Finance saved the draft too, "Approve and use" when someone else did. Everyone else sees who it waits for and no
+ * button. An approved draft that is not yet in use keeps "Use for PSL" for the approver or Administration.
+ */
 function Actions({ caseId, read, refresh, phone = false }: { caseId: string; read: CostingRuleRead; refresh: () => Promise<unknown>; phone?: boolean }) {
   const { busy, run } = useSetupWrite();
   const [notice, setNotice] = useState<Notice | null>(null);
   const toast = useToast();
-  const useId_ = useId();
-  const mine = read.confirmations.filter((c) => c.yours && c.status !== 'confirmed');
+  const noteId = useId();
   const rule = read.rule;
-  const send = async (body: Parameters<typeof sendCommand>[1], done: string) => {
+  const approval = read.confirmations[0];
+  const label = approval?.status === 'confirmed' ? 'Use for PSL' : rule?.saved_by_you ? 'Confirm and approve' : 'Approve and use';
+  const send = async () => {
+    if (!rule) return;
     setNotice(null);
-    const result = await run(() => sendCommand(caseId, body));
+    const result = await run(() => sendCommand(caseId, { action: 'use', revision: read.revision, rule_id: rule.id }));
     if (!result) return;
     if (!result.ok) {
       setNotice(failureNotice(result.error));
@@ -528,48 +670,22 @@ function Actions({ caseId, read, refresh, phone = false }: { caseId: string; rea
     }
     const next = await refresh();
     // said only once the re-read shows it
-    if (next && typeof next === 'object' && 'rule' in next) toast.show(done);
+    if (next && typeof next === 'object' && 'rule' in next) toast.show('PSL now uses this costing rule.');
   };
-  const useReason = read.use_reason;
   return (
     <div className={phone ? 'crule-actions crule-actions--phone' : 'crule-actions'}>
-      {rule &&
-        mine.map((c) => (
-          <ConfirmButton key={c.key} c={c} busy={busy} onConfirm={() => void send({ action: 'confirm', revision: read.revision, rule_id: rule.id, as: c.key }, c.key === 'pmo_lead' ? 'You confirmed the rule as PMO Lead.' : 'You confirmed the sample check as Finance.')} />
-        ))}
-      <Button
-        kind="primary"
-        size="lg"
-        block
-        className="crule-use"
-        disabled={!read.can.use}
-        busy={busy && read.can.use}
-        aria-describedby={useId_}
-        onClick={() => rule && void send({ action: 'use', revision: read.revision, rule_id: rule.id }, 'PSL now uses this costing rule.')}
-      >
-        Use for PSL
-      </Button>
-      <span id={useId_} className="crule-hint crule-actions__note">
-        {useReason ?? 'Ready to use for PSL.'} {phone ? 'Nothing to upload.' : 'Records each confirmer and the time. Nothing to upload.'}
+      {read.can.use ? (
+        <Button kind="primary" size="lg" block className="crule-use" busy={busy} aria-describedby={noteId} onClick={() => void send()}>
+          {label}
+        </Button>
+      ) : (
+        <strong>{read.use_reason ?? 'Waiting for Finance to approve.'}</strong>
+      )}
+      <span id={noteId} className="crule-hint crule-actions__note">
+        The version in use keeps applying until then. {phone ? 'Records who approved and when.' : 'Records who approved it and the time. Nothing to upload.'}
       </span>
       {notice && <OutcomeNotice notice={notice} />}
     </div>
-  );
-}
-
-function ConfirmButton({ c, busy, onConfirm }: { c: Confirmation; busy: boolean; onConfirm: () => void }) {
-  const id = useId();
-  return (
-    <>
-      <Button kind="primary" block disabled={!c.can} busy={busy && c.can} aria-describedby={c.can ? undefined : id} onClick={onConfirm}>
-        {c.key === 'pmo_lead' ? 'Confirm as PMO Lead' : 'Confirm as Finance'}
-      </Button>
-      {!c.can && c.reason && (
-        <span id={id} className="crule-hint">
-          {c.reason}
-        </span>
-      )}
-    </>
   );
 }
 

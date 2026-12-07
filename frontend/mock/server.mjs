@@ -476,7 +476,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const cookies = parseCookies(req.headers.cookie);
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
-        return send(res, ...costingRuleLive({ method, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, raw }));
+        return send(res, ...costingRuleLive({ method, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, raw, path: url.pathname }));
       }
       // F-74: Setup's rules, delegation and templates in the live shapes (ids 7301 to 7303, setup-live.mjs); every other id falls through.
       if (SETUP_LIVE_PATH.test(url.pathname)) {

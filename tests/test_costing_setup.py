@@ -1,9 +1,9 @@
 """7 Dec 2026: Setup's costing rule for all of PSL (CON-SP-RULE, boards SETUP-costing-f-desktop and -phone).
 
-Real services and PostgreSQL. The administration lead enters a daily rate per role, the margins and the contingency; the PMO
-Lead confirms the rule, Finance confirms its sample check, and the administration lead puts it in use for PSL. Nothing is
-uploaded: the confirmations record who and when. Any change is a new draft with no confirmation, and the version in use stays
-in use until the draft is. The daily rates are the board's (PSL's June 2026 monthly rates over 20 working days), used as test
+Real services and PostgreSQL. The administration lead, the PMO Lead or Finance enters a daily rate per role, the margins and the
+contingency; Finance alone approves the rule and its sample check, and one press of Finance's button approves it and puts it
+in use for PSL (design engineer decision 7 Dec 2026, replaces the two-person confirm; PSL to confirm). Nothing is uploaded: the
+approval records who and when. Any change is a new draft with no approval, and the version in use stays in use until the draft is. The daily rates are the board's (PSL's June 2026 monthly rates over 20 working days), used as test
 data only; the platform's rates are entered by PSL in Setup.
 """
 import json
@@ -108,12 +108,12 @@ class CostingSetupTests(TestCase):
         return self.send(user, {'action': 'use', 'rule_id': rule_id}, status)
 
     def version(self, card=CARD, predecessor=None, use=True):
-        """A version saved, confirmed by the PMO Lead and Finance, and (unless `use` is False) put in use."""
+        """A version saved, then approved by Finance and (unless `use` is False) put in use; Finance's one press does both."""
         rule_id = self.save(card, predecessor)['id']
-        self.confirm(self.pat, rule_id, 'pmo_lead')
-        self.confirm(self.fin, rule_id, 'finance')
         if use:
-            self.use(self.ada, rule_id)
+            self.use(self.fin, rule_id)
+        else:
+            self.confirm(self.fin, rule_id, 'finance')
         return rule_id
 
     def confirmations(self, read):
@@ -195,44 +195,42 @@ class CostingSetupTests(TestCase):
         self.assertEqual([(l['name'], l['days']) for l in lines], [('PM/BA', '10'), ('Senior Developer', '5')])
         self.assertNotEqual(later, rule_id)
 
-    def test_confirmed_by_the_pmo_lead_then_finance_then_used_for_psl_and_the_costing_prices_with_it(self):
-        rule_id = self.save()['id']
+    def test_finance_approves_and_uses_in_one_press_and_the_costing_prices_with_it(self):
+        rule_id = self.save(user=self.pat)['id']                               # the PMO Lead changed it
         waiting = self.confirmations(self.read(self.fin))
-        self.assertEqual((waiting['pmo_lead']['status'], waiting['pmo_lead']['people'], waiting['pmo_lead']['can']),
-                         ('waiting', ['Pat'], False))
-        self.assertEqual((waiting['finance']['people'], waiting['finance']['can'], waiting['finance']['reason']),
-                         (['Fin'], False, 'Finance confirms after the PMO Lead.'))
-        self.assertTrue(self.confirmations(self.read(self.pat))['pmo_lead']['can'])
-
-        self.confirm(self.pat, rule_id, 'pmo_lead')
+        self.assertEqual(list(waiting), ['finance'])                           # no PMO Lead confirmation any more
+        self.assertEqual((waiting['finance']['people'], waiting['finance']['can'], waiting['finance']['yours']),
+                         (['Fin'], True, True))
+        as_pat = self.read(self.pat)
+        self.assertFalse(self.confirmations(as_pat)['finance']['can'])         # she sees "waiting for Finance", no button
+        self.assertEqual((as_pat['can']['use'], as_pat['use_reason'], as_pat['rule']['saved_by_you']),
+                         (False, 'Waiting for Finance to approve.', True))
         read = self.read(self.fin)
-        mine = self.confirmations(read)
-        self.assertEqual((mine['pmo_lead']['status'], mine['pmo_lead']['by']), ('confirmed', 'Pat'))
-        self.assertIsNotNone(mine['pmo_lead']['at'])
-        self.assertTrue(mine['finance']['can'])
-        self.assertEqual(read['use_reason'], 'Turns on when both have confirmed.')
-        self.assertTrue(mine['finance']['yours'] and not mine['pmo_lead']['yours'])
-
-        self.confirm(self.fin, rule_id, 'finance')
-        done = self.read(self.ada)
-        self.assertEqual(self.confirmations(done)['finance']['by'], 'Fin')
-        self.assertEqual((done['can']['use'], done['use_reason']), (True, None))
+        self.assertEqual((read['can']['use'], read['use_reason'], read['rule']['saved_by_you']), (True, None, False))
         member = self.person('member@acme.example', 'case.read', 'costing.read', 'costing.source.read', 'evidence.add')
         self.assertFalse(self.read(member)['can']['use'])
-        self.use(member, rule_id, status=403)                                  # neither confirmer nor Administration
-        self.assertTrue(self.read(self.fin)['can']['use'])                     # either confirmer may press it
-        self.use(self.fin, rule_id)
+        self.use(member, rule_id, status=403)
+        self.use(self.pat, rule_id, status=403)                                # the editor is not Finance: cannot approve it
+        self.use(self.ada, rule_id, status=403)                                # nor can Administration
+        self.assertIsNone(self.read(self.ada)['in_use'])
+        self.assertEqual(self.confirmations(self.read(self.ada))['finance']['status'], 'waiting')
+
+        self.use(self.fin, rule_id)                                            # one press: approved and in use
         used = self.read(self.ada)
         self.assertEqual((used['rule']['state'], used['in_use']['id']), ('in_use', rule_id))
         self.assertEqual(used['use_reason'], 'This version is in use for PSL.')
+        approval = self.confirmations(used)['finance']
+        self.assertEqual((approval['status'], approval['by']), ('confirmed', 'Fin'))
+        self.assertIsNotNone(approval['at'])
         self.assertEqual([(row['text'], row['by']) for row in used['history']],
-                         [('Version 1 put in use for PSL', 'Fin'), ('Version 1 confirmed as Finance', 'Fin'),
-                          ('Version 1 confirmed as PMO Lead', 'Pat'), ('Version 1 saved', 'Ada Admin')])
-        # The recorded decision is the two confirmations: who and when, nothing uploaded.
+                         [('Version 1 put in use for PSL', 'Fin'), ('Version 1 approved by Finance', 'Fin'),
+                          ('Version 1 saved', 'Pat')])                         # history keeps every step with who and when
+        # The recorded decision names the editor and the approver and when: nothing uploaded.
         from apps.core.models import Evidence
         decision = Evidence.objects.filter(case=self.home, kind='policy_decision').order_by('-pk').first()
         recorded = json.loads(decision.body.split('\n\n', 1)[1])
-        self.assertEqual([(row['as'], row['by']) for row in recorded['confirmed']], [('PMO Lead', 'Pat'), ('Finance', 'Fin')])
+        self.assertEqual((recorded['edited_by'], recorded['approved']['as'], recorded['approved']['by']), ('Pat', 'Finance', 'Fin'))
+        self.assertTrue(recorded['edited_at'] and recorded['approved']['at'])
 
         # A new project's costing station prices with this rule and its daily rates.
         project = intake.create_case(self.ada, 'acme', 'ACME-P1', 'Kora Logistics · fleet tracker', 'project')
@@ -243,32 +241,38 @@ class CostingSetupTests(TestCase):
         self.assertEqual((run.rule_id, run.result['status']), (rule_id, 'known'))
         self.assertEqual({v['key']: v['value'] for v in run.result['values']}, PRICED)
 
-    def test_use_for_psl_is_refused_until_both_have_confirmed(self):
-        rule_id = self.save()['id']
-        self.use(self.ada, rule_id, status=422)                                # nothing confirmed yet
-        self.confirm(self.fin, rule_id, 'finance', status=422)                 # Finance confirms after the PMO Lead
-        self.confirm(self.pat, rule_id, 'pmo_lead')
-        self.confirm(self.pat, rule_id, 'pmo_lead', status=422)                # once is enough
-        problem = self.use(self.ada, rule_id, status=422)                      # Finance is still waiting
-        self.assertIn('both confirmed', str(problem))
-        self.assertIsNone(self.read(self.ada)['in_use'])
-        self.confirm(self.fin, rule_id, 'finance')
-        self.use(self.ada, rule_id)
-        self.use(self.ada, rule_id, status=422)                                # already in use
+    def test_a_finance_editor_is_recorded_as_editor_and_approver_by_one_press(self):
+        rule_id = self.save(user=self.fin)['id']                               # Finance changed it
+        read = self.read(self.fin)
+        self.assertEqual((read['rule']['saved_by_you'], read['can']['use']), (True, True))
+        self.assertTrue(self.confirmations(read)['finance']['can'])            # no second person is needed
+        self.use(self.fin, rule_id)
+        used = self.read(self.ada)
+        self.assertEqual((used['rule']['saved_by'], self.confirmations(used)['finance']['by'], used['in_use']['id']),
+                         ('Fin', 'Fin', rule_id))
+        self.use(self.fin, rule_id, status=422)                                # already in use
         self.assertEqual(self.read(self.ada)['in_use'], {'id': rule_id, 'version': 1})
 
-    def test_the_wrong_role_is_refused(self):
+    def test_the_approval_alone_leaves_the_draft_out_of_use_and_only_the_approver_or_admin_uses_it(self):
         rule_id = self.save()['id']
-        self.confirm(self.fin, rule_id, 'pmo_lead', status=403)                # Finance is not the PMO Lead
-        self.confirm(self.ada, rule_id, 'pmo_lead', status=403)                # nor is Administration
-        # A person who holds the review action but whom Who does what does not name PMO Lead is refused too.
+        self.confirm(self.fin, rule_id, 'finance')
+        self.confirm(self.fin, rule_id, 'finance', status=422)                 # once is enough
+        self.assertIsNone(self.read(self.ada)['in_use'])
+        self.assertEqual((self.read(self.ada)['can']['use'], self.read(self.pat)['can']['use']), (True, False))
+        self.use(self.pat, rule_id, status=403)
+        self.use(self.ada, rule_id)                                            # Administration may put an approved rule in use
+        self.assertEqual(self.read(self.ada)['in_use'], {'id': rule_id, 'version': 1})
+
+    def test_only_finance_approves(self):
+        rule_id = self.save(user=self.pat)['id']
+        self.confirm(self.pat, rule_id, 'finance', status=403)                 # the PMO Lead who changed it cannot approve it
+        self.confirm(self.ada, rule_id, 'finance', status=403)                 # nor can Administration
         other = self.person('other@acme.example', 'case.read', 'costing.read', 'costing.source.read',
-                            'costing.rule.review', 'evidence.add')
-        self.confirm(other, rule_id, 'pmo_lead', status=403)
-        self.confirm(self.pat, rule_id, 'pmo_lead')
-        self.confirm(self.pat, rule_id, 'finance', status=403)                 # the PMO Lead is not Finance
-        self.confirm(self.ada, rule_id, 'finance', status=403)
+                            'costing.oracle.capture', 'costing.oracle.review', 'evidence.add')
+        self.confirm(other, rule_id, 'finance', status=403)                    # Who does what does not name them Finance
+        self.confirm(self.pat, rule_id, 'pmo_lead', status=422)                # there is no PMO Lead confirmation
         self.assertEqual(self.confirmations(self.read(self.ada))['finance']['status'], 'waiting')
+        self.assertIsNone(self.read(self.ada)['in_use'])
 
     def test_an_edit_clears_both_confirmations_and_the_rule_in_use_stays_until_the_new_one_is_used(self):
         first = self.version()
@@ -277,8 +281,7 @@ class CostingSetupTests(TestCase):
         second = self.save(with_rate(CARD, 'developer', '110000'), first)['id']
         read = self.read(self.ada)
         self.assertEqual((read['rule']['id'], read['rule']['version'], read['rule']['state']), (second, 2, 'draft'))
-        self.assertEqual({row['key']: row['status'] for row in read['confirmations']},
-                         {'pmo_lead': 'waiting', 'finance': 'waiting'})
+        self.assertEqual({row['key']: row['status'] for row in read['confirmations']}, {'finance': 'waiting'})
         self.assertEqual(read['sample']['lines'][0]['cost'], '1100000.00')
         # The version in use stays in use (and valid) while the draft waits; its history is kept.
         self.assertEqual(read['in_use'], {'id': first, 'version': 1})
@@ -290,33 +293,26 @@ class CostingSetupTests(TestCase):
         self.save(CARD, first, status=409)                                     # the draft moved on: stale
         # The older draft can no longer be confirmed or used.
         third = self.save(with_rate(CARD, 'developer', '120000'), second)['id']
-        self.confirm(self.pat, second, 'pmo_lead', status=422)
-        self.use(self.ada, second, status=422)
-        self.confirm(self.pat, third, 'pmo_lead')
+        self.confirm(self.fin, second, 'finance', status=422)
+        self.use(self.fin, second, status=422)
         self.confirm(self.fin, third, 'finance')
-        # A change after the confirmations clears them again.
+        # A change after the approval clears it again.
         fourth = self.save(with_rate(CARD, 'developer', '125000'), third)['id']
         self.assertEqual({row['status'] for row in self.read(self.ada)['confirmations']}, {'waiting'})
-        self.use(self.ada, fourth, status=422)
-        self.confirm(self.pat, fourth, 'pmo_lead')
-        self.confirm(self.fin, fourth, 'finance')
-        self.use(self.ada, fourth)
+        self.use(self.pat, fourth, status=403)
+        self.use(self.fin, fourth)
         self.assertEqual(self.read(self.ada)['in_use']['id'], fourth)
         self.assertEqual(costing.configured(project, self.ada)[1].pk, fourth)  # an unpriced project follows the new rule
 
-    def test_the_pmo_lead_and_finance_change_the_rule_and_the_editor_confirms_their_own_role(self):
+    def test_the_pmo_lead_and_finance_change_the_rule_and_only_finance_approves_it(self):
         first = self.save(user=self.pat)['id']                                 # the PMO Lead enters it
-        self.confirm(self.pat, first, 'pmo_lead')                              # and confirms her own change
-        self.confirm(self.fin, first, 'finance')
+        self.use(self.fin, first)                                              # Finance approves and uses it in one press
         second = self.save(with_rate(CARD, 'qa', '52000'), first, user=self.fin)['id']   # Finance changes a rate
         read = self.read(self.ada)
         self.assertEqual((read['rule']['id'], read['rule']['saved_by']), (second, 'Fin'))
-        self.assertEqual({row['status'] for row in read['confirmations']}, {'waiting'})   # both cleared
-        self.use(self.fin, second, status=403)                                 # not yet a confirmer of this version
-        self.use(self.ada, second, status=422)                                 # nobody has confirmed it
-        self.confirm(self.pat, second, 'pmo_lead')
-        self.confirm(self.fin, second, 'finance')                              # Finance confirms after changing it
-        self.use(self.pat, second)                                             # the PMO Lead who confirmed uses it
+        self.assertEqual({row['status'] for row in read['confirmations']}, {'waiting'})   # approval cleared
+        self.use(self.pat, second, status=403)                                 # the PMO Lead cannot approve it
+        self.use(self.fin, second)                                             # Finance, as editor and approver, in one press
         self.assertEqual(self.read(self.ada)['in_use']['id'], second)
 
     def test_an_empty_or_zero_rate_and_other_bad_values_are_refused(self):
@@ -336,8 +332,8 @@ class CostingSetupTests(TestCase):
                   rule_id, status=422)                                         # "100,000" is the same rate
 
 
-class TwoPeopleTests(TestCase):
-    """The two confirmations come from two different people (7 Dec 2026), even when one person holds both roles."""
+class FinanceHoldersTests(TestCase):
+    """A person who holds both the PMO Lead and Finance roles approves as Finance (7 Dec 2026); the PMO Lead role gives nothing."""
     setUp = CostingSetupTests.setUp
     person = CostingSetupTests.person
     appoint = CostingSetupTests.appoint
@@ -346,8 +342,9 @@ class TwoPeopleTests(TestCase):
     send = CostingSetupTests.send
     save = CostingSetupTests.save
     confirm = CostingSetupTests.confirm
+    use = CostingSetupTests.use
 
-    def test_one_person_holding_both_roles_cannot_give_both_confirmations(self):
+    def test_the_pmo_lead_who_also_holds_finance_approves_as_finance_in_one_press(self):
         from datetime import timedelta
 
         from django.utils import timezone
@@ -364,12 +361,9 @@ class TwoPeopleTests(TestCase):
                     (self.fin, 'Finance', 'schema:psl/role-assignment/v1', {}))]
         activate(self.ada, self.home, 'D05.role_principal_assignments', refs, self.proof)
         rule_id = self.save(user=self.pat)['id']
-        self.confirm(self.pat, rule_id, 'pmo_lead')
-        problem = self.confirm(self.pat, rule_id, 'finance', status=403)
-        self.assertNotIn('confirmed', {row['key']: row['status'] for row in self.read(self.pat)['confirmations']}['finance'])
-        self.assertFalse({row['key']: row for row in self.read(self.pat)['confirmations']}['finance']['can'])
-        self.confirm(self.fin, rule_id, 'finance')                             # another Finance person may
-        self.assertTrue(problem)
+        self.use(self.pat, rule_id)                                            # she holds Finance as well: one press
+        used = self.read(self.pat)
+        self.assertEqual((used['rule']['saved_by'], used['confirmations'][0]['by'], used['in_use']['id']), ('Pat', 'Pat', rule_id))
 
 
 class MonthlyCardTests(TestCase):
@@ -418,8 +412,9 @@ class MonthlyCardTests(TestCase):
                 self.assertEqual(shown, parameters)
                 # Its confirmations still name its own people; confirming it needs a new draft.
                 people = {row['key']: (row['people'], row['can'], row['reason']) for row in read['confirmations']}
-                self.assertEqual(people['pmo_lead'][0], ['Pat'])
-                self.assertIn('Change any value', people['pmo_lead'][2])
+                self.assertEqual(people['finance'][0], ['Fin'])
+                self.assertFalse(people['finance'][1])
+                self.assertIn('Change any value', people['finance'][2])
                 # Saving the shown rates as they are changes nothing, so no new version is made.
                 daily = {'roles': read['card']['roles'], 'margins': card['margins'], 'currency': 'NGN',
                          'contingency': card['contingency']}

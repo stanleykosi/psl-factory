@@ -160,12 +160,12 @@ def rule_from_rate_card(card, *, parameter_evidence, calculator_version, source_
     """The declared costing calculation for this rate card.
 
     `parameter_evidence` maps each parameter key (`rate:<role>`, `margin:<name>`, `contingency:rate`) to the evidence id of its decision proof.
-    `by_role` (7 Dec 2026): the rule names no person; the PMO Lead confirms it and Finance its sample check, as their roles.
+    `by_role` (7 Dec 2026): the rule names no person; Finance approves it, as its role (a rule saved earlier names the PMO Lead too).
     """
     card = checked(card)
     currency = card['currency']
     if by_role:
-        owner_id, oracle_owner_id, owner_role, oracle_role = None, None, OWNER_ROLE, FINANCE_ROLE
+        owner_id, oracle_owner_id, owner_role, oracle_role = None, None, FINANCE_ROLE, FINANCE_ROLE
     inputs, parameters, nodes = [], [], []
 
     def node(key, op, left, right, places=2):

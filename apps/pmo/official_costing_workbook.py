@@ -79,13 +79,23 @@ def current(case):
     return rule, upload, audit
 
 
+def chosen(file):
+    if file is None or not file.name.lower().endswith('.xlsx') or not 0 < file.size <= case_uploads.LIMIT:
+        raise ValidationError('Choose PSL’s Excel costing workbook (.xlsx, up to 5 MiB).')
+    return file.read()
+
+
+def preview(actor, case, file):
+    """What the workbook would put in use, read the way an upload reads it. Stores nothing and changes nothing."""
+    uploader_action(actor, case)
+    return costing_workbook.read(chosen(file))
+
+
 @transaction.atomic
 def activate(actor, case, file, revision):
     action = uploader_action(actor, case)
     case = costing.locked(actor, case.pk, action)
-    if file is None or not file.name.lower().endswith('.xlsx') or not 0 < file.size <= case_uploads.LIMIT:
-        raise ValidationError('Choose PSL’s Excel costing workbook (.xlsx, up to 5 MiB).')
-    content = file.read()
+    content = chosen(file)
     card, layout = costing_workbook.read(content)
     existing = current(case)
     if existing and existing[1].sha256 == sha256(content).hexdigest():
@@ -105,6 +115,8 @@ def activate(actor, case, file, revision):
         'parameters': keys, 'rate_card_evidence_id': stored.pk, 'workbook_sha256': upload.sha256,
     }, sort_keys=True), source)
     previous = CostingRule.objects.filter(case=case, reference=REFERENCE).order_by('-version').first()
+    in_use = costing_studio.organisation_source(case)
+    replaced = reference_values(in_use.configuration)[0]['rule_id'] if in_use else None
     version = (previous.version if previous else 0) + 1
     payload = rule_from_rate_card(card, parameter_evidence=dict.fromkeys(keys, parameters.pk),
                                   calculator_version=f'workbook-v{version}', source_locator=source,
@@ -114,7 +126,7 @@ def activate(actor, case, file, revision):
     rule = costing.capture_rule(actor, case.pk, REFERENCE, proof.pk,
                                 predecessor=previous.pk if previous else None, action=action)
     event(actor, case, ACTIVATED, rule=rule.pk, version=rule.version, upload=upload.pk,
-          upload_sha256=upload.sha256, **layout)
+          upload_sha256=upload.sha256, replaced=replaced, **layout)
 
     runner = organisation_rules.setup_account(case)
     decision = add_evidence(runner, case.pk, 'policy_decision', json.dumps({
