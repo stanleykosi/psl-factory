@@ -1,4 +1,9 @@
 # PSL Operations Factory build state
+
+## 7 December 2026 · Official costing workbook
+
+Setup → Costing rule accepts PSL’s workbook layout and shows the source file, monthly and daily role rates, margins and contingency. An authorised upload activates the version for new and unpriced projects. Each saved costing retains its source version.
+
 ## 7 December 2026 · Costing pages follow the confirmed boards; the line moves from the estimate to the calculation (fix/costing-pages-to-boards, D-226)
 The design engineer's review of the live Costing line (PRs #266, #267). What works now:
 - **The calculation runs after the estimate (bug on live work 3).** A received bid on PSL's line starts with only PSL's SOW template in its commercial inputs. The calculation (ACT08) needs a plan, an engineering estimate and a security estimate, so the line waited at Costing for ever ("Costing awaits source information: plan, engineering_estimate, security_estimate"). Confirming the estimate now links the confirmed estimate as each of those the inputs do not name (D-226, engineering proposal). A line confirmed before this is moved on by `manage.py link_psl_estimate_sources --work <id> --apply` (run by a person; live work 3 needs it once).

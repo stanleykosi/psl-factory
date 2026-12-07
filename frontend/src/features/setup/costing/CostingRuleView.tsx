@@ -18,7 +18,7 @@ import { SetupReadState } from '../ReadStates';
 import { SetupGate, useKeptQuery, useSetupPhoneBack } from '../SetupFrame';
 import { ScopedPage } from '../SetupScope';
 import { failureNotice, useSetupWrite } from '../writes';
-import { readCostingRule, sendCommand, type Confirmation, type CostingRuleRead } from './api';
+import { readCostingRule, sendCommand, uploadCostingWorkbook, type Confirmation, type CostingRuleRead } from './api';
 import { cardFrom, draftFrom, fractionToPercent, groupRate, naira, ruleStatus, sameCard, type Draft } from './model';
 
 import './costing.css';
@@ -92,6 +92,11 @@ function RulePage({ caseId, read, refresh }: { caseId: string; read: CostingRule
       <div id="crule-view" role="tabpanel" aria-label={view === 'overview' ? 'Overview' : 'History'}>
         {view === 'history' ? (
           <History read={read} />
+        ) : read.workbook || read.can_upload_workbook ? (
+          <div className="crule-cols">
+            <WorkbookCard caseId={caseId} read={read} refresh={refresh} />
+            <aside className="crule-aside"><SampleCheckView read={read} /></aside>
+          </div>
         ) : phone ? (
           <div className="crule-phone">
             <SampleCheckView read={read} />
@@ -124,6 +129,73 @@ function RulePage({ caseId, read, refresh }: { caseId: string; read: CostingRule
         )}
       </div>
     </div>
+  );
+}
+
+function WorkbookCard({ caseId, read, refresh }: {
+  caseId: string; read: CostingRuleRead; refresh: () => Promise<unknown>;
+}) {
+  const { workbook, card } = read;
+  const form = useRef<HTMLFormElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const { busy, run } = useSetupWrite();
+  const monthly = new Map(workbook?.monthly_rates.map(({ key, monthly_rate }) => [key, monthly_rate]));
+
+  async function upload() {
+    if (!file) return;
+    setNotice(null);
+    const result = await run(() => uploadCostingWorkbook(caseId, read.revision, file));
+    if (!result) return;
+    if (!result.ok) {
+      const failure = failureNotice(result.error);
+      setNotice(result.error.kind === 'too_large' || result.error.kind === 'unsupported'
+        ? { tone: 'problem', text: 'Choose PSL’s Excel costing workbook (up to 5 MiB).' } : failure);
+      await refresh();
+      return;
+    }
+    form.current?.reset();
+    setFile(null);
+    await refresh();
+    setNotice(result.value.projects_waiting
+      ? { tone: 'warning', text: 'The workbook is in use. Some projects need their costing setup refreshed.' }
+      : { tone: 'success', text: 'The uploaded workbook is in use.' });
+  }
+
+  return (
+    <section className="crule-rule" aria-label="Official costing workbook">
+      <div className="crule-bar"><h2 className="crule-bar__title">Official costing workbook</h2></div>
+      <div className="crule-rule__body crule-workbook">
+        {workbook && <p>{workbook.working_days} working days per month. Rates from {workbook.period}.</p>}
+        {workbook && <a href={workbook.download_url}>Download {workbook.filename}</a>}
+        {read.can_upload_workbook && (
+          <form ref={form} className="crule-workbook__form" onSubmit={(event) => { event.preventDefault(); void upload(); }}>
+            <label htmlFor="official-costing-file">{workbook ? 'Replacement workbook' : 'Costing workbook'}</label>
+            <input id="official-costing-file" type="file" accept=".xlsx" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+            <Button type="submit" kind="primary" busy={busy} disabled={!file || busy}>Upload and use</Button>
+          </form>
+        )}
+        {notice && <OutcomeNotice notice={notice} />}
+        {workbook && card && (
+          <>
+            <div className="crule-workbook__table">
+              <table aria-label="Official role rates">
+                <thead><tr><th scope="col">Role</th><th scope="col">Monthly rate</th><th scope="col">Daily rate</th></tr></thead>
+                <tbody>{card.roles.map((role) => (
+                  <tr key={role.key}><th scope="row">{role.name}</th><td>{naira(monthly.get(role.key))}</td><td>{naira(role.daily_rate)}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <dl className="crule-workbook__assumptions">
+              <div><dt>Standard margin</dt><dd>{fractionToPercent(card.margins.standard)}%</dd></div>
+              <div><dt>Baseline margin</dt><dd>{fractionToPercent(card.margins.baseline)}%</dd></div>
+              <div><dt>Minimum margin</dt><dd>{fractionToPercent(card.margins.floor)}%</dd></div>
+              <div><dt>Contingency</dt><dd>{fractionToPercent(card.contingency?.rate ?? read.default_contingency.rate)}% of resource cost</dd></div>
+            </dl>
+          </>
+        )}
+      </div>
+    </section>
   );
 }
 

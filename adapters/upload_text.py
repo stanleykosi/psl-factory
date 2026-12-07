@@ -32,7 +32,7 @@ def word(data):
             yield ''.join(node.text or '' for node in paragraph.iter(ns + 't'))
 
 
-def excel(data):
+def excel_parts(data):
     ns = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
     parts = dict(xml_parts(data, lambda name: name in ('xl/sharedStrings.xml', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels')
                           or name.startswith('xl/worksheets/sheet') and name.endswith('.xml')))
@@ -44,18 +44,32 @@ def excel(data):
                for rel in relationships}
     titles = {targets.get(el.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id')): el.get('name')
               for el in book.iter(ns + 'sheet')} if book else {}
-    for name, sheet in sorted(parts.items()):
-        title = titles.get(name) or PurePath(name).stem
+    return [(titles.get(name) or PurePath(name).stem, sheet) for name, sheet in sorted(parts.items())], strings
+
+
+def excel_value(cell, strings):
+    ns = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+    value = cell.findtext(ns + 'v', '')
+    if cell.get('t') == 's' and value:
+        index = int(value)
+        if index < 0:
+            raise ValueError('Invalid Excel string reference.')
+        value = strings[index]
+    elif cell.get('t') == 'inlineStr':
+        value = ''.join(t.text or '' for t in cell.iter(ns + 't'))
+    return value
+
+
+def excel(data):
+    ns = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+    sheets, strings = excel_parts(data)
+    for title, sheet in sheets:
         yield title
         for row in sheet.iter(ns + 'row'):
             values = []
             for cell in row.findall(ns + 'c'):
                 formula = cell.findtext(ns + 'f')
-                value = cell.findtext(ns + 'v', '')
-                if cell.get('t') == 's' and value:
-                    value = strings[int(value)]
-                elif cell.get('t') == 'inlineStr':
-                    value = ''.join(t.text or '' for t in cell.iter(ns + 't'))
+                value = excel_value(cell, strings)
                 if formula:
                     value = f'={formula} (stored value: {value or "unavailable"})'
                 if value:

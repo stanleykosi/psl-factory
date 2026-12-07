@@ -260,7 +260,10 @@ def card_for(rule):
 
     if rule.payload.get('calculator_ref') != 'psl-rate-card':
         return None
-    for proof in rule.case.evidence.filter(kind='p14_rate_card').order_by('-pk')[:20]:
+    proofs = rule.case.evidence.filter(kind='p14_rate_card')
+    if rule.payload.get('contract_basis') == 'psl-rate-card:official-workbook':
+        proofs = proofs.filter(source=rule.payload['source_locator'])
+    for proof in proofs.order_by('-pk')[:20]:
         try:
             card = json.loads(proof.body)
         except ValueError:

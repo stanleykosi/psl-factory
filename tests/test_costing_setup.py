@@ -455,14 +455,14 @@ class MonthlyCardTests(TestCase):
         self.assertEqual(costing.CostingRule.objects.filter(case=self.home).count(), 2)
 
 
-def price(test, project):
+def price(test, project, *, card=CARD, days=WORKED):
     """A costing calculation on the project with its current rule (the project's own grants stand in for staff)."""
     pm = test.person(f'pm-{uuid.uuid4().hex[:6]}@acme.example', 'case.read', 'costing.read', 'costing.source.read')
     Grant.objects.bulk_create([Grant(case=project, user=pm, action=action) for action in
                                ('case.read', 'costing.read', 'costing.calculate', 'costing.source.read', 'evidence.add')])
     ids = {kind: add_evidence(pm, project.pk, kind, f'{kind} for the test', 'synthetic:test').pk
            for kind in ('plan', 'engineering_estimate', 'security_estimate')}
-    inputs = add_evidence(pm, project.pk, 'p14_inputs', json.dumps(inputs_for(CARD, WORKED, {})), 'synthetic:test')
+    inputs = add_evidence(pm, project.pk, 'p14_inputs', json.dumps(inputs_for(card, days, {})), 'synthetic:test')
     project.refresh_from_db()
     return costing.run(pm, project.pk, ids['plan'], ids['engineering_estimate'], ids['security_estimate'], inputs.pk,
                        f'test-{uuid.uuid4().hex}', rev(project))

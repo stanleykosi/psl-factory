@@ -54,7 +54,8 @@ def document(work):
 
 def rules(work,data,actor=None):
     config,rule,oracle,value=costing.configured(work.case,actor or work.execution_actor)
-    if data['rule_id'] not in [None,rule.pk] or data['oracle_id'] not in [None,oracle.pk]:raise ValidationError('Intake rule/oracle differs from the active independently reviewed costing contract')
+    if data['rule_id'] not in [None,rule.pk] or data['oracle_id'] not in [None,getattr(oracle,'pk',None)]:
+        raise ValidationError('The costing inputs refer to an earlier rate card or price check.')
     return config,rule,oracle
 
 def snapshot(work,value,reader=None):
@@ -68,7 +69,7 @@ def snapshot(work,value,reader=None):
     stale=[k for k in value['required_evidence_kinds'] if k in latest and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
     try:
         from apps.pmo.project_rates import pins as rate_pins
-        policy,rule,oracle=rules(work,data,actor);model={'status':'configured','policy':policy.pk,'rule':rule.pk,'oracle':oracle.pk}
+        policy,rule,oracle=rules(work,data,actor);model={'status':'configured','policy':policy.pk,'rule':rule.pk,'oracle':getattr(oracle,'pk',None)}
         rates=rate_pins(work.case,rule)
         if rates:model['project_rates']=rates
     except (ValidationError,PermissionDenied) as exc:model={'status':'unconfigured','finding':'; '.join(exc.messages) if isinstance(exc,ValidationError) else str(exc)}

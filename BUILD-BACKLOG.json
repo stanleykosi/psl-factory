@@ -1,4 +1,8 @@
 {
+  "official_costing_workbook": {
+    "process": "P14",
+    "implementation": "Authorised upload activates the official rates, margins and 10 percent contingency. Existing price approvals and recorded costing versions remain in force."
+  },
   "organisation_execution_settings_20261206": {
     "status": "implemented_tests_ran",
     "implemented": [
