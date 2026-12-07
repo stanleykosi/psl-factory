@@ -4,7 +4,7 @@ Confirming the estimate on a bid's PSL line links the bid's current document as 
 
 ## 7 December 2026 · Official costing workbook
 
-Setup → Costing rule accepts PSL’s workbook layout and shows the source file, monthly and daily role rates, margins and contingency. An authorised upload activates the version for new and unpriced projects. Each saved costing retains its source version.
+Setup → Costing rule accepts PSL’s workbook layout and shows the source file, monthly and daily role rates, margins and contingency. An authorised upload activates the version for new and unpriced projects. Each saved costing retains its source version. A monthly rate without a role name now blocks the upload and identifies the cell to fix.
 
 ## 7 December 2026 · Costing pages follow the confirmed boards; the line moves from the estimate to the calculation (fix/costing-pages-to-boards, D-226)
 The design engineer's review of the live Costing line (PRs #266, #267). What works now:
