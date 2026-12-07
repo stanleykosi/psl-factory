@@ -66,7 +66,7 @@ const decisions = (can) => ({
   approvals: [PM, { role: 'PMO Lead', status: 'waiting', by: null, at: null, can_decide: can }, { role: 'Finance', status: 'not_yet', by: null, at: null, can_decide: false }, { role: 'CEO', status: 'not_yet', by: null, at: null, can_decide: false }],
 });
 const rates = {
-  expected_revision: 9, case_revision: 89, rates_visible: true, currency: 'NGN', working_days: 22, history: [], fixed: false, can_request: false, request_reason: null, note: null,
+  expected_revision: 9, case_revision: 89, rates_visible: true, currency: 'NGN', working_days: 22, rate_unit: 'month', history: [], fixed: false, can_request: false, request_reason: null, note: null,
   roles: [{ key: 'pm_ba', name: 'PM / BA', card_monthly: '2200000.00', project_monthly: '2200000.00', differs: false, in_force: null, waiting: null }],
 };
 const discount = {
