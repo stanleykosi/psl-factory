@@ -1,4 +1,6 @@
 # PSL Operations Factory build state
+## 7 December 2026 · The received bid counts as the requirements (fix/bid-as-requirements, D-227)
+Confirming the estimate on a bid's PSL line links the bid's current document as `requirements` and the confirmed scope as the `sow` source, so the proposal is made after the calculation and the billing split station follows. `link_psl_estimate_sources` does it for work already calculated (live work 3).
 
 ## 7 December 2026 · Official costing workbook
 

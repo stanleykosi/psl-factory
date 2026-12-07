@@ -6,6 +6,8 @@ Setup → Costing rule is the upload point for PSL’s official workbook. It rea
 
 ## 7 December 2026 · Costing pages to the boards (fix/costing-pages-to-boards)
 
+**Live work 3 (7 Dec, bid as requirements):** after merge, a person runs `python manage.py link_psl_estimate_sources --work 3` (dry run) then the same with `--apply`. It links the bid's document as the requirements and the scope as the SOW source; the proposal is then made and the line waits at the billing split.
+
 **Live work 3 needs one nudge, run by a person on the live server:** `python manage.py link_psl_estimate_sources --work 3` (shows what it would do), then the same with `--apply`. It links the confirmed estimate as the plan and estimates, as the PM who confirmed it, and wakes the work; the calculation runs on the next background pass. Afterwards the line will say "The cost is calculated. The proposal waits for the requirements and the SOW source document…": that needs PSL's decision (BUILD-STATE, D-226).
 Open for the design engineer: the exceptions listed in BUILD-STATE (stage-to-milestone link, Recalculate, Baseline/Floor choice, Bid outcome and Client signs forms). Port 3012 was held by another lane's dev server; this lane's mock ran on 3014/4014.
 

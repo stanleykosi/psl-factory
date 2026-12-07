@@ -506,6 +506,8 @@ def record_estimates(actor, case_id, value, operation_key, expected, predecessor
                                           sha256=digest(payload), operation_key=operation_key, actor=actor, predecessor=in_force)
     sources = intake.read(actor, case, head)
     linked = estimate_sources(actor, case, row, sources, refresh=not same) if psl_line(case, sources) else {}
+    if psl_line(case, sources):
+        linked.update(bid_sources_for(actor, case, row, sources, refresh=not same))
     if not same or linked:
         case.refresh_from_db(fields=['revision'])
         from .commercial_models import CommercialCase
@@ -540,10 +542,61 @@ def estimate_sources(actor, case, row, sources, refresh=True):
         for kind in kinds}
 
 
+# 7 Dec 2026 (design engineer: "Yes, use the bid"): on a project that came from a received bid the bid's current document counts as the
+# project's requirements, and the confirmed scope (what the SOW is drafted from) is the SOW source the proposal pins. Requirements a
+# person linked are never replaced; ones linked from the bid follow a replaced bid document. The SOW itself is drafted later, from
+# the proposal, so its source here is the scope it will be drafted from.
+BID_SOURCE = 'psl-bid-requirements/v1'
+SCOPE_SOURCE = 'psl-sow-source/v1'
+BID_TEXT_CHARS = 60000
+
+
+def bid_sources(actor, case, row, sources, refresh=True):
+    """{'requirements': id, 'sow': id} for the sources of a received bid's line the commercial inputs lack (empty: nothing to link)."""
+    from django.core.exceptions import PermissionDenied
+    from . import bid_sharing
+    try:
+        bid = bid_sharing.available(actor, case).filter(case=case).first()
+    except PermissionDenied:
+        bid = None
+    if bid is None:
+        return {}
+    out = {}
+    file = bid_sharing.visible_attachment(actor, bid)
+    if file is not None:
+        held = Evidence.objects.filter(case=case, pk=sources.get('requirements'), source=BID_SOURCE).first()
+        if sources.get('requirements') is None or held is not None:
+            body = {'stands_for': 'requirements', 'received_bid_intake': bid.current_intake_id, 'file_name': file.name,
+                    'file_sha256': file.sha256,
+                    'text': bid_sharing.original_document_text(actor, bid)[:BID_TEXT_CHARS],
+                    'note': 'The received bid document counts as this project’s requirements (design engineer, 7 December 2026).'}
+            if held is None or refresh and json.loads(held.body) != body:
+                out['requirements'] = add_evidence(actor, case.pk, 'requirements', json.dumps(body, sort_keys=True), BID_SOURCE).pk
+    held = Evidence.objects.filter(case=case, pk=sources.get('sow'), source=SCOPE_SOURCE).first()
+    if sources.get('sow') is None or held is not None:
+        scope = row.scope
+        if held is None or refresh and json.loads(held.body)['project_scope'] != scope.pk:
+            out['sow'] = add_evidence(actor, case.pk, 'sow', json.dumps(
+                {'stands_for': 'sow', 'project_scope': scope.pk, 'scope': {k: scope.payload[k] for k in (
+                    'design_deliverables', 'development_deliverables', 'modules', 'out_of_scope')},
+                 'note': 'The scope the PM confirmed; the SOW is drafted from it, in PSL’s layout, once the price is approved.'},
+                sort_keys=True), SCOPE_SOURCE).pk
+    return out
+
+
+def bid_sources_for(actor, case, row, sources, refresh):
+    """The bid's sources for a confirmation: followed to a replaced document or a changed scope while no proposal rests on them."""
+    from .models import RFPCase
+    if not RFPCase.objects.filter(case=case, current_intake__isnull=False).exists():
+        return {}
+    from .commercial_models import CommercialCase
+    return bid_sources(actor, case, row, sources, refresh=refresh or not CommercialCase.objects.filter(case=case, current__isnull=False).exists())
+
+
 @transaction.atomic
 def link_estimate_sources(actor, case_id):
-    """For a line whose estimate was confirmed before the link existed: link the confirmed estimate as the missing sources, as the PM.
-    Returns the new commercial inputs, or None when there is nothing to link."""
+    """For a line whose estimate was confirmed before the link existed: link the confirmed estimate as the missing sources, and a received
+    bid's document as the requirements, as the PM. Returns the new commercial inputs, or None when there is nothing to link."""
     from . import commercial_intake as intake
     case = lock_case(actor, case_id, 'commercial.prepare')
     _pm(actor, case)
@@ -552,6 +605,7 @@ def link_estimate_sources(actor, case_id):
     if row is None or not psl_line(case, sources) or sources.get('inputs') != row.inputs_id:
         return None
     linked = estimate_sources(actor, case, row, sources, refresh=False)
+    linked.update(bid_sources_for(actor, case, row, sources, refresh=False))
     if not linked:
         return None
     case.refresh_from_db(fields=['revision'])
