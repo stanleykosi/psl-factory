@@ -408,7 +408,10 @@ function Overview({
   retryTracking,
   reads,
   onRead,
+  pass,
 }: {
+  /** Counts the re-reads that follow a press: every panel reads again after it, even when the item's own stamp did not change. */
+  pass: number;
   reads: Record<string, unknown>;
   onRead: (key: string, readback: unknown) => void;
   item: LiveWorkItem;
@@ -458,7 +461,7 @@ function Overview({
               }
             >
               {item.panels.map((panel) => (
-                <PanelView key={panel.key} panel={panel} ctx={ctx} version={item.updated_at} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={false} />
+                <PanelView key={panel.key} panel={panel} ctx={ctx} version={`${item.updated_at}#${pass}`} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={false} />
               ))}
             </ReferenceProvider>
           </StationViewContext.Provider>
@@ -520,7 +523,7 @@ function Overview({
         )}
         <StationViewContext.Provider value={viewing}>
           {panels.map((panel) => (
-            <PanelView key={panel.key} panel={panel} ctx={ctx} version={item.updated_at} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={panel.key === first} />
+            <PanelView key={panel.key} panel={panel} ctx={ctx} version={`${item.updated_at}#${pass}`} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={panel.key === first} />
           ))}
         </StationViewContext.Provider>
       </div>
@@ -607,7 +610,14 @@ function History({ id }: { id: number }) {
 /** The frame and the tab's content for a live work id (one item read for both tabs). */
 export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'history' }) {
   const workId = Number.parseInt(id, 10);
-  const { state, retry, reload, lose } = useLiveWorkItem(workId);
+  const { state, retry, reload: readItemAgain, lose } = useLiveWorkItem(workId);
+  const [pass, setPass] = useState(0);
+  // a press re-reads the item and then every panel, so no panel keeps what it read before the write
+  const reload = useCallback(async () => {
+    const fresh = await readItemAgain();
+    setPass((n) => n + 1);
+    return fresh;
+  }, [readItemAgain]);
   // a new object per read, made here (the frame outlives the tab) so a line's unread lock still matches after History and back
   const readItem = state.status === 'ready' ? state.item : null;
   const ctx: LineContext | null = useMemo(
@@ -642,7 +652,7 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
           />
           {state.refreshFailed && <Callout kind="warning">We couldn’t refresh this item. Showing what we had at {formatDayTime(state.loadedAt)}.</Callout>}
           {tab === 'overview' ? (
-            ctx && <Overview item={state.item} ctx={ctx} reload={reload} lose={lose} tracking={tracking.tracking} trackingError={tracking.error} retryTracking={() => void tracking.retry()} reads={reads} onRead={onRead} />
+            ctx && <Overview item={state.item} ctx={ctx} reload={reload} lose={lose} tracking={tracking.tracking} trackingError={tracking.error} retryTracking={() => void tracking.retry()} reads={reads} onRead={onRead} pass={pass} />
           ) : (
             <History id={workId} />
           )}

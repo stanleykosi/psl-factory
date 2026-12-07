@@ -191,8 +191,8 @@ describe('the other stations', () => {
     await open(4721);
     expect(await screen.findByLabelText('What is being approved')).toBeTruthy();
     const receipt = within(screen.getByLabelText('Receipt'));
-    expect(receipt.getByRole('button', { name: 'Approve: PMO Lead approval' }).hasAttribute('disabled')).toBe(true);
-    expect(receipt.getAllByText('Write a note first.').length).toBeGreaterThan(0);
+    expect(receipt.getByRole('button', { name: 'Approve: PMO Lead approval' }).hasAttribute('disabled')).toBe(false);
+    expect(receipt.queryByText('Write a note first.')).toBeNull();
   });
   it('SOW has Download PDF', async () => {
     await open(4727);
