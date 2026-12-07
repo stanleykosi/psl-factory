@@ -5,10 +5,19 @@ from apps.core.models import Case
 from apps.identity.models import Grant
 from apps.policy.models import ScopeVersion
 from apps.policy.services import reference_values
-from apps.policy.scopes import source_health
+from apps.policy.scopes import source_health, state
 
 
-def selected(case, source_id):
+def usable(case, source, *, allow_pinned=False):
+    if source_health(source) == 'ACTIVE':
+        return True
+    if allow_pinned and state(source) == 'superseded' and priced(case):
+        previous = pinned(case)
+        return previous is not None and previous.pk == source.pk
+    return False
+
+
+def selected(case, source_id, *, allow_pinned=False):
     from apps.policy.costing_validators import COMPONENT
 
     source = ScopeVersion.objects.select_related('configuration__case').filter(
@@ -21,7 +30,7 @@ def selected(case, source_id):
     value = reference_values(source.configuration)[0]
     if 'studio_source_id' in value:
         raise ValidationError('A studio calculator must identify its original rule and examples.')
-    if source_health(source) != 'ACTIVE':
+    if not usable(case, source, allow_pinned=allow_pinned):
         raise ValidationError('Choose a current reviewed studio calculator source for this organization.')
     return source, value
 
@@ -29,16 +38,16 @@ def selected(case, source_id):
 def source_case(actor, case, value):
     from . import costing
 
-    source, expected = selected(case, value['studio_source_id'])
+    source, expected = selected(case, value['studio_source_id'], allow_pinned=True)
     if {key: item for key, item in value.items() if key != 'studio_source_id'} != expected:
         raise ValidationError('The project must pin the exact reviewed studio calculator and examples.')
     owner_case = source.configuration.case
     if connection.in_atomic_block:
         owner_case = Case.objects.select_for_update().get(pk=owner_case.pk)
         list(Grant.objects.select_for_update().filter(case=owner_case).order_by('pk'))
-        if source_health(source) != 'ACTIVE':
+        if not usable(case, source, allow_pinned=True):
             raise ValidationError('The studio calculator changed. Reassess its exact version.')
-    if actor is not None:
+    if actor is not None and 'upload_id' not in value:
         costing.readable(actor, owner_case, True)
     return owner_case
 

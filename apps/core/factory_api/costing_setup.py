@@ -16,19 +16,21 @@ A card saved before 7 Dec 2026 (monthly rates and working days) is shown as dail
 """
 import json
 import uuid
+from io import BytesIO
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.utils import timezone
 
+from adapters import case_uploads
 from adapters.costing import calculate
 from apps.core.services import add_evidence, event
 from apps.identity.factory_access import readable_cases
 from apps.identity.services import require
-from apps.pmo import costing as native
+from apps.pmo import costing as native, official_costing_workbook as official
 from apps.pmo.costing_models import CostingOracle, CostingReview, CostingRule
 from apps.pmo.rate_card import (CONTINGENCY_BASES, DEFAULT_CONTINGENCY_BASE, DEFAULT_CONTINGENCY_RATE, FINANCE_ROLE, MARGINS,
                                  OWNER_ROLE, as_daily, card_for, checked, inputs_for, rule_from_rate_card)
@@ -148,7 +150,7 @@ def sample(card, rule):
 
 def history(case):
     """Who changed, confirmed and put each version in use, and when, newest first."""
-    rules = {r.pk: r for r in CostingRule.objects.filter(case=case, reference=RULE_REFERENCE).select_related('actor')
+    rules = {r.pk: r for r in CostingRule.objects.filter(case=case, reference__in=[RULE_REFERENCE, official.REFERENCE]).select_related('actor')
              .order_by('-version')[:30]}
     rows = [{'at': r.created_at, 'by': person_name(r.actor), 'text': f'Version {r.version} saved'} for r in rules.values()]
     reviews = (CostingReview.objects.filter(rule__in=list(rules), verdict='confirm').select_related('actor', 'rule')
@@ -244,7 +246,11 @@ READ = obj({
     'confirmations': array(CONFIRMATION, limit=2), 'sample': nullable(SAMPLE_CHECK),
     'can': obj({'edit': BOOLEAN, 'use': BOOLEAN}), 'edit_reason': nullable(TEXT), 'use_reason': nullable(TEXT),
     'default_contingency': CONTINGENCY, 'history': array(EVENT, limit=50),
-})
+    'can_upload_workbook': BOOLEAN,
+    'workbook': nullable(obj({'filename': TEXT, 'download_url': TEXT, 'period': TEXT,
+        'working_days': ID, 'monthly_rates': array(obj({'key': TEXT, 'monthly_rate': AMOUNT}), limit=20),
+        'uploaded_at': DATETIME, 'uploaded_by': TEXT})),
+}, optional=('can_upload_workbook', 'workbook'))
 
 
 @endpoint(response=READ, summary='Read the organisation’s costing rule: daily rates, margins, sample check and confirmations')
@@ -253,13 +259,24 @@ def costing_rule(request, case_id):
     case = workspace(actor, case_id)
     rule_set = organisation_rules.current_set(case.tenant, case.synthetic)
     is_home = rule_set is not None and rule_set.home_id == case.pk
-    rule = newest(case)
+    workbook = official.current(case) if is_home else None
+    rule = workbook[0] if workbook else newest(case)
     check = newest_check(rule)
     card = card_for(rule) if rule else None
     used_id, _ = in_use(case)
     used = CostingRule.objects.filter(pk=used_id).first() if used_id else None
-    people, both = confirmations(actor, case, rule, check) if rule else ([], False)
-    edit = editor(actor, case) is not None
+    people, both = confirmations(actor, case, rule, check) if rule and not workbook else ([], False)
+    edit = workbook is None and editor(actor, case) is not None
+    workbook_data = None
+    if workbook:
+        _, upload, audit = workbook
+        workbook_data = {
+            'filename': upload.name, 'download_url': f'/api/v1/setup/{case.pk}/costing-workbook',
+            'period': audit.data['period'], 'working_days': audit.data['working_days'],
+            'monthly_rates': [{'key': key, 'monthly_rate': rate}
+                              for key, rate in audit.data['monthly_rates'].items()],
+            'uploaded_at': audit.created_at, 'uploaded_by': person_name(rule.actor),
+        }
     may_use = is_home and rule is not None and (administers(actor, case) or confirmer(actor, rule, check))
     current = rule is not None and used_id == rule.pk
     use_reason = None
@@ -281,7 +298,47 @@ def costing_rule(request, case_id):
         'can': {'edit': edit, 'use': use_reason is None}, 'use_reason': use_reason,
         'edit_reason': None if edit else EDIT_REFUSED,
         'default_contingency': DEFAULT_CONTINGENCY, 'history': history(case),
+        'can_upload_workbook': is_home and official.can_upload(actor, case), 'workbook': workbook_data,
     }
+
+
+BINARY = {'type': 'string', 'format': 'binary'}
+
+
+@endpoint(method='POST', multipart=True, request=obj({'revision': REVISION, 'file': BINARY}),
+          response=obj({'id': ID, 'revision': REVISION, 'projects_waiting': {'type': 'integer', 'minimum': 0}}),
+          status=201, summary='Publish the uploaded Excel workbook as the official costing rule')
+def upload_workbook(request, case_id):
+    case = workspace(request.user, case_id)
+    from .http import Problem
+
+    revision = request.POST['revision']
+    if not revision.isascii() or not revision.isdecimal() or len(revision) > 18:
+        raise ValidationError('Refresh the costing rule and upload again.')
+    try:
+        rule, refused = official.activate_and_apply(request.user, case, request.FILES.get('file'), int(revision))
+    except OSError as exc:
+        raise Problem(503, 'storage_unavailable', 'The costing workbook could not be verified. Try the same file again.') from exc
+    case.refresh_from_db(fields=['revision'])
+    return {'id': rule.pk, 'revision': case.revision, 'projects_waiting': refused}
+
+
+@endpoint(response=BINARY, media_type='application/octet-stream',
+          summary='Download the full official costing workbook')
+def download_workbook(request, case_id):
+    case = workspace(request.user, case_id)
+    native.readable(request.user, case, True)
+    current = official.current(case)
+    if current is None or current[1].case_id != case.pk:
+        raise Http404
+    _, upload, _ = current
+    try:
+        content = case_uploads.read(upload)
+    except (OSError, ValidationError) as exc:
+        from .http import Problem
+        raise Problem(503, 'storage_unavailable', 'The costing workbook is temporarily unavailable.') from exc
+    return FileResponse(BytesIO(content), as_attachment=True, filename=upload.name,
+                        content_type='application/octet-stream')
 
 
 SAVE = {'action': {'const': 'save'}, 'revision': REVISION, 'card': CARD, 'predecessor_id': nullable(ID)}
@@ -295,6 +352,8 @@ USE = {'action': {'const': 'use'}, 'revision': REVISION, 'rule_id': ID}
 def command(request, case_id, *, body):
     actor = request.user
     case = workspace(actor, case_id)
+    if official.current(case) is not None:
+        raise ValidationError('Upload the updated official workbook to change the costing rule.')
     row = {'save': save, 'confirm': confirm, 'use': use}[body['action']](actor, case, body)
     case.refresh_from_db(fields=['revision'])
     return {'id': row.pk, 'revision': case.revision}

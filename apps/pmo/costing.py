@@ -162,7 +162,9 @@ def configured(c,actor=None):
     if 'studio_source_id' in v:
         from .costing_studio import source_case as studio_case
         source_case=studio_case(actor,c,v)
-    r=rule_for(source_case,v['rule_id']);o=oracle_for(r,v['oracle_id']);return p,r,o,v
+    r=rule_for(source_case,v['rule_id'])
+    o=oracle_for(r,v['oracle_id']) if 'oracle_id' in v else None
+    return p,r,o,v
 
 
 def rule_for_use(actor,case,rule_id):
@@ -195,7 +197,8 @@ def run(a,case_id,plan_id,engineering_id,security_id,inputs_id,operation_key,exp
     if old:
         if old.snapshot!=pins or old.actor_id!=a.pk or old.evidence_id!=e.pk:raise ValidationError('Calculation key conflicts; never overwrite a prior calculation')
         return old
-    result=calculate(payload,inputs,approved_outputs=outputs);result['oracle_results']=oracle_results(r,o,True)
+    result=calculate(payload,inputs,approved_outputs=outputs)
+    result['oracle_results']=oracle_results(r,o,True) if o else []
     row=CostingRun.objects.create(case=c,rule=r,operation_key=operation_key,snapshot=pins,inputs=inputs,result=result,evidence=e,actor=a);event(a,c,'costing.calculated',run=row.pk,status=result['status']);bump(c);return row
 
 def current_run(row,require_known=True):
@@ -223,6 +226,8 @@ def verify_costing(cost,plan_id):
     if b.snapshot!={'run':digest(b.run.snapshot),'plan':plan_id}:raise ValidationError('Generated costing belongs to another exact plan')
 
 def af13_examples(p,o):
+    if o is None:
+        raise ValidationError('Independent examples are required for an AF13 acceptance package.')
     from apps.documents.validation_models import ValidationExample
     examples=list(ValidationExample.objects.filter(case=p.case,pk__in=p.payload['example_ids']))
     for scenario in o.payload['scenarios']:

@@ -1759,7 +1759,8 @@ class CommercialStartForm(StartWithBackground):
             try:
                 _,rule,oracle,_=costing.configured(selected,actor)
                 rule_query=rule_query | CostingRule.objects.filter(pk=rule.pk)
-                oracle_query=oracle_query | CostingOracle.objects.filter(pk=oracle.pk)
+                if oracle:
+                    oracle_query=oracle_query | CostingOracle.objects.filter(pk=oracle.pk)
             except (PermissionDenied,ValidationError):
                 pass
         for key,label,query in [('rule_id','Calculator rule',rule_query),('oracle_id','Independent example set',oracle_query),
