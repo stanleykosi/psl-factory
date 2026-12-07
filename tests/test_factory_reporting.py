@@ -204,6 +204,8 @@ class FactoryReportingTests(TestCase):
                 from apps.pmo.weekly_client_sources import TOPICS
                 self.assertEqual(set(source['sections']),set(TOPICS))
                 self.assertIn('client test data',source['agreed_plan']['1'])
+                self.assertIsNone(source['sections']['scope']['project_record'])
+                self.assertIsNone(source['sections']['dependencies']['project_record'])
                 self.assertIn('including 1 marked complete',source['sections']['status']['project_record'])
                 verdicts = ['ok'] * 4 + ['ok:1', 'ok:1']
                 if plan_conflict:

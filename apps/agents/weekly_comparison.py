@@ -17,9 +17,12 @@ INSTRUCTION = (
 SECTION_INSTRUCTION = (
     ' Also return "sections" as a JSON object with exactly these six keys: status, risks, timeline, '
     'next_steps, scope, dependencies. Each key holds its verdict string. Compare every draft section with its independent project_record. '
-    'For scope and dependencies also read the supplied agreed_plan itself, including qualifications and exclusions. '
-    'Use "ok" when the records support the wording, "gap" for an unsupported assertion, '
-    'or "conflict" when a record contradicts it. An honest statement that something is unknown can be supported. '
+    'For scope and dependencies use the agreed plan as evidence, including its qualifications and exclusions. '
+    'A null project_record means that the local inventory has no separate evidence on that subject. '
+    'A paraphrase that preserves the meaning, qualifications, and exclusions is supported. '
+    'Use "ok" for supported wording, "gap" for an unsupported assertion or omitted material qualification, '
+    'and "conflict" only when the draft and cited evidence make incompatible factual claims. '
+    'An honest statement that something is unknown can be supported. '
     'If the plan actually establishes that fact, flag a claim that it is unknown. '
     'For scope and dependencies, append a colon and the exact agreed_plan line number to ok or conflict, '
     'for example "ok:12". If the complete plan is silent and the draft explicitly discloses the missing '
@@ -43,6 +46,19 @@ def request(reports):
                             'evidence':evidence})
         references.append(lookup)
     return {'specialists':specialists}, references
+
+
+def section_input(record_check):
+    from apps.pmo.reporting import CLIENT_DEPENDENCY_COVERAGE, CLIENT_SCOPE_COVERAGE
+
+    placeholders = {'scope': CLIENT_SCOPE_COVERAGE, 'dependencies': CLIENT_DEPENDENCY_COVERAGE}
+    sections = record_check['sections']
+    # The local reporting inventory cannot speak for an independently supplied agreed plan.
+    return {
+        topic: {**section, 'project_record': None}
+        if topic in placeholders and section['project_record'] == placeholders[topic] else section
+        for topic, section in sections.items()
+    }
 
 
 def findings(reply, references, record_check=None):

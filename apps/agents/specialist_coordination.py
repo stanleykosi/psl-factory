@@ -252,7 +252,8 @@ def run_once():
             model_input, references = weekly_comparison.request(payload['reports'])
             if 'record_check' in payload:
                 instruction += weekly_comparison.SECTION_INSTRUCTION
-                model_input.update(sections=payload['record_check']['sections'], agreed_plan=payload['record_check']['agreed_plan'])
+                model_input.update(sections=weekly_comparison.section_input(payload['record_check']),
+                                   agreed_plan=payload['record_check']['agreed_plan'])
         else:
             instruction = REVIEW_INSTRUCTION
             model_input = comparison_input(payload)
