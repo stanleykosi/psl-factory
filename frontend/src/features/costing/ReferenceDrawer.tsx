@@ -75,3 +75,14 @@ export function ReferenceRow({ keys }: { keys: RefKey[] }) {
     </p>
   );
 }
+
+/** One "Reference" link (the phone's tip strip). */
+export function ReferenceLink() {
+  const ref = useReference();
+  if (!ref) return null;
+  return (
+    <Button kind="link" onClick={() => ref.open('bid')}>
+      Reference
+    </Button>
+  );
+}

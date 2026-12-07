@@ -135,6 +135,23 @@ function Header({ item, tracking, base, tab, controls, turn }: { item: LiveWorkI
   if (controls) {
     // 7 Dec 2026 (Live receipt): the title and its subtitle on the left; the badge, Overview | History and More actions on the right
     const subtitle = [item.reference, item.owner ? `PM ${item.owner}` : null].filter(Boolean).join(' · ');
+    if (phone) {
+      // the phone board: title with the three-dot button at its right, the subtitle, the badges, then Overview | History as a full-width toggle
+      return (
+        <header className="work-header work-header--end sl-header sl-header--phone">
+          <div className="sl-header__row">
+            <h1 className="shell-title">{item.title}</h1>
+            {controls}
+          </div>
+          {subtitle && <p className="sl-header__sub">{subtitle}</p>}
+          <div className="sl-header__right">
+            <SampleLabel show={item.sample} />
+            {turn !== null && turn !== undefined && <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>}
+          </div>
+          {tabs}
+        </header>
+      );
+    }
     return (
       <header className="work-header work-header--end sl-header">
         {!phone && <Breadcrumb items={[{ label: 'My work', href: '/my-work' }, { label: lineName(item.line) }]} current={<span>Work {item.id}{item.reference ? ` · ${item.reference}` : ''}</span>} />}

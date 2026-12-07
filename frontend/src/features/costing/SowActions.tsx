@@ -12,7 +12,7 @@ import { useState } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
-import { AgentAvatar, Button, buttonClass, Callout, formatDayTime, IconButton, Select, Tag, TextArea, TextField, useToast, useToastWhen } from '@/components';
+import { AgentAvatar, Button, buttonClass, Callout, formatDayTime, IconButton, Select, Tag, TextArea, TextField, useIsPhone, useToast, useToastWhen } from '@/components';
 import { Receipt, StationLayout, type PrimaryAction } from '@/features/work-item/live/StationLayout';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
@@ -46,7 +46,7 @@ import {
   type Stage,
   type Titled,
 } from './sow';
-import { ReferenceRow } from './ReferenceDrawer';
+import { ReferenceLink, ReferenceRow } from './ReferenceDrawer';
 import { stationFormId, useViewedStation } from './stationPage';
 import { LinesGroup, MilestoneRows, Stepper, TitledGroup, type Changed } from './StationRows';
 import { useStationReads } from './stationReads';
@@ -106,6 +106,9 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const [lastGroup, setLastGroup] = useState<string>('modules');
   const [fresh, setFresh] = useState<{ group: string; row: number } | null>(null);
   const [whyOpen, setWhyOpen] = useState<number | null>(null);
+  const phone = useIsPhone();
+  const [openRow, setOpenRow] = useState<number | null>(null);
+  const [runOpen, setRunOpen] = useState(false);
   const station = viewed ?? d.current_station ?? d.stations[d.stations.length - 1]?.key ?? 'scope';
   const reads = useStationReads(ctx.workId, d.expected_revision, station);
   useToastWhen(send.notice?.kind === 'success' ? send.notice.text : null);
@@ -209,17 +212,18 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
     <StationLayout
       id={stationFormId('scope')}
       label="Scope"
-      title={<span className="sl-work__who"><AgentAvatar agent="tola" size={32} />Tola’s scope · change anything</span>}
+      title={<span className="sl-work__who"><AgentAvatar agent="tola" size={32} />{phone ? <span><strong>Tola’s scope.</strong> Tap a row to change it.</span> : 'Tola’s scope · change anything'}</span>}
       badge={
         <span className="sl-bar">
-          {changedRows > 0 && <Tag tone="person">{plural(changedRows, 'ROW')} CHANGED</Tag>}
+          {phone && <ReferenceLink />}
+          {!phone && changedRows > 0 && <Tag tone="person">{plural(changedRows, 'ROW')} CHANGED</Tag>}
           {tolaButton('scope', 'Ask Tola to propose the scope')}
           <IconButton icon="plus" label="Add a line" disabled={!scopeCommand} onClick={() => addTo(lastGroup)} />
         </span>
       }
       work={
         <fieldset className="sl-ro" disabled={!scopeCommand}>
-          <div className="sl-colhead">
+          <div className="sl-colhead sl-colhead--desk">
             <span>Row · edit the text</span>
             <span>Source</span>
           </div>
@@ -237,9 +241,10 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               autoFocusRow={fresh?.group === g.key ? fresh.row : null}
               source={sourceText}
               why={whyScope}
+              phone={phone}
             />
           ))}
-          <LinesGroup title={OUT} one="out-of-scope line" rows={out} onChange={setOut} onAdd={() => addTo(OUT)} readOnly={!scopeCommand} autoFocusRow={fresh?.group === OUT ? fresh.row : null} source={sourceText} why={whyScope} />
+          <LinesGroup title={OUT} one="out-of-scope line" rows={out} onChange={setOut} onAdd={() => addTo(OUT)} readOnly={!scopeCommand} autoFocusRow={fresh?.group === OUT ? fresh.row : null} source={sourceText} why={whyScope} phone={phone} />
         </fieldset>
       }
       receipt={
@@ -326,6 +331,22 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
     const wasMoney = rateKnown ? rowCost(was, daily[was.role_key] ?? null) : null;
     return `You changed it from ${was.people} × ${was.days_each} to ${now.people} × ${now.days_each}: ${dayDiff > 0 ? '+' : ''}${dayDiff} team days${money !== null && wasMoney !== null ? `, ${naira(Math.round((money - wasMoney) * 100) / 100)}` : ''}.`;
   };
+  const whyPanel = (n: number, r: RoleRow) => (
+    <div className="sl-why">
+                      {r.reason && (
+                        <p>
+                          <strong>{`${r.proposed_by === 'tola' ? 'Tola' : 'You'} · why ${r.people} × ${r.days_each}?`}</strong> {r.reason}
+                        </p>
+                      )}
+                      {effectText(n) && <p className="sl-why__effect">{effectText(n)}</p>}
+                      <TextField label="Why" value={r.reason} maxLength={160} hint={r.proposed_by === 'tola' ? 'Proposed by Tola' : undefined} onChange={(e) => setRole(n, { reason: e.target.value })} />
+                      <p>
+                        <Button kind="link" aria-label={`Remove role ${n + 1}`} onClick={() => setEstimates((f) => ({ ...f, roles: f.roles.filter((_, i) => i !== n) }))}>
+                          Remove this role
+                        </Button>
+                      </p>
+                    </div>
+  );
   const backToTolaNumbers = tolaEstimate && (
     <Button kind="link" onClick={() => setEstimates((f) => ({ ...f, roles: tolaEstimate }))}>
       Back to all of Tola’s numbers
@@ -335,10 +356,11 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
     <StationLayout
       id={stationFormId('estimates')}
       label="Estimates"
-      title={<span className="sl-work__who"><AgentAvatar agent="tola" size={32} />Tola’s estimate · change anything</span>}
+      title={<span className="sl-work__who"><AgentAvatar agent="tola" size={32} />{phone ? <span><strong>Tola’s estimate.</strong> Tap a line to change it.</span> : 'Tola’s estimate · change anything'}</span>}
       badge={
         <span className="sl-bar">
-          {changedLines > 0 && <Tag tone="person">{plural(changedLines, 'LINE')} CHANGED</Tag>}
+          {phone && <ReferenceLink />}
+          {!phone && changedLines > 0 && <Tag tone="person">{plural(changedLines, 'LINE')} CHANGED</Tag>}
           {tolaButton('estimates', 'Ask Tola to propose the estimate')}
         </span>
       }
@@ -360,6 +382,49 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               const was = wasOf(n);
               const cost = rowCost(r, daily[r.role_key] ?? null);
               const rate = daily[r.role_key] ?? null;
+              if (phone && r.role_key) {
+                // a phone shows a line as one row: "Role 1 × 60 · ₦3,600,000"; the tapped row and a changed row open to the two steppers
+                const open = was !== null || openRow === n;
+                return (
+                  <li key={n} className={was ? 'sl-row sl-row--changed sl-row--stack' : 'sl-row sl-row--stack'}>
+                    <button type="button" className="sl-line" aria-expanded={open} onClick={() => setOpenRow(openRow === n ? null : n)}>
+                      <strong>{roleName[r.role_key] ?? r.role_key}</strong>
+                      <span className="sl-line__fig">{open ? `${totalDays(r) ?? '?'} d` : `${r.people} × ${r.days_each}`}{rateKnown ? ` · ${naira(cost)}` : ''}</span>
+                    </button>
+                    {open && (
+                      <>
+                        <div className="sl-pair">
+                          <div>
+                            <span className="sl-label">People</span>
+                            <Stepper label="People" value={r.people} onChange={(v) => setRole(n, { people: v })} />
+                          </div>
+                          <div>
+                            <span className="sl-label">Days each</span>
+                            <Stepper label="Days each" value={r.days_each} step={5} from={0} decimal onChange={(v) => setRole(n, { days_each: v })} />
+                          </div>
+                        </div>
+                        <div className="sl-open__foot">
+                          {was && (
+                            <span className="sl-was">
+                              <span className="sl-tag">Changed</span> {`was ${was.people} × ${was.days_each}`}
+                            </span>
+                          )}
+                          <span className="sl-row__gap" />
+                          <Button kind="text" aria-expanded={whyOpen === n} onClick={() => setWhyOpen(whyOpen === n ? null : n)}>
+                            Why?
+                          </Button>
+                          {was && (
+                            <Button kind="text" onClick={() => setRole(n, { people: was.people, days_each: was.days_each })}>
+                              Undo
+                            </Button>
+                          )}
+                        </div>
+                        {whyOpen === n && whyPanel(n, r)}
+                      </>
+                    )}
+                  </li>
+                );
+              }
               return (
                 <li key={n} className={was ? 'sl-row sl-row--changed' : 'sl-row'}>
                   <span className="sl-est">
@@ -388,22 +453,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
                       </Button>
                     </span>
                   </span>
-                  {whyOpen === n && (
-                    <div className="sl-why">
-                      {r.reason && (
-                        <p>
-                          <strong>{`${r.proposed_by === 'tola' ? 'Tola' : 'You'} · why ${r.people} × ${r.days_each}?`}</strong> {r.reason}
-                        </p>
-                      )}
-                      {effectText(n) && <p className="sl-why__effect">{effectText(n)}</p>}
-                      <TextField label="Why" value={r.reason} maxLength={160} hint={r.proposed_by === 'tola' ? 'Proposed by Tola' : undefined} onChange={(e) => setRole(n, { reason: e.target.value })} />
-                      <p>
-                        <Button kind="link" aria-label={`Remove role ${n + 1}`} onClick={() => setEstimates((f) => ({ ...f, roles: f.roles.filter((_, i) => i !== n) }))}>
-                          Remove this role
-                        </Button>
-                      </p>
-                    </div>
-                  )}
+                  {whyOpen === n && whyPanel(n, r)}
                 </li>
               );
             })}
@@ -414,11 +464,18 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
             </li>
           </ul>
           <div className="sl-strip">
-            <div className="sl-strip__head">
-              <span className="sl-label">Running costs · enter 0 if there is none</span>
-              <span className="sl-label">Tola’s amounts</span>
-            </div>
-            <div className="sl-strip__body">
+            {phone ? (
+              <button type="button" className="sl-line sl-line--quiet" aria-expanded={runOpen} onClick={() => setRunOpen(!runOpen)}>
+                <span>Running costs</span>
+                <span className="sl-line__fig">{naira(mine.running)}</span>
+              </button>
+            ) : (
+              <div className="sl-strip__head">
+                <span className="sl-label">Running costs · enter 0 if there is none</span>
+                <span className="sl-label">Tola’s amounts</span>
+              </div>
+            )}
+            <div className="sl-strip__body" hidden={phone && !runOpen}>
               {d.running_cost_labels.map((c) => (
                 <label key={c.key} className="sl-strip__item">
                   <span>{c.label}</span>
@@ -472,6 +529,15 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               Records your name and the time when you confirm. Nothing to upload.
             </>
           }
+          summary={{
+            label: `Team + running · ${weeks !== null ? `≈ ${weeks} weeks` : 'length unknown'}`,
+            value: rateKnown ? naira(mine.subtotal) : 'Unknown',
+            side: (
+              <>
+                Days {tolas && tolas.days !== mine.days && <s>{daysText(tolas.days)}</s>} {daysText(mine.days)}
+              </>
+            ),
+          }}
           back={backToTolaNumbers}
           reference={<ReferenceRow keys={['bid', 'rates', 'approvals']} />}
         >
@@ -561,6 +627,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               ...(figures?.margin_percent ? [{ key: 'margin', label: 'Margin on cost', value: `${figures.margin_percent}%` }] : []),
               { key: 'split', label: 'Billing split', value: total ? (total.exact ? '✓ Adds to 100%' : total.text) : 'Not yet' },
             ]}
+            summary={{ label: 'Quoted price · Standard', value: naira(price), side: total ? (total.exact ? '✓ Adds to 100%' : total.text) : undefined }}
             action={splitCommand ? primary(splitCommand, splitCommand.label, splitHeld(stages), () => splitBody(stages)) : undefined}
             reference={<ReferenceRow keys={['rule', 'estimate', 'approvals']} />}
             note={

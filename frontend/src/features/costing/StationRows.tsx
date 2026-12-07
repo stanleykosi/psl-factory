@@ -59,7 +59,7 @@ function ChangedTag({ changed }: { changed: Changed }) {
   );
 }
 
-type GroupProps = { title: string; one: string; readOnly: boolean; autoFocusRow: number | null; onAdd: () => void; source: string; why: string };
+type GroupProps = { phone?: boolean; title: string; one: string; readOnly: boolean; autoFocusRow: number | null; onAdd: () => void; source: string; why: string };
 
 function Head({ title, count }: { title: string; count: number }) {
   return (
@@ -88,8 +88,9 @@ function RowTail({ source, open, onWhy, onRemove, one, n, readOnly }: { source: 
 }
 
 /** One group of titled rows (a title and a description each): the title is the row; Why? opens Tola's reason and the description under it. */
-export function TitledGroup({ title, one, rows, onChange, changedOf, onUndo, onAdd, readOnly, autoFocusRow, source, why }: GroupProps & { rows: Titled[]; onChange: (rows: Titled[]) => void; changedOf?: (n: number) => Changed; onUndo?: (n: number) => void }) {
+export function TitledGroup({ title, one, rows, onChange, changedOf, onUndo, onAdd, readOnly, autoFocusRow, source, why, phone = false }: GroupProps & { rows: Titled[]; onChange: (rows: Titled[]) => void; changedOf?: (n: number) => Changed; onUndo?: (n: number) => void }) {
   const [open, setOpen] = useState<number | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
   const set = (n: number, change: Partial<Titled>) => onChange(rows.map((row, i) => (i === n ? { ...row, ...change } : row)));
   return (
     <div className="sl-group">
@@ -97,29 +98,73 @@ export function TitledGroup({ title, one, rows, onChange, changedOf, onUndo, onA
       <ul className="sl-rows" aria-label={title}>
         {rows.map((row, n) => {
           const changed = changedOf?.(n) ?? null;
+          // a phone shows a row as one line; the tapped row and a changed row open to the edit
+          const edit = !phone || changed !== null || editing === n || autoFocusRow === n;
+          const whyBlock = open === n && (
+            <div className="sl-why">
+              <p>
+                <strong>Tola · why this row?</strong> {why}
+              </p>
+              {changed && changed !== 'new' && onUndo && !readOnly && (
+                <p className="sl-why__effect">
+                  You changed it from “{changed.was}”.{' '}
+                  <Button kind="link" onClick={() => onUndo(n)}>
+                    Undo
+                  </Button>
+                </p>
+              )}
+              <TextArea label={`${n + 1}. Description`} limit={400} value={row.description} onChange={(e) => set(n, { description: e.target.value })} />
+              {phone && !readOnly && (
+                <p>
+                  <Button kind="link" aria-label={`Remove ${one} ${n + 1}`} onClick={() => onChange(rows.filter((_, i) => i !== n))}>
+                    Remove this row
+                  </Button>
+                </p>
+              )}
+            </div>
+          );
+          if (phone && !edit) {
+            return (
+              <li key={n} className="sl-row sl-row--stack">
+                <div className="sl-line">
+                  <button type="button" className="sl-line__text" onClick={() => setEditing(n)}>
+                    {row.title || 'Empty row'}
+                  </button>
+                  {source && <span className="sl-source__chip">{source.split(' · ')[0]}</span>}
+                  <Button kind="text" aria-expanded={open === n} onClick={() => setOpen(open === n ? null : n)}>
+                    Why?
+                  </Button>
+                </div>
+                {whyBlock}
+              </li>
+            );
+          }
           return (
-            <li key={n} className={changed ? 'sl-row sl-row--changed' : 'sl-row'}>
+            <li key={n} className={`${changed ? 'sl-row sl-row--changed' : 'sl-row'}${phone ? ' sl-row--stack' : ''}`}>
               <span className="sl-row__main">
+                {phone && <span className="sl-label">Row</span>}
                 <input className="psl-input" aria-label={`${title}, row ${n + 1}`} value={row.title} maxLength={120} ref={focusWhen(autoFocusRow === n)} onChange={(e) => set(n, { title: e.target.value })} />
               </span>
-              <ChangedTag changed={changed} />
-              <RowTail source={source} open={open === n} onWhy={() => setOpen(open === n ? null : n)} onRemove={() => onChange(rows.filter((_, i) => i !== n))} one={one} n={n} readOnly={readOnly} />
-              {open === n && (
-                <div className="sl-why">
-                  <p>
-                    <strong>Tola · why this row?</strong> {why}
-                  </p>
-                  {changed && changed !== 'new' && onUndo && !readOnly && (
-                    <p className="sl-why__effect">
-                      You changed it from “{changed.was}”.{' '}
-                      <Button kind="link" onClick={() => onUndo(n)}>
-                        Undo
-                      </Button>
-                    </p>
+              {phone ? (
+                <div className="sl-open__foot">
+                  <ChangedTag changed={changed} />
+                  <span className="sl-row__gap" />
+                  <Button kind="text" aria-expanded={open === n} onClick={() => setOpen(open === n ? null : n)}>
+                    Why?
+                  </Button>
+                  {changed && changed !== 'new' && onUndo && (
+                    <Button kind="text" onClick={() => onUndo(n)}>
+                      Undo
+                    </Button>
                   )}
-                  <TextArea label={`${n + 1}. Description`} limit={400} value={row.description} onChange={(e) => set(n, { description: e.target.value })} />
                 </div>
+              ) : (
+                <>
+                  <ChangedTag changed={changed} />
+                  <RowTail source={source} open={open === n} onWhy={() => setOpen(open === n ? null : n)} onRemove={() => onChange(rows.filter((_, i) => i !== n))} one={one} n={n} readOnly={readOnly} />
+                </>
               )}
+              {whyBlock}
             </li>
           );
         })}
@@ -130,24 +175,46 @@ export function TitledGroup({ title, one, rows, onChange, changedOf, onUndo, onA
 }
 
 /** One group of one-line rows (what is out of scope). */
-export function LinesGroup({ title, one, rows, onChange, onAdd, readOnly, autoFocusRow, source, why }: GroupProps & { rows: string[]; onChange: (rows: string[]) => void }) {
+export function LinesGroup({ title, one, rows, onChange, onAdd, readOnly, autoFocusRow, source, why, phone = false }: GroupProps & { rows: string[]; onChange: (rows: string[]) => void }) {
   const [open, setOpen] = useState<number | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
   const set = (n: number, v: string) => onChange(rows.map((r, i) => (i === n ? v : r)));
   return (
     <div className="sl-group">
       <Head title={title} count={rows.length} />
       <ul className="sl-rows" aria-label={title}>
         {rows.map((row, n) => (
-          <li key={n} className="sl-row">
+          <li key={n} className={phone ? 'sl-row sl-row--stack' : 'sl-row'}>
+            {phone && editing !== n && autoFocusRow !== n ? (
+              <span className="sl-line">
+                <button type="button" className="sl-line__text" onClick={() => setEditing(n)}>
+                  {row || 'Empty row'}
+                </button>
+                {source && <span className="sl-source__chip">{source.split(' · ')[0]}</span>}
+                <Button kind="text" aria-expanded={open === n} onClick={() => setOpen(open === n ? null : n)}>
+                  Why?
+                </Button>
+              </span>
+            ) : (
+              <>
             <span className="sl-row__main">
               <input className="psl-input" aria-label={`${title}, row ${n + 1}`} value={row} maxLength={400} ref={focusWhen(autoFocusRow === n)} onChange={(e) => set(n, e.target.value)} />
             </span>
             <RowTail source={source} open={open === n} onWhy={() => setOpen(open === n ? null : n)} onRemove={() => onChange(rows.filter((_, i) => i !== n))} one={one} n={n} readOnly={readOnly} />
+              </>
+            )}
             {open === n && (
               <div className="sl-why">
                 <p>
                   <strong>Tola · why this row?</strong> {why}
                 </p>
+                {phone && !readOnly && (
+                  <p>
+                    <Button kind="link" aria-label={`Remove ${one} ${n + 1}`} onClick={() => onChange(rows.filter((_, i) => i !== n))}>
+                      Remove this row
+                    </Button>
+                  </p>
+                )}
               </div>
             )}
           </li>
