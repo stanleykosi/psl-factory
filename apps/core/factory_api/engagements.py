@@ -64,7 +64,7 @@ def options(request, case_id):
     rows = list(evidence.only('id', 'kind', 'version').order_by('-pk')[:31])
     won = []
     if active_case_grants(actor, [case.pk], actions=['rfp.read']):
-        won = list(RFPDisposition.objects.filter(rfp__case=case, kind='route_a', outcome__result='won')
+        won = list(RFPDisposition.objects.filter(rfp__case=case, kind='route_a', outcome__result='won', outcome__submission__isnull=False)
                    .order_by('-pk').values_list('pk', flat=True)[:30])
     return {'revision': case.revision, 'capture': capture_projection(case), 'sources': proof_rows(rows[:30]),
             'won_dispositions': won, 'next_before': rows[29].pk if len(rows) > 30 else None}

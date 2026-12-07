@@ -24,7 +24,7 @@ def read(actor,case):
     require(actor,case,'rfp.read')
     for action in ['case.read','engagement.read','engagement.capture']:require(capture.actor,case,action)
     disposition=RFPDisposition.objects.select_related('rfp','outcome__submission__response__commercial').filter(
-        pk=capture.data['rfp_disposition'],rfp__case=case,kind='route_a',outcome__result='won').first()
+        pk=capture.data['rfp_disposition'],rfp__case=case,kind='route_a',outcome__result='won',outcome__submission__isnull=False).first()
     if disposition is None:raise ValidationError('An actual same-project winning proposal is required.')
     submission=disposition.outcome.submission
     # Validate the current classification of all cited documents from metadata,

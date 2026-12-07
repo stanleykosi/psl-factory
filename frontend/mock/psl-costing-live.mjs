@@ -55,7 +55,7 @@ const ESTIMATES = {
   running_costs: RUNNING,
   milestones: [{ name: 'Design', start_week: 1, end_week: 3 }, { name: 'Build', start_week: 3, end_week: 12 }],
 };
-const SPLIT = { id: 6, ...BY, billing_stages: [{ name: 'Upfront', percent: '30', trigger: 'Before commencement' }, { name: 'Before UAT', percent: '40', trigger: 'Before User Acceptance Testing (UAT)' }, { name: 'Go-live', percent: '30', trigger: 'Upon go-live' }] };
+const SPLIT = { id: 6, ...BY, price_level: 'standard', billing_stages: [{ name: 'Upfront', percent: '30', trigger: 'Before commencement' }, { name: 'Before UAT', percent: '40', trigger: 'Before User Acceptance Testing (UAT)' }, { name: 'Go-live', percent: '30', trigger: 'Upon go-live' }] };
 
 const sow = (patch) => ({
   expected_revision: 9, case_revision: 89, path: 'direct', path_label: 'Direct proposal', psl_layout: true, waiting: null,
@@ -63,7 +63,7 @@ const sow = (patch) => ({
   scope: null, estimates: null, roles: TOLA_ROLES.map((r) => ({ key: r.role_key, name: r.role })), roles_problem: null, working_days: 22,
   running_cost_labels: [{ key: 'infrastructure', label: 'Cloud hosting' }, { key: 'third_party_apis', label: 'SMS/WhatsApp' }, { key: 'qa_operations', label: 'QA running cost' }, { key: 'ai', label: 'AI cost' }],
   proposal_id: null, proposal_number: null, total: null, proposal_reason: 'No proposal is ready yet.', split: null, split_locked: false,
-  overview: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false, bid_document: null,
+  overview: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false, bid_document: null, bid_outcome: null,
   stations: [], current_station: null, next_step: null, ...patch,
 });
 const atScope = sow({
@@ -79,7 +79,7 @@ const HARBOUR_ESTIMATES = {
   ...ESTIMATES, roles: TOLA_ROLES, indicative_weeks: 12, running_costs: { ...RUNNING, infrastructure: '250000', third_party_apis: '500000' },
   milestones: [{ name: 'Design', start_week: 1, end_week: 3 }, { name: 'Build', start_week: 3, end_week: 10 }, { name: 'Pilot', start_week: 10, end_week: 12 }],
 };
-const HARBOUR_SPLIT = { id: 6, ...BY, billing_stages: [{ name: 'Contract signed', percent: '30', trigger: 'On signing' }, { name: 'Pilot live (April 2027)', percent: '40', trigger: 'At the pilot' }, { name: 'Full rollout (May 2027)', percent: '30', trigger: 'At go-live' }] };
+const HARBOUR_SPLIT = { id: 6, ...BY, price_level: 'standard', billing_stages: [{ name: 'Contract signed', percent: '30', trigger: 'On signing' }, { name: 'Pilot live (April 2027)', percent: '40', trigger: 'At the pilot' }, { name: 'Full rollout (May 2027)', percent: '30', trigger: 'At go-live' }] };
 // the line from the costing station on, for the Harbourline fleet tracker: its proposal, split and SOW overview
 const harbour = (current, patch = {}) => sow({
   can_record: true, record_reason: null, scope: SCOPE, estimates: HARBOUR_ESTIMATES, split: HARBOUR_SPLIT, proposal_id: 2, proposal_number: 1, total: '₦27,946,800', proposal_reason: null,
@@ -95,7 +95,18 @@ const atCostingRunning = { ...costingPending('Calculating the cost from PSL’s 
 const atCosting = harbour('costing', { can_record: false, record_reason: 'Calculated by the platform.', next_step: { text: 'The cost is calculated. Nothing is needed from you now.', for_you: false, target: null, button: null } });
 const atSplit = harbour('split', { split: null, next_step: { text: 'Propose the billing split: the stages and when each is billed, adding up to 100%.', for_you: true, target: 'split', button: 'Go to the billing split' } });
 const OVERVIEW = { id: 7, ...BY, brief: 'A fleet tracker for chilled and frozen deliveries across Lagos.', overview: 'Harbourline Fresh Foods moves chilled and frozen goods across Lagos and wants one place to see every vehicle.', objectives: [T('See every vehicle live')], source_ids: [], drafted_by_agent: true };
-const atBid = harbour('bid', { path: 'rfp', path_label: 'Answering a client RFP', split_locked: true, can_prepare_bid_price: true, bid: { sent: '₦27,946,800', approved: '₦27,946,800', differs: false }, next_step: { text: 'Record the client’s decision on the bid.', for_you: true, target: null, button: null } });
+// 7 Dec 2026 (STATION-f-bidoutcome): the bid response is out and the PM records the client's decision here
+const APPROVERS = [
+  { role: 'PMO Lead', by: 'Kosisochukwu Alimba', at: '2026-12-06T16:05:00Z' },
+  { role: 'Finance', by: 'Temisan Agbeyegbe', at: '2026-12-06T17:00:00Z' },
+  { role: 'CEO', by: 'Dele Momodu', at: '2026-12-07T08:00:00Z' },
+];
+const atBid = harbour('bid', {
+  path: 'rfp', path_label: 'Answering a client RFP', split_locked: true, bid: { sent: '₦27,946,800', approved: '₦27,946,800', differs: false },
+  // as live work 4: the bid went to the client outside the factory (no recorded submission), so the station records the decision
+  can_prepare_bid_price: true, bid_outcome: { can_record: true, record_reason: null, sent_at: null, recorded: null, approved_by: APPROVERS },
+  next_step: { text: 'Record the client’s decision on the bid: won or lost.', for_you: true, target: 'bid', button: 'Go to the bid outcome' },
+});
 const atSow = harbour('sow', { split_locked: true, overview: OVERVIEW, document_version_id: null, pdf_url: '/api/v1/work/4727/sow/pdf', next_step: { text: 'Check and save the SOW overview so Tola can draft the SOW.', for_you: true, target: 'overview', button: 'Go to the SOW' } });
 const atReview = harbour('review', { can_record: false, record_reason: 'Only the project’s PM records this.', split_locked: true, overview: OVERVIEW, document_version_id: 31, pdf_url: '/api/v1/work/4728/sow/pdf', next_step: { text: 'Review the SOW before it goes to the client: approve, return or refuse it.', for_you: true, target: 'approvals', button: 'Go to the SOW review' } });
 const atSigns = harbour('signs', { split_locked: true, overview: OVERVIEW, document_version_id: 31, pdf_url: '/api/v1/work/4729/sow/pdf', next_step: { text: 'Waiting for the SOW to be sent and signed by the client.', for_you: true, target: null, button: null } });
@@ -114,7 +125,7 @@ const rates = {
   roles: TOLA_ROLES.map((r) => ({ key: r.role_key, name: r.role, card_monthly: MONTHLY[r.role_key], project_monthly: MONTHLY[r.role_key], differs: false, in_force: null, waiting: null })),
 };
 const FIGURES = {
-  currency: 'NGN', price_before: '27946800.00', discount_amount: '0.00', price_after: '27946800.00', project_cost: '23289000.00', price_baseline: '26782350.00', price_floor: '25617900.00',
+  currency: 'NGN', price_level: 'standard', price_standard: '27946800.00', price_before: '27946800.00', discount_amount: '0.00', price_after: '27946800.00', project_cost: '23289000.00', price_baseline: '26782350.00', price_floor: '25617900.00',
   margin_percent: '20.00', label: 'healthy', bands: { standard: '20', baseline: '15', floor: '10' },
   breakdown: { resource_cost: '20490000.00', operational_cost: '750000.00', contingency: '2049000.00', contingency_percent: '10', contingency_base: 'resource_cost' },
 };

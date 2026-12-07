@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.73.0",
+    "version": "1.74.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -36932,6 +36932,25 @@
                                 }
                               ]
                             },
+                            "price_level": {
+                              "type": "string",
+                              "enum": [
+                                "standard",
+                                "baseline",
+                                "floor"
+                              ]
+                            },
+                            "price_standard": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "price_before": {
                               "anyOf": [
                                 {
@@ -37119,6 +37138,8 @@
                           },
                           "required": [
                             "currency",
+                            "price_level",
+                            "price_standard",
                             "price_before",
                             "discount_amount",
                             "price_after",
@@ -37176,6 +37197,25 @@
                                   "type": "object",
                                   "properties": {
                                     "currency": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "price_level": {
+                                      "type": "string",
+                                      "enum": [
+                                        "standard",
+                                        "baseline",
+                                        "floor"
+                                      ]
+                                    },
+                                    "price_standard": {
                                       "anyOf": [
                                         {
                                           "type": "string",
@@ -37373,6 +37413,8 @@
                                   },
                                   "required": [
                                     "currency",
+                                    "price_level",
+                                    "price_standard",
                                     "price_before",
                                     "discount_amount",
                                     "price_after",
@@ -38522,13 +38564,22 @@
                                 "additionalProperties": false
                               },
                               "maxItems": 6
+                            },
+                            "price_level": {
+                              "type": "string",
+                              "enum": [
+                                "standard",
+                                "baseline",
+                                "floor"
+                              ]
                             }
                           },
                           "required": [
                             "id",
                             "recorded_by",
                             "recorded_at",
-                            "billing_stages"
+                            "billing_stages",
+                            "price_level"
                           ],
                           "additionalProperties": false
                         },
@@ -38855,6 +38906,133 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "bid_outcome": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "can_record": {
+                              "type": "boolean"
+                            },
+                            "record_reason": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "sent_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "recorded": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "result": {
+                                      "type": "string",
+                                      "enum": [
+                                        "won",
+                                        "lost"
+                                      ]
+                                    },
+                                    "decided_at": {
+                                      "type": "string",
+                                      "format": "date-time"
+                                    },
+                                    "note": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "by": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "at": {
+                                      "type": "string",
+                                      "format": "date-time"
+                                    },
+                                    "file": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "result",
+                                    "decided_at",
+                                    "note",
+                                    "by",
+                                    "at",
+                                    "file"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "approved_by": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "role": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "by": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "at": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  }
+                                },
+                                "required": [
+                                  "role",
+                                  "by",
+                                  "at"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 4
+                            }
+                          },
+                          "required": [
+                            "can_record",
+                            "record_reason",
+                            "sent_at",
+                            "recorded",
+                            "approved_by"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -38889,7 +39067,8 @@
                     "pdf_url",
                     "bid",
                     "can_prepare_bid_price",
-                    "bid_document"
+                    "bid_document",
+                    "bid_outcome"
                   ],
                   "additionalProperties": false
                 }
@@ -39425,6 +39604,14 @@
                           "additionalProperties": false
                         },
                         "maxItems": 6
+                      },
+                      "price_level": {
+                        "type": "string",
+                        "enum": [
+                          "standard",
+                          "baseline",
+                          "floor"
+                        ]
                       }
                     },
                     "required": [
@@ -39558,6 +39745,54 @@
                       "action",
                       "expected_revision",
                       "case_revision"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "bid_outcome"
+                      },
+                      "expected_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "result": {
+                        "type": "string",
+                        "enum": [
+                          "won",
+                          "lost"
+                        ]
+                      },
+                      "decided_on": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "upload_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      "note": {
+                        "type": "string",
+                        "maxLength": 4000
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "expected_revision",
+                      "case_revision",
+                      "result",
+                      "decided_on",
+                      "upload_id",
+                      "note"
                     ],
                     "additionalProperties": false
                   }

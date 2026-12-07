@@ -38,8 +38,10 @@ import {
   totalDays,
   withEstimateDraft,
   withMilestones,
+  LEVEL_NAMES,
   type DraftKind,
   type DraftResult,
+  type PriceLevel,
   type EstimatesForm,
   type RoleRow,
   type ScopeForm,
@@ -60,6 +62,7 @@ const GROUPS: { key: GroupKey; title: string; one: string }[] = [
   { key: 'modules', title: 'Core modules', one: 'module' },
 ];
 const OUT = 'Out of scope';
+const PRICE_ORDER: PriceLevel[] = ['standard', 'baseline', 'floor'];
 const NOT_YOURS = 'Only the project’s PM records this.';
 const noop = () => undefined;
 
@@ -99,6 +102,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
     () => d.split?.billing_stages ?? (d.estimates?.milestones ?? []).map((m) => ({ name: m.name, percent: '', trigger: `When ${m.name} is complete (week ${m.end_week})` })),
   );
   const [overview, setOverview] = useState(() => overviewForm(d.overview));
+  const [level, setLevel] = useState<PriceLevel>(() => d.split?.price_level ?? 'standard');
   const [drafting, setDrafting] = useState<DraftKind | null>(null);
   const [draftProblem, setDraftProblem] = useState<string | null>(null);
   // Tola's proposal as she made it (the saved draft, or the one just asked for): the rows are compared with it for the "Changed" marks and the saving
@@ -177,7 +181,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const scopeNow: ScopeForm = { ...scope, out_of_scope: out.join('\n') };
   const scopeCommand = find(IDS.scope);
   const sourceText = d.sources.map((x) => x.label).join(' · ');
-  const whyScope = d.scope?.drafted_by_agent || tolaScope ? `Tola drafted this from ${sourceText || 'the bid and the requirements'}. Edit the text if it is not right.` : 'You wrote this row.';
+  const whyScope = d.scope?.drafted_by_agent || tolaScope ? `Tola drafted this from ${sourceText ? 'the sources below' : 'the bid and the requirements'}. Edit the text if it is not right.` : 'You wrote this row.';
   const changedOf = (group: GroupKey) => (n: number): Changed => {
     const was = tolaScope?.[group];
     if (!was) return null;
@@ -231,7 +235,6 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
         <fieldset className="sl-ro" disabled={!scopeCommand}>
           <div className="sl-colhead sl-colhead--desk">
             <span>Row · edit the text</span>
-            <span>Source</span>
           </div>
           {GROUPS.map((g) => (
             <TitledGroup
@@ -613,8 +616,19 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const setStage = (n: number, change: Partial<Stage>) => setStages((rows) => rows.map((row, i) => (i === n ? { ...row, ...change } : row)));
   const splitCommand = find(IDS.split);
   const figures = reads.figures?.figures_visible ? reads.figures.standard : null;
-  const price = amountOf(figures?.price_before ?? d.total);
   const cost = amountOf(figures?.project_cost);
+  // 7 Dec 2026 (STATION-f-price, "Price · choose one"): the three prices of the costing rule; the chosen one is what the split bills and the approvals see
+  const bands = figures
+    ? ([
+        ['standard', 'Normal price target', figures.price_standard, figures.bands?.standard],
+        ['baseline', 'Lowest the PM may offer alone', figures.price_baseline, figures.bands?.baseline],
+        ['floor', 'Below this is not offered', figures.price_floor, figures.bands?.floor],
+      ] as const)
+    : [];
+  const levelPrice = (key: PriceLevel) => amountOf(bands.find(([k]) => k === key)?.[2]);
+  const levelBand = (key: PriceLevel) => bands.find(([k]) => k === key)?.[3] ?? null;
+  const price = figures ? levelPrice(level) : amountOf(d.total);
+  const savedLevel = d.split?.price_level ?? 'standard';
   // 7 Dec 2026: a billing stage picks one of the confirmed milestones (its name and weeks). The API keeps a stage as a name, a percentage and
   // when it is billed, with no link to a milestone, so picking one fills the name and "when it is billed" (exception in BUILD-STATE).
   const milestones = d.estimates?.milestones ?? [];
@@ -626,13 +640,6 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
     setStage(n, { name, ...(m && auto ? { trigger: `When ${m.name} is complete (week ${m.end_week})` } : {}) });
   };
   const partOf = (s: Stage) => (price !== null && /^\d{1,3}(\.\d{1,2})?$/.test(s.percent.trim()) ? Math.round(price * Number(s.percent)) / 100 : null);
-  const bands = figures
-    ? ([
-        ['standard', 'Standard', 'Normal price target', figures.price_before, figures.bands?.standard],
-        ['baseline', 'Baseline', 'Lowest the PM may offer alone', figures.price_baseline, figures.bands?.baseline],
-        ['floor', 'Floor', 'Below this is not offered', figures.price_floor, figures.bands?.floor],
-      ] as const)
-    : [];
   const splitStation =
     d.proposal_id === null ? (
       <StationLayout id={stationFormId('split')} label="Price and billing split" title="Price and billing split" work={body(d.proposal_reason ?? 'There is no proposal to split yet.')} receipt={<Receipt title="Price · updates as you change" note="The price is worked out at the Costing station once the estimate is confirmed." />} />
@@ -647,24 +654,46 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
             {figures && (
               <>
                 <div className="sl-colhead">
-                  <span>{`Price · quoted at Standard · total cost ${naira(cost)}`}</span>
+                  <span>{`Price · choose one · total cost ${naira(cost)}`}</span>
                   <span>Margin on total cost</span>
                 </div>
-                <ul className="sl-prices" aria-label="Prices from the costing rule">
-                  {bands.map(([key, name, hint, value, band]) => {
-                    const amount = amountOf(value);
-                    return (
-                      <li key={key} className={key === 'standard' ? 'sl-price sl-price--chosen' : 'sl-price'}>
-                        <span className="sl-price__name">
-                          <strong>{`${name}${band ? ` · +${band}%` : ''}`}</strong>
-                          <span>{hint}</span>
-                        </span>
-                        <span className="sl-price__value">{naira(amount)}</span>
-                        <span className="sl-price__margin">{amount !== null && cost !== null ? `margin ${naira(Math.round((amount - cost) * 100) / 100)}` : ''}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <fieldset className="sl-ro" disabled={!splitCommand}>
+                  <legend className="cmp-sr">Price · choose one</legend>
+                  <ul className="sl-prices">
+                    {bands.map(([key, hint, value, band]) => {
+                      const amount = amountOf(value);
+                      const why = whyOpen === 200 + PRICE_ORDER.indexOf(key);
+                      return (
+                        <Fragment key={key}>
+                          <li className={key === level ? 'sl-price sl-price--chosen' : 'sl-price'}>
+                            {/* eslint-disable-next-line jsx-a11y/label-has-associated-control -- the radio is nested and named by the level text below, which the rule cannot read through an expression */}
+                            <label className="sl-price__pick">
+                              <input type="radio" name="price-level" value={key} checked={key === level} disabled={amount === null} onChange={() => setLevel(key)} />
+                              <span className="sl-price__name">
+                                <strong>{`${LEVEL_NAMES[key]}${band ? ` · +${Number(band)}%` : ''}`}</strong>
+                                <span>{hint}</span>
+                              </span>
+                            </label>
+                            <span className="sl-price__value">{naira(amount)}</span>
+                            <span className="sl-price__margin">{amount !== null && cost !== null ? `margin ${naira(Math.round((amount - cost) * 100) / 100)}` : ''}</span>
+                            <Button kind="text" aria-expanded={why} aria-label={`Why ${LEVEL_NAMES[key]}?`} onClick={() => setWhyOpen(why ? null : 200 + PRICE_ORDER.indexOf(key))}>
+                              Why?
+                            </Button>
+                          </li>
+                          {why && (
+                            <li className="sl-whyrow">
+                              <div className="sl-why">
+                                <p>
+                                  {`${LEVEL_NAMES[key]} is the total cost of ${naira(cost)} plus ${band ? `${Number(band)}%` : 'the costing rule’s margin'}, from PSL’s costing rule. ${hint}.`}
+                                </p>
+                              </div>
+                            </li>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </ul>
+                </fieldset>
               </>
             )}
             <div className="sl-colhead">
@@ -736,12 +765,25 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               ...(figures?.breakdown?.operational_cost ? [{ key: 'run', label: 'Running costs', value: naira(amountOf(figures.breakdown.operational_cost)) }] : []),
               ...(figures?.breakdown?.contingency ? [{ key: 'cont', label: `Contingency${figures.breakdown.contingency_percent ? ` · ${figures.breakdown.contingency_percent}% of team cost` : ''}`, value: naira(amountOf(figures.breakdown.contingency)) }] : []),
               ...(figures?.project_cost ? [{ key: 'cost', label: 'Total cost', value: naira(amountOf(figures.project_cost)) }] : []),
-              { key: 'price', label: 'Chosen price · Standard', value: naira(price), strong: true },
-              ...(figures?.margin_percent && price !== null && cost !== null ? [{ key: 'margin', label: `Margin · ${Number(figures.margin_percent)}% on cost`, value: naira(Math.round((price - cost) * 100) / 100) }] : []),
+              { key: 'price', label: `Chosen price · ${LEVEL_NAMES[level]}`, value: naira(price), strong: true },
+              ...(price !== null && cost !== null ? [{ key: 'margin', label: `Margin${levelBand(level) ? ` · ${Number(levelBand(level))}% on cost` : ''}`, value: naira(Math.round((price - cost) * 100) / 100) }] : []),
               { key: 'split', label: 'Billing split', value: total?.exact ? <span className="sl-chip sl-chip--ok">✓ Adds to 100%</span> : <span className="sl-receipt__plain">{total ? total.text : 'Enter each %'}</span> },
             ]}
-            summary={{ label: 'Chosen price · Standard', value: naira(price), side: total ? (total.exact ? '✓ Adds to 100%' : total.text) : undefined }}
-            action={splitCommand ? primary(splitCommand, splitCommand.label, splitHeld(stages, milestones.map((m) => m.name)), () => splitBody(stages)) : undefined}
+            summary={{ label: `Chosen price · ${LEVEL_NAMES[level]}`, value: naira(price), side: total ? (total.exact ? '✓ Adds to 100%' : total.text) : undefined }}
+            action={splitCommand ? primary(splitCommand, splitCommand.label, splitHeld(stages, milestones.map((m) => m.name)), () => splitBody(stages, level)) : undefined}
+            back={
+              splitCommand && (level !== savedLevel || JSON.stringify(stages) !== JSON.stringify(d.split?.billing_stages ?? stages)) && (
+                <Button
+                  kind="link"
+                  onClick={() => {
+                    setLevel(savedLevel);
+                    if (d.split) setStages(d.split.billing_stages);
+                  }}
+                >
+                  Back to the saved price
+                </Button>
+              )
+            }
             reference={<ReferenceRow keys={['rule', 'estimate', 'approvals']} />}
             note={
               <>
@@ -845,7 +887,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   );
 
   const other = (
-    <StationsAfter station={station} d={d} reads={reads} find={find} primary={primary} send={send} pdfLink={pdfLink} daily={daily} confirmedBy={confirmedBy} />
+    <StationsAfter station={station} d={d} reads={reads} find={find} primary={primary} send={send} pdfLink={pdfLink} daily={daily} confirmedBy={confirmedBy} caseId={ctx.caseId} />
   );
   const page = station === 'scope' ? scopeStation : station === 'estimates' ? estimatesStation : station === 'split' ? splitStation : station === 'sow' ? overviewStation : ['costing', 'bid', 'signs'].includes(station) ? other : null;
 

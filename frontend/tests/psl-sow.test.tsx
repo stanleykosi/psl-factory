@@ -54,7 +54,7 @@ function read(patch: Partial<SowRead> = {}): SowRead {
     can_record: true, record_reason: null, scope: null, estimates: null, roles: [{ key: 'pm_ba', name: 'PM / BA' }], roles_problem: null, working_days: 20,
     running_cost_labels: [{ key: 'infrastructure', label: 'Infrastructure running cost' }, { key: 'qa_operations', label: 'QA running cost' }, { key: 'ai', label: 'AI cost' }],
     proposal_id: null, proposal_number: null, total: null, proposal_reason: 'No proposal is ready yet.', split: null, split_locked: false,
-    overview: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false, ...patch,
+    overview: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false, bid_outcome: null, ...patch,
   };
 }
 const ctx: LineContext = { workId: 77, caseId: '00000000-0000-4000-8000-000000000001', revision: 4, caseRevision: 31 };
@@ -66,7 +66,7 @@ afterEach(() => {
 
 describe('the line panel', () => {
   it('names the path and says the records, the total and what the line waits for', () => {
-    const d = read({ path: 'rfp', path_label: 'Answering a client RFP', scope: SCOPE, estimates: ESTIMATES, total: '₦20,790,000', proposal_id: 12, proposal_number: 1, proposal_reason: null, split: { id: 9, ...AT, billing_stages: STAGES }, waiting: 'Bid outcome: the SOW is prepared once the bid is won.' });
+    const d = read({ path: 'rfp', path_label: 'Answering a client RFP', scope: SCOPE, estimates: ESTIMATES, total: '₦20,790,000', proposal_id: 12, proposal_number: 1, proposal_reason: null, split: { id: 9, ...AT, billing_stages: STAGES, price_level: 'standard' }, waiting: 'Bid outcome: the SOW is prepared once the bid is won.' });
     const s = JSON.stringify(sowSections(d));
     expect(s).toContain('Answering a client RFP');
     expect(s).toContain('1 deliverables · 1 modules · 1 out of scope');
@@ -167,7 +167,7 @@ describe('the forms', () => {
     const fetchStub = vi.fn<(request: Request) => Promise<Response>>(async () => new Response('{}', { status: 201, headers: { 'Content-Type': 'application/json' } }));
     vi.stubGlobal('fetch', fetchStub);
     setCsrfToken('t');
-    const d = read({ current_station: 'split', scope: SCOPE, estimates: ESTIMATES, proposal_id: 12, proposal_reason: null, split: { id: 9, ...AT, billing_stages: STAGES } });
+    const d = read({ current_station: 'split', scope: SCOPE, estimates: ESTIMATES, proposal_id: 12, proposal_reason: null, split: { id: 9, ...AT, billing_stages: STAGES, price_level: 'standard' } });
     render(
       <ToastProvider>
         <SowActions readback={d} ctx={ctx} commands={sowCommands(d, ctx)} reload={async () => null} onAccessLost={() => undefined} />
@@ -183,7 +183,7 @@ describe('the forms', () => {
     vi.unstubAllGlobals();
   });
   it('shows a fixed billing split once decisions have started', () => {
-    const d = read({ current_station: 'split', scope: SCOPE, estimates: ESTIMATES, proposal_id: 12, proposal_reason: null, split: { id: 9, ...AT, billing_stages: STAGES }, split_locked: true });
+    const d = read({ current_station: 'split', scope: SCOPE, estimates: ESTIMATES, proposal_id: 12, proposal_reason: null, split: { id: 9, ...AT, billing_stages: STAGES, price_level: 'standard' }, split_locked: true });
     render(
       <ToastProvider>
         <SowActions readback={d} ctx={ctx} commands={sowCommands(d, ctx)} reload={async () => null} onAccessLost={() => undefined} />

@@ -84,11 +84,10 @@ function Head({ title, count }: { title: string; count: number }) {
   );
 }
 
-function RowTail({ source, open, onWhy, onRemove, one, n, readOnly }: { source: string; open: boolean; onWhy: () => void; onRemove: () => void; one: string; n: number; readOnly: boolean }) {
+function RowTail({ open, onWhy, onRemove, one, n, readOnly }: { open: boolean; onWhy: () => void; onRemove: () => void; one: string; n: number; readOnly: boolean }) {
   return (
     <>
       <span className="sl-row__gap" />
-      {source && <span className="sl-source__chip">{source}</span>}
       <Button kind="text" aria-expanded={open} onClick={onWhy}>
         Why?
       </Button>
@@ -119,6 +118,7 @@ export function TitledGroup({ title, one, rows, onChange, changedOf, onUndo, onA
               <p>
                 <strong>Tola · why this row?</strong> {why}
               </p>
+              {source && <p className="sl-why__sources">Sources: {source}</p>}
               {changed && changed !== 'new' && onUndo && !readOnly && (
                 <p className="sl-why__effect">
                   You changed it from “{changed.was}”.{' '}
@@ -144,7 +144,6 @@ export function TitledGroup({ title, one, rows, onChange, changedOf, onUndo, onA
                   <button type="button" className="sl-line__text" onClick={() => setEditing(n)}>
                     {row.title || 'Empty row'}
                   </button>
-                  {source && <span className="sl-source__chip">{source.split(' · ')[0]}</span>}
                   <Button kind="text" aria-expanded={open === n} onClick={() => setOpen(open === n ? null : n)}>
                     Why?
                   </Button>
@@ -176,7 +175,7 @@ export function TitledGroup({ title, one, rows, onChange, changedOf, onUndo, onA
               ) : (
                 <>
                   <ChangedTag changed={changed} />
-                  <RowTail source={source} open={open === n} onWhy={() => setOpen(open === n ? null : n)} onRemove={() => onChange(rows.filter((_, i) => i !== n))} one={one} n={n} readOnly={readOnly} />
+                  <RowTail open={open === n} onWhy={() => setOpen(open === n ? null : n)} onRemove={() => onChange(rows.filter((_, i) => i !== n))} one={one} n={n} readOnly={readOnly} />
                 </>
               )}
               {phone && whyBlock}
@@ -207,6 +206,7 @@ export function LinesGroup({ title, one, rows, onChange, onAdd, readOnly, autoFo
               <p>
                 <strong>Tola · why this row?</strong> {why}
               </p>
+              {source && <p className="sl-why__sources">Sources: {source}</p>}
               {phone && !readOnly && (
                 <p>
                   <Button kind="link" aria-label={`Remove ${one} ${n + 1}`} onClick={() => onChange(rows.filter((_, i) => i !== n))}>
@@ -224,7 +224,6 @@ export function LinesGroup({ title, one, rows, onChange, onAdd, readOnly, autoFo
                 <button type="button" className="sl-line__text" onClick={() => setEditing(n)}>
                   {row || 'Empty row'}
                 </button>
-                {source && <span className="sl-source__chip">{source.split(' · ')[0]}</span>}
                 <Button kind="text" aria-expanded={open === n} onClick={() => setOpen(open === n ? null : n)}>
                   Why?
                 </Button>
@@ -234,7 +233,7 @@ export function LinesGroup({ title, one, rows, onChange, onAdd, readOnly, autoFo
             <span className="sl-row__main">
               <input className="psl-input" aria-label={`${title}, row ${n + 1}`} value={row} maxLength={400} ref={focusWhen(autoFocusRow === n)} onChange={(e) => set(n, e.target.value)} />
             </span>
-            <RowTail source={source} open={open === n} onWhy={() => setOpen(open === n ? null : n)} onRemove={() => onChange(rows.filter((_, i) => i !== n))} one={one} n={n} readOnly={readOnly} />
+            <RowTail open={open === n} onWhy={() => setOpen(open === n ? null : n)} onRemove={() => onChange(rows.filter((_, i) => i !== n))} one={one} n={n} readOnly={readOnly} />
               </>
             )}
             {phone && whyBlock}

@@ -41,7 +41,7 @@ def capture_current(case,pk=None):
     if hashlib.sha256(evidence.body.encode()).hexdigest()!=evidence.sha256:raise ValidationError('Exact retained engagement source hash required')
     if source.data['route']=='A':
         from apps.pmo.models import RFPDisposition
-        d=RFPDisposition.objects.filter(pk=source.data['rfp_disposition'],rfp__case=case,kind='route_a',outcome__result='won').first()
+        d=RFPDisposition.objects.filter(pk=source.data['rfp_disposition'],rfp__case=case,kind='route_a',outcome__result='won',outcome__submission__isnull=False).first()
         if not d or d.snapshot.get('case')!=str(case.pk) or d.snapshot.get('outcome')!=d.outcome_id:raise ValidationError('Actual same-project won-RFP disposition required; receipt alone is not Route A')
     elif source.data['route']=='C' and evidence.kind!='product_input':raise ValidationError('Product-paper source required for Route C')
     return source

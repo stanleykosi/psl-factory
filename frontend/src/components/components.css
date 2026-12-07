@@ -309,13 +309,30 @@
 .cmp-pageskel__crumb { width: 22%; }
 .cmp-pageskel__title { width: 52%; height: 28px; }
 .cmp-pageskel__sub { width: 34%; }
-.cmp-pageskel__stations { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-10px); }
-.cmp-pageskel__stations .psl-skel { height: 56px; background: var(--surface); border: 2px solid var(--rule-soft); }
+.cmp-stationskel { display: grid; gap: var(--space-3); }
+.cmp-stationskel .psl-skel { display: block; height: 12px; background: var(--rule-soft); }
+.cmp-pageskel__stations { display: grid; grid-template-columns: repeat(9, 1fr); border: var(--rule-strong) solid var(--rule-soft); background: var(--surface); }
+.cmp-pageskel__stations .psl-skel { height: 80px; background: var(--surface); }
+.cmp-pageskel__stations .psl-skel + .psl-skel { border-left: 2px solid var(--rule-soft); }
+.cmp-stationskel__cols { display: flex; gap: var(--space-5); align-items: flex-start; }
+.cmp-stationskel__work, .cmp-stationskel__receipt { display: grid; gap: var(--space-3); align-content: start; box-sizing: border-box; background: var(--surface); border: var(--rule-strong) solid var(--rule-soft); }
+.cmp-stationskel__work { flex: 1 1 0; min-width: 0; min-height: 320px; padding: 0 var(--space-4) var(--space-4); }
+.cmp-stationskel__receipt { flex: 0 0 402px; min-height: 320px; padding: 0 0 var(--space-4); }
+.cmp-stationskel__receipt .psl-skel { margin: 0 var(--space-4); }
+.cmp-stationskel .cmp-stationskel__head { width: 45%; height: 20px; margin-top: var(--space-3); }
+.cmp-stationskel__strip { display: block; height: 34px; background: var(--rule-soft); }
 .cmp-pageskel__tabs { display: flex; gap: var(--space-3); }
 .cmp-pageskel__tabs .psl-skel { width: 96px; height: 32px; }
 .cmp-pageskel__rows { display: grid; gap: var(--space-2); }
 .cmp-pageskel__rows .psl-skel { height: 48px; background: var(--surface); border: 2px solid var(--rule-soft); }
-@media (max-width: 719px) { .cmp-pageskel__stations { grid-template-columns: 1fr 1fr; } .cmp-pageskel__title { width: 80%; } }
+@media (max-width: 719px) {
+  .cmp-pageskel__stations { border: 0; background: none; gap: 3px; }
+  .cmp-pageskel__stations .psl-skel { height: 8px; background: var(--rule-soft); }
+  .cmp-pageskel__stations .psl-skel + .psl-skel { border-left: 0; }
+  .cmp-pageskel__title { width: 80%; }
+  .cmp-stationskel__cols { flex-direction: column; align-items: stretch; }
+  .cmp-stationskel__receipt { flex: none; min-height: 200px; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .cmp-pageskel .psl-skel { animation: cmp-skel-pulse 1.6s ease-in-out infinite; }
   @keyframes cmp-skel-pulse { 50% { opacity: 0.55; } }

@@ -239,7 +239,10 @@ describe('one skeleton from navigation to draw', () => {
     rerender(<PageSkeleton shape="tabs" />);
     expect(container.querySelectorAll('.cmp-pageskel__tabs .psl-skel').length).toBeGreaterThan(0);
     rerender(<PageSkeleton shape="work" />);
-    expect(container.querySelectorAll('.cmp-pageskel__stations .psl-skel')).toHaveLength(4);
+    // 7 Dec 2026: a work page loads in the station layout's shape: nine neutral blocks, then the work and receipt columns, no extra cards
+    expect(container.querySelectorAll('.cmp-pageskel__stations .psl-skel')).toHaveLength(9);
+    expect(container.querySelectorAll('.cmp-stationskel__work, .cmp-stationskel__receipt')).toHaveLength(2);
+    expect(container.querySelectorAll('.cmp-skeleton')).toHaveLength(0);
   });
 
   it('shows the same single skeleton while the account loads and while the page reads, never the frame’s own card', async () => {

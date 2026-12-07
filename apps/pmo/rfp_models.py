@@ -105,7 +105,10 @@ class RFPSubmission(AppendOnly):
 
 class RFPOutcome(AppendOnly):
     def __str__(self):return f'Outcome #{self.pk} · {self.result} · submission #{self.submission_id}'
-    submission=models.ForeignKey(RFPSubmission,on_delete=models.PROTECT,related_name='outcomes')
+    submission=models.ForeignKey(RFPSubmission,on_delete=models.PROTECT,related_name='outcomes',null=True,blank=True)
+    # 7 Dec 2026: a bid sent outside the factory (no recorded submission) records its won/lost outcome on the bid itself,
+    # from the Costing line's Bid outcome station, with the client's proof.
+    rfp=models.ForeignKey(RFPCase,on_delete=models.PROTECT,related_name='direct_outcomes',null=True,blank=True)
     result=models.CharField(max_length=20)
     observed_at=models.DateTimeField()
 
@@ -129,6 +132,10 @@ class RFPOutcome(AppendOnly):
 
     class Meta:
         constraints = [
+            models.CheckConstraint(condition=models.Q(submission__isnull=False, rfp__isnull=True) |
+                                   models.Q(submission__isnull=True, rfp__isnull=False, result__in=['won', 'lost'],
+                                            evidence__isnull=False),
+                                   name='rfp_outcome_submission_or_direct_decision'),
             models.CheckConstraint(condition=models.Q(result='unknown') | models.Q(evidence__isnull=False),
                                    name='rfp_asserted_outcome_has_evidence'),
             models.CheckConstraint(condition=models.Q(customer_expected_on__isnull=True) |

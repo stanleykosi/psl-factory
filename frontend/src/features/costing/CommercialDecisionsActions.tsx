@@ -14,6 +14,7 @@ import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { approvalLine, DONE_WORDS, IDS, myTurn, NOTE_LIMIT, noteHeld, VERDICT_WORDS, type Decisions, type Verdict } from './commercialDecisions';
 import { amountOf, naira } from './receipt';
 import { ReferenceRow } from './ReferenceDrawer';
+import { LEVEL_NAMES } from './sow';
 import { stationFormId, useViewedStation } from './stationPage';
 import { useStationReads } from './stationReads';
 
@@ -64,6 +65,8 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
   const sow = reads.sow;
   const f = reads.figures?.figures_visible ? reads.figures.standard : null;
   const price = f?.price_before ?? sow?.total ?? null;
+  // 7 Dec 2026 (STATION-f-price): the price level the PM chose on the split; approvers see it beside the price
+  const level = f?.price_level ?? sow?.split?.price_level ?? 'standard';
   const split = sow?.split ? sow.split.billing_stages.map((s) => s.percent).join(' / ') : sow ? 'Not proposed' : 'Unknown';
   const weeks = sow?.estimates?.indicative_weeks;
   const pdf = station === 'review' && d.document_version_id !== null ? `/api/v1/work/${ctx.workId}/sow/pdf` : null;
@@ -97,7 +100,7 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
                 <span>Value</span>
               </div>
               <ul className="sl-rows sl-rows--table" aria-label="What is being approved">
-                <li className="sl-row sl-what"><strong>Price</strong><span>Standard{f?.bands ? ` · +${f.bands.standard}%` : ''}<br /><small>What the client is quoted.</small></span><strong className="sl-what__value">{naira(amountOf(price))}</strong></li>
+                <li className="sl-row sl-what"><strong>Price</strong><span>{LEVEL_NAMES[level]}{f?.bands ? ` · +${Number(f.bands[level])}%` : ''}<br /><small>What the client is quoted.</small></span><strong className="sl-what__value">{naira(amountOf(price))}</strong></li>
                 <li className="sl-row sl-what"><strong>Billing split</strong><span>{sow?.split ? sow.split.billing_stages.map((s) => <span key={s.name} className="sl-what__line">{`${s.name} · ${s.percent}%`}</span>) : sow ? 'Not proposed' : 'Not read yet'}</span><strong className="sl-what__value">{split}</strong></li>
                 {f?.project_cost && <li className="sl-row sl-what"><strong>Total cost</strong><span>{f.breakdown ? `Team ${naira(amountOf(f.breakdown.resource_cost))} · running ${naira(amountOf(f.breakdown.operational_cost))} · contingency ${naira(amountOf(f.breakdown.contingency))}` : ''}<br /><small>Internal. Never reaches the client.</small></span><strong className="sl-what__value">{naira(amountOf(f.project_cost))}</strong></li>}
                 {f?.margin_percent && price && f.project_cost && <li className="sl-row sl-what"><strong>Margin</strong><span>{`${Number(f.margin_percent)}% on cost`}</span><strong className="sl-what__value">{naira(Math.round(((amountOf(price) ?? 0) - (amountOf(f.project_cost) ?? 0)) * 100) / 100)}</strong></li>}
@@ -153,7 +156,7 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
             <Receipt
               title={`SOW review · ${turn || first ? 'PMO Lead · your turn' : 'PMO Lead'}`}
               lines={[
-                { key: 'price', label: 'Price', value: sow?.total ?? 'Unknown' },
+                { key: 'price', label: `Price · ${LEVEL_NAMES[level]}`, value: sow?.total ?? 'Unknown' },
                 { key: 'billing', label: 'Billing', value: split },
                 { key: 'len', label: 'Length', value: weeks ? `≈ ${weeks} weeks` : 'Not entered' },
               ]}

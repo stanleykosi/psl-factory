@@ -13,7 +13,7 @@ from datetime import timedelta
 from importlib.util import find_spec
 from unittest import mock, skipUnless
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
 from django.test import TestCase
 from django.utils import timezone
@@ -617,12 +617,173 @@ class PslLineTests(TestCase):
         revision, submission = self.rfp_through_bid(f)
         rows, current, step = self.read_stations(f)
         self.assertEqual((current, [k for k, _ in rows][5]), ('bid', 'bid'))
-        self.assertIn('bid response is out', step['text'])
+        self.assertEqual((step['text'], step['for_you']), ('Record the client’s decision on the bid: won or lost.', True))   # the test's PM holds the outcome role
         self.outcome(f, submission, 'lost')
         self.run_line(f)
         rows, current, step = self.read_stations(f)
         self.assertEqual((current, step['text']), ('bid', 'This line is closed. The reason is below.'))
         self.assertEqual(dict(rows)['approvals'], 'done')
+
+    # 7 Dec 2026 (STATION-f-price, STATION-f-bidoutcome, fix/stations-to-boards-2)
+
+    def test_the_pm_chooses_the_price_level_and_the_proposal_is_priced_at_it(self):
+        from apps.pmo import proposal_discount
+        f = self.make()
+        self.through_scope_and_estimates(f)
+        revision = self.proposal(f)
+        prices = {level: proposal_discount.level_price(revision, level) for level in stations.PRICE_LEVELS}
+        self.assertTrue(prices['standard'] > prices['baseline'] > prices['floor'] > 0, prices)
+        with self.assertRaisesMessage(ValidationError, 'Choose the price: Standard, Baseline or Floor.'):
+            stations.record_split(f['actor'], f['case'].pk, revision.pk, {'billing_stages': STAGES, 'price_level': 'cheap'}, self.key(), rev(f['case']))
+        stations.record_split(f['actor'], f['case'].pk, revision.pk, {'billing_stages': STAGES, 'price_level': 'baseline'}, self.key(), rev(f['case']))
+        self.assertEqual(sow.price(revision), ('NGN', prices['baseline']))           # the SOW, the bid terms and the approvals use it
+        figures = proposal_discount.figures(revision)
+        self.assertEqual((figures['price_level'], figures['price_before'], figures['price_standard'], figures['label']),
+                         ('baseline', format(prices['baseline'], 'f'), format(prices['standard'], 'f'), 'healthy'))
+        self.client.force_login(f['actor'])
+        f['work'].refresh_from_db()
+        read = self.client.get(f'/api/v1/work/{f["work"].pk}/sow').json()
+        self.assertEqual((read['split']['price_level'], read['total']), ('baseline', sow.money('NGN', prices['baseline'])))
+        discount = self.client.get(f'/api/v1/work/{f["work"].pk}/proposal-discount').json()
+        self.assertEqual((discount['standard']['price_level'], discount['standard']['price_before']), ('baseline', format(prices['baseline'], 'f')))
+
+    def test_a_split_saved_without_a_level_is_billed_at_standard_over_http(self):
+        from apps.pmo import proposal_discount
+        f = self.make()
+        self.through_scope_and_estimates(f)
+        revision = self.proposal(f)
+        self.client.force_login(f['actor'])
+        f['work'].refresh_from_db()
+        url = f'/api/v1/work/{f["work"].pk}/sow'
+        read = self.client.get(url).json()
+        body = {'action': 'billing_split', 'expected_revision': read['expected_revision'], 'case_revision': read['case_revision'],
+                'operation_key': str(uuid.uuid4()), 'predecessor_id': None, 'proposal_id': revision.pk, 'billing_stages': STAGES}
+        self.assertEqual(self.client.post(url, body, content_type='application/json').status_code, 201)
+        self.assertEqual(self.client.get(url).json()['split']['price_level'], 'standard')
+        self.assertEqual(sow.price(revision), ('NGN', proposal_discount.level_price(revision, 'standard')))
+        read = self.client.get(url).json()
+        floor = dict(body, expected_revision=read['expected_revision'], case_revision=read['case_revision'], operation_key=str(uuid.uuid4()),
+                     predecessor_id=read['split']['id'], price_level='floor')
+        self.assertEqual(self.client.post(url, floor, content_type='application/json').status_code, 201)
+        self.assertEqual(sow.price(revision), ('NGN', proposal_discount.level_price(revision, 'floor')))
+        self.assertEqual(proposal_discount.figures(revision)['label'], 'below_baseline')   # the existing health label, no new rule
+
+    def through_scope_and_estimates(self, f):
+        self.run_line(f)
+        self.scope(f)
+        row = self.estimates(f)
+        draft, _ = self.tola(f, 'milestones', MILESTONES_REPLY)
+        self.estimates(f, draft['milestones'], predecessor=row.pk)
+        self.run_line(f)
+
+    def award_letter(self, f, name='award-letter.pdf'):
+        from io import BytesIO
+        from pypdf import PdfWriter
+        from apps.agents.models import CaseUpload
+        out = BytesIO()
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        writer.write(out)
+        data = out.getvalue()
+        import hashlib
+        upload = CaseUpload.objects.create(case=f['case'], actor=f['actor'], name=name, key=f'test/{uuid.uuid4()}',
+                                           sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+        return upload, data
+
+    def record_outcome_http(self, f, result, note, upload, data, decided_on=None):
+        url = f'/api/v1/work/{f["work"].pk}/sow'
+        read = self.client.get(url).json()
+        body = {'action': 'bid_outcome', 'expected_revision': read['expected_revision'], 'case_revision': read['case_revision'],
+                'result': result, 'decided_on': (decided_on or timezone.localdate()).isoformat(), 'upload_id': upload.pk, 'note': note}
+        with mock.patch('adapters.case_uploads.read', return_value=data):   # the upload store is outside the factory
+            return self.client.post(url, body, content_type='application/json')
+
+    def test_the_pm_records_won_on_the_bid_outcome_station_and_the_line_opens_the_sow(self):
+        f = self.make(rfp=True)
+        revision, submission = self.rfp_through_bid(f)
+        self.client.force_login(f['actor'])
+        f['work'].refresh_from_db()
+        outcome = self.client.get(f'/api/v1/work/{f["work"].pk}/sow').json()['bid_outcome']
+        self.assertEqual((outcome['can_record'], outcome['recorded']), (True, None))
+        self.assertEqual({row['role'] for row in outcome['approved_by']}, set(commercial.ROLES) - {'PM'})
+        upload, data = self.award_letter(f)
+        future = self.record_outcome_http(f, 'won', '', upload, data, decided_on=timezone.localdate() + timedelta(days=1))
+        self.assertEqual(future.status_code, 422, future.content)
+        self.assertIn('cannot be in the future', future.json()['message'])
+        self.assertFalse(submission.outcomes.exists())                             # nothing was kept from the refused press
+        saved = self.record_outcome_http(f, 'won', '', upload, data)
+        self.assertEqual(saved.status_code, 201, saved.content)
+        self.assertEqual(stations.bid_state(f['case']), 'won')
+        self.assertEqual(commercial.CommercialCase.objects.get(case=f['case']).current_id, revision.pk)
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((dict(rows)['bid'], current), ('done', 'sow'))
+        recorded = self.client.get(f'/api/v1/work/{f["work"].pk}/sow').json()['bid_outcome']
+        self.assertEqual((recorded['can_record'], recorded['recorded']['result'], recorded['recorded']['file']), (False, 'won', 'award-letter.pdf'))
+        again = self.record_outcome_http(f, 'lost', 'Changed my mind', upload, data)
+        self.assertEqual(again.status_code, 422, again.content)
+
+    def test_a_bid_sent_outside_the_factory_records_won_on_the_station_and_the_sow_opens(self):
+        """Live work 4: the bid is open but has no bid response work and no recorded submission; the station records the decision."""
+        from apps.pmo.models import RFPDisposition, RFPOutcome, RFPSubmission
+        from apps.workflows import factory_rfp
+        from apps.workflows.models import FactoryWork
+        f = self.make(rfp=True)
+        self.client.force_login(f['actor'])
+        self.assertEqual(stations.outside_bid_reason(f['case']), 'The price is not fully approved yet, so there is no decision to record.')
+        revision = self.through_approvals(f)
+        self.assertFalse(RFPSubmission.objects.filter(response__rfp__case=f['case']).exists())
+        self.assertFalse(FactoryWork.objects.filter(case=f['case'], definition=factory_rfp.DEFINITION).exists())
+        self.assertEqual(stations.bid_state(f['case']), 'open')
+        rows, current, step = self.read_stations(f)
+        self.assertEqual(current, 'bid')
+        outcome = self.client.get(f'/api/v1/work/{f["work"].pk}/sow').json()['bid_outcome']
+        self.assertEqual((outcome['can_record'], outcome['sent_at'], outcome['recorded']), (True, None, None))
+        upload, data = self.award_letter(f)
+        saved = self.record_outcome_http(f, 'won', 'Verbal award on the 5th; letter today.', upload, data)
+        self.assertEqual(saved.status_code, 201, saved.content)
+        won = RFPOutcome.objects.get(rfp__case=f['case'])
+        self.assertEqual((won.result, won.submission_id, won.evidence.kind), ('won', None, 'rfp_outcome'))
+        disposition = RFPDisposition.objects.get(rfp__case=f['case'])
+        self.assertEqual((disposition.kind, disposition.outcome_id, disposition.snapshot['submission']), ('route_a', won.pk, None))
+        self.assertEqual(stations.bid_state(f['case']), 'won')
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((dict(rows)['bid'], current), ('done', 'sow'))
+        self.assertTrue(self.run_line(f).startswith('SOW: waiting for the PM to check and save the overview'))
+        self.assertEqual(commercial.CommercialCase.objects.get(case=f['case']).current_id, revision.pk)
+        recorded = self.client.get(f'/api/v1/work/{f["work"].pk}/sow').json()['bid_outcome']
+        self.assertEqual((recorded['can_record'], recorded['recorded']['result'], recorded['recorded']['file']), (False, 'won', 'award-letter.pdf'))
+
+    def test_the_pm_records_lost_with_its_reason_and_the_line_closes_keeping_its_records(self):
+        f = self.make(rfp=True)
+        revision, submission = self.rfp_through_bid(f)
+        self.client.force_login(f['actor'])
+        f['work'].refresh_from_db()
+        upload, data = self.award_letter(f, 'client-email.pdf')
+        missing = self.record_outcome_http(f, 'lost', '  ', upload, data)
+        self.assertEqual(missing.status_code, 422, missing.content)
+        self.assertIn('reason the bid was lost', missing.json()['message'])
+        saved = self.record_outcome_http(f, 'lost', 'The client chose a cheaper supplier', upload, data)
+        self.assertEqual(saved.status_code, 201, saved.content)
+        closed = stations.closure(f['case'], revision)
+        self.assertEqual((closed['kind'], closed['reason']), ('bid_lost', 'The client chose a cheaper supplier'))
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, step['text']), ('bid', 'This line is closed. The reason is below.'))
+        self.assertEqual(dict(rows)['approvals'], 'done')                          # nothing deleted: the approvals still stand
+        self.assertTrue(stations.current_split(revision))
+
+    def test_the_tracking_bar_and_the_my_work_row_show_the_same_station_as_the_sow_read(self):
+        from apps.core.factory_api.work import line_station
+        from apps.workflows import line_stations
+        f = self.make(rfp=True)
+        self.rfp_through_bid(f)
+        work = f['work']
+        work.refresh_from_db()
+        _, current, _ = self.read_stations(f)
+        # the bar reads the line's own inputs: the same answer when the work's starter could not read the costing source
+        with mock.patch('apps.pmo.commercial_intake.read', side_effect=PermissionDenied):
+            rows, walked = line_stations.progress(work, {})
+        self.assertEqual((walked, len(rows)), (current, 9))
+        self.assertEqual(line_station(work, {}), {'index': 6, 'count': 9, 'name': 'Bid outcome'})
 
     @skipUnless(find_spec('reportlab'), 'reportlab is a deployment dependency (requirements.deploy.txt)')
     def test_the_pdf_has_a_landscape_page_for_each_psl_section(self):

@@ -30,7 +30,7 @@ MONEY = nullable(TEXT)
 BREAKDOWN = obj({'resource_cost': MONEY, 'operational_cost': MONEY, 'contingency': MONEY, 'contingency_percent': MONEY,
                  'contingency_base': choice('resource_cost', 'resource_and_operational_cost')},
                 optional=('contingency', 'contingency_percent', 'contingency_base'))
-FIGURES = obj({'currency': nullable(TEXT), 'price_before': MONEY, 'discount_amount': MONEY, 'price_after': MONEY,
+FIGURES = obj({'currency': nullable(TEXT), 'price_level': choice(*native.BANDS), 'price_standard': MONEY, 'price_before': MONEY, 'discount_amount': MONEY, 'price_after': MONEY,
                'project_cost': MONEY, 'price_baseline': MONEY, 'price_floor': MONEY, 'margin_percent': MONEY, 'label': LABEL,
                'bands': nullable(obj({'standard': TEXT, 'baseline': TEXT, 'floor': TEXT})),
                'breakdown': nullable(BREAKDOWN)})

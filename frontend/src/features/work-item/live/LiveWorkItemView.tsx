@@ -25,13 +25,14 @@ import {
   PersonAvatar,
   Segmented,
   Skeleton,
+  StationSkeleton,
   StationTrack,
   Tabs,
   Tag,
   useIsPhone,
 } from '@/components';
 import { DRAWER_PANELS, ReferenceProvider, useReference } from '@/features/costing/ReferenceDrawer';
-import { panelFor, pslPageOf, PslStationBar, StationViewContext } from '@/features/costing/stationPage';
+import { panelFor, panelOf, pslPageOf, PslStationBar, StationViewContext } from '@/features/costing/stationPage';
 import { adapterFor, type LineContext, type PanelRef } from '@/features/workspace/adapter';
 import type { Section } from '@/features/workspace/labels';
 import { SectionView } from '@/features/workspace/Sections';
@@ -197,7 +198,7 @@ function Header({ item, tracking, base, tab, controls, turn, automatic = null }:
 /** One panel through its adapter; a key with no adapter has nothing to draw and is left out.
  *  A failed re-read keeps the last good readback on screen with a warning above it: the line's `Actions` stays mounted, so a
  *  command lock it holds (an uncertain result at this revision) survives the failed read and Try again. */
-function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, lead = false }: { panel: PanelRef; ctx: LineContext; version: string; reloadItem: () => Promise<LiveWorkItem | null>; onAccessLost: (error: ApiError) => void; onRead?: (key: string, readback: unknown) => void; lead?: boolean }) {
+function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, onFail, pending = false, lead = false }: { panel: PanelRef; ctx: LineContext; version: string; reloadItem: () => Promise<LiveWorkItem | null>; onAccessLost: (error: ApiError) => void; onRead?: (key: string, readback: unknown) => void; /** The panel's read failed or is not this reader's. */ onFail?: (key: string) => void; /** 7 Dec 2026: the Costing line's page before its SOW read says which layout it is in: nothing is drawn on the page yet (no card, no skeleton card). */ pending?: boolean; lead?: boolean }) {
   const adapter = adapterFor(panel.key);
   const ref = useReference();
   const viewing = useContext(StationViewContext);
@@ -226,23 +227,27 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, lead
         const kind = (error as Partial<ApiError> | null)?.kind;
         if (kind === 'not_found' || kind === 'forbidden') setNotYours(true);
         else setFailed(true);
+        onFail?.(panel.key);
       });
     return () => {
       active = false;
     };
     // a new item revision (poll) or a Try again reads the panel again
-  }, [adapter, panel, workId, caseId, revision, caseRevision, itemState, version, attempt, onRead]);
+  }, [adapter, panel, workId, caseId, revision, caseRevision, itemState, version, attempt, onRead, onFail]);
 
   if (!adapter) return null;
   const { Actions } = adapter;
   // the first read holds the page's gate; a panel still waiting after the ceiling keeps a placeholder card in its place
   const settled = ready !== null || failed || notYours;
+  // the station page's own panel, still waiting after the gate opened, keeps the station layout's shape (never a skeleton card)
+  const station = ref !== null && viewing !== null && panelOf(viewing) === panel.key;
   if (!settled) return (
     <>
       <GateSlot />
-      <Skeleton widths={[40, 90, 70]} />
+      {station ? <StationSkeleton bar={false} /> : ref === null && <Skeleton widths={[40, 90, 70]} />}
     </>
   );
+  if (pending && panel.key !== 'sow') return null;
   // the client's response panel joins the drawer only on a page in PSL's layout (a station is on screen); elsewhere it draws as it always did
   const drawn = ref !== null && DRAWER_PANELS.has(panel.key) && (panel.key !== 'commercial-response' || viewing !== null);
   const drawer = drawn ? (ref?.target(panel.key) ?? null) : null;
@@ -432,6 +437,10 @@ function Overview({
   const viewing = costing ? (picked ?? costing.current ?? costing.stations[costing.stations.length - 1]?.key ?? null) : null;
   // the Costing line draws its More actions button in the header
   const inHeader = item.line === COSTING_LINE;
+  // the SOW read says whether this Costing line is in PSL's layout; until it answers (or fails) nothing else is drawn on the page
+  const [sowFailed, setSowFailed] = useState(false);
+  const onFail = useCallback((key: string) => key === 'sow' && setSowFailed(true), []);
+  const pending = inHeader && reads.sow === undefined && !sowFailed && item.panels.some((p) => p.key === 'sow');
   const sowBid = (reads.sow as { bid_document?: BidDocument | null } | undefined)?.bid_document ?? null;
   const page = costing ?? linePageOf(tracking);
   const first = costing ? panelFor(costing, picked) : (page?.next.target ?? null);
@@ -444,8 +453,10 @@ function Overview({
         <div className="work-column">
           {/* 7 Dec 2026: header, station bar, the work and the receipt only. What the line waits for is the current station's receipt line;
               the agent, the observation and the bid document are behind Reference. */}
-          {costing ? <PslStationBar page={costing} viewing={viewing} onSelect={setPicked} /> : page ? <LineStationBar page={page} /> : null}
-          {!costing && item.blocker && (
+          {/* 7 Dec 2026: the bar is drawn only from the SOW read (never a guessed current station from the tracking read); until it is in, a
+              neutral bar and the two columns' shapes stand in. A line not in PSL's layout keeps the shared bar from its tracking read. */}
+          {costing ? <PslStationBar page={costing} viewing={viewing} onSelect={setPicked} /> : pending ? <StationSkeleton /> : page ? <LineStationBar page={page} /> : null}
+          {!costing && !pending && item.blocker && (
             <Callout kind="warning" announce={false} className="work-next">
               <strong>Why it is stuck.</strong> {item.blocker}
             </Callout>
@@ -461,7 +472,7 @@ function Overview({
               }
             >
               {item.panels.map((panel) => (
-                <PanelView key={panel.key} panel={panel} ctx={ctx} version={`${item.updated_at}#${pass}`} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={false} />
+                <PanelView key={panel.key} panel={panel} ctx={ctx} version={`${item.updated_at}#${pass}`} reloadItem={reload} onAccessLost={lose} onRead={onRead} onFail={onFail} pending={pending} lead={false} />
               ))}
             </ReferenceProvider>
           </StationViewContext.Provider>

@@ -122,6 +122,18 @@ def queue_station(work, row):
     return 'execution' if work.has_attempt or work.status not in ('ready', 'configuration_needed') else 'intake'
 
 
+def line_station(work, row):
+    """7 Dec 2026: on the Costing line a row counts the line's own nine stations, as its work page does (apps/workflows/line_stations),
+    not the five generic ones: {'index', 'count', 'name'} of the current station (the last one once all are done), or None."""
+    from apps.workflows import line_stations
+    walked = line_stations.progress(work, row)
+    if not walked:
+        return None
+    rows, current = walked
+    at = next((n for n, r in enumerate(rows) if r['key'] == current), len(rows) - 1)
+    return {'index': at + 1, 'count': len(rows), 'name': rows[at]['label']}
+
+
 def summary(row):
     work = row['work']
     reference = work.request.get('reference') if work.definition not in RESTRICTED_LINES else None
@@ -146,6 +158,8 @@ def queue_summary(row, queue_key):
     station = queue_station(work, row)
     item['station'] = {'key': station, 'index': list(STATION_NAMES).index(station) + 1,
                        'count': len(STATION_NAMES), 'name': STATION_NAMES[station]}
+    if work.definition == factory_commercial.DEFINITION:
+        item['station'].update(line_station(work, row) or {})
     item['agent'] = work.assistant_agent
     item['action_kind'] = 'fix' if factory_views.exception_inbox_row(row, work.status) else (
         'decide' if station == 'decision' else 'do' if row.get('needs_me') else 'started')
