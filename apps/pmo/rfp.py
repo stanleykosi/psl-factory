@@ -6,6 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from apps.core.services import lock_case, bump, event, add_evidence
 from apps.core.evidence_access import public_evidence, restricted
@@ -255,12 +256,20 @@ def _reviewed(r,response_id):
 @transaction.atomic
 def outcome(actor,case_id,submission_id,result,observed_at,role,evidence_id,note_text,expected,selection_context=None,*,
             followup_on=None,award_amount=None,award_currency=None,customer_expected_on=None,remind_at=None,
-            loss_reason_key='',loss_catalog_id=None,debrief_version_id=None):
+            loss_reason_key='',loss_catalog_id=None,debrief_version_id=None,outside=False):
+    """outside (7 Dec 2026): the bid went to the client outside the factory, so no submission is recorded; only the client's
+    evidenced won/lost decision is recorded, on the bid itself (the Costing line's Bid outcome station)."""
     from .models import RFPSubmission
     case=lock_case(actor,case_id,'rfp.outcome',expected);r=root(case);ensure_open(r);note(note_text);past(observed_at)
     require(actor,case,'case.read');require(actor,case,'rfp.read')
-    s=RFPSubmission.objects.filter(pk=submission_id,response__rfp=r).first()
-    if not s or observed_at<s.submitted_at:raise ValidationError('Outcome must follow an actual exact submission')
+    if outside:
+        if submission_id is not None or RFPSubmission.objects.filter(response__rfp=r).exists():
+            raise ValidationError('This bid has a recorded submission: record the outcome against it.')
+        if result not in ['won','lost']:raise ValidationError('Record won or lost for a bid sent outside the factory')
+        s=None
+    else:
+        s=RFPSubmission.objects.filter(pk=submission_id,response__rfp=r).first()
+        if not s or observed_at<s.submitted_at:raise ValidationError('Outcome must follow an actual exact submission')
     if result not in ['won','lost','pending','unknown']:raise ValidationError('Record won, lost, pending or unknown')
     amount = currency = None
     if award_amount is not None or award_currency is not None:
@@ -290,13 +299,14 @@ def outcome(actor,case_id,submission_id,result,observed_at,role,evidence_id,note
     else:
         raise ValidationError('Choose the evidence for the customer response')
     from .rfp_pricing import verify_award
-    verify_award(evidence, s, result, amount, currency)
+    if s is not None:verify_award(evidence, s, result, amount, currency)
+    elif amount is not None:raise ValidationError('Record an award amount only against a recorded submission.')
     from .rfp_loss import check_debrief, reason_pin
     reason = reason_pin(actor, case, loss_reason_key, loss_catalog_id) if loss_reason_key else {}
     debrief = check_debrief(actor, case, debrief_version_id) if debrief_version_id is not None else None
     selection=selection_authority(case,s,selection_context)
     if selection:auth['_selection_context']=selection
-    x=RFPOutcome.objects.create(submission=s,result=result,observed_at=observed_at,role=role,authority=auth,
+    x=RFPOutcome.objects.create(submission=s,rfp=None if s else r,result=result,observed_at=observed_at,role=role,authority=auth,
                                evidence=evidence,note=note_text,actor=actor,followup_on=followup_on,
                                award_amount=amount,award_currency=currency,customer_expected_on=customer_expected_on,
                                remind_at=remind_at,loss_reason=reason,debrief_version_id=debrief)
@@ -306,16 +316,17 @@ def outcome(actor,case_id,submission_id,result,observed_at,role,evidence_id,note
 def dispose(actor,case_id,outcome_id,lessons_id,expected):
     case=lock_case(actor,case_id,'rfp.dispose',expected);r=root(case);ensure_open(r)
     require(actor,case,'case.read');require(actor,case,'rfp.read')
-    x=RFPOutcome.objects.filter(pk=outcome_id,submission__response__rfp=r).first()
-    if not x or x.result not in ['won','lost'] or r.responses.filter(submissions__outcomes__pk__gt=x.pk).exists():raise ValidationError('Use the latest evidenced won/lost outcome')
+    x=RFPOutcome.objects.filter(Q(submission__response__rfp=r)|Q(rfp=r),pk=outcome_id).first()
+    if (not x or x.result not in ['won','lost'] or r.responses.filter(submissions__outcomes__pk__gt=x.pk).exists()
+            or r.direct_outcomes.filter(pk__gt=x.pk).exists()):raise ValidationError('Use the latest evidenced won/lost outcome')
     from .rfp_outcomes import historical_submission,require_current_selection
-    v=historical_submission(case,x.submission)
+    v=historical_submission(case,x.submission) if x.submission_id else None
     require(x.actor,case,'rfp.outcome')
     if not outcome_authority_matches(x.authority,authority(x.actor,case,'outcome',x.role)):raise ValidationError('Outcome authority changed; reaffirm outcome')
-    require_current_selection(case,x)
+    if v is not None:require_current_selection(case,x)
     lessons=subject(case,lessons_id,'rfp_lessons') if x.result=='lost' else None
     d=RFPDisposition.objects.create(rfp=r,outcome=x,kind='route_a' if x.result=='won' else 'loss_archive',lessons=lessons,actor=actor,
-        snapshot={'response':v.pk,'submission':x.submission_id,'outcome':x.pk,'case':str(case.pk),'route':'A' if x.result=='won' else None,'baseline_imported':False,'sources':v.snapshot,'commercial_sources':v.commercial.sources})
+        snapshot={'response':v.pk if v else None,'submission':x.submission_id,'outcome':x.pk,'case':str(case.pk),'route':'A' if x.result=='won' else None,'baseline_imported':False,'sources':v.snapshot if v else None,'commercial_sources':v.commercial.sources if v else None})
     event(actor,case,'rfp.disposed',disposition=d.pk,kind=d.kind)
     if d.kind=='route_a':
         from .commercial_stations import after_win

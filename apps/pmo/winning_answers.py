@@ -20,7 +20,7 @@ def options(actor, destination):
         shared = RFPCase.objects.none()
     if RFPCase.objects.filter(case=destination).exists():
         for bid in shared.order_by('pk'):
-            win = RFPDisposition.objects.filter(rfp=bid, kind='route_a', outcome__result='won').select_related(
+            win = RFPDisposition.objects.filter(rfp=bid, kind='route_a', outcome__result='won', outcome__submission__isnull=False).select_related(
                 'outcome__submission__response').first()
             if not win:
                 continue
@@ -84,7 +84,7 @@ def read(actor, destination, pin):
         if not config or config.pk != pin['policy'] or entry not in config.envelope['value']['answers']:
             raise PermissionDenied('This answer is no longer released to this project.')
     disposition = RFPDisposition.objects.select_related('outcome__submission__response', 'rfp').filter(
-        rfp__case=project, kind='route_a', outcome_id=pin['outcome_id'], outcome__result='won').first()
+        rfp__case=project, kind='route_a', outcome_id=pin['outcome_id'], outcome__result='won', outcome__submission__isnull=False).first()
     if not disposition:
         raise ValidationError('The original winning outcome is unavailable.')
     submission = disposition.outcome.submission

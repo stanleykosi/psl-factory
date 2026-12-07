@@ -82,7 +82,7 @@ def won_rfp_manager(actor,case):
     if source.data['route']!='A':return None
     require(actor,case,'rfp.read')
     disposition=RFPDisposition.objects.select_related('rfp__current_intake','outcome__submission__response').filter(
-        pk=source.data['rfp_disposition'],rfp__case=case,kind='route_a',outcome__result='won').first()
+        pk=source.data['rfp_disposition'],rfp__case=case,kind='route_a',outcome__result='won',outcome__submission__isnull=False).first()
     if not disposition:raise ValidationError('The winning proposal needs source review.')
     assert_public_submission_sources(case,disposition.outcome.submission)
     response=historical_submission(case,disposition.outcome.submission)
