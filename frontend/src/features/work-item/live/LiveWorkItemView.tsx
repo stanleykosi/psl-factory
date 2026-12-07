@@ -30,7 +30,7 @@ import {
   Tag,
   useIsPhone,
 } from '@/components';
-import { ReferenceProvider, useReference } from '@/features/costing/ReferenceDrawer';
+import { DRAWER_PANELS, ReferenceProvider, useReference } from '@/features/costing/ReferenceDrawer';
 import { panelFor, pslPageOf, PslStationBar, StationViewContext } from '@/features/costing/stationPage';
 import { adapterFor, type LineContext, type PanelRef } from '@/features/workspace/adapter';
 import type { Section } from '@/features/workspace/labels';
@@ -259,7 +259,7 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, lead
       />
     </PanelBoundary>
   );
-  if (ref) {
+  if (ref && DRAWER_PANELS.has(panel.key)) {
     // the Costing line's page: the station's own panels draw their form on the page, everything else sits in the reference drawer
     const onPage = panel.key === 'sow' || panel.key === 'commercial-decisions';
     const notice = failed && (

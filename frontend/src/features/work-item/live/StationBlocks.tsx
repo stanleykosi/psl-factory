@@ -11,8 +11,8 @@ import type { LinePage } from './LineStations';
 
 import './station-layout.css';
 
-export const DARK = '#1F2427';
-export const WHITE = '#FFFFFF';
+export const DARK = 'var(--ink)';
+export const WHITE = 'var(--on-strong)';
 
 type Kind = 'done' | 'you' | 'waiting' | 'stopped' | 'todo';
 type Block = { key: string; label: string; kind: Kind; text: string };

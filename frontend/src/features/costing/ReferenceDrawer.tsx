@@ -16,6 +16,8 @@ const SECTIONS: { panel: string; title: string }[] = [
   { panel: 'proposal-discount', title: 'Discount agreed with the client' },
   { panel: 'commercial-decisions', title: 'Approvals so far' },
 ];
+/** The panels the drawer holds; any other panel of the line draws where it always did. */
+export const DRAWER_PANELS = new Set(SECTIONS.map((x) => x.panel));
 export const REF_LABELS: Record<RefKey, string> = { bid: 'Bid document', rates: 'Rates', rule: 'Costing rule', approvals: 'Approvals so far', estimate: 'Estimate' };
 
 type Value = { open: (key: RefKey) => void; target: (panel: string) => HTMLElement | null };

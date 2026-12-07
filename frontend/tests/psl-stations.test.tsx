@@ -66,10 +66,10 @@ describe('the station bar', () => {
     expect(textOf(b[5])).toContain('Bid outcome');
     expect(textOf(b[5])).toContain('Skipped');
     expect(b[0].style.borderLeft).toBe('');
-    expect(b[1].style.borderLeft).toBe('2px solid rgb(255, 255, 255)');
-    expect(b[2].style.borderLeft).toBe('2px solid rgb(255, 255, 255)');
-    expect(b[3].style.borderLeft).toBe('2px solid rgb(31, 36, 39)'); // the current block is not dark
-    expect(b[4].style.borderLeft).toBe('2px solid rgb(31, 36, 39)');
+    expect(b[1].style.borderLeft).toBe('2px solid var(--on-strong)');
+    expect(b[2].style.borderLeft).toBe('2px solid var(--on-strong)');
+    expect(b[3].style.borderLeft).toBe('2px solid var(--ink)'); // the current block is not dark
+    expect(b[4].style.borderLeft).toBe('2px solid var(--ink)');
     expect(b.slice(0, 3).every((x) => x.className.includes('sl-block--done'))).toBe(true);
   });
   it('says Your turn on the current station when it is the viewer’s turn', async () => {
