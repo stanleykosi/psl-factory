@@ -1,0 +1,69 @@
+/* 7 Dec 2026: the Live receipt station layout (CON-SP-F): the work on the left, a receipt on the right that updates as you change
+   it and holds the one primary action; on a phone the receipt follows the work. The block bar across the line's stations is above. */
+.sl-blocks { display: flex; list-style: none; margin: 0; padding: 0; border: var(--rule-strong) solid var(--ink); background: var(--surface); }
+.sl-block { flex: 1 1 0; min-width: 0; }
+.sl-block__btn { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; width: 100%; height: 100%; min-height: 80px; padding: var(--space-3); cursor: pointer; background: var(--surface); color: var(--ink-muted); }
+.sl-block__btn:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
+.sl-block__btn b { font-family: var(--font-mono); font-size: 11px; font-weight: 600; }
+.sl-block__btn strong { font-family: var(--font-display); font-weight: 700; font-size: 15px; line-height: 1.15; }
+.sl-block__btn span { font-size: 12px; white-space: nowrap; }
+.sl-block--done .sl-block__btn { background: #1F2427; color: #FFFFFF; }
+.sl-block--you .sl-block__btn { background: var(--signal); color: #FFFFFF; }
+.sl-block--waiting .sl-block__btn { background: var(--action-tint); color: var(--action-ink); }
+.sl-block--stopped .sl-block__btn { color: var(--signal-ink); }
+.sl-block[data-viewing="true"] .sl-block__btn { box-shadow: inset 0 -4px 0 var(--focus); }
+.sl-bar--mini { border: none; background: none; }
+
+.sl { display: flex; gap: var(--space-5); align-items: flex-start; }
+.sl-work { flex: 1 1 0; min-width: 0; background: var(--surface); border: var(--rule-strong) solid var(--ink); display: flex; flex-direction: column; }
+.sl-work__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: var(--rule-strong) solid var(--ink); }
+.sl-work__title { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: 17px; }
+.sl-work__body { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); }
+.sl-receipt { flex: 0 0 340px; width: 340px; background: var(--surface); border: var(--rule-strong) solid var(--ink); display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); position: sticky; top: var(--space-4); }
+.sl-receipt__head { margin: 0; font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; color: var(--ink-muted); text-transform: uppercase; }
+.sl-receipt__lines { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.sl-receipt__line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-1) var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--rule-soft); }
+.sl-receipt__line--total { font-weight: 700; border-bottom: 2px solid var(--ink); }
+.sl-receipt__value { font-family: var(--font-mono); text-align: right; }
+.sl-receipt__sub { flex: 1 1 100%; margin: 0; font-size: var(--text-hint-size); color: var(--ink-muted); }
+.sl-receipt__action { display: flex; flex-direction: column; gap: var(--space-2); }
+.sl-receipt__action .psl-btn { white-space: nowrap; }
+.sl-receipt__note { margin: 0; font-size: var(--text-hint-size); color: var(--ink-muted); }
+.sl-bar { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; }
+.sl-bar .psl-btn, .sl .psl-btn { white-space: nowrap; }
+
+.sl-group { display: flex; flex-direction: column; gap: var(--space-2); }
+.sl-group__head { display: flex; justify-content: space-between; align-items: center; margin: 0; font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; color: var(--ink-muted); text-transform: uppercase; }
+.sl-rows { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.sl-row { position: relative; min-height: 56px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); box-sizing: border-box; }
+.sl-row + .sl-row::before { content: ''; position: absolute; top: -4px; left: 0; right: 0; border-top: 1px solid var(--rule-soft); }
+.sl-row--changed { background: var(--signal-tint); }
+.sl-row__main { flex: 1 1 260px; min-width: 0; }
+.sl-row__more { flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--space-2); padding-bottom: var(--space-2); }
+.sl-row--add { color: var(--ink-muted); }
+.sl-was { font-size: var(--text-hint-size); color: var(--signal-ink); }
+.sl-est { display: grid; grid-template-columns: minmax(150px, 1.4fr) auto 24px auto 24px 64px minmax(110px, auto) auto auto; align-items: center; column-gap: var(--space-2); }
+.sl-est__x { color: var(--ink-muted); text-align: center; }
+.sl-est__cost { font-family: var(--font-mono); text-align: right; }
+.sl-step { display: inline-flex; align-items: center; border: 2px solid var(--ink); background: var(--surface); }
+.sl-step button { all: unset; box-sizing: border-box; width: 34px; height: 34px; text-align: center; font-size: 22px; font-weight: 600; line-height: 34px; cursor: pointer; }
+.sl-step button:first-child { border-right: 2px solid var(--ink); }
+.sl-step button:last-child { border-left: 2px solid var(--ink); }
+.sl-step button:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
+.sl-step input { width: 52px; height: 34px; box-sizing: border-box; border: 0; text-align: center; background: transparent; color: var(--ink); font-family: var(--font-display); font-weight: 800; font-size: 20px; padding: 0; }
+.sl-ro { margin: 0; padding: 0; border: 0; min-width: 0; }
+.sl-table { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.sl-table__row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--rule-soft); }
+.sl-table__row span:last-child { font-family: var(--font-mono); text-align: right; }
+
+@media (max-width: 1099.98px) {
+  .sl-est { grid-template-columns: 1fr auto auto; row-gap: var(--space-2); }
+}
+@media (max-width: 719.98px) {
+  .sl { flex-direction: column; align-items: stretch; }
+  .sl-receipt { flex: none; width: auto; position: static; }
+  .sl-step button { width: 44px; height: 44px; line-height: 44px; }
+  .sl-step input { height: 44px; }
+  .sl-receipt__action .psl-btn { width: 100%; min-height: 44px; }
+  .sl-row .psl-btn, .sl-row__more .psl-btn { min-height: 44px; }
+}

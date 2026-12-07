@@ -1,4 +1,6 @@
 # PSL Operations Factory build state
+## 7 December 2026 · Costing stations in the Live receipt layout (CON-SP-F, feat/costing-live-receipt)
+Every station of the Costing line draws in one shared layout (`work-item/live/StationLayout`, `StationBlocks`): block station bar, the work on the left, a live receipt with the one primary action on the right (after the work on a phone), Overview | History and a three-dot More actions button in the header. Scope, Estimates, Costing, Price & billing split, Approvals, Bid outcome, SOW, SOW review and Client signs all use it; no API change. Not built (no API): choosing between the three prices, Tola's per-row sources and Suggest one, recording the bid outcome and the client's signature (with the award letter and signed SOW) on this page.
 
 ## 6 December 2026 · Every line's work page shows its own stations and the real next step (D-219)
 

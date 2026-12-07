@@ -167,24 +167,23 @@ describe('the forms', () => {
     const fetchStub = vi.fn<(request: Request) => Promise<Response>>(async () => new Response('{}', { status: 201, headers: { 'Content-Type': 'application/json' } }));
     vi.stubGlobal('fetch', fetchStub);
     setCsrfToken('t');
-    const d = read({ scope: SCOPE, estimates: ESTIMATES, proposal_id: 12, proposal_reason: null, split: { id: 9, ...AT, billing_stages: STAGES } });
+    const d = read({ current_station: 'split', scope: SCOPE, estimates: ESTIMATES, proposal_id: 12, proposal_reason: null, split: { id: 9, ...AT, billing_stages: STAGES } });
     render(
       <ToastProvider>
         <SowActions readback={d} ctx={ctx} commands={sowCommands(d, ctx)} reload={async () => null} onAccessLost={() => undefined} />
       </ToastProvider>,
     );
     expect(screen.getByText('Direct proposal')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Ask Tola to propose the scope/ })).toBeTruthy();
-    expect(screen.getByText('Adds up to 100%')).toBeTruthy();
+    expect(screen.getByText('✓ Adds to 100%')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Save the billing split/ }));
-    await vi.waitFor(() => expect(fetchStub).toHaveBeenCalled());
-    const request = fetchStub.mock.calls[0][0];
+    await vi.waitFor(() => expect(fetchStub.mock.calls.some(([r]) => r.method === 'POST')).toBe(true));
+    const request = fetchStub.mock.calls.find(([r]) => r.method === 'POST')![0];
     expect(new URL(request.url).pathname).toBe('/api/v1/work/77/sow');
     expect(JSON.parse(await request.text())).toMatchObject({ action: 'billing_split', billing_stages: STAGES, predecessor_id: 9 });
     vi.unstubAllGlobals();
   });
   it('shows a fixed billing split once decisions have started', () => {
-    const d = read({ scope: SCOPE, estimates: ESTIMATES, proposal_id: 12, proposal_reason: null, split: { id: 9, ...AT, billing_stages: STAGES }, split_locked: true });
+    const d = read({ current_station: 'split', scope: SCOPE, estimates: ESTIMATES, proposal_id: 12, proposal_reason: null, split: { id: 9, ...AT, billing_stages: STAGES }, split_locked: true });
     render(
       <ToastProvider>
         <SowActions readback={d} ctx={ctx} commands={sowCommands(d, ctx)} reload={async () => null} onAccessLost={() => undefined} />
@@ -192,6 +191,7 @@ describe('the forms', () => {
     );
     expect(screen.getByText(/billing split is fixed/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Add billing stage/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Save the billing split/ })).toBeNull();
   });
   it('asks Tola for the estimate, shows people, days each, total days and why, and confirms what the PM left', async () => {
     const draft = {
@@ -204,7 +204,7 @@ describe('the forms', () => {
     );
     vi.stubGlobal('fetch', fetchStub);
     setCsrfToken('t');
-    const d = read({ scope: SCOPE });
+    const d = read({ scope: SCOPE, current_station: 'estimates' });
     render(
       <ToastProvider>
         <SowActions readback={d} ctx={ctx} commands={sowCommands(d, ctx)} reload={async () => null} onAccessLost={() => undefined} />
@@ -212,17 +212,19 @@ describe('the forms', () => {
     );
     expect(screen.getByRole('button', { name: /Confirm the estimate/ }).hasAttribute('disabled')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: /Ask Tola to propose the estimate/ }));
-    await screen.findByText('Total days: 40');
-    expect((screen.getByLabelText('People') as HTMLInputElement).value).toBe('2');
-    expect((screen.getByLabelText('Days each') as HTMLInputElement).value).toBe('20');
+    await screen.findByText('40 d');
+    expect((screen.getByRole('textbox', { name: 'People' }) as HTMLInputElement).value).toBe('2');
+    expect((screen.getByRole('textbox', { name: 'Days each' }) as HTMLInputElement).value).toBe('20');
+    fireEvent.click(screen.getByRole('button', { name: 'Why?' }));
     expect((screen.getByLabelText(/^Why/) as HTMLInputElement).value).toBe('Two for the modules');
     expect(screen.getByText(/Indicative duration: about 4 weeks/)).toBeTruthy();
     expect((screen.getByLabelText(/Cloud infrastructure|Infrastructure running cost/) as HTMLInputElement).value).toBe('250000');
     expect(screen.getByRole('button', { name: /Confirm the estimate/ }).hasAttribute('disabled')).toBe(true); // two running costs still empty
     for (const name of [/QA running cost/, /AI cost/]) fireEvent.change(screen.getByLabelText(name), { target: { value: '0' } });
     fireEvent.click(screen.getByRole('button', { name: /Confirm the estimate/ }));
-    await vi.waitFor(() => expect(fetchStub.mock.calls.length).toBe(2));
-    const body = JSON.parse(await fetchStub.mock.calls[1][0].text());
+    const writes = () => fetchStub.mock.calls.filter(([r]) => r.method === 'POST' && !r.url.endsWith('/draft'));
+    await vi.waitFor(() => expect(writes().length).toBe(1));
+    const body = JSON.parse(await writes()[0][0].text());
     expect(body).toMatchObject({ action: 'estimates', running_costs: { infrastructure: '250000', qa_operations: '0', ai: '0' } });
     expect(body.roles[0]).toMatchObject({ role_key: 'pm_ba', people: 2, days_each: '20', reason: 'Two for the modules', proposed_by: 'tola' });
     expect(body.roles[0]).not.toHaveProperty('proof_evidence_id');

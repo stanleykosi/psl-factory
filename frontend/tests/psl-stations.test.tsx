@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// 6 Dec 2026: the top of a work page on PSL's Costing line: PSL's own stations instead of the generic five steps and figures, one
+// 7 Dec 2026 (CON-SP-F, Live receipt): the shared station layout on the Costing line, every station, against the live-shaped mock.
+// (the old top of this file:) the top of a work page on PSL's Costing line: PSL's own stations instead of the generic five steps and figures, one
 // real next step for the reader with a button to its form, the current station's form first, and the engine's controls in a More menu
 // that offers only what fits. Against the live-shaped mock (mock/psl-costing-live.mjs), whose reads are checked against the contract.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -15,7 +16,6 @@ import { panelFor, pslPageOf } from '@/features/costing/stationPage';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 
-import { control, queryControl } from './controls';
 // @ts-expect-error plain ESM module without type declarations
 import { PSL_COSTING_PATH, pslCostingLive } from '../mock/psl-costing-live.mjs';
 
@@ -53,89 +53,166 @@ const open = async (id: number) => {
     </ToastProvider>,
   );
   await screen.findByRole('region', { name: 'Stations' });
+  await screen.findByLabelText('Receipt');
 };
-const names = () => [...document.querySelectorAll('.psl-station strong')].map((n) => n.textContent);
-const headings = () => [...document.querySelectorAll('h2, h3')].map((h) => h.textContent);
+const blocks = () => [...document.querySelectorAll<HTMLElement>('.sl-block')];
+const textOf = (el: Element | undefined) => el?.textContent ?? '';
 
-describe('the stations and the next step', () => {
-  it('at Scope the PM sees PSL’s stations, the real next step and its button; the generic bar and figures are gone', async () => {
+describe('the station bar', () => {
+  it('draws done blocks dark with a white divider between two dark neighbours, and a dark one otherwise', async () => {
+    await open(4725);
+    const b = blocks();
+    expect(b).toHaveLength(8);
+    expect(b[0].style.borderLeft).toBe('');
+    expect(b[1].style.borderLeft).toBe('2px solid rgb(255, 255, 255)');
+    expect(b[2].style.borderLeft).toBe('2px solid rgb(255, 255, 255)');
+    expect(b[3].style.borderLeft).toBe('2px solid rgb(31, 36, 39)'); // the current block is not dark
+    expect(b[4].style.borderLeft).toBe('2px solid rgb(31, 36, 39)');
+    expect(b.slice(0, 3).every((x) => x.className.includes('sl-block--done'))).toBe(true);
+  });
+  it('says Your turn on the current station when it is the viewer’s turn', async () => {
     await open(4720);
-    expect(names()).toEqual(['Scope', 'Estimates', 'Costing', 'Price & billing split', 'Approvals', 'SOW', 'SOW review', 'Client signs']);
-    expect(document.querySelector('.psl-station--person strong')?.textContent).toBe('Scope');
-    expect(document.querySelectorAll('.psl-station--todo')).toHaveLength(7);
-    expect(screen.getByText('Ask Tola to propose the scope, then check and confirm it.')).toBeTruthy();
-    expect(screen.queryByText('Continue eligible work or wait for the current owner')).toBeNull();
-    expect(document.querySelector('.work-facts')).toBeNull();
-    expect(screen.queryByText('Agent and team work')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Go to the scope' })).toBeTruthy();
+    expect(blocks()[0].className).toContain('sl-block--you');
+    expect(textOf(blocks()[0])).toContain('Your turn');
+    expect(textOf(blocks()[1])).toContain('Not yet');
   });
-
-  it('the button goes to the form: the scope form takes focus', async () => {
-    await open(4720);
-    const form = document.getElementById('station-scope') as HTMLElement;
-    form.scrollIntoView = vi.fn();
-    fireEvent.click(screen.getByRole('button', { name: 'Go to the scope' }));
-    expect(form.scrollIntoView).toHaveBeenCalled();
-    expect(document.activeElement && form.contains(document.activeElement)).toBe(true);
-  });
-
-  it('at Approvals the approver’s form comes first, then the reference cards', async () => {
-    await open(4721);
-    expect(document.querySelector('.psl-station--done')).toBeTruthy();
-    expect(screen.getByText(/Your approval is needed/)).toBeTruthy();
-    const order = headings();
-    expect(order.indexOf('Your approval as PMO Lead')).toBeGreaterThan(-1);
-    expect(order.indexOf('Your approval as PMO Lead')).toBeLessThan(order.findIndex((h) => /Rates on this project/i.test(h ?? '')));
-    expect(document.getElementById('station-approvals')).toBeTruthy();
-  });
-
-  it('a reader with no action is told who it waits for, with no button to a form', async () => {
+  it('says Waiting, in the pale blue block, when it is not the viewer’s turn', async () => {
     await open(4722);
-    expect(screen.getByText('Waiting for the PMO Lead to approve the price and billing split.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Go to/ })).toBeNull();
-    expect(document.querySelector('.psl-station--waiting strong')?.textContent).toBe('Approvals');
+    const current = blocks().find((x) => x.className.includes('sl-block--waiting'))!;
+    expect(textOf(current)).toContain('Approvals');
+    expect(textOf(current)).toContain('Waiting');
+    expect(document.querySelector('.sl-block--you')).toBeNull();
   });
-
-  it('the current station’s form leads: at Estimates the estimates form is before the scope form', async () => {
-    await open(4723);
-    const at = (id: string) => [...document.querySelectorAll('section[id^="station-"]')].map((s) => s.id).indexOf(id);
-    expect(at('station-estimates')).toBe(0);
-    expect(at('station-scope')).toBeGreaterThan(0);
-  });
-
-  it('a page that is not in PSL’s layout keeps the generic top', () => {
-    expect(pslPageOf({ psl_layout: false, stations: [], current_station: null, next_step: null })).toBeNull();
-    expect(pslPageOf({ psl_layout: true, stations: [], current_station: null, next_step: null })).toBeNull();
-    expect(pslPageOf(undefined)).toBeNull();
-    const page = pslPageOf(reply('/api/v1/work/4721/sow')[1]);
-    expect(page && panelFor(page)).toBe('commercial-decisions');
-    const done = pslPageOf({ ...(reply('/api/v1/work/4721/sow')[1] as object), current_station: null });
-    expect(done && panelFor(done)).toBeNull();
+  it('lets the reader look at another station, and the current one stays marked', async () => {
+    await open(4725);
+    fireEvent.click(within(blocks()[0]).getByRole('button'));
+    await screen.findByRole('button', { name: 'Ask Tola to propose the scope' });
+    expect(blocks()[3].querySelector('[aria-current="step"]')).toBeTruthy();
   });
 });
 
-describe('the More menu', () => {
-  it('holds Cancel and the background controls, not draws them as buttons; Cancel keeps its confirm', async () => {
+describe('the header', () => {
+  it('has Overview and History tabs and one three-dot More actions button holding Cancel and the background controls', async () => {
     await open(4720);
+    expect(screen.getByRole('tab', { name: 'Overview' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'History' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'More actions' })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Pause background work' })).toBeNull();
-    fireEvent.click(control('Cancel'));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(await screen.findByRole('menuitem', { name: 'Pause background work' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Cancel' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Cancel this work?' });
     expect(within(dialog).getByRole('button', { name: 'Cancel this work' })).toBeTruthy();
   });
-
-  it('while background work runs it offers Pause (and Cancel), not Resume or Continue', async () => {
-    await open(4720);
-    expect(control('Pause background work')).toBeTruthy();
-    expect(queryControl('Continue background work')).toBeNull();
-    expect(queryControl('Resume')).toBeNull();
-  });
-
-  it('while it is paused it offers Resume and Continue, not Pause', async () => {
+  it('while paused it offers Resume and Continue, not Pause', async () => {
     await open(4723);
-    expect(control('Continue background work')).toBeTruthy();
-    expect(queryControl('Resume')).toBeTruthy();
-    await waitFor(() => expect(queryControl('Pause background work')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(await screen.findByRole('menuitem', { name: 'Resume' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Continue background work' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Pause background work' })).toBeNull();
+  });
+  it('a reader with no action is told who it waits for, with no jump button', async () => {
+    await open(4722);
+    expect(screen.getByText('Waiting for the PMO Lead to approve the price and billing split.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Go to/ })).toBeNull();
+  });
+});
+
+describe('Scope', () => {
+  it('holds the primary action with its reason while the station is incomplete', async () => {
+    await open(4720);
+    const confirm = screen.getByRole('button', { name: 'Confirm scope' });
+    expect(confirm.hasAttribute('disabled')).toBe(true);
+    expect(within(screen.getByLabelText('Receipt')).getByText('Add at least one design or development deliverable.')).toBeTruthy();
+    expect(confirm.getAttribute('aria-describedby')).toBeTruthy();
+  });
+  it('adds a line from the header plus or a group’s own Add a line, both opening the same empty focused row', async () => {
+    await open(4720);
+    expect(screen.getAllByRole('button', { name: /^Add a line to / })).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a line' })); // the header icon: the last touched group, Core functional modules
+    const field = screen.getByLabelText('Core functional modules, row 1') as HTMLInputElement;
+    expect(document.activeElement).toBe(field);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a line to Design deliverables' }));
+    expect(screen.getByLabelText('Design deliverables, row 1')).toBeTruthy();
+    expect(within(screen.getByLabelText('Receipt')).getByText('Core modules').nextSibling?.textContent).toBe('1');
+  });
+});
+
+describe('Estimates', () => {
+  it('updates the receipt as a row changes and says what it saves against Tola’s numbers', async () => {
+    await open(4723);
+    fireEvent.click(screen.getByRole('button', { name: /Ask Tola to propose the estimate/ }));
+    const receipt = () => within(screen.getByLabelText('Receipt'));
+    await waitFor(() => expect(receipt().getByText('₦22,490,000')).toBeTruthy());
+    expect(receipt().getByText('263')).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Fewer people' })[2]); // Developer: 2 to 1
+    await waitFor(() => expect(receipt().getByText('₦18,490,000')).toBeTruthy());
+    expect(receipt().getByText('Tola had ₦22,490,000')).toBeTruthy();
+    expect(receipt().getByText('−₦4,000,000')).toBeTruthy();
+    expect(receipt().getByText('Tola had 263')).toBeTruthy();
+    expect(screen.getByText(/Changed · was 2 × 40/)).toBeTruthy();
+  });
+  it('keeps the confirmation disabled, with its reason, until the running costs are entered', async () => {
+    await open(4723);
+    fireEvent.click(screen.getByRole('button', { name: /Ask Tola to propose the estimate/ }));
+    await screen.findByText(/Changed|Team cost/);
+    await waitFor(() => expect(within(screen.getByLabelText('Receipt')).getByText(/enter 0 if there is none/)).toBeTruthy());
+    expect(screen.getByRole('button', { name: /Confirm the estimate/ }).hasAttribute('disabled')).toBe(true);
+  });
+});
+
+describe('the other stations', () => {
+  it('Costing is automatic: the working and the three prices, nothing to press', async () => {
+    await open(4724);
+    expect(screen.getByText('How the cost was worked out')).toBeTruthy();
+    expect(within(screen.getByLabelText('Receipt')).getByText('₦27,946,800')).toBeTruthy();
+    expect(within(screen.getByLabelText('Receipt')).queryAllByRole('button')).toHaveLength(0);
+  });
+  it('Price and billing split shows the three prices and the split that adds to 100%', async () => {
+    await open(4725);
+    expect(await screen.findByLabelText('Prices from the costing rule')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add billing stage' }));
+    fireEvent.change(screen.getByLabelText('Percentage'), { target: { value: '100' } });
+    expect(within(screen.getByLabelText('Receipt')).getByText('✓ Adds to 100%')).toBeTruthy();
+    expect(screen.getByText('₦27,946,800 of the price')).toBeTruthy();
+  });
+  it('Bid outcome shows the approved price', async () => {
+    await open(4726);
+    expect(within(screen.getByLabelText('Receipt')).getByText('₦27,946,800')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Prepare the bid price/ })).toBeTruthy();
+  });
+  it('Approvals: the approver decides from the receipt, with what is being approved beside it', async () => {
+    await open(4721);
+    expect(await screen.findByLabelText('What is being approved')).toBeTruthy();
+    const receipt = within(screen.getByLabelText('Receipt'));
+    expect(receipt.getByRole('button', { name: 'Approve: PMO Lead approval' }).hasAttribute('disabled')).toBe(true);
+    expect(receipt.getAllByText('Write a note first.').length).toBeGreaterThan(0);
+  });
+  it('SOW has Download PDF', async () => {
+    await open(4727);
+    const link = screen.getByRole('link', { name: 'Download PDF' });
+    expect(link.getAttribute('href')).toBe('/api/v1/work/4727/sow/pdf');
+  });
+  it('SOW review has Download PDF and the review buttons', async () => {
+    await open(4728);
+    expect(screen.getByRole('link', { name: 'Download PDF' }).getAttribute('href')).toBe('/api/v1/work/4728/sow/pdf');
+    expect(screen.getByRole('button', { name: 'Approve: SOW review' })).toBeTruthy();
+  });
+  it('Client signs shows what was sent, with Download PDF, and no button that records anything', async () => {
+    await open(4729);
+    expect(screen.getByRole('link', { name: 'Download PDF' })).toBeTruthy();
+    expect(within(screen.getByLabelText('Receipt')).queryAllByRole('button')).toHaveLength(0);
+  });
+});
+
+describe('the pure pieces', () => {
+  it('a page that is not in PSL’s layout keeps the generic top', () => {
+    expect(pslPageOf({ psl_layout: false, stations: [], current_station: null, next_step: null })).toBeNull();
+    expect(pslPageOf(undefined)).toBeNull();
+    const page = pslPageOf(reply('/api/v1/work/4721/sow')[1]);
+    expect(page && panelFor(page)).toBe('commercial-decisions');
+    expect(page && panelFor(page, 'scope')).toBe('sow');
   });
 });
 
@@ -152,7 +229,7 @@ describe('the mock and the contract agree', () => {
     ['/api/v1/work/{work_id}/project-rates', '/project-rates'],
     ['/api/v1/work/{work_id}/proposal-discount', '/proposal-discount'],
   ])('%s', (path, part) => {
-    for (const id of [4720, 4721, 4722, 4723]) {
+    for (const id of [4720, 4721, 4722, 4723, 4724, 4725, 4726, 4727, 4728, 4729, 4730, 4731]) {
       const [status, body] = reply(`/api/v1/work/${id}${part}`);
       expect(status).toBe(200);
       const validate = ajv.getSchema(schemaOf(path))!;

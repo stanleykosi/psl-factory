@@ -29,7 +29,7 @@ import {
   Tag,
   useIsPhone,
 } from '@/components';
-import { panelFor, pslPageOf, PslStationBar } from '@/features/costing/stationPage';
+import { panelFor, pslPageOf, PslStationBar, StationViewContext } from '@/features/costing/stationPage';
 import { adapterFor, type LineContext, type PanelRef } from '@/features/workspace/adapter';
 import type { Section } from '@/features/workspace/labels';
 import { SectionView } from '@/features/workspace/Sections';
@@ -53,6 +53,7 @@ import { useLiveWorkItem } from './useLiveWorkItem';
 
 import '../work-item.css';
 
+const COSTING_LINE = 'commercial/v1';
 const UNAVAILABLE = 'This record is unavailable.';
 const PANEL_NOT_YOURS = 'Some details on this work aren’t available to your role.';
 
@@ -104,7 +105,7 @@ function Tabs2({ base, tab }: { base: string; tab: 'overview' | 'history' }) {
   );
 }
 
-function Header({ item, tracking, base, tab }: { item: LiveWorkItem; tracking: LiveTracking | null; base: string; tab: 'overview' | 'history' }) {
+function Header({ item, tracking, base, tab, controls }: { item: LiveWorkItem; tracking: LiveTracking | null; base: string; tab: 'overview' | 'history'; /** The More actions button, drawn in the header on a page in the Live receipt layout. */ controls?: ReactNode }) {
   const phone = useIsPhone();
   const tag = STATE_TAGS[item.state];
   const tagEl = (
@@ -134,7 +135,7 @@ function Header({ item, tracking, base, tab }: { item: LiveWorkItem; tracking: L
       {!phone && (
         <div className="work-crumbrow">
           <Breadcrumb items={[{ label: 'My work', href: '/my-work' }, { label: lineName(item.line) }]} current={<span>Work {item.id}{item.reference ? ` · ${item.reference}` : ''}</span>} />
-          <div className="work-crumbright">{tabs}</div>
+          <div className="work-crumbright">{tabs}{controls}</div>
         </div>
       )}
       <div className="work-titleline">
@@ -145,6 +146,7 @@ function Header({ item, tracking, base, tab }: { item: LiveWorkItem; tracking: L
         <div className="work-tagline">
           {tagEl}
           {tabs}
+          {controls}
         </div>
       )}
       {sub}
@@ -352,19 +354,24 @@ function Overview({
   const [reads, setReads] = useState<Record<string, unknown>>({});
   const onRead = useCallback((key: string, readback: unknown) => setReads((all) => (all[key] === readback ? all : { ...all, [key]: readback })), []);
   const costing = pslPageOf(reads.sow);
+  // 7 Dec 2026 (Live receipt): the station page on screen is the current one until the reader picks another in the block bar
+  const [picked, setPicked] = useState<string | null>(null);
+  const viewing = costing ? (picked ?? costing.current ?? costing.stations[costing.stations.length - 1]?.key ?? null) : null;
+  // the Costing line draws its More actions button in the header
+  const inHeader = item.line === COSTING_LINE;
   const sowBid = (reads.sow as { bid_document?: BidDocument | null } | undefined)?.bid_document ?? null;
   const page = costing ?? linePageOf(tracking);
-  const first = costing ? panelFor(costing) : (page?.next.target ?? null);
+  const first = costing ? panelFor(costing, picked) : (page?.next.target ?? null);
   const panels = first ? [...item.panels.filter((p) => p.key === first), ...item.panels.filter((p) => p.key !== first)] : item.panels;
   const controls = <ItemControls item={item} reload={reload} onAccessLost={lose} />;
   return (
     <div className="work-columns work-columns--lone">
       <div className="work-column">
-        {costing ? <PslStationBar page={costing} /> : page ? <LineStationBar page={page} /> : <TrackingBlock item={item} tracking={tracking} error={trackingError} onRetry={retryTracking} />}
-        {page && <LineNextStep page={page} more={controls} />}
+        {costing ? <PslStationBar page={costing} viewing={viewing} onSelect={setPicked} /> : page ? <LineStationBar page={page} /> : <TrackingBlock item={item} tracking={tracking} error={trackingError} onRetry={retryTracking} />}
+        {page && !(costing?.next.for_you) && <LineNextStep page={costing ? { ...costing, next: { ...costing.next, target: null, button: null } } : page} more={inHeader ? undefined : controls} />}
         {costing && sowBid && <ReplaceBidDocument doc={sowBid} reload={reload} />}
         <AgentCard item={item} tracking={tracking} />
-        {!page && controls}
+        {!page && !inHeader && controls}
         <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />
         {item.blocker && (
           <Callout kind="warning" announce={false} className="work-next">
@@ -409,9 +416,11 @@ function Overview({
             </a>
           </p>
         )}
-        {panels.map((panel) => (
-          <PanelView key={panel.key} panel={panel} ctx={ctx} version={item.updated_at} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={panel.key === first} />
-        ))}
+        <StationViewContext.Provider value={viewing}>
+          {panels.map((panel) => (
+            <PanelView key={panel.key} panel={panel} ctx={ctx} version={item.updated_at} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={panel.key === first} />
+          ))}
+        </StationViewContext.Provider>
       </div>
     </div>
   );
@@ -514,7 +523,13 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
     <PageGate key={workId} hold={!ready}>
       {ready && (
         <>
-          <Header item={state.item} tracking={tracking.tracking} base={base} tab={tab} />
+          <Header
+            item={state.item}
+            tracking={tracking.tracking}
+            base={base}
+            tab={tab}
+            controls={state.item.line === COSTING_LINE ? <ItemControls item={state.item} reload={reload} onAccessLost={lose} iconMore /> : undefined}
+          />
           {state.refreshFailed && <Callout kind="warning">We couldn’t refresh this item. Showing what we had at {formatDayTime(state.loadedAt)}.</Callout>}
           {tab === 'overview' ? (
             ctx && <Overview item={state.item} ctx={ctx} reload={reload} lose={lose} tracking={tracking.tracking} trackingError={tracking.error} retryTracking={() => void tracking.retry()} />
