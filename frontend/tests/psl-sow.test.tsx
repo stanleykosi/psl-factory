@@ -88,6 +88,12 @@ describe('the line panel', () => {
     expect(s).toContain('The client declined the proposal');
     expect(s).toContain('Budget moved');
   });
+  it('says Save the SOW overview before it is saved and Save changes after (7 Dec: the PM\u2019s turn ends at the save)', () => {
+    const all = read({ scope: SCOPE, estimates: ESTIMATES, proposal_id: 12, proposal_reason: null });
+    expect(sowCommands(all, ctx).find((c) => c.id === IDS.overview)!.label).toBe('Save the SOW overview');
+    const saved = { ...all, overview: { id: 1, ...AT, brief: 'b', overview: 'o', objectives: [], source_ids: [], drafted_by_agent: true } } as SowRead;
+    expect(sowCommands(saved, ctx).find((c) => c.id === IDS.overview)!.label).toBe('Save changes to the overview');
+  });
   it('offers each station’s save in order, and the billing split only before decisions', () => {
     expect(sowCommands(read({ can_record: false }), ctx)).toEqual([]);
     expect(sowCommands(read(), ctx).map((c) => c.id)).toEqual([IDS.scope]);
