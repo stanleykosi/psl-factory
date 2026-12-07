@@ -241,7 +241,7 @@ function Rates({ read, editor, phone = false }: { read: CostingRuleRead; editor:
           </span>
         </div>
       )}
-      <div className="crule-rates__head" aria-hidden="true">
+      <div className="crule-rates__head">
         <span className="crule-label">ROLE</span>
         <span className="crule-label">DAILY RATE (₦)</span>
         <span />
