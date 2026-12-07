@@ -36,6 +36,7 @@
 .work-crumbrow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
 .work-crumbrow .work-sub { font-size: var(--text-hint-size); line-height: 15px; }
 /* the tabs close the crumb line without making it taller, so the boards' rhythm holds; the sub-line shares their group so they cannot overlap */
+.work-crumbright:has(.work-controls) { height: auto; }
 .work-crumbright { display: flex; align-items: center; height: 15px; align-self: flex-start; gap: var(--space-3); margin-left: auto; }
 .work-crumbrow .work-tabs { margin: calc(var(--space-2) * -1) 0 -9px; }
 .work-crumbrow .psl-tab { min-height: 28px; padding: 0 var(--space-3); font-size: var(--text-hint-size); }

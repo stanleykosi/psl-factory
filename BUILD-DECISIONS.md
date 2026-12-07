@@ -1818,6 +1818,12 @@ Engineering decisions (proposals, not source-backed; listed for review):
 - **Carried forward, not re-decided:** the new intake gets a copy of the latest assignment (same PM, role, authority, evidence and assigner) so the bid stays assigned and the assigner's Waiting view holds. The P45 intake receipt is not repeated for the copy. Team inputs and customer instructions are copied too. The old records are never edited.
 - **Received time and note** stay the original's; the reason is in the audit event `rfp.document_replaced` and the carried assignment's note.
 
+## 7 December 2026 · Live receipt layout for the Costing line (design engineer confirmed CON-SP-F)
+- One layout for every station; the station on screen is the current one until the reader picks another in the block bar (earlier stations stay editable where the server offers the command).
+- Receipt figures that update live are worked out in the browser from the rows and the project's rates; what is saved and what the server calculates stay the server's. Unknown stays unknown.
+- Primary action labels follow the commands (Save the billing split, Save the SOW overview) where the board's wording ("Send for approval", "Send to the PMO Lead") would claim more than the action does.
+- Engineering proposal, not a business rule: no price chooser (the quoted price stays Standard; a discount is recorded in its own panel).
+
 ## 7 December 2026 · Costing rule in daily rates (CON-SP-RULE, design engineer)
 - **Daily rates replace monthly rates and working days.** A new card holds `daily_rate` per role, the three margins (standard, baseline, floor) and the contingency on the team cost; the calculator's node structure, outputs and versioning are unchanged (role cost = days × daily rate, then contingency, then margins). Monthly rates, working days, typed price checks and proof uploads are gone from Setup.
 - **Existing cards are not rewritten (the "migration").** A stored card is evidence whose hash the confirmed rule pins, and its rule's parameters already hold the daily rates (monthly ÷ working days, half up to the kobo). So there is no data migration: a monthly card is read as daily rates through the same `daily_rate` rounding (`rate_card.as_daily`, `role_rates`), its rule, confirmations, use and frozen costings stay exactly as they are, and a daily card of the shown rates prices every input identically (tested, including a rate that does not divide evenly). The first change in Setup saves a daily card as a new version.

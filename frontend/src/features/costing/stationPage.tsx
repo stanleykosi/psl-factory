@@ -4,7 +4,10 @@
 // (Scope, Estimates, Costing, Price & billing split, Approvals, Bid outcome, SOW, Client signs) and the real next step for this
 // reader, drawn by the shared line top (work-item/live/LineStations) that every line uses; the SOW read says more about the next
 // step than the tracking read, so a Costing line in PSL's layout reads it from here. Nothing here decides who may act.
-import { LineNextStep, LineStationBar, stationFormId, type LinePage } from '@/features/work-item/live/LineStations';
+import { createContext, useContext } from 'react';
+
+import { LineNextStep, stationFormId, type LinePage } from '@/features/work-item/live/LineStations';
+import { StationBlocks } from '@/features/work-item/live/StationBlocks';
 
 import type { SowRead } from './sow';
 
@@ -15,14 +18,28 @@ export { stationFormId };
 export function pslPageOf(read: unknown): PslPage | null {
   const d = read as Partial<SowRead> | null;
   if (!d || d.psl_layout !== true || !d.next_step || !d.stations || d.stations.length === 0) return null;
-  return { stations: d.stations, current: d.current_station ?? null, next: d.next_step, closed: d.closure != null };
+  // 7 Dec 2026: the bid outcome is a block of its own (nine in all); a path without a bid shows it as Skipped
+  const stations: LinePage['stations'] = d.stations.some((st) => st.key === 'bid')
+    ? d.stations
+    : d.stations.flatMap((st) => (st.key === 'approvals' ? [st, { key: 'bid', label: 'Bid outcome', status: 'skipped' as const }] : [st]));
+  return { stations, current: d.current_station ?? null, next: d.next_step, closed: d.closure != null };
 }
 
-// the panel that holds each station's form or its reference card; the scope, estimates, split, bid price and SOW forms are all the SOW panel's
-const PANELS: Record<string, string> = { costing: 'project-rates', approvals: 'commercial-decisions' };
+// 7 Dec 2026 (CON-SP-F): the station page being looked at (the current one until the reader picks another in the block bar); each panel's
+// form draws only when it holds that station.
+export const StationViewContext = createContext<string | null>(null);
+export const useViewedStation = () => useContext(StationViewContext);
 
-/** The panel to draw first, under the Next step: the one for the current station (none once the line is through). */
-export const panelFor = (page: PslPage): string | null => (page.current ? (PANELS[page.current] ?? 'sow') : null);
+// the panel that holds each station's page: the approvals and the SOW review are the decisions panel's; every other station is the SOW panel's
+const PANELS: Record<string, string> = { approvals: 'commercial-decisions', review: 'commercial-decisions' };
 
-export const PslStationBar = ({ page }: { page: PslPage }) => <LineStationBar page={page} label="Costing stations in order" />;
+/** The panel to draw first, under the station bar: the one for the station being looked at (none once the line is through and nothing is picked). */
+export const panelFor = (page: PslPage, viewing: string | null = null): string | null => {
+  const key = viewing ?? page.current ?? page.stations[page.stations.length - 1]?.key ?? null;
+  return key ? (PANELS[key] ?? 'sow') : null;
+};
+
+export const PslStationBar = ({ page, viewing, onSelect }: { page: PslPage; viewing: string | null; onSelect: (key: string) => void }) => (
+  <StationBlocks page={page} label="Costing stations in order" viewing={viewing} onSelect={onSelect} />
+);
 export const PslNextStep = LineNextStep;
