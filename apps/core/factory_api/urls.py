@@ -302,6 +302,7 @@ ROUTES = (
     ('setup/<uuid:case_id>/rules', setup.rules),
     ('setup/<uuid:case_id>/costing-rule', costing_setup.costing_rule, costing_setup.command),
     ('setup/<uuid:case_id>/costing-workbook', costing_setup.download_workbook, costing_setup.upload_workbook),
+    ('setup/<uuid:case_id>/costing-workbook/check', costing_setup.check_workbook),
     ('setup/<uuid:case_id>/pre-sale-decisions', presale_setup.presale_decisions, presale_setup.presale_command),
     ('setup/<uuid:case_id>/execution-settings', execution_settings.execution_settings_view),
     ('setup/<uuid:case_id>/decision-proofs', setup.decision_proof),
@@ -438,7 +439,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.72.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.73.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

@@ -1,5 +1,12 @@
 # Build decisions
 
+## 7 December 2026 · Finance alone approves a costing rule hand edit (D-229)
+**Design engineer decision 7 Dec 2026 (replaces the two-person confirm from #267); PSL to confirm.** A hand-edited costing rule draft needs one approval, from Finance. The PMO Lead no longer confirms.
+- **Rule.** The PMO Lead, Finance or Administration still change the values (a new draft; the version in use keeps applying). Only the person Who does what names as Finance (with the Finance review and capture actions) approves, whether or not they saved the draft. Neither the PMO Lead nor Administration can approve; Administration may put an approved draft in use.
+- **One press.** `use` on an unapproved draft by Finance approves it (the rule review and the sample check, both recorded with Finance and the time) and puts it in use in one transaction. The page shows "Confirm and approve" when Finance saved the draft and "Approve and use" when someone else did; others see "Waiting for Finance to approve" and no button. `confirm` (as Finance) approves without using it.
+- **Record.** The in-use decision names who edited and when, and who approved and when. History keeps every step ("saved", "approved by Finance", "put in use"). A version saved under the earlier rule keeps its own two confirmations as they were and cannot be confirmed again: change any value to make a new draft.
+- **Code.** New by-role rules name Finance as both owner and oracle role (`rate_card.rule_from_rate_card`); `costing.finance_only` reads that, `authority` and `oracle_owner_authority` skip the PMO Lead and the two-person check for it. The workbook upload is unchanged: it goes straight into use (PSL-confirmed 7 Dec).
+
 ## 7 December 2026 · A costing rule draft never stops the rule in use; a priced project keeps its version (D-228)
 Bug fix to the design engineer's rule (7 Dec): while a new costing rule version waits for the PMO Lead's and Finance's confirmations, every project keeps the version in use, exactly as before the edit. Only Use for PSL changes it, and then by the 6 Dec follow rule.
 - **Cause.** `costing.superseded` kept the version in use current only when that version was itself confirmed by role (a daily card). PSL's version in use on live was a card saved before 7 Dec (named owners), so the first daily draft superseded it at once. The organisation's source then failed its runtime check (INVALID), and every project's pin to it failed with "Choose a current reviewed studio calculator source".

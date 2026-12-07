@@ -7,11 +7,13 @@ from zipfile import ZipFile
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 
+from apps.agents.models import CaseUpload
+from apps.core.models import Audit, Evidence
 from apps.pmo import costing
-from apps.pmo.costing_models import CostingReview
+from apps.pmo.costing_models import CostingReview, CostingRule
 from apps.policy.services import resolve
 from tests.helpers import rev
-from tests.test_costing_setup import BASE, CostingSetupTests, CostingSetupThroughTeamRolesTests, price
+from tests.test_costing_setup import BASE, DAILY, CostingSetupTests, CostingSetupThroughTeamRolesTests, price, with_rate
 from apps.identity import intake
 
 
@@ -67,8 +69,89 @@ class WorkbookSetup:
         self.assertEqual(response.status_code, status, response.content)
         return response.json()
 
+    def check(self, actor, contents, *, name='Costing rates.xlsx', status=200):
+        self.client.force_login(actor)
+        response = self.client.post(f'{BASE}/setup/{self.home.pk}/costing-workbook/check',
+                                    {'file': SimpleUploadedFile(name, contents)})
+        self.assertEqual(response.status_code, status, response.content)
+        return response.json()
+
 
 class OfficialWorkbookTests(WorkbookSetup, CostingSetupTests):
+    def footprint(self):
+        return (CaseUpload.objects.count(), CostingRule.objects.count(), Evidence.objects.count(), Audit.objects.count(),
+                self.read(self.ada)['in_use'], self.read(self.ada)['revision'])
+
+    def test_the_check_lays_the_workbook_beside_the_rule_in_use_and_stores_and_activates_nothing(self):
+        in_use = self.version()
+        before = self.footprint()
+        seen = self.check(self.ada, workbook(developer=2200000))
+        self.assertEqual(self.footprint(), before)
+        self.assertEqual((seen['filename'], seen['period'], seen['working_days']), ('Costing rates.xlsx', 'June 2026', 20))
+        developer = next(row for row in seen['roles'] if row['key'] == 'developer')
+        self.assertEqual((developer['now_rate'], developer['daily_rate'], developer['monthly_rate'], developer['changed']),
+                         ('100000', '110000', '2200000', True))
+        qa = next(row for row in seen['roles'] if row['key'] == 'qa_tester')
+        self.assertEqual((qa['now_rate'], qa['daily_rate'], qa['changed']), (None, '50000', True))   # a name the rule has differently
+        self.assertEqual({row['key'] for row in seen['roles'] if row['daily_rate'] is None},
+                         {key for key, _, _ in DAILY} - {'developer'})                               # roles the workbook leaves out
+        self.assertEqual([(row['key'], row['now'], row['workbook']) for row in seen['margins']],
+                         [('standard', '0.2', '0.2'), ('baseline', '0.15', '0.15'), ('floor', '0.1', '0.1'),
+                          ('contingency', '0.1', '0.1')])
+        self.assertEqual(self.read(self.ada)['in_use']['id'], in_use)
+        self.assertIsNone(self.read(self.ada)['workbook'])
+        # an unreadable file is refused the way an upload refuses it, again with nothing stored
+        self.check(self.ada, workbook(selected='July 2035'), status=422)
+        self.check(self.ada, workbook(), name='rates.csv', status=422)
+        self.assertEqual(self.footprint(), before)
+
+    def test_the_check_is_for_the_people_who_may_upload(self):
+        member = self.person('reader@acme.example', 'case.read', 'costing.read', 'costing.source.read', 'evidence.add')
+        before = self.footprint()
+        self.check(member, workbook(), status=403)
+        self.client.logout()
+        response = self.client.post(f'{BASE}/setup/{self.home.pk}/costing-workbook/check',
+                                    {'file': SimpleUploadedFile('Costing rates.xlsx', workbook())})
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(self.check(self.ada, workbook())['period'], 'June 2026')
+        self.assertEqual(self.footprint(), before)
+
+    def test_after_an_upload_the_page_knows_which_rates_that_upload_changed(self):
+        self.upload(self.ada, workbook())
+        self.assertIsNone(self.read(self.ada)['workbook']['changes'])           # nothing was in use before: no previous rates
+        self.upload(self.ada, workbook(developer=2200000))
+        changes = self.read(self.ada)['workbook']['changes']
+        self.assertEqual(changes, {'rates': [{'key': 'developer', 'previous_rate': '100000'}], 'assumptions_same': True})
+        self.assertEqual(self.check(self.ada, workbook(developer=2200000))['rates_changed'], 0)
+        self.assertEqual(self.read(self.ada)['workbook']['working_days'], 20)
+
+    def test_a_hand_edit_after_a_workbook_still_needs_finance_before_it_replaces_the_workbook(self):
+        saved = self.upload(self.ada, workbook())
+        read = self.read(self.ada)
+        self.assertTrue(read['can']['edit'])
+        edited = with_rate(read['card'], 'developer', '105000')
+        self.save(edited, 99999, status=409)                                    # not the version the page shows
+        draft = self.save(edited, saved['id'])['id']
+        read = self.read(self.ada)
+        self.assertEqual((read['rule']['id'], read['rule']['state']), (draft, 'draft'))
+        self.assertEqual(read['in_use']['id'], saved['id'])                     # the workbook stays in use meanwhile
+        self.assertIsNotNone(read['workbook'])
+        self.assertEqual({row['status'] for row in read['confirmations']}, {'waiting'})
+        self.use(self.ada, draft, status=403)                                   # Administration cannot approve it
+        self.use(self.pat, draft, status=403)                                   # nor the PMO Lead
+        self.assertEqual(self.read(self.ada)['in_use']['id'], saved['id'])
+        self.use(self.fin, draft)                                               # Finance approves and uses it in one press
+        self.assertEqual(self.read(self.ada)['in_use']['id'], draft)
+        self.assertIsNone(self.read(self.ada)['workbook'])                      # a hand-made rule is in use now
+
+    def test_a_workbook_uploaded_after_a_draft_shows_over_it_and_the_old_draft_cannot_replace_it(self):
+        draft = self.save()['id']
+        self.confirm(self.fin, draft, 'finance')
+        saved = self.upload(self.ada, workbook())
+        self.assertEqual(self.read(self.ada)['rule']['id'], saved['id'])
+        self.use(self.ada, draft, status=422)
+        self.assertEqual(self.read(self.ada)['in_use']['id'], saved['id'])
+
     def test_official_upload_prices_immediately_and_keeps_prior_project_costing(self):
         old_project = intake.create_case(self.ada, 'acme', 'ACME-OLD', 'Already costed pilot', 'project')
         unused_project = intake.create_case(self.ada, 'acme', 'ACME-NEW', 'New costing pilot', 'project')
@@ -109,6 +192,12 @@ class OfficialWorkbookTests(WorkbookSetup, CostingSetupTests):
 
 
 class OfficialWorkbookThroughRolesTests(WorkbookSetup, CostingSetupThroughTeamRolesTests):
+    def test_the_pmo_and_finance_leads_may_check_a_workbook_as_themselves_and_it_stores_nothing(self):
+        before = (CaseUpload.objects.count(), CostingRule.objects.count(), Evidence.objects.count(), Audit.objects.count())
+        for lead in (self.pat, self.fin):
+            self.assertEqual(self.check(lead, workbook())['period'], 'June 2026')
+        self.assertEqual((CaseUpload.objects.count(), CostingRule.objects.count(), Evidence.objects.count(), Audit.objects.count()), before)
+
     def test_pmo_and_finance_leads_can_replace_workbook_as_themselves(self):
         from types import SimpleNamespace
         from apps.agents.assistant import official_rate_source

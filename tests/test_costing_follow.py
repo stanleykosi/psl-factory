@@ -69,11 +69,11 @@ class FollowOrganisationCostingRuleTests(TestCase):
         self.assertIsNone(costing_studio.earlier_rule_note(quiet))
         decision = Evidence.objects.filter(case=quiet, kind='policy_decision').order_by('-pk').first()
         self.assertIn('The organisation changed its rule', decision.body)
-        self.assertIn('Ada Admin', decision.body)
+        self.assertIn('Organisation set-up', decision.body)   # Finance asks; the set-up account runs the policy steps
         copied = Audit.objects.filter(case=quiet, action='policy.organisation_rule_copied').order_by('-pk').first()
         self.assertEqual(copied.data['source'], head.pk)
         self.assertTrue(Audit.objects.filter(case=quiet, action='policy.organisation_rules_requested',
-                                             actor=self.ada).exists())
+                                             actor=self.fin).exists())
 
         # Priced: keeps the earlier rule and its figures, and says the organisation's rule changed.
         self.assertEqual(costing_studio.pinned(priced).configuration.case_id, self.home.pk)

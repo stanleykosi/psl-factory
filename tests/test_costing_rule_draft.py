@@ -8,7 +8,7 @@ while a newer draft waited.
 
 Here, as there: the rule in use prices a project; an admin changes the rule (a draft, no confirmations); the project still
 reads the card with its role names, its estimates check against the card and the calculation runs with the rule in use.
-Then the PMO Lead and Finance confirm and the draft is put in use: a project that has priced nothing follows the new
+Then Finance approves and the draft is put in use: a project that has priced nothing follows the new
 version, and the priced project keeps its version and its figures. The rates are test data only.
 """
 import json
@@ -47,12 +47,18 @@ class RuleInUseWhileDraftWaitsTests(TestCase):
     monthly_rule = setup_tests.MonthlyCardTests.monthly_rule
 
     def monthly_in_use(self):
-        """The live rule in use: a card saved before 7 Dec 2026 (named owners), confirmed by them and put in use for PSL, as
-        Setup did then. Setup now confirms only daily drafts, so the test stands in for the earlier Setup at that one step."""
+        """The live rule in use: a card saved before 7 Dec 2026 (named owners), confirmed by both of them and put in use for PSL,
+        as Setup did then. Setup now approves only Finance-approved drafts, so the test stands in for the earlier Setup."""
         rule = self.monthly_rule(MONTHLY)
+        proof = add_evidence(self.pat, self.home.pk, 'p14_review', json.dumps(
+            {'verdict': 'confirm', 'as': 'PMO Lead', 'rule_id': rule.pk, 'rule_sha256': rule.sha256}, sort_keys=True), 'test')
+        costing.review(self.pat, self.home.pk, rule.pk, None, 'confirm', f'test-{uuid.uuid4().hex}', proof.pk, None)
+        check = costing_setup.record_sample(self.fin, self.home, rule)
+        proof = add_evidence(self.fin, self.home.pk, 'p14_review', json.dumps(
+            {'verdict': 'confirm', 'as': 'Finance', 'rule_id': rule.pk, 'oracle_id': check.pk, 'rule_sha256': rule.sha256},
+            sort_keys=True), 'test')
+        costing.review(self.fin, self.home.pk, rule.pk, check.pk, 'confirm', f'test-{uuid.uuid4().hex}', proof.pk, None)
         with patch.object(costing_setup, 'current_draft', lambda case, rule_id: costing.rule_for(case, rule_id)):
-            self.confirm(self.pat, rule.pk, 'pmo_lead')
-            self.confirm(self.fin, rule.pk, 'finance')
             self.use(self.ada, rule.pk)
         return rule.pk
 
@@ -106,10 +112,8 @@ class RuleInUseWhileDraftWaitsTests(TestCase):
         late, late_pm = self.project(3, 'Anchoria · app')
         self.reads_rule(late, late_pm, first, card)
 
-        # Both confirm and Use for PSL is pressed: projects that priced nothing follow, the priced project keeps its rule.
-        self.confirm(self.pat, draft, 'pmo_lead')
-        self.confirm(self.fin, draft, 'finance')
-        self.use(self.ada, draft)
+        # Finance's one press approves and uses it: projects that priced nothing follow, the priced project keeps its rule.
+        self.use(self.fin, draft)
         new = with_rate(CARD, 'developer', '110000')
         self.reads_rule(quiet, quiet_pm, draft, new)
         fresh, fresh_pm = self.project(4, 'Bvndle · app')

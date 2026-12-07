@@ -112,13 +112,13 @@ export function ruleStatus(read: CostingRuleRead): RuleStatus {
   if (rule.state === 'in_use') return { tag: 'IN USE', tone: 'done', panel: 'IN USE', panelTone: 'done', sentence: 'In use for PSL.', phone: 'in use' };
   const waiting = confirmations.find((c) => c.status !== 'confirmed');
   const keeps = inUse ? ` Version ${inUse.version} stays in use until then.` : '';
-  const who = waiting ? (waiting.key === 'pmo_lead' ? 'the PMO Lead' : 'Finance') : null;
+  const who = waiting ? 'Finance' : null;
   return {
-    tag: who ? `WAITING FOR ${who.replace(/^the /, '').toUpperCase()}` : 'READY TO USE',
+    tag: who ? `WAITING FOR ${who.toUpperCase()}` : 'READY TO USE',
     tone: 'person',
     panel: 'DRAFT · NOT IN USE YET',
     panelTone: 'waiting',
-    sentence: `Draft: not in use yet, ${who ? `waiting for ${who}` : 'confirmed and ready to use'}.${keeps}`,
+    sentence: `Draft: not in use yet, ${who ? `waiting for ${who}` : 'approved and ready to use'}.${keeps}`,
     phone: 'draft, not in use yet',
   };
 }

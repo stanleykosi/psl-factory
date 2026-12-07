@@ -4745,6 +4745,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/{case_id}/costing-workbook/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check an Excel workbook against the costing rule in use, without storing or using it */
+        post: operations["costing_setup_check_workbook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup/{case_id}/pre-sale-decisions": {
         parameters: {
             query?: never;
@@ -35347,6 +35364,7 @@ export interface operations {
                             saved_by: string;
                             /** Format: date-time */
                             saved_at: string;
+                            saved_by_you: boolean;
                         } | null;
                         in_use: {
                             id: number;
@@ -35354,7 +35372,7 @@ export interface operations {
                         } | null;
                         confirmations: {
                             /** @enum {string} */
-                            key: "pmo_lead" | "finance";
+                            key: "finance";
                             role: string;
                             /** @enum {string} */
                             status: "waiting" | "confirmed";
@@ -35414,6 +35432,13 @@ export interface operations {
                             /** Format: date-time */
                             uploaded_at: string;
                             uploaded_by: string;
+                            changes: {
+                                rates: {
+                                    key: string;
+                                    previous_rate: string | null;
+                                }[];
+                                assumptions_same: boolean;
+                            } | null;
                         } | null;
                     };
                 };
@@ -35480,7 +35505,7 @@ export interface operations {
                     revision: number;
                     rule_id: number;
                     /** @enum {string} */
-                    as: "pmo_lead" | "finance";
+                    as: "finance";
                 } | {
                     /** @constant */
                     action: "use";
@@ -35596,6 +35621,79 @@ export interface operations {
                         id: number;
                         revision: number;
                         projects_waiting: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    costing_setup_check_workbook: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        filename: string;
+                        period: string;
+                        working_days: number;
+                        now_working_days: number | null;
+                        roles: {
+                            key: string;
+                            name: string;
+                            monthly_rate: string | null;
+                            now_rate: string | null;
+                            daily_rate: string | null;
+                            changed: boolean;
+                        }[];
+                        rates_changed: number;
+                        margins: {
+                            /** @enum {string} */
+                            key: "standard" | "baseline" | "floor" | "contingency";
+                            now: string | null;
+                            workbook: string;
+                        }[];
+                        assumptions_same: boolean;
                     };
                 };
             };
