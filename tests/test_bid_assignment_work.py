@@ -72,6 +72,21 @@ class BidAssignmentWorkTests(TestCase):
         self.assertEqual((caused.actor_id, caused.data['pm'], caused.data['work']), (self.pat.pk, self.camala.pk, work.pk))
         self.assertTrue(Audit.objects.filter(case=self.project, action='factory.started', actor=self.camala).exists())
 
+    def test_assigning_requests_background_progress_so_the_line_moves_by_itself(self):
+        self.post(self.camala)
+        work = FactoryWork.objects.get(case=self.project)
+        job = work.background_progress
+        self.assertEqual((job.status, job.requested_by_id), ('queued', self.camala.pk))
+
+    def test_a_refused_progress_request_keeps_the_assignment_and_is_recorded(self):
+        from django.core.exceptions import ValidationError
+        with patch('apps.workflows.factory_progress.set_progress', side_effect=ValidationError('Held for a test.')):
+            self.post(self.camala)
+        work = FactoryWork.objects.get(case=self.project)
+        self.assertTrue(RFPAssignment.objects.filter(intake=self.bid).exists())
+        self.assertFalse(hasattr(work, 'background_progress'))
+        self.assertTrue(Audit.objects.filter(case=self.project, action='rfp.bid_work_progress_held', data__work=work.pk).exists())
+
     def test_the_assigned_pm_reads_the_bid_so_tola_can_draft_the_scope_from_it(self):
         """6 Dec 2026: a PMO member reads the bid of a project they manage (the live 'no records for Tola' error)."""
         from apps.pmo import bid_sharing, sow_document

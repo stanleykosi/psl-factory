@@ -443,6 +443,14 @@ def _append(model, actor, case, where, payload, operation_key, expected, predece
                  predecessor=in_force), True
 
 
+def wake_line(case):
+    """The PM's confirmed scope or estimates are native decisions a waiting background request is watching for."""
+    from apps.workflows import factory_commercial, factory_progress
+    from apps.workflows.models import FactoryWork
+    for pk in FactoryWork.objects.filter(case=case, definition=factory_commercial.DEFINITION).values_list('pk', flat=True):
+        factory_progress.wake_waiting(pk)
+
+
 @transaction.atomic
 def record_scope(actor, case_id, value, operation_key, expected, predecessor_id=None):
     case = lock_case(actor, case_id, 'commercial.prepare')
@@ -457,6 +465,7 @@ def record_scope(actor, case_id, value, operation_key, expected, predecessor_id=
     event(actor, case, 'commercial.scope_recorded', scope=row.pk, replaces=row.predecessor_id, drafted_by_agent=payload['drafted_by_agent'])
     case.refresh_from_db(fields=['revision'])
     bump(case)
+    wake_line(case)
     return row
 
 
@@ -517,6 +526,7 @@ def record_estimates(actor, case_id, value, operation_key, expected, predecessor
     event(actor, case, 'commercial.estimates_recorded', estimates=row.pk, scope=scope.pk, inputs=inputs.pk, replaces=row.predecessor_id)
     case.refresh_from_db(fields=['revision'])
     bump(case)
+    wake_line(case)
     return row
 
 
@@ -611,6 +621,7 @@ def link_estimate_sources(actor, case_id):
     case.refresh_from_db(fields=['revision'])
     new = intake.capture(actor, case.pk, dict(sources, **linked), head.pk, case.revision)
     event(actor, case, 'commercial.estimate_sources_linked', estimates=row.pk, intake=new.pk, kinds=sorted(linked))
+    wake_line(case)
     return new
 
 
