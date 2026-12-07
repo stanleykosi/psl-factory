@@ -12,12 +12,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
+import { respondedAt } from '@/features/costing/ClientSignsStation';
 import { panelFor, pslPageOf } from '@/features/costing/stationPage';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 
 // @ts-expect-error plain ESM module without type declarations
 import { PSL_COSTING_PATH, pslCostingLive } from '../mock/psl-costing-live.mjs';
+// @ts-expect-error plain ESM module without type declarations
+import { COMMERCIAL_PATH, commercialLive } from '../mock/commercial-live.mjs';
 
 vi.mock('@/shell/AppShell', () => ({ usePhoneBack: () => undefined }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/work/4720', useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }) }));
@@ -35,6 +38,10 @@ beforeEach(() => {
       const url = new URL(request.url);
       if (url.pathname === '/api/v1/me') return json(200, me);
       if (url.pathname === '/api/v1/session') return json(200, { csrf_token: 't', signed_in: true, next_url: '/' });
+      if (COMMERCIAL_PATH.test(url.pathname) && url.pathname.includes('/projects/')) {
+        const [status, body] = commercialLive({ method: request.method.toLowerCase(), url, scenario: undefined, csrfOk: true, persona: 'finance_lead' }) as [number, unknown];
+        return json(status, body);
+      }
       if (!PSL_COSTING_PATH.test(url.pathname)) return json(404, { code: 'not_found', message: 'This record is unavailable.' });
       const [status, body] = pslCostingLive({ method: request.method.toLowerCase(), url, persona: 'finance_lead' }) as [number, unknown];
       return json(status, body);
@@ -307,15 +314,51 @@ describe('the other stations', () => {
     const link = screen.getByRole('link', { name: 'Download PDF' });
     expect(link.getAttribute('href')).toBe('/api/v1/work/4727/sow/pdf');
   });
-  it('SOW review has Download PDF and the review buttons', async () => {
+  it('SOW review has Download PDF, Approve for the client and Return with notes, and no refusal', async () => {
     await open(4728);
     expect(screen.getByRole('link', { name: 'Download PDF' }).getAttribute('href')).toBe('/api/v1/work/4728/sow/pdf');
-    expect(screen.getByRole('button', { name: 'Approve: SOW review' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Approve for the client: SOW review' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Return with notes: SOW review' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Refuse/ })).toBeNull();
+    expect(screen.getByText('Notes, needed only if you return it')).toBeTruthy();
   });
-  it('Client signs shows what was sent, with Download PDF, and no button that records anything', async () => {
+  it('SOW review draws the twelve sections of the SOW, openable and read only, and the prepared-by line', async () => {
+    await open(4728);
+    const list = await screen.findByRole('list', { name: 'Sections in PSL’s SOW layout' });
+    const heads = within(list).getAllByRole('button');
+    expect(heads).toHaveLength(12);
+    expect(screen.getByText('12 SECTIONS · 2 OPEN')).toBeTruthy();
+    expect(within(list).queryByRole('textbox')).toBeNull();
+    fireEvent.click(heads[3]);
+    expect(heads[3].getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('12 SECTIONS · 3 OPEN')).toBeTruthy();
+    fireEvent.click(heads[3]);
+    expect(heads[3].getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByText(/Camala Chelsea, The Product Studio, 10B Admiralty Way, Lagos/)).toBeTruthy();
+  });
+  it('Client signs offers Signed, Asked for changes and Declined and holds Record signature until the signer’s details and the file are given', async () => {
     await open(4729);
+    expect(await screen.findByRole('radio', { name: /Signed/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /Asked for changes/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /Declined/ })).toBeTruthy();
+    expect(screen.getByLabelText('Signer’s name')).toBeTruthy();
+    expect(screen.getByLabelText('Signer’s title')).toBeTruthy();
+    expect(screen.getByText('Date signed')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Download PDF' })).toBeTruthy();
-    expect(within(screen.getByLabelText('Receipt')).queryAllByRole('button', { name: /Save|Confirm|Record|Approve|Send|Prepare/ })).toHaveLength(0);
+    const record = screen.getByRole('button', { name: 'Record signature' });
+    expect((record as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Choose what the client did.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: /Declined/ }));
+    expect(screen.getByRole('button', { name: 'Record the decline' })).toBeTruthy();
+    expect(screen.getByLabelText('Why the client declined')).toBeTruthy();
+  });
+});
+
+describe('the date the client answered', () => {
+  it('is the end of that day, and never after now', () => {
+    const now = new Date('2026-12-07T10:00:00');
+    expect(respondedAt('2026-12-05', now)).toBe(new Date('2026-12-05T23:59:59').toISOString());
+    expect(respondedAt('2026-12-07', now)).toBe(now.toISOString());
   });
 });
 

@@ -341,3 +341,16 @@
   .sl-card--fold > summary:focus-visible { box-shadow: inset 0 0 0 4px var(--focus); }
   .sl-card--fold > div { padding: var(--space-10px) var(--space-14px); }
 }
+/* 7 Dec 2026 (STATION-f-clientsigns): three answer cards, the signer's name, title and date in one row, the returned file under them, and the note on what each answer does */
+.sl-choices--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sl-choices--3 .sl-choice strong { font-size: 19px; }
+.sl-signer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 200px; gap: var(--space-3); align-items: start; padding: var(--space-3) var(--space-4) var(--space-2); }
+.sl-signer__file { padding: var(--space-1) var(--space-4) var(--space-3); }
+.sl-foot { margin: auto 0 0; border-top: var(--rule-strong) solid var(--ink); padding: var(--space-2) var(--space-4); background: var(--surface-subtle); font-size: 12px; line-height: 1.5; color: var(--ink-muted); }
+.sl-foot strong { color: var(--ink); }
+@media (max-width: 719.98px) {
+  .sl-choices--3 { grid-template-columns: minmax(0, 1fr); }
+  .sl-signer { grid-template-columns: minmax(0, 1fr); padding: 0; }
+  .sl-signer__file { padding: var(--space-2) 0 0; }
+  .sl-card .sl-foot, .sl--cards .sl-foot { border: 0; padding: 0 var(--space-1); background: none; }
+}

@@ -9,7 +9,7 @@
 import { workLive } from './work-live.mjs';
 
 export const COMMERCIAL_IDS = [4660, 4661, 4662, 4663, 4664, 4665, 4666];
-export const COMMERCIAL_PATH = /^\/api\/v1\/(?:work\/(466[0-6])|projects\/(?:00000000-0000-4000-8000-00000000|P-)(466[0-6])\/commercial-response)$/;
+export const COMMERCIAL_PATH = /^\/api\/v1\/(?:work\/(466[0-6])|projects\/(?:00000000-0000-4000-8000-00000000|P-)(466[0-6]|4729)\/commercial-response)$/;
 
 const NOW = '2026-11-25T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -31,7 +31,7 @@ const FILES = [
 ];
 const SIGNED = { id: 9, evidence_id: 7, revision_id: 2, receipt_id: 5, kind: 'signed' };
 const SIGNING = { signature_proofs: [{ id: 143, version: 2, kind: 'signature' }, { id: 7, version: 1, kind: 'signature' }], requirements: [{ id: 142, version: 1, kind: 'prd' }] };
-const WITNESS = { id: 4, response_id: 9, client_name: 'Dayo Adesina', outcome: 'signed', responded_at: '2026-11-24T15:20:00Z', received_via: 'email' };
+const WITNESS = { id: 4, response_id: 9, client_name: 'Dayo Adesina', client_title: null, outcome: 'signed', responded_at: '2026-11-24T15:20:00Z', received_via: 'email' };
 const PACKET = { id: 3, revision_id: 2, sow: 'human reference captured', prd: 'human reference captured', contract: 'pinned', authenticity: 'Not verified by a signature provider' };
 const ADOPTION = { id: 2, revision_id: 2, finance_intake_id: 2, current: true };
 
@@ -54,6 +54,8 @@ const desk = (patch) => ({
 });
 const START = {
   4660: desk({}),
+  // the Costing line's Client signs station (psl-costing-live work 4729) reads its own project's desk: a delivery, nothing recorded yet
+  4729: desk({}),
   4661: desk({ witness: WITNESS, witness_files: [FILES[0]], owned_files: [FILES[1]], responses: [SIGNED], ...SIGNING }),
   4662: desk({ witness: WITNESS, witness_files: [FILES[0]], owned_files: [FILES[1]], responses: [SIGNED], packet: PACKET, ...SIGNING }),
   4663: desk({ witness: WITNESS, witness_files: [FILES[0]], owned_files: [], responses: [SIGNED], packet: PACKET, adoption: ADOPTION }),
@@ -107,7 +109,7 @@ const item = (id, d) => {
 const int = (v) => Number.isInteger(v) && v >= 1;
 const text = (v, max) => typeof v === 'string' && v.trim() !== '' && v.length <= max;
 const KEYS = {
-  witness: ['action', 'case_revision', 'revision_id', 'receipt_id', 'client_name', 'responded_at', 'outcome', 'genuine', 'proof_ids', 'note', 'operation_key', 'predecessor_id', 'party_ref', 'received_via'],
+  witness: ['action', 'case_revision', 'revision_id', 'receipt_id', 'client_name', 'responded_at', 'outcome', 'genuine', 'proof_ids', 'note', 'operation_key', 'predecessor_id', 'party_ref', 'received_via', 'client_title'],
   signatures: ['action', 'case_revision', 'response_id', 'prd_id', 'signatures', 'note', 'operation_key', 'predecessor_id'],
   adopt: ['action', 'case_revision', 'response_id'],
 };
@@ -120,7 +122,7 @@ function problem(body) {
   if (!keys) return 'action';
   const extra = Object.keys(body).find((k) => !keys.includes(k));
   if (extra) return extra;
-  const missing = keys.find((k) => !(k in body) && !(body.action === 'witness' && k === 'received_via'));
+  const missing = keys.find((k) => !(k in body) && !(body.action === 'witness' && (k === 'received_via' || k === 'client_title')));
   if (missing) return missing;
   if (!int(body.case_revision)) return 'case_revision';
   if (body.action === 'adopt') return int(body.response_id) ? null : 'response_id';
@@ -179,7 +181,7 @@ function write(id, scenario, csrfOk, rawBytes) {
     if (body.predecessor_id !== (d.witness?.id ?? null)) return refused('Refresh and identify the current response predecessor.', 'predecessor_id');
     const signed = body.outcome === 'signed';
     Object.assign(next, {
-      witness: { id: 4 + (d.witness ? 1 : 0), response_id: 9, client_name: body.client_name, outcome: body.outcome, responded_at: body.responded_at, received_via: body.received_via ?? null },
+      witness: { id: 4 + (d.witness ? 1 : 0), response_id: 9, client_name: body.client_name, client_title: body.client_title ?? null, outcome: body.outcome, responded_at: body.responded_at, received_via: body.received_via ?? null },
       witness_files: d.owned_files.filter((f) => body.proof_ids.includes(f.id)),
       owned_files: d.owned_files.filter((f) => !body.proof_ids.includes(f.id)),
       responses: [{ ...SIGNED, receipt_id: body.receipt_id, kind: body.outcome }],

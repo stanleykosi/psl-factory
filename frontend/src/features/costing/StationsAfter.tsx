@@ -11,11 +11,13 @@ import { EvidencePicker } from '@/features/workspace/EvidencePicker';
 import type { UploadedFile } from '@/features/workspace/evidence';
 import { Receipt, StationLayout, type PrimaryAction } from '@/features/work-item/live/StationLayout';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
+import type { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
 import { amountOf, naira, rowCost } from './receipt';
 import type { StationReads } from './stationReads';
 import { IDS, LEVEL_NAMES, type SowRead } from './sow';
-import { PanelSlot, ReferenceRow } from './ReferenceDrawer';
+import { ClientSignsStation } from './ClientSignsStation';
+import { ReferenceRow } from './ReferenceDrawer';
 import { stationFormId } from './stationPage';
 
 type Props = {
@@ -24,7 +26,7 @@ type Props = {
   reads: StationReads;
   find: (id: string) => CommandDescriptor | undefined;
   primary: (command: CommandDescriptor | undefined, label: string, held: string | null, body: () => Record<string, unknown>) => PrimaryAction;
-  send: unknown;
+  send: ReturnType<typeof useWorkCommand>;
   pdfLink: ReactNode;
   daily: Record<string, number | null>;
   confirmedBy: (who: string, at: string) => string;
@@ -316,42 +318,9 @@ function BidStation({ d, find, primary, caseId }: Pick<Props, 'd' | 'find' | 'pr
   );
 }
 
-function SignsStation({ d, pdfLink }: Pick<Props, 'd' | 'pdfLink'>) {
-  const stages = d.split?.billing_stages ?? [];
-  const price = amountOf(d.total);
-  return (
-    <StationLayout
-      id={stationFormId('signs')}
-      label="Client signs"
-      title={<span className="sl-work__who"><Icon name="doc" />What did the client do with the SOW?</span>}
-      work={
-        <>
-          {/* the client's response form (its own panel) draws here; when there is nothing for this reader to record it says what the line waits for */}
-          <PanelSlot name="signs-form" />
-          <p className="wr-hint">{d.next_step?.text ?? 'Waiting for the SOW to be sent and signed by the client.'}</p>
-        </>
-      }
-      receipt={
-        <Receipt
-          title="Client signs · what was signed"
-          lines={[
-            { key: 'price', label: 'Price', value: d.total ?? UNKNOWN },
-            ...stages.map((s) => ({ key: `stage-${s.name}`, label: `Billing · ${s.name}`, value: price !== null && /^\d+(\.\d+)?$/.test(s.percent) ? naira(Math.round(price * Number(s.percent)) / 100) : `${s.percent}%` })),
-            { key: 'len', label: 'Timeline', value: d.estimates?.indicative_weeks ? `≈ ${d.estimates.indicative_weeks} weeks` : 'Not entered' },
-          ]}
-          reference={<ReferenceRow keys={['response', 'approvals']} />}
-          note="Records your name and the time. The signed SOW stays in the project’s documents."
-        >
-          {pdfLink}
-        </Receipt>
-      }
-    />
-  );
-}
-
 export function StationsAfter(props: Props) {
   if (props.station === 'costing') return <CostingStation {...props} />;
   if (props.station === 'bid') return <BidStation {...props} />;
-  if (props.station === 'signs') return <SignsStation {...props} />;
+  if (props.station === 'signs') return <ClientSignsStation d={props.d} pdfLink={props.pdfLink} caseId={props.caseId} send={props.send} />;
   return null;
 }

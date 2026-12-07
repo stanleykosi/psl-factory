@@ -34,8 +34,8 @@ OUTCOME = choice('signed', 'changes_requested', 'declined')
 RECEIVED_VIA = choice('email', 'whatsapp', 'call', 'portal', 'in_person', 'other')
 CHANNEL_EVENT = 'delivery.progress.commercial_response_channel'
 RESPONSE = obj({'id': ID, 'evidence_id': ID, 'revision_id': ID, 'receipt_id': ID, 'kind': TEXT})
-WITNESS = obj({'id': ID, 'response_id': ID, 'client_name': TEXT, 'outcome': OUTCOME, 'responded_at': DATETIME,
-               'received_via': nullable(RECEIVED_VIA)})
+WITNESS = obj({'id': ID, 'response_id': ID, 'client_name': TEXT, 'client_title': nullable(TEXT), 'outcome': OUTCOME,
+               'responded_at': DATETIME, 'received_via': nullable(RECEIVED_VIA)})
 ADOPTION = obj({'id': ID, 'revision_id': ID, 'finance_intake_id': nullable(ID), 'current': BOOLEAN})
 PACKET = obj({'id': ID, 'revision_id': nullable(ID), 'sow': TEXT, 'prd': TEXT, 'contract': TEXT, 'authenticity': TEXT})
 RESULT = obj({'case_revision': REVISION, 'record_ids': array(ID, limit=50)})
@@ -98,7 +98,8 @@ def desk(request, case_id):
                 channel = case.audit.filter(action=CHANNEL_EVENT, data__witness_id=metadata.pk).values_list(
                     'data__channel', flat=True).first()
                 observed = {'id': metadata.pk, 'response_id': response.pk, **{
-                    key: value[key] for key in ('client_name', 'outcome', 'responded_at')}, 'received_via': channel}
+                    key: value[key] for key in ('client_name', 'outcome', 'responded_at')},
+                    'client_title': value.get('client_title'), 'received_via': channel}
                 if can_record and value['outcome'] == 'changes_requested' and metadata.created_by_id == actor.pk and case.synthetic:
                     form_data = revision_context(actor, case, metadata, files)
                     draft_form = form_data.get('form')
@@ -145,7 +146,7 @@ FIELDS = {
     'witness': {'revision_id': ID, 'receipt_id': ID, 'client_name': {**TEXT, 'maxLength': 160}, 'responded_at': DATETIME,
                 'outcome': OUTCOME, 'genuine': {'const': True}, 'proof_ids': array(ID, limit=50), 'note': NOTE,
                 'operation_key': UUID, 'predecessor_id': nullable(ID), 'party_ref': nullable(KEY),
-                'received_via': RECEIVED_VIA},
+                'received_via': RECEIVED_VIA, 'client_title': {**TEXT, 'maxLength': 160}},
     'signatures': {'response_id': ID, 'prd_id': ID, 'signatures': SIGNATURES, 'note': NOTE,
                    'operation_key': KEY, 'predecessor_id': nullable(ID)},
     'adopt': {'response_id': ID},
@@ -159,7 +160,7 @@ FIELDS = {
     'prepare_revision': {'draft_id': ID},
 }
 ACTIONS = {'oneOf': [obj({'action': {'const': key}, 'case_revision': REVISION, **fields},
-                         optional=('received_via',) if key == 'witness' else ())
+                         optional=('received_via', 'client_title') if key == 'witness' else ())
                      for key, fields in FIELDS.items()]}
 
 
@@ -174,7 +175,7 @@ def command(request, case_id, *, body):
     if action == 'witness':
         row, _ = witness.record(actor, case.pk, body['revision_id'], body['receipt_id'], body['client_name'],
             parse_datetime(body['responded_at']), body['outcome'], body['genuine'], body['proof_ids'], body['note'],
-            body['operation_key'], expected, body['predecessor_id'], body['party_ref'])
+            body['operation_key'], expected, body['predecessor_id'], body['party_ref'], body.get('client_title'))
         if 'received_via' in body:
             prior = case.audit.filter(action=CHANNEL_EVENT, data__witness_id=row.pk).values_list('data__channel', flat=True).first()
             if prior and prior != body['received_via']:
