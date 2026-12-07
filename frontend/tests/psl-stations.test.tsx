@@ -91,6 +91,60 @@ describe('the station bar', () => {
     fireEvent.click(within(blocks()[0]).getByRole('button'));
     await screen.findByRole('button', { name: 'Confirm scope' }); // a scope already drafted: no Ask Tola button (7 Dec 2026)
     expect(blocks()[3].querySelector('[aria-current="step"]')).toBeTruthy();
+    // 7 Dec 2026: the viewed dark tile is marked by the white inner border rule (data-viewing), the current one is not
+    expect(blocks()[0].dataset.viewing).toBe('true');
+    expect(blocks()[3].dataset.viewing).toBeUndefined();
+    const css = readFileSync(join(__dirname, '../src/features/work-item/live/station-layout.css'), 'utf8');
+    expect(css).toContain('.sl-block--done[data-viewing="true"] .sl-block__btn, .sl-block--you[data-viewing="true"] .sl-block__btn { box-shadow: inset 0 0 0 2px var(--on-strong); }');
+    expect(css).not.toMatch(/data-viewing="true"\] \.sl-block__btn \{ box-shadow: inset 0 -4px/);
+  });
+});
+
+describe('while the page loads (7 Dec 2026)', () => {
+  // the item serves a tracking read whose line says Estimates, the client's response panel answers at once and the SOW read is still out
+  const hold = () => {
+    const base = fetch as unknown as (r: Request) => Promise<Response>;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const url = new URL(request.url);
+        if (url.pathname === '/api/v1/work/4726') {
+          const body = await (await base(request)).json();
+          return json(200, { ...body, tracking_url: '/api/v1/work/4726/tracking' });
+        }
+        if (url.pathname === '/api/v1/work/4726/tracking') {
+          return json(200, {
+            started_by: 'Ada Obi', started_at: '2026-12-05T09:00:00Z', last_activity: null, stations: [], facts: [],
+            line: { stations: [{ key: 'scope', label: 'Scope', status: 'done' }, { key: 'estimates', label: 'Estimates', status: 'current' }], current_station: 'estimates', next_step: { text: 'Ask Tola', for_you: true, target: null, button: null }, closed: false },
+          });
+        }
+        if (url.pathname.endsWith('/commercial-response')) {
+          return json(200, { expected_revision: 1, case_revision: 1, items: [], proofs: [] });
+        }
+        if (url.pathname === '/api/v1/work/4726/sow') return new Promise<Response>(() => undefined);
+        return base(request);
+      }),
+    );
+  };
+  it('never draws a guessed current station or the old cards: a neutral bar and the two columns’ shapes stand in', async () => {
+    hold();
+    render(
+      <ToastProvider>
+        <LiveWorkItemView id="4726" tab="overview" />
+      </ToastProvider>,
+    );
+    await waitFor(() => expect(document.querySelector('.cmp-pagegate__body .cmp-stationskel')).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 300));
+    const body = document.querySelector('.cmp-pagegate__body')!;
+    expect(body.querySelector('.cmp-stationskel__work')).toBeTruthy();
+    expect(body.querySelector('.cmp-stationskel__receipt')).toBeTruthy();
+    expect(body.querySelectorAll('.cmp-pageskel__stations .psl-skel')).toHaveLength(9);
+    expect(body.textContent).not.toContain('Estimates');
+    expect(body.textContent).not.toContain('Your turn');
+    const page = body.cloneNode(true) as HTMLElement;
+    page.querySelector('.sl-drawer')?.remove();   // the Reference drawer (closed) holds the line's records, not the page
+    expect(page.textContent).not.toMatch(/What is to be signed|The client’s response|Proof files on file/);
+    expect(body.querySelector('.cmp-skeleton')).toBeNull();               // no grey skeleton cards
   });
 });
 
@@ -124,6 +178,15 @@ describe('the header', () => {
 });
 
 describe('Scope', () => {
+  it('a row carries no source text of its own: its sources open in its Why?, under the row (7 Dec 2026)', async () => {
+    await open(4730);
+    const work = screen.getByLabelText('Scope');
+    expect(work.querySelector('.sl-row .sl-source__chip')).toBeNull();
+    expect(within(work).queryByText('Source')).toBeNull();
+    fireEvent.click(within(work).getAllByRole('button', { name: 'Why?' })[0]);
+    expect(within(work).getByText('Sources: RFP §3 · RFP §4')).toBeTruthy();
+    expect(within(screen.getByLabelText('Receipt')).getByText('Sources used')).toBeTruthy();
+  });
   it('holds the primary action with its reason while the station is incomplete', async () => {
     await open(4720);
     const confirm = screen.getByRole('button', { name: 'Confirm scope' });
@@ -176,16 +239,46 @@ describe('the other stations', () => {
   });
   it('Price and billing split shows the three prices and the split that adds to 100%', async () => {
     await open(4725);
-    expect(await screen.findByLabelText('Prices from the costing rule')).toBeTruthy();
+    expect(await screen.findByRole('group', { name: 'Price · choose one' })).toBeTruthy();
     // the confirmed milestones are the default stages; the PM sets each %
     ['30', '40', '30'].forEach((v, n) => fireEvent.change(screen.getByRole('textbox', { name: `Stage ${n + 1} percent` }), { target: { value: v } }));
     expect(within(screen.getByLabelText('Receipt')).getByText('✓ Adds to 100%')).toBeTruthy();
     expect(screen.getByText('₦11,178,720')).toBeTruthy();
   });
-  it('Bid outcome shows the approved price', async () => {
+  it('Price: the PM chooses Standard, Baseline or Floor; the split and the receipt follow the chosen price', async () => {
+    await open(4725);
+    const radios = await screen.findAllByRole('radio');
+    expect(radios.map((r) => (r as HTMLInputElement).value)).toEqual(['standard', 'baseline', 'floor']);
+    expect((radios[0] as HTMLInputElement).checked).toBe(true);
+    const receipt = within(screen.getByLabelText('Receipt'));
+    expect(receipt.getByText('Chosen price · Standard')).toBeTruthy();
+    fireEvent.click(radios[1]);
+    expect(receipt.getByText('Chosen price · Baseline')).toBeTruthy();
+    expect(receipt.getByText('₦26,782,350')).toBeTruthy();
+    expect(receipt.getByText('Margin · 15% on cost')).toBeTruthy();
+    expect(receipt.getByText('₦3,493,350')).toBeTruthy();
+    expect(screen.getByText('of ₦26,782,350')).toBeTruthy();
+    // each price has its own Why?, opening under its row
+    fireEvent.click(screen.getByRole('button', { name: 'Why Floor?' }));
+    expect(screen.getByText(/Floor is the total cost of ₦23,289,000 plus 10%/)).toBeTruthy();
+  });
+  it('Bid outcome: Won or Lost; Record outcome waits for the date and the award letter, Lost asks for the reason', async () => {
     await open(4726);
-    expect(within(screen.getByLabelText('Receipt')).getByText('₦27,946,800')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Prepare the bid price/ })).toBeTruthy();
+    expect(screen.queryByText(/Prepare the bid’s price and scope/)).toBeNull();   // no recorded submission: the station still records
+    const receipt = within(screen.getByLabelText('Receipt'));
+    expect(receipt.getByText('₦27,946,800')).toBeTruthy();
+    expect(receipt.getByText('Price · Standard')).toBeTruthy();
+    expect(receipt.getByText(/PMO Lead Kosisochukwu Alimba, Finance Temisan Agbeyegbe, CEO Dele Momodu/)).toBeTruthy();
+    const record = receipt.getByRole('button', { name: 'Record outcome' });
+    expect(record.hasAttribute('disabled')).toBe(true);
+    expect(receipt.getByText('Choose Won or Lost.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: /Won/ }));
+    expect(receipt.getByText('The date and the award letter are needed to record Won.')).toBeTruthy();
+    expect(record.getAttribute('aria-describedby')).toBeTruthy();
+    expect(screen.getByText('The client’s award letter')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: /Lost/ }));
+    expect(screen.getByRole('textbox', { name: 'Reason' })).toBeTruthy();
+    expect(receipt.getByText('The reason is needed to record Lost: the project closes with it.')).toBeTruthy();
   });
   it('Approvals: the approver decides from the receipt, with what is being approved beside it', async () => {
     await open(4721);

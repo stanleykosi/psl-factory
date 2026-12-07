@@ -2,17 +2,19 @@
 
 // 7 Dec 2026 (CON-SP-F): the Costing, Bid outcome and Client signs station pages in the shared station layout. The Costing station runs by
 // itself (the platform calculates it from the confirmed estimate and PSL's costing rule), so its page is the working shown and nothing to press.
-// The bid outcome and the client's signature are recorded outside this page (the RFP response line and the client's response); this page shows
-// where the line stands and what the client will see, and the one action it does own (preparing the bid price from the approved proposal).
-import type { ReactNode } from 'react';
+// The client's decision on the bid is recorded here (7 Dec 2026, STATION-f-bidoutcome) on the RFP's own records; the client's signature is the
+// client's response panel's form, drawn on the Client signs station.
+import { useState, type ReactNode } from 'react';
 
-import { Icon, Tag, UNKNOWN } from '@/components';
+import { DateField, formatDate, formatDayMonth, formatDayTime, Icon, Tag, TextArea, UNKNOWN, useIsPhone } from '@/components';
+import { EvidencePicker } from '@/features/workspace/EvidencePicker';
+import type { UploadedFile } from '@/features/workspace/evidence';
 import { Receipt, StationLayout, type PrimaryAction } from '@/features/work-item/live/StationLayout';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 
 import { amountOf, naira, rowCost } from './receipt';
 import type { StationReads } from './stationReads';
-import { IDS, type SowRead } from './sow';
+import { IDS, LEVEL_NAMES, type SowRead } from './sow';
 import { PanelSlot, ReferenceRow } from './ReferenceDrawer';
 import { stationFormId } from './stationPage';
 
@@ -26,6 +28,7 @@ type Props = {
   pdfLink: ReactNode;
   daily: Record<string, number | null>;
   confirmedBy: (who: string, at: string) => string;
+  caseId: string;
 };
 
 const money = (v: string | null | undefined) => naira(amountOf(v));
@@ -144,56 +147,128 @@ function CostingStation({ d, reads, daily }: Pick<Props, 'd' | 'reads' | 'daily'
   );
 }
 
-function BidStation({ d, find, primary }: Pick<Props, 'd' | 'find' | 'primary'>) {
-  const command = find(IDS.bidPrice);
+const OUTCOME_HELD_WON = 'The date and the award letter are needed to record Won.';
+
+/** 7 Dec 2026 (STATION-f-bidoutcome): what the client decided. Won or Lost; Won needs the date and the client's award letter (outside proof,
+ *  uploaded here), Lost needs the reason the project closes with. The RFP services record it: Won opens the SOW, Lost closes the line. */
+function BidStation({ d, find, primary, caseId }: Pick<Props, 'd' | 'find' | 'primary' | 'caseId'>) {
+  const phone = useIsPhone();
+  const prepare = find(IDS.bidPrice);
+  const command = find(IDS.bidOutcome);
+  const outcome = d.bid_outcome;
+  const [result, setResult] = useState<'won' | 'lost' | null>(null);
+  const [day, setDay] = useState('');
+  const [file, setFile] = useState<UploadedFile | null>(null);
+  const [note, setNote] = useState('');
+  const [reason, setReason] = useState('');
+  const recorded = outcome?.recorded ?? null;
+  const level = d.split?.price_level ?? 'standard';
+  const held =
+    result === null
+      ? 'Choose Won or Lost.'
+      : result === 'won'
+        ? !day || !file ? OUTCOME_HELD_WON : null
+        : !reason.trim()
+          ? 'The reason is needed to record Lost: the project closes with it.'
+          : !day || !file ? 'The date and the client’s message are needed to record Lost.' : null;
+  const approvedBy = (outcome?.approved_by ?? []).map((a) => `${a.role} ${a.by}`).join(', ');
+  const lastAt = (outcome?.approved_by ?? []).map((a) => a.at).sort().at(-1);
+  const choice = (key: 'won' | 'lost', title: string, hint: string) => (
+    <label className={result === key || recorded?.result === key ? 'sl-choice sl-choice--on' : 'sl-choice'}>
+      {/* eslint-disable-next-line no-restricted-syntax -- the board's Won/Lost cards keep the outcome receipt state on the card; the shared RadioGroup cannot show a recorded, locked choice */}
+      <input type="radio" name="bid-outcome" value={key} checked={result === key || recorded?.result === key} disabled={!command} onChange={() => setResult(key)} />
+      <span>
+        <strong>{title}</strong>
+        <span>{hint}</span>
+      </span>
+    </label>
+  );
+  const work =
+    d.path !== 'rfp' ? (
+      <p className="wr-hint">This is a direct proposal, so there is no bid outcome: this station is skipped and the line goes on to the SOW.</p>
+    ) : prepare && !command && !outcome?.sent_at ? (
+      <p className="wr-hint">The approvals are in. Prepare the bid’s price and scope from the approved proposal, then send the bid response on the RFP response line.</p>
+    ) : (
+      <>
+        <div className="sl-colhead">
+          <span>Choose one</span>
+          <span>Won opens the SOW · Lost closes the project</span>
+        </div>
+        <fieldset className="sl-ro sl-choices" disabled={!command}>
+          <legend className="cmp-sr">What did the client decide?</legend>
+          {choice('won', 'Won', 'The client chose PSL')}
+          {choice('lost', 'Lost', 'The client chose someone else')}
+        </fieldset>
+        {recorded ? (
+          <p className="wr-hint">
+            {`${recorded.result === 'won' ? 'Won' : 'Lost'} · decided ${formatDate(recorded.decided_at)} · recorded by ${recorded.by}, ${formatDayTime(recorded.at)}.`}
+            {recorded.file && ` ${recorded.result === 'won' ? 'Award letter' : 'The client’s message'}: ${recorded.file}.`}
+            {recorded.note && ` ${recorded.result === 'lost' ? 'Reason' : 'Note'}: ${recorded.note}`}
+          </p>
+        ) : (
+          command && (
+            <>
+              <div className="sl-colhead">
+                <span>{result === 'lost' ? 'What the client sent' : 'If won · what the client sent'}</span>
+                <span>Outside proof · upload it here</span>
+              </div>
+              <div className="sl-outcome">
+                <DateField label="Date the client decided" value={day} onChange={setDay} unavailable={(iso) => (iso > new Date().toISOString().slice(0, 10) ? 'The client cannot have decided in the future.' : undefined)} />
+                <EvidencePicker caseId={caseId} value={file} onChange={setFile} accept={['.pdf']} label={result === 'lost' ? 'The client’s message (PDF)' : 'The client’s award letter'} />
+                {result !== 'lost' && <TextArea label="Note" optional limit={4000} value={note} onChange={(e) => setNote(e.target.value)} />}
+              </div>
+              <div className={result === 'lost' ? 'sl-lost sl-lost--open' : 'sl-lost'}>
+                <p className="sl-lost__head">
+                  <strong>If lost: reason (required) — the project closes with this reason</strong>
+                  <Tag tone="neutral">ONLY IF YOU CHOOSE LOST</Tag>
+                </p>
+                {result === 'lost' && <TextArea label="Reason" limit={4000} value={reason} onChange={(e) => setReason(e.target.value)} />}
+              </div>
+            </>
+          )
+        )}
+        {!command && !recorded && outcome?.record_reason && <p className="wr-hint">{outcome.record_reason}</p>}
+      </>
+    );
   return (
     <StationLayout
       id={stationFormId('bid')}
       label="Bid outcome"
       title={<span className="sl-work__who"><Icon name="doc" />What did the client decide?</span>}
-      work={
-        <>
-          <p className="wr-hint">
-            {d.path !== 'rfp'
-              ? 'This is a direct proposal, so there is no bid outcome: this station is skipped and the line goes on to the SOW.'
-              : command
-              ? 'The approvals are in. Prepare the bid’s price and scope from the approved proposal, then send the bid response on the RFP response line.'
-              : 'The client’s decision is recorded with the bid on the RFP response line. If the bid is won, this line opens the SOW; if it is lost, the project closes with the reason.'}
-          </p>
-          {d.bid && (
-            <p className="wr-hint">
-              {d.bid.differs
-                ? `The price changed after the bid response was sent: ${d.bid.sent} sent, ${d.bid.approved ?? 'no approved price'} now. The new price needs its approvals and a revised bid response.`
-                : `Bid response sent with the approved price, ${d.bid.sent}.`}
-            </p>
-          )}
-        </>
-      }
+      badge={command && <Tag tone="person">YOUR TURN</Tag>}
+      work={work}
       receipt={
         <Receipt
-          title="Bid outcome · what happens next"
+          title={phone ? 'What happens next' : 'Bid outcome · what happens next'}
           lead={
             <>
               <div>
                 <p className="sl-label">If won</p>
-                <p className="sl-receipt__note"><strong>SOW in PSL’s layout</strong>, drafted by Tola. The PM checks it next.</p>
+                <p className="sl-receipt__note"><strong>SOW in PSL’s layout</strong>, drafted by Tola. You check it next.</p>
               </div>
               <div>
                 <p className="sl-label">If lost</p>
-                <p className="sl-receipt__note"><strong>The project closes</strong> with the reason given. Nothing is deleted.</p>
+                <p className="sl-receipt__note"><strong>The project closes</strong> with the reason you give. Nothing is deleted.</p>
               </div>
-              <p className="sl-label">The approved price</p>
+              <p className="sl-label">The approved price that was sent</p>
             </>
           }
           lines={[
-            { key: 'price', label: 'Price', value: d.total ?? UNKNOWN },
+            { key: 'price', label: `Price · ${LEVEL_NAMES[level]}`, value: d.bid?.sent ?? d.total ?? UNKNOWN },
             { key: 'billing', label: 'Billing split', value: stagesText(d) },
             { key: 'len', label: 'Length', value: d.estimates?.indicative_weeks ? `≈ ${d.estimates.indicative_weeks} weeks` : 'Not entered' },
           ]}
-          action={command ? primary(command, 'Prepare the bid price', null, () => ({})) : undefined}
-          note="The outcome and the client’s award letter are recorded on the RFP response line."
+          action={command ? primary(command, 'Record outcome', held, () => ({ result, decided_on: day, upload_id: file?.upload_id, note: result === 'lost' ? reason.trim() : note.trim() })) : prepare ? primary(prepare, 'Prepare the bid price', null, () => ({})) : undefined}
+          note={command ? 'Records your name and the time. The choice and the award letter stay in the history.' : undefined}
           reference={<ReferenceRow keys={['bid', 'approvals']} />}
-        />
+        >
+          {approvedBy && (
+            <div>
+              <p className="sl-label">Approved by</p>
+              <p className="sl-receipt__note">{`${approvedBy}${lastAt ? ` · ${formatDayMonth(lastAt)}` : ''}`}</p>
+            </div>
+          )}
+        </Receipt>
       }
     />
   );

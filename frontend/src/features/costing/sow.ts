@@ -14,10 +14,14 @@ export type ScopeRecord = NonNullable<SowRead['scope']>;
 export type EstimatesRecord = NonNullable<SowRead['estimates']>;
 export type Titled = ScopeRecord['modules'][number];
 export type Stage = NonNullable<SowRead['split']>['billing_stages'][number];
+/** 7 Dec 2026 (STATION-f-price): the costing rule's price the split is billed on. */
+export type PriceLevel = NonNullable<SowRead['split']>['price_level'];
+export const LEVEL_NAMES: Record<PriceLevel, string> = { standard: 'Standard', baseline: 'Baseline', floor: 'Floor' };
+export type BidOutcome = NonNullable<SowRead['bid_outcome']>;
 export type DraftResult = paths['/api/v1/work/{work_id}/sow/draft']['post']['responses'][200]['content']['application/json'];
 export type DraftKind = DraftResult['kind'];
 
-export const IDS = { scope: 'sow.scope', estimates: 'sow.estimates', split: 'sow.billing_split', overview: 'sow.overview', bidPrice: 'sow.bid_price' } as const;
+export const IDS = { scope: 'sow.scope', estimates: 'sow.estimates', split: 'sow.billing_split', overview: 'sow.overview', bidPrice: 'sow.bid_price', bidOutcome: 'sow.bid_outcome' } as const;
 const NO_TOKEN = 'We don’t have this item’s current version yet. Reload and try again.';
 
 // Form values: weeks, days and percentages stay as typed until sent.
@@ -204,7 +208,10 @@ export function splitHeld(stages: Stage[], milestones: string[] = []): string | 
   return total.exact ? null : `${total.text}.`;
 }
 
-export const splitBody = (stages: Stage[]) => ({ billing_stages: stages.map((s) => ({ name: s.name.trim(), percent: s.percent.trim(), trigger: s.trigger.trim() })) });
+export const splitBody = (stages: Stage[], level: PriceLevel = 'standard') => ({
+  billing_stages: stages.map((s) => ({ name: s.name.trim(), percent: s.percent.trim(), trigger: s.trigger.trim() })),
+  price_level: level,
+});
 
 export function overviewForm(o: OverviewForm | null): OverviewForm {
   return o ? { brief: o.brief, overview: o.overview, objectives: o.objectives, source_ids: o.source_ids, drafted_by_agent: o.drafted_by_agent } : { brief: '', overview: '', objectives: [], source_ids: [], drafted_by_agent: false };
@@ -256,9 +263,11 @@ export function sowSections(d: SowRead): Section[] {
 }
 
 export function sowCommands(d: SowRead, ctx: { workId: number }): CommandDescriptor[] {
-  if (!d.can_record) return [];
   const tokens = { expected_revision: d.expected_revision, case_revision: d.case_revision };
   const url = `/api/v1/work/${ctx.workId}/sow`;
+  // 7 Dec 2026 (STATION-f-bidoutcome): the client's decision, for whoever the read says may record it (not only the PM)
+  const outcome = d.bid_outcome?.can_record ? [makeCommand({ id: IDS.bidOutcome, label: 'Record outcome', url, tokens, fixed: {}, successStatuses: [201] })] : [];
+  if (!d.can_record) return outcome;
   const make = (id: string, label: string, fixed: Record<string, unknown>) => makeCommand({ id, label, url, tokens, keyField: 'operation_key', fixed, successStatuses: [201] });
   const out = [make(IDS.scope, 'Save the scope', { predecessor_id: d.scope?.id ?? null })];
   if (d.can_prepare_bid_price) {
@@ -269,5 +278,5 @@ export function sowCommands(d: SowRead, ctx: { workId: number }): CommandDescrip
     if (!d.split_locked) out.push(make(IDS.split, 'Save the billing split', { proposal_id: d.proposal_id, predecessor_id: d.split?.id ?? null }));
     out.push(make(IDS.overview, 'Save the SOW overview', { proposal_id: d.proposal_id, predecessor_id: d.overview?.id ?? null }));
   }
-  return out.map((c) => (tokens.expected_revision == null || tokens.case_revision == null ? { ...c, disabledReason: NO_TOKEN } : c));
+  return [...out, ...outcome].map((c) => (tokens.expected_revision == null || tokens.case_revision == null ? { ...c, disabledReason: NO_TOKEN } : c));
 }

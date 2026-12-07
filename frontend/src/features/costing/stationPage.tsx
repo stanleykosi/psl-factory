@@ -33,6 +33,9 @@ export const useViewedStation = () => useContext(StationViewContext);
 // the panel that holds each station's page: the approvals and the SOW review are the decisions panel's; every other station is the SOW panel's
 const PANELS: Record<string, string> = { approvals: 'commercial-decisions', review: 'commercial-decisions' };
 
+/** The panel that holds a station's page. */
+export const panelOf = (station: string): string => PANELS[station] ?? 'sow';
+
 /** The panel to draw first, under the station bar: the one for the station being looked at (none once the line is through and nothing is picked). */
 export const panelFor = (page: PslPage, viewing: string | null = null): string | null => {
   const key = viewing ?? page.current ?? page.stations[page.stations.length - 1]?.key ?? null;

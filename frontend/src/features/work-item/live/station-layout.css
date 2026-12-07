@@ -11,7 +11,13 @@
 .sl-block--you .sl-block__btn { background: var(--signal); color: var(--on-strong); }
 .sl-block--waiting .sl-block__btn { background: var(--action-tint); color: var(--action-ink); }
 .sl-block--stopped .sl-block__btn { color: var(--signal-ink); }
-.sl-block[data-viewing="true"] .sl-block__btn { box-shadow: inset 0 -4px 0 var(--signal); }
+/* 7 Dec 2026 (design engineer: "the white border"): the boards mark a dark or orange tile with white, never the blue focus ring. A station
+   the reader opened from the bar (not the current one) has a white inner border on its dark tile (an ink one on a white tile); keyboard
+   focus on a dark or orange tile is a wider white inner border, on a white tile the blue one. */
+.sl-block[data-viewing="true"] .sl-block__btn { box-shadow: inset 0 0 0 2px var(--ink); }
+.sl-block--done[data-viewing="true"] .sl-block__btn, .sl-block--you[data-viewing="true"] .sl-block__btn { box-shadow: inset 0 0 0 2px var(--on-strong); }
+.psl .sl-block--done .sl-block__btn:focus-visible, .psl .sl-block--you .sl-block__btn:focus-visible,
+.sl-block--done .sl-block__btn:focus-visible, .sl-block--you .sl-block__btn:focus-visible { box-shadow: inset 0 0 0 4px var(--focus-on-strong) !important; }
 .sl-bar--mini { border: none; background: none; }
 
 .sl { display: flex; gap: var(--space-5); align-items: flex-start; }
@@ -193,7 +199,7 @@
 .sl-est__days { font-family: var(--font-mono); }
 .sl-est__cost, .sl-calc__num, .sl-price__margin, .sl-what__value { font-variant-numeric: tabular-nums; }
 .sl-prices { margin: 0; padding: 0; list-style: none; border-bottom: var(--rule-strong) solid var(--ink); }
-.sl-price { display: grid; grid-template-columns: minmax(200px, 1.2fr) minmax(160px, 1fr) minmax(170px, auto); align-items: center; gap: var(--space-3); min-height: 60px; padding: 0 var(--space-4); border-bottom: 1px solid var(--rule-soft); }
+.sl-price { display: grid; grid-template-columns: minmax(200px, 1.2fr) minmax(160px, 1fr) minmax(170px, auto) auto; align-items: center; gap: var(--space-3); min-height: 60px; padding: 0 var(--space-4); border-bottom: 1px solid var(--rule-soft); }
 .sl-price--chosen { background: var(--ink); color: var(--on-strong); }
 .sl-price__name { display: flex; flex-direction: column; }
 .sl-price__name span { font-size: 12px; }
@@ -278,4 +284,41 @@
 @media (max-width: 719.98px) {
   .sl-calc { padding-top: var(--space-2); padding-bottom: var(--space-2); }
   .sl-colhead > span + span { display: none; }
+}
+
+/* 7 Dec 2026 (STATION-f-price, "Price · choose one"): each price is a radio with its margin and a Why?; the chosen one is dark */
+.sl-price__pick { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; cursor: pointer; }
+.sl-price__pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--on-strong); flex: none; }
+.sl-price:not(.sl-price--chosen) .sl-price__pick input { accent-color: var(--ink); }
+.sl-price--chosen .psl-btn--text { color: var(--on-strong); }
+.sl-price .psl-btn--text { justify-self: end; }
+.sl-prices .sl-whyrow { border-bottom: 1px solid var(--rule-soft); }
+/* Phone (STATION-f-price-phone): the name with its margin under it on the left, the price and its Why? on the right */
+@media (max-width: 719.98px) {
+  .sl-price { grid-template-columns: minmax(0, 1fr) auto auto; column-gap: var(--space-2); }
+  .sl-price__pick { grid-column: 1; grid-row: 1; }
+  .sl-price__name > span { display: none; }
+  .sl-price__value { grid-column: 2; grid-row: 1; font-size: 18px; }
+  .sl-price .psl-btn--text { grid-column: 3; grid-row: 1; }
+  .sl-price__margin { grid-column: 1 / 3; grid-row: 2; padding-left: calc(18px + var(--space-3)); font-size: 12px; }
+}
+.sl-why__sources { overflow-wrap: anywhere; font-size: var(--text-hint-size); color: var(--ink-muted); }
+/* 7 Dec 2026 (STATION-f-bidoutcome): Won / Lost choose-one cards, what the client sent, and the reason a lost bid closes with */
+.sl-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.sl-choice { display: flex; align-items: center; gap: var(--space-3); min-height: 76px; padding: var(--space-2) var(--space-4); box-sizing: border-box; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); cursor: pointer; }
+.sl-choice--on { background: var(--ink); color: var(--on-strong); }
+.sl-choice input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--ink); }
+.sl-choice--on input { accent-color: var(--on-strong); }
+.sl-choice:has(input:focus-visible) { box-shadow: inset 0 0 0 4px var(--focus); }
+.sl-choice > span { display: flex; flex-direction: column; }
+.sl-choice strong { font-family: var(--font-display); font-weight: 800; font-size: 22px; line-height: 1.1; }
+.sl-choice > span > span { font-size: 13px; }
+.sl-outcome { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: var(--space-3) var(--space-4); padding: var(--space-3) var(--space-4); }
+.sl-outcome > :last-child:nth-child(3) { grid-column: 1 / -1; }
+.sl-lost { border-top: var(--rule-strong) solid var(--ink); background: var(--surface-subtle); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.sl-lost__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2); margin: 0; }
+@media (max-width: 719.98px) {
+  .sl-choices { grid-template-columns: minmax(0, 1fr); }
+  .sl-choice { min-height: 64px; }
+  .sl-outcome { grid-template-columns: minmax(0, 1fr); }
 }

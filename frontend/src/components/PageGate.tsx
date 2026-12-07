@@ -40,13 +40,7 @@ export function PageSkeleton({ shape = 'work', className }: { shape?: PageShape;
         <span className="psl-skel cmp-pageskel__title" />
         <span className="psl-skel cmp-pageskel__sub" />
       </div>
-      {shape === 'work' && (
-        <div className="cmp-pageskel__stations" aria-hidden="true">
-          {[0, 1, 2, 3].map((i) => (
-            <span key={i} className="psl-skel" />
-          ))}
-        </div>
-      )}
+      {shape === 'work' && <StationSkeleton />}
       {shape === 'tabs' && (
         <div className="cmp-pageskel__tabs" aria-hidden="true">
           {[0, 1, 2, 3].map((i) => (
@@ -61,9 +55,40 @@ export function PageSkeleton({ shape = 'work', className }: { shape?: PageShape;
           ))}
         </div>
       )}
-      {shape !== 'list' && Array.from({ length: shape === 'tabs' ? 1 : shape === 'work' ? 4 : 3 }, (_, i) => (
+      {shape !== 'list' && shape !== 'work' && Array.from({ length: shape === 'tabs' ? 1 : 3 }, (_, i) => (
         <Skeleton key={i} widths={i % 2 ? [80, 55] : [45, 90, 65]} />
       ))}
+    </div>
+  );
+}
+
+/** 7 Dec 2026 (STATION-f boards): a work page while it loads is the station layout's shape: a neutral bar of station blocks (no names, no
+ *  current station: nothing is guessed before the read) and the two columns, the work on the left and the receipt on the right (one column
+ *  on a phone). `bar` false: the columns only, under a station bar already drawn. */
+export function StationSkeleton({ bar = true }: { bar?: boolean }) {
+  return (
+    <div className="cmp-stationskel" aria-hidden="true">
+      {bar && (
+        <div className="cmp-pageskel__stations">
+          {Array.from({ length: 9 }, (_, i) => (
+            <span key={i} className="psl-skel" />
+          ))}
+        </div>
+      )}
+      <div className="cmp-stationskel__cols">
+        <div className="cmp-stationskel__work">
+          <span className="psl-skel cmp-stationskel__head" />
+          {[70, 90, 55, 80].map((w) => (
+            <span key={w} className="psl-skel" style={{ width: `${w}%` }} />
+          ))}
+        </div>
+        <div className="cmp-stationskel__receipt">
+          <span className="cmp-stationskel__strip" />
+          {[85, 60, 75].map((w) => (
+            <span key={w} className="psl-skel" style={{ width: `${w}%` }} />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

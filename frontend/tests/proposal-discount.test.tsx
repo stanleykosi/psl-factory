@@ -13,7 +13,7 @@ import type { LineContext } from '@/features/workspace/adapter';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 
 const STANDARD: Figures = {
-  currency: 'NGN', price_before: '20790000.00', discount_amount: '0.00', price_after: '20790000.00', project_cost: '17325000.00',
+  currency: 'NGN', price_level: 'standard', price_standard: '20790000.00', price_before: '20790000.00', discount_amount: '0.00', price_after: '20790000.00', project_cost: '17325000.00',
   price_baseline: '19923750.00', price_floor: '19057500.00', margin_percent: '20.00', label: 'healthy', bands: { standard: '20.00', baseline: '15.00', floor: '10.00' },
   breakdown: null,
 };
