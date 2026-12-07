@@ -146,7 +146,7 @@ function Header({ item, tracking, base, tab, controls, turn, automatic = null }:
           {subtitle && <p className="sl-header__sub">{subtitle}</p>}
           <div className="sl-header__right">
             <SampleLabel show={item.sample} />
-            {automatic ? <Tag tone={automatic.endsWith('WAITING') ? 'waiting' : 'done'} className="work-state">{automatic}</Tag> : turn !== null && turn !== undefined && <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>}
+            {automatic ? <Tag tone={automatic.endsWith('DONE') ? 'done' : 'waiting'} className="work-state">{automatic}</Tag> : turn !== null && turn !== undefined && <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>}
           </div>
           {tabs}
         </header>
@@ -162,7 +162,7 @@ function Header({ item, tracking, base, tab, controls, turn, automatic = null }:
           </div>
           <div className="sl-header__right">
             <SampleLabel show={item.sample} />
-            {automatic ? <Tag tone={automatic.endsWith('WAITING') ? 'waiting' : 'done'} className="work-state">{automatic}</Tag> : turn !== null && turn !== undefined && <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>}
+            {automatic ? <Tag tone={automatic.endsWith('DONE') ? 'done' : 'waiting'} className="work-state">{automatic}</Tag> : turn !== null && turn !== undefined && <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>}
             {tabs}
             {controls}
           </div>

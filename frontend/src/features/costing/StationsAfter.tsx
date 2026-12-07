@@ -106,7 +106,7 @@ function CostingStation({ d, reads, daily }: Pick<Props, 'd' | 'reads' | 'daily'
             </ul>
             <p className="sl-calc__total">
               <span>Total cost</span>
-              <strong>{f ? money(f.project_cost) : 'Not calculated yet'}</strong>
+              <strong>{f ? money(f.project_cost) : 'Not yet'}</strong>
             </p>
             <p className="wr-hint">The days come from the Estimates station. If they change, the platform recalculates. Nothing to do now.</p>
           </>
