@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Setup, costing rule (7 Dec 2026, SETUP-costing-f): daily rates, margins and contingency saved as a new draft on change, the
 // server's sample check, the PMO Lead's and Finance's confirmations and Use for PSL, with the network stubbed by answers in the
-// live shape (contract 1.71.0).
+// live shape (contract 1.70.0).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 

@@ -1,4 +1,4 @@
-// 7 Dec 2026: Setup's costing rule for all of PSL in the live shape of contract 1.71.0 (SETUP-costing-f boards):
+// 7 Dec 2026: Setup's costing rule for all of PSL in the live shape of contract 1.70.0 (SETUP-costing-f boards):
 // GET|POST /setup/{case}/costing-rule on the PSL Nigeria home (workspace 7301). The board's state: version 1, a draft with
 // the PMO Lead's confirmation and Finance waiting. A save makes a new draft and clears both confirmations; the PMO Lead
 // (persona pmo_lead) and Finance (finance_lead) change and confirm it (7 Dec 2026); either confirmer, or the administrator

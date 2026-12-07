@@ -1,4 +1,4 @@
-// The costing-rule calls on the live contract (1.71.0): read the organisation's rule (daily rates, margins, the sample check
+// The costing-rule calls on the live contract (1.70.0): read the organisation's rule (daily rates, margins, the sample check
 // worked out by the server's calculator, the two confirmations and history); and the commands that save a change as a new
 // draft, confirm it as PMO Lead or Finance, and use it for PSL. One request each; nothing here retries.
 import { call, csrfHeader, liveApi } from '@/api/client';
