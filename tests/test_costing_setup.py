@@ -282,7 +282,7 @@ class CostingSetupTests(TestCase):
         self.assertEqual(costing.configured(fresh, self.ada)[1].pk, first)   # a new project still starts on version 1
         self.assertEqual(costing.configured(project, self.ada)[1].pk, first)
         self.assertIn('Version 1 put in use for PSL', [row['text'] for row in read['history']])
-        self.save(CARD, first, status=422)                                     # the draft moved on: stale
+        self.save(CARD, first, status=409)                                     # the draft moved on: stale
         # The older draft can no longer be confirmed or used.
         third = self.save(with_rate(CARD, 'developer', '120000'), second)['id']
         self.confirm(self.pat, second, 'pmo_lead', status=422)
@@ -373,9 +373,8 @@ class MonthlyCardTests(TestCase):
                 old = self.monthly_rule(card)
                 read = self.read(self.ada)
                 shown = {row['key']: row['daily_rate'] for row in read['card']['roles']}
-                expected = {row['key']: format(daily_rate(row['monthly_rate'], card['working_days']).normalize(), 'f')
-                            for row in card['roles']}
-                self.assertEqual(shown, expected)
+                self.assertEqual({k: Decimal(v) for k, v in shown.items()},
+                                 {row['key']: daily_rate(row['monthly_rate'], card['working_days']) for row in card['roles']})
                 self.assertNotIn('working_days', read['card'])
                 # The mapped rates are exactly the rule's own daily rate parameters.
                 parameters = {p['key'][5:]: p['value'] for p in old.payload['parameters'] if p['key'].startswith('rate:')}
@@ -384,17 +383,21 @@ class MonthlyCardTests(TestCase):
                 people = {row['key']: (row['people'], row['can'], row['reason']) for row in read['confirmations']}
                 self.assertEqual(people['pmo_lead'][0], ['Pat'])
                 self.assertIn('Change any value', people['pmo_lead'][2])
+                # Saving the shown rates as they are changes nothing, so no new version is made.
+                daily = {'roles': read['card']['roles'], 'margins': card['margins'], 'currency': 'NGN',
+                         'contingency': card['contingency']}
+                problem = self.save(daily, old.pk, status=422)
+                self.assertIn('Nothing changed', str(problem))
                 # A daily card of the shown rates prices every input exactly as the monthly card's rule.
-                daily = self.save({'roles': read['card']['roles'], 'margins': card['margins'], 'currency': 'NGN',
-                                   'contingency': card['contingency']}, old.pk)['id']
-                new = costing.CostingRule.objects.get(pk=daily)
+                new = rule_from_rate_card(daily, parameter_evidence=dict.fromkeys(
+                    [p['key'] for p in old.payload['parameters']], 1), calculator_version='v2', source_locator='test',
+                    owner_id=None, oracle_owner_id=None, by_role=True)
                 days = {**WORKED, 'sharepoint': 7, 'senior_qa': 3}
                 inputs = inputs_for(card, days, {'ai': 273000, 'third_party_apis': 1000})
-                self.assertEqual(calculate(new.payload, inputs), calculate(old.payload, inputs))
-                self.assertEqual([p for p in new.payload['parameters'] if p['key'].startswith('rate:')],
-                                 [dict(p, evidence_id=new.payload['parameters'][0]['evidence_id'])
-                                  for p in old.payload['parameters'] if p['key'].startswith('rate:')])
-                self.assertEqual(new.payload['nodes'], old.payload['nodes'])
+                self.assertEqual(calculate(new, inputs), calculate(old.payload, inputs))
+                self.assertEqual([dict(p, evidence_id=1) for p in new['parameters']],
+                                 [dict(p, evidence_id=1) for p in old.payload['parameters']])
+                self.assertEqual(new['nodes'], old.payload['nodes'])
 
     def test_a_card_from_before_contingency_still_reads_with_its_sample(self):
         legacy = {k: v for k, v in MONTHLY_CARD.items() if k != 'contingency'}   # saved before 5 Dec 2026
