@@ -4105,7 +4105,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 8520,
+      "h": 8609,
       "title": "RFP response and project handoff · stations",
       "page": "line-rfp-response",
       "expand": "fill"
@@ -4114,7 +4114,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 5632,
+      "h": 5694,
       "title": "Engagement identity and planning handoff · stations",
       "page": "line-engagement",
       "expand": "fill"
@@ -4123,7 +4123,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 5360,
+      "h": 5422,
       "title": "Planning and delivery handoff · stations",
       "page": "line-planning",
       "expand": "fill"
@@ -4132,7 +4132,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 6424,
+      "h": 6495,
       "title": "Weekly client report · stations",
       "page": "line-pmo-weekly-report",
       "expand": "fill"
@@ -4141,7 +4141,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 5392,
+      "h": 5454,
       "title": "Leadership report · stations",
       "page": "line-pmo-leadership-report",
       "expand": "fill"
@@ -4150,7 +4150,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 5632,
+      "h": 5694,
       "title": "Meeting minutes · stations",
       "page": "line-pmo-minutes",
       "expand": "fill"
@@ -4159,7 +4159,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 2984,
+      "h": 3019,
       "title": "Issue follow-up · stations",
       "page": "line-pmo-issues",
       "expand": "fill"
@@ -4168,7 +4168,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 8096,
+      "h": 8176,
       "title": "Controlled change · stations",
       "page": "line-pmo-change",
       "expand": "fill"
@@ -4177,7 +4177,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 6968,
+      "h": 7039,
       "title": "Emergency change · stations",
       "page": "line-pmo-emergency",
       "expand": "fill"
@@ -4186,7 +4186,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 6424,
+      "h": 6495,
       "title": "Escalation · stations",
       "page": "line-pmo-escalation",
       "expand": "fill"
@@ -4195,7 +4195,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 4536,
+      "h": 4589,
       "title": "Delivery release readiness · stations",
       "page": "line-delivery-release",
       "expand": "fill"
@@ -4204,7 +4204,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 5664,
+      "h": 5726,
       "title": "Go-live acceptance · stations",
       "page": "line-delivery-go-live",
       "expand": "fill"
@@ -4213,7 +4213,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 5632,
+      "h": 5694,
       "title": "Hypercare · stations",
       "page": "line-delivery-hypercare",
       "expand": "fill"
@@ -4222,7 +4222,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 5664,
+      "h": 5726,
       "title": "Support handover · stations",
       "page": "line-delivery-handover",
       "expand": "fill"
@@ -4231,7 +4231,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 3504,
+      "h": 3548,
       "title": "Project archive · stations",
       "page": "line-delivery-archive",
       "expand": "fill"
@@ -4240,7 +4240,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 5328,
+      "h": 5390,
       "title": "Project closure · stations",
       "page": "line-delivery-closure",
       "expand": "fill"

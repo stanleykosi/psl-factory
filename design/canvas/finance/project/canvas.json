@@ -8,7 +8,40 @@
   "launch": {
     "view": "canvas"
   },
-  "pages": [],
+  "pages": [
+    {
+      "id": "line-finance-invoice",
+      "name": "Line · Invoice preparation and delivery"
+    },
+    {
+      "id": "line-finance-accounts",
+      "name": "Line · Accounting reports"
+    },
+    {
+      "id": "line-finance-schedules",
+      "name": "Line · Schedules"
+    },
+    {
+      "id": "line-finance-ppe",
+      "name": "Line · Fixed assets"
+    },
+    {
+      "id": "line-finance-forecast",
+      "name": "Line · Cash forecast"
+    },
+    {
+      "id": "line-finance-ledger",
+      "name": "Line · Ledger reference"
+    },
+    {
+      "id": "line-finance-bu",
+      "name": "Line · Business unit totals"
+    },
+    {
+      "id": "line-finance-payroll",
+      "name": "Line · Payroll totals"
+    }
+  ],
   "boards": {
     "Main.dc.html": {
       "x": 0,
@@ -1088,6 +1121,78 @@
       "h": 980,
       "title": "Restricted payroll and BU staff-cost receipt",
       "expand": "fill"
+    },
+    "LINE-finance-invoice-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 8930,
+      "title": "Invoice preparation and delivery · stations",
+      "page": "line-finance-invoice",
+      "expand": "fill"
+    },
+    "LINE-finance-accounts-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 5454,
+      "title": "Accounting reports · stations",
+      "page": "line-finance-accounts",
+      "expand": "fill"
+    },
+    "LINE-finance-schedules-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 4653,
+      "title": "Schedules · stations",
+      "page": "line-finance-schedules",
+      "expand": "fill"
+    },
+    "LINE-finance-ppe-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 4829,
+      "title": "Fixed assets · stations",
+      "page": "line-finance-ppe",
+      "expand": "fill"
+    },
+    "LINE-finance-forecast-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 6767,
+      "title": "Cash forecast · stations",
+      "page": "line-finance-forecast",
+      "expand": "fill"
+    },
+    "LINE-finance-ledger-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 4861,
+      "title": "Ledger reference · stations",
+      "page": "line-finance-ledger",
+      "expand": "fill"
+    },
+    "LINE-finance-bu-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 6767,
+      "title": "Business unit totals · stations",
+      "page": "line-finance-bu",
+      "expand": "fill"
+    },
+    "LINE-finance-payroll-stations.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 8609,
+      "title": "Payroll totals · stations",
+      "page": "line-finance-payroll",
+      "expand": "fill"
     }
   },
   "order": [
@@ -1233,7 +1338,15 @@
     "LINE-finance-forecast-desktop.dc.html",
     "LINE-finance-bu-desktop.dc.html",
     "LINE-finance-ledger-desktop.dc.html",
-    "LINE-finance-payroll-desktop.dc.html"
+    "LINE-finance-payroll-desktop.dc.html",
+    "LINE-finance-invoice-stations.dc.html",
+    "LINE-finance-accounts-stations.dc.html",
+    "LINE-finance-schedules-stations.dc.html",
+    "LINE-finance-ppe-stations.dc.html",
+    "LINE-finance-forecast-stations.dc.html",
+    "LINE-finance-ledger-stations.dc.html",
+    "LINE-finance-bu-stations.dc.html",
+    "LINE-finance-payroll-stations.dc.html"
   ],
   "notes": {
     "p-finance-09-title": {
