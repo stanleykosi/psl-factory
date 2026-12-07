@@ -3,6 +3,7 @@
 // its own row; the running costs are one aligned strip; every ₦ box groups thousands as you type without moving the caret; milestones are in
 // weeks and a billing stage picks one; the live page draws no other cards (the item's blocker and the client's response panel the live API
 // serves); no waiting words after Confirm; the Costing station says what it is doing or waiting for. Against the live-shaped mock.
+import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +16,7 @@ import { costingState } from '@/features/costing/StationsAfter';
 import { currentText } from '@/features/costing/stationPage';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
-import type { SowRead } from '@/features/costing/sow';
+import { estimatesHeld, splitHeld, type SowRead } from '@/features/costing/sow';
 
 // @ts-expect-error plain ESM module without type declarations
 import { PSL_COSTING_PATH, pslCostingLive } from '../mock/psl-costing-live.mjs';
@@ -89,6 +90,7 @@ describe('Why? on an estimate row', () => {
   it('opens under the row even for a row Tola gave no reason, and says so', async () => {
     await open(4731);
     const roles = await screen.findByRole('list', { name: 'Roles' });
+    fireEvent.click(within(roles).getByRole('button', { name: 'Remove Developer' })); // all seven roles are used, so one goes to make room
     fireEvent.click(within(roles).getByRole('button', { name: 'Add a role' }));
     const buttons = within(roles).getAllByRole('button', { name: 'Why?' });
     fireEvent.click(buttons[buttons.length - 1]);
@@ -162,20 +164,86 @@ describe('milestones and the billing split', () => {
   it('lets a billing stage pick a confirmed milestone, showing its weeks, with % and amount adding to 100%', async () => {
     await open(4725);
     const stages = await screen.findByRole('list', { name: 'Billing stages' });
-    const options = [...document.querySelectorAll('#split-milestones option')].map((o) => o.getAttribute('label'));
-    expect(options).toEqual(['Design · weeks 1–3', 'Build · weeks 3–10', 'Pilot · weeks 10–12']);
+    // each stage offers only the milestones no other stage has taken, so three stages on three milestones offer just their own
+    const optionsOf = (n: number) => [...document.querySelectorAll(`#split-milestones-${n} option`)].map((o) => o.getAttribute('label'));
+    expect(optionsOf(0)).toEqual(['Design · weeks 1–3']);
     // with no split yet, the confirmed milestones are the default stages
     const names = within(stages).getAllByRole('combobox').map((x) => (x as HTMLInputElement).value);
     expect(names).toEqual(['Design', 'Build', 'Pilot']);
     expect(within(stages).getByText('Milestone · weeks 3–10')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '+ Add a billing step' }));
-    fireEvent.change(within(stages).getByRole('combobox', { name: 'Billing stage 4: a milestone' }), { target: { value: 'Build' } });
-    expect(within(stages).getAllByText('Milestone · weeks 3–10')).toHaveLength(2);
-    ['30', '40', '20', '10'].forEach((v, n) => fireEvent.change(within(stages).getByRole('textbox', { name: `Stage ${n + 1} percent` }), { target: { value: v } }));
+    ['30', '40', '30'].forEach((v, n) => fireEvent.change(within(stages).getByRole('textbox', { name: `Stage ${n + 1} percent` }), { target: { value: v } }));
     expect(within(stages).getByText('₦11,178,720')).toBeTruthy(); // 40% of ₦27,946,800
     expect(screen.getAllByText('✓ Adds to 100%').length).toBeGreaterThan(0);
-    fireEvent.click(within(stages).getAllByRole('button', { name: 'Why?' })[3]);
+    fireEvent.click(within(stages).getAllByRole('button', { name: 'Why?' })[1]);
     expect((screen.getByRole('textbox', { name: /When it is billed/ }) as HTMLInputElement).value).toBe('When Build is complete (week 10)');
+  });
+});
+
+describe('the role rows of Estimates', () => {
+  const rolesOf = async () => within(await screen.findByRole('list', { name: 'Roles' }));
+  const receipt = () => within(screen.getByLabelText('Receipt'));
+  it('disables Add a role, with the reason, when every role is already a row', async () => {
+    await open(4731);
+    const roles = await rolesOf();
+    await waitFor(() => expect(roles.getAllByRole('button', { name: 'Why?' }).length).toBe(7));
+    expect((roles.getByRole('button', { name: 'Add a role' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(roles.getByText('Every role on the costing rule is already here.')).toBeTruthy();
+  });
+  it('removes a row with its ×, updates the receipt, counts it as a change and offers the role in the picker again', async () => {
+    await open(4731);
+    const roles = await rolesOf();
+    await waitFor(() => expect(roles.getAllByRole('button', { name: 'Why?' }).length).toBe(7));
+    const before = receipt().getByText(/^Team days|Team days/).parentElement?.textContent;
+    fireEvent.click(roles.getByRole('button', { name: 'Remove Senior Developer' }));
+    expect(roles.queryByRole('button', { name: 'Remove Senior Developer' })).toBeNull();
+    expect(receipt().getByText(/Team days/).parentElement?.textContent).not.toBe(before);
+    expect(screen.getByText('1 LINE CHANGED')).toBeTruthy();
+    fireEvent.click(roles.getByRole('button', { name: 'Add a role' }));
+    const picker = roles.getByRole('combobox', { name: 'Role 7' }) as HTMLSelectElement | HTMLElement;
+    fireEvent.click(picker);
+    const offered = [...document.querySelectorAll('[role="option"], option')].map((o) => o.textContent);
+    expect(offered).toContain('Senior Developer');
+    expect(offered).not.toContain('Developer ');
+    expect(offered).toHaveLength(1); // only the removed role is left to pick
+  });
+  it('brings the removed role back with Back to all of Tola’s numbers', async () => {
+    await open(4731);
+    const roles = await rolesOf();
+    await waitFor(() => expect(roles.getAllByRole('button', { name: 'Why?' }).length).toBe(7));
+    fireEvent.click(roles.getByRole('button', { name: 'Remove Senior Developer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to all of Tola’s numbers' }));
+    expect(roles.getByRole('button', { name: 'Remove Senior Developer' })).toBeTruthy();
+    expect(screen.queryByText('1 LINE CHANGED')).toBeNull();
+  });
+  it('holds the confirmation if a role is ever twice', () => {
+    const row = { role_key: 'developer', people: '1', days_each: '10', reason: '', proposed_by: 'person' as const };
+    expect(estimatesHeld({ roles: [row, row], running_costs: {}, milestones: [], milestones_drafted_by_agent: false })).toBe('Enter each role once.');
+  });
+});
+
+describe('the receipt panel', () => {
+  const css = readFileSync('src/features/work-item/live/station-layout.css', 'utf8');
+  const rule = css.split('\n').find((l) => l.startsWith('.sl-receipt {')) ?? '';
+  it('is as tall as its own content and stays in view while the work scrolls', () => {
+    expect(rule).toContain('align-self: start');
+    expect(rule).not.toContain('stretch');
+    expect(rule).toContain('position: sticky');
+    expect(rule).toContain('overflow-y: auto'); // taller than the screen, it scrolls inside itself
+    expect(css).toMatch(/\.sl-receipt__body \{[^}]*flex: 0 0 auto/); // the button sits right under the content
+  });
+});
+
+describe('a milestone is billed once', () => {
+  it('refuses a second stage on the same milestone and holds the confirmation with the reason', async () => {
+    await open(4725);
+    const stages = await screen.findByRole('list', { name: 'Billing stages' });
+    fireEvent.click(screen.getByRole('button', { name: '+ Add a billing step' }));
+    expect([...document.querySelectorAll('#split-milestones-3 option')]).toHaveLength(0); // all three are taken
+    fireEvent.change(within(stages).getByRole('combobox', { name: 'Billing stage 4: a milestone' }), { target: { value: 'Build' } });
+    expect(within(stages).getAllByText('Already billed in another stage')).toHaveLength(2); // the stage and the one it clashes with
+    ['30', '40', '20', '10'].forEach((v, n) => fireEvent.change(within(stages).getByRole('textbox', { name: `Stage ${n + 1} percent` }), { target: { value: v } }));
+    expect(splitHeld([{ name: 'Build', percent: '50', trigger: 'x' }, { name: 'Build', percent: '50', trigger: 'y' }], ['Build'])).toBe('Bill each milestone once.');
+    expect(splitHeld([{ name: 'Fee', percent: '50', trigger: 'x' }, { name: 'Fee', percent: '50', trigger: 'y' }], ['Build'])).toBeNull();
   });
 });
 
