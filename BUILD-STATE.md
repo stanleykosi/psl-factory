@@ -2,6 +2,14 @@
 ## 7 December 2026 · The received bid counts as the requirements (fix/bid-as-requirements, D-227)
 Confirming the estimate on a bid's PSL line links the bid's current document as `requirements` and the confirmed scope as the `sow` source, so the proposal is made after the calculation and the billing split station follows. `link_psl_estimate_sources` does it for work already calculated (live work 3).
 
+## 7 December 2026 · A costing rule draft never stops the rule in use (fix/rule-in-use-while-draft, D-228)
+Live bug: after Administration changed Setup → Costing rule, the unconfirmed draft stopped every project's costing (Estimates showed role keys, every cost Unknown, Costing waiting). What works now:
+- While a new version waits for the PMO Lead and Finance, every project, the Setup "in use" version, the estimates' role list and the calculation keep the version in use. This holds when the version in use is a card saved before 7 Dec (live) as well as a daily card.
+- After both confirm and Use for PSL is pressed, projects that have priced nothing follow the new version. A priced project keeps its version: it still reads its card and calculates with it (this was also broken before: the project lost its rule as soon as the new version was in use).
+- When the costing rule cannot be read, Estimates shows the station's reason in place of the roles, never role keys.
+- Live needs no command: the fix lets the existing records read correctly again.
+
+
 ## 7 December 2026 · Official costing workbook
 
 Setup → Costing rule accepts PSL’s workbook layout and shows the source file, monthly and daily role rates, margins and contingency. An authorised upload activates the version for new and unpriced projects. Each saved costing retains its source version. A monthly rate without a role name now blocks the upload and identifies the cell to fix.

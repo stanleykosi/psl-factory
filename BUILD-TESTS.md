@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+7 December 2026 (a costing rule draft never stops the rule in use, fix/rule-in-use-while-draft, D-228). One process on psl_lane_ruledraft:
+- On the old code, tests.test_costing_rule_draft (new, 2 tests) failed both. With a card from before 7 Dec in use (as on live), the Setup read had no version in use as soon as the draft was saved. With a daily card in use, the priced project went INVALID once the new version was put in use.
+- With the fix, on top of main 01041b81 (`--keepdb`): test_costing_rule_draft, test_costing_setup, test_costing_follow, test_psl_costing_advance and test_psl_bid_requirements ran 37 tests, OK (436 s).
+- Then test_costing, test_rate_card and test_factory_commercial on the same tree: 57 tests, OK (606 s).
+- Frontend: in costing-boards.test.tsx, the new test (Estimates shows the station's reason, never role keys) fails on the old code. The whole file passes, 21 tests. tsc is clean, and eslint is clean on the touched files.
+
 ## 7 December 2026 · Missing role names in costing workbooks
 
 The Railway design upload handler accepted the exact PSL workbook with 11 roles. Clearing the Developer role name while retaining the monthly rate returned HTTP 422 and identified cell A15. The same error occurred when the amount appeared only in the older rate period. In both cases the previous official version stayed in use. Clearing the complete input row was accepted. The audit used disposable records and rolled them back.

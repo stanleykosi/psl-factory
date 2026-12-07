@@ -1,5 +1,7 @@
 # Build progress log
 
+7 December 2026. A costing rule draft no longer stops the rule in use (fix/rule-in-use-while-draft, D-228). `costing.superseded` keeps the version in use current while a by-role draft waits, whatever the in-use version's basis (live: a card from before 7 Dec). `costing_studio.kept` keeps a priced project on its version after a newer one is put in use. The Estimates page shows the station's reason in place of the roles when the rule cannot be read. Test: `tests/test_costing_rule_draft.py`, `frontend/tests/costing-boards.test.tsx`.
+
 7 December 2026. Added a versioned official workbook upload with a direct handoff to the organisation’s decimal costing rule and the authorised assistant’s sources. The workbook reader rejects a populated monthly rate row without its role name. The full original workbook is downloadable from Costing rule.
 
 

@@ -41,10 +41,13 @@ def put_in_use(case):
     return set(RegisteredReference.objects.filter(case=case,schema_ref=SCHEMAS[COMPONENT][0]).values_list('content__rule_id',flat=True))
 
 def superseded(r):
-    """A newer version supersedes a rule. 7 Dec 2026: a rule confirmed by role (PSL's organisation rate card) stays current while
-    newer drafts wait, until one of them is put in use; a draft that is not the newest and never was in use is superseded."""
+    """A newer version supersedes a rule. 7 Dec 2026: on PSL's organisation rate card (drafts confirmed by role) the version in use
+    stays current while newer drafts wait, until one of them is put in use; a draft that is not the newest and never was in use
+    is superseded. The version in use may be a card saved before 7 Dec (named owners): what keeps it is the draft waiting
+    behind it, not its own basis (live 7 Dec: an unconfirmed daily draft stopped every project's costing)."""
     newer=CostingRule.objects.filter(case=r.case,reference=r.reference,version__gt=r.version)
-    if not by_role(r.payload) or not newer.exists():return newer.exists()
+    if not newer.exists():return False
+    if not by_role(r.payload) and not any(by_role(n.payload) for n in newer):return True
     used=put_in_use(r.case)
     return r.pk not in used or newer.filter(pk__in=used).exists()
 
@@ -52,8 +55,9 @@ def by_role(v):
     from .rate_card import BY_ROLE
     return v.get('contract_basis')==BY_ROLE and v['owner_id'] is None and v['oracle_owner_id'] is None
 
-def current_source(r,o=None):
-    if superseded(r) or r.sha256!=digest(r.payload):raise ValidationError('Rule source superseded or hash changed')
+def current_source(r,o=None,kept=False):
+    # kept: a priced project's own version after the organisation put a newer one in use (6 Dec 2026, costing_studio.kept)
+    if (superseded(r) and not kept) or r.sha256!=digest(r.payload):raise ValidationError('Rule source superseded or hash changed')
     from .costing_proposals import validate_adoption
     validate_adoption(r)
     if o and (o.rule_id!=r.pk or o.sha256!=digest(o.payload) or CostingOracle.objects.filter(rule=r,reference=o.reference,version__gt=o.version).exists()):raise ValidationError('Independent oracle changed; revalidate expectations')
@@ -150,8 +154,8 @@ def review(a,case_id,rule_id,oracle_id,verdict,operation_key,evidence_id,expecte
         if o:confirmed(r);oracle_results(r,o,True)
     row=CostingReview.objects.create(rule=r,oracle=o,verdict=verdict,operation_key=operation_key,authority=auth,snapshot=pins,evidence=e,actor=a);event(a,c,'costing.evidence_reviewed',review=row.pk,case_cost_approved=False);bump(c);return row
 
-def confirmed(r,o=None):
-    current_source(r,o);row=CostingReview.objects.filter(rule=r,oracle=o).select_related('actor').order_by('-pk').first()
+def confirmed(r,o=None,kept=False):
+    current_source(r,o,kept);row=CostingReview.objects.filter(rule=r,oracle=o).select_related('actor').order_by('-pk').first()
     if not row or row.verdict!='confirm':raise ValidationError('Current rule/independent oracle confirmation required')
     if row.authority!=authority(row.actor,r,o) or row.snapshot!={'rule':r.sha256,'oracle':o.sha256 if o else None}:raise ValidationError('Evidence owner authority/source changed')
     return row
