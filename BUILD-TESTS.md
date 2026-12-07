@@ -1,5 +1,10 @@
 # Actual test execution ledger
 
+## 7 December 2026 · Missing role names in costing workbooks
+
+The Railway design upload handler accepted the exact PSL workbook with 11 roles. Clearing the Developer role name while retaining the monthly rate returned HTTP 422 and identified cell A15. The same error occurred when the amount appeared only in the older rate period. In both cases the previous official version stayed in use. Clearing the complete input row was accepted. The audit used disposable records and rolled them back.
+
+
 7 December 2026 (Costing pages to the boards and the estimate-to-calculation fix, fix/costing-pages-to-boards, D-226). One process on psl_lane_costfix (`--keepdb`):
 - tests.test_psl_costing_advance (new) with test_costing, test_costing_setup, test_psl_sow and test_factory_commercial: 95 tests, OK (1629 s).
 - The new test reproduces live work 3: a line whose commercial inputs name only PSL's SOW template. On the old code, after the estimate was confirmed, it failed with "Costing awaits source information: plan, engineering_estimate, security_estimate". With the fix the calculation runs ('known'), and a change of days recalculates while a person's own source is kept. The second test shows `link_psl_estimate_sources` moves on a line confirmed before the fix and is idempotent. The third covers the Costing station's words.

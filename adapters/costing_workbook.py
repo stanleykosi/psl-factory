@@ -42,9 +42,12 @@ def read(content):
         raise ValidationError('Choose the official rate period in Project Cost Calculator cell B8.')
     if table.get('A12', '').casefold() != 'role':
         raise ValidationError('The Rate Card needs the Role heading in cell A12.')
-    columns = [CELL.fullmatch(ref)[1] for ref, value in table.items()
-               if CELL.fullmatch(ref)[2] == '12' and (heading := MONTHLY.fullmatch(' '.join(value.split())))
-               and period(heading[1]) == selected]
+    monthly_periods = {}
+    for ref, value in table.items():
+        column, row = CELL.fullmatch(ref).groups()
+        if row == '12' and (heading := MONTHLY.fullmatch(' '.join(value.split()))):
+            monthly_periods[column] = period(heading[1])
+    columns = [column for column, month in monthly_periods.items() if month == selected]
     if len(columns) != 1:
         raise ValidationError('The Rate Card needs one monthly naira column for the selected rate period.')
     days = number(table, 'B9', 'Working days per month', max_value=31)
@@ -52,8 +55,15 @@ def read(content):
         raise ValidationError('Working days per month must be a whole number from 1 to 31.')
 
     column, roles, monthly = columns[0], [], {}
-    for row in sorted(int(ref[1:]) for ref in table if ref.startswith('A') and ref[1:].isdigit() and int(ref[1:]) > 12):
-        name = table[f'A{row}']
+    role_rows = set()
+    for ref in table:
+        prefix, row = CELL.fullmatch(ref).groups()
+        if int(row) > 12 and (prefix in monthly_periods or (prefix == 'A' and table[ref])):
+            role_rows.add(int(row))
+    for row in sorted(role_rows):
+        name = table.get(f'A{row}')
+        if not name:
+            raise ValidationError(f'Rate Card row {row} has a rate without a role name. Fill in cell A{row}.')
         key = re.sub(r'[^a-z0-9]+', '_', name.casefold()).strip('_')
         if len(name) > 80 or len(key) > 60:
             raise ValidationError(f'Shorten the role name in Rate Card cell A{row}.')
@@ -80,10 +90,15 @@ def cells(sheet, strings, only=None):
         if not CELL.fullmatch(ref) or ref in seen:
             raise ValueError
         seen.add(ref)
-        if cell.find(NS + 'f') is None and cell.get('t') in (None, 'n', 's', 'inlineStr', 'str'):
+        if cell.find(NS + 'f') is not None:
+            # A formula occupies its input cell. Its cached result cannot supply the rate or role.
+            values[ref] = ''
+        elif cell.get('t') in (None, 'n', 's', 'inlineStr', 'str'):
             value = excel_value(cell, strings).strip()
             if value:
                 values[ref] = value
+        elif cell.findtext(NS + 'v'):
+            values[ref] = ''
     return values
 
 

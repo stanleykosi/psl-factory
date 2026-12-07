@@ -1,11 +1,10 @@
-## 7 December 2026 · Official costing workbook
-
 ## 7 December 2026 · A costing rule draft never stops the rule in use (fix/rule-in-use-while-draft, D-228)
 
 Nothing to run on live: once deployed, live's rule 2 is current again while draft 3 waits, and work 3 reads its card with names. When the PMO Lead and Finance confirm draft 3 and Use for PSL is pressed, projects that have priced nothing follow it; work 3 (priced) keeps rule 2 and says the organisation's rule changed. Known small gap, not changed here: on a priced project kept on an earlier version, `factory_commercial` may still list an owner review for the calculator rule (it calls `costing.confirmed` without `kept`); the review itself would be refused. Fix it there if it shows on the page.
 
+## 7 December 2026 · Official costing workbook
 
-Setup → Costing rule is the upload point for PSL’s official workbook. It reads the Rate Card tab and the rate period in Project Cost Calculator B8. Administration, the PMO Lead and Finance Lead can replace it. A verified upload activates the new version and records its exact file and uploader. The existing project-price approvals still apply.
+Setup → Costing rule is the upload point for PSL’s official workbook. It reads the Rate Card tab and the rate period in Project Cost Calculator B8. Administration, the PMO Lead and Finance Lead can replace it. A verified upload activates the new version and records its exact file and uploader. A populated monthly rate row needs a role name before activation. The existing project-price approvals still apply.
 
 ## 7 December 2026 · Costing Live receipt (PR from feat/costing-live-receipt)
 
