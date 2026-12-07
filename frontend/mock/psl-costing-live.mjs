@@ -63,7 +63,7 @@ const sow = (patch) => ({
   scope: null, estimates: null, roles: TOLA_ROLES.map((r) => ({ key: r.role_key, name: r.role })), roles_problem: null, working_days: 22,
   running_cost_labels: [{ key: 'infrastructure', label: 'Cloud hosting' }, { key: 'third_party_apis', label: 'SMS/WhatsApp' }, { key: 'qa_operations', label: 'QA running cost' }, { key: 'ai', label: 'AI cost' }],
   proposal_id: null, proposal_number: null, total: null, proposal_reason: 'No proposal is ready yet.', split: null, split_locked: false,
-  overview: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false, bid_document: null, bid_outcome: null,
+  overview: null, prepared_by: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false, bid_document: null, bid_outcome: null,
   stations: [], current_station: null, next_step: null, ...patch,
 });
 const atScope = sow({
@@ -108,7 +108,7 @@ const atBid = harbour('bid', {
   next_step: { text: 'Record the client’s decision on the bid: won or lost.', for_you: true, target: 'bid', button: 'Go to the bid outcome' },
 });
 const atSow = harbour('sow', { split_locked: true, overview: OVERVIEW, document_version_id: null, pdf_url: '/api/v1/work/4727/sow/pdf', next_step: { text: 'Check and save the SOW overview so Tola can draft the SOW.', for_you: true, target: 'overview', button: 'Go to the SOW' } });
-const atReview = harbour('review', { can_record: false, record_reason: 'Only the project’s PM records this.', split_locked: true, overview: OVERVIEW, document_version_id: 31, pdf_url: '/api/v1/work/4728/sow/pdf', next_step: { text: 'Review the SOW before it goes to the client: approve, return or refuse it.', for_you: true, target: 'approvals', button: 'Go to the SOW review' } });
+const atReview = harbour('review', { prepared_by: 'Camala Chelsea, The Product Studio, 10B Admiralty Way, Lagos', can_record: false, record_reason: 'Only the project’s PM records this.', split_locked: true, overview: OVERVIEW, document_version_id: 31, pdf_url: '/api/v1/work/4728/sow/pdf', next_step: { text: 'Review the SOW before it goes to the client: approve, return or refuse it.', for_you: true, target: 'approvals', button: 'Go to the SOW review' } });
 const atSigns = harbour('signs', { split_locked: true, overview: OVERVIEW, document_version_id: 31, pdf_url: '/api/v1/work/4729/sow/pdf', next_step: { text: 'Waiting for the SOW to be sent and signed by the client.', for_you: true, target: null, button: null } });
 const atApprovals = (next) => sow({
   scope: SCOPE, estimates: ESTIMATES, split: SPLIT, proposal_id: 2, proposal_number: 1, total: '₦20,790,000', proposal_reason: null, split_locked: true,

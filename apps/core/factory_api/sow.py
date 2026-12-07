@@ -211,6 +211,13 @@ def bid_document(actor, case):
     return None if found is None else {**found, 'replacements': replacing.replacements(case.rfpcase)[:50]}
 
 
+def prepared_by(case, revision):
+    """7 Dec 2026 (STATION-f-sowreview): the "Prepared by" line the SOW prints (the PM who saved the overview, the organisation, its office), or None while any part is unknown."""
+    narrative = stations.current_narrative(revision) if revision else None
+    name, office = (native.preparer(narrative.actor)['name'] if narrative else ''), native.office_address(case)
+    return f'{name}, {native.ORGANISATION}, {office}' if name and office else None
+
+
 @endpoint(response=obj({
     **VERSIONS, 'path': choice('rfp', 'direct'), 'path_label': TEXT, 'psl_layout': nullable(BOOLEAN),
     'stations': array(STATION, limit=10), 'current_station': nullable(choice(*STATION_KEYS)), 'next_step': nullable(NEXT_STEP), 'waiting': nullable(TEXT),
@@ -224,7 +231,7 @@ def bid_document(actor, case):
     'running_cost_labels': array(obj({'key': TEXT, 'label': TEXT})),
     'proposal_id': nullable(ID), 'proposal_number': nullable(ID), 'total': nullable(TEXT), 'proposal_reason': nullable(TEXT),
     'split': nullable(obj({**RECORDED, **SPLIT, 'price_level': LEVEL})), 'split_locked': BOOLEAN,
-    'overview': nullable(obj({**RECORDED, **OVERVIEW})),
+    'overview': nullable(obj({**RECORDED, **OVERVIEW})), 'prepared_by': nullable(TEXT),
     'blockers': array(TEXT), 'closure': nullable(obj({'kind': choice('bid_lost', 'client_declined'), 'reason': TEXT, 'at': DATETIME})),
     'sources': array(SOURCE, limit=20), 'document_version_id': nullable(ID), 'pdf_url': nullable(TEXT),
     'bid': nullable(obj({'sent': TEXT, 'approved': nullable(TEXT), 'differs': BOOLEAN})), 'can_prepare_bid_price': BOOLEAN,
@@ -269,6 +276,7 @@ def detail(request, work_id):
         'split': _row(stations.current_split(revision), price_level=discount_native.price_level(revision)) if revision else None,
         'split_locked': bool(revision and revision.decisions.exists()),
         'overview': _row(stations.current_narrative(revision)),
+        'prepared_by': prepared_by(case, revision),
         'blockers': found, 'closure': stations.closure(case, revision),
         'sources': [{'key': r['key'], 'label': r['label'], 'evidence_id': r['evidence_id']}
                     for r in native.carried_forward(actor, case, revision)][:20] if blocker is None else [],

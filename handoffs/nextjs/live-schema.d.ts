@@ -16385,6 +16385,7 @@ export interface operations {
                             source_ids: number[];
                             drafted_by_agent: boolean;
                         } | null;
+                        prepared_by: string | null;
                         blockers: string[];
                         closure: {
                             /** @enum {string} */
@@ -27302,6 +27303,7 @@ export interface operations {
                             id: number;
                             response_id: number;
                             client_name: string;
+                            client_title: string | null;
                             /** @enum {string} */
                             outcome: "signed" | "changes_requested" | "declined";
                             /** Format: date-time */
@@ -27410,6 +27412,7 @@ export interface operations {
                     party_ref: string | null;
                     /** @enum {string} */
                     received_via?: "email" | "whatsapp" | "call" | "portal" | "in_person" | "other";
+                    client_title?: string;
                 } | {
                     /** @constant */
                     action: "signatures";

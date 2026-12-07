@@ -26,6 +26,8 @@ VALUE = obj({'protocol': {'const': PROTOCOL}, 'operation_key': {'type': 'string'
     'proofs': {'type': 'array', 'minItems': 1, 'maxItems': 12, 'items': PROOF},
     'authority': obj({'D05.role_principal_assignments': ID}),
     'assurance': {'const': 'human_witness_only_not_signature_provider_authentication'}})
+# 7 Dec 2026 (STATION-f-clientsigns): the signer's title as the client gave it. Optional, so every earlier record stays valid as it was written.
+VALUE['properties']['client_title'] = {'type': 'string', 'minLength': 1, 'maxLength': 160, 'pattern': r'\S'}
 
 
 def read(value):

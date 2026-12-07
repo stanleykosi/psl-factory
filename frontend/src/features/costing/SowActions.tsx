@@ -8,11 +8,11 @@
 // 7 Dec 2026 (CON-SP-F, "Live receipt"): each station is one page in the shared station layout (work on the left, a receipt that updates as
 // the PM changes a row on the right with the one primary action); the station shown is the current one until the reader picks another in
 // the block bar. The saves and every check are unchanged.
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useState } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
-import { AgentAvatar, Button, buttonClass, formatDayTime, Icon, IconButton, Select, Tag, TextArea, TextField, useIsPhone, useToast } from '@/components';
+import { AgentAvatar, Button, buttonClass, formatDayTime, Icon, IconButton, Select, Tag, TextField, useIsPhone, useToast } from '@/components';
 import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction } from '@/features/work-item/live/StationLayout';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
@@ -47,12 +47,12 @@ import {
   type ScopeForm,
   type SowRead,
   type Stage,
-  type Titled,
 } from './sow';
 import { ReferenceLink, ReferenceRow } from './ReferenceDrawer';
 import { stationFormId, useViewedStation } from './stationPage';
 import { LinesGroup, MilestoneRows, MoneyBox, Stepper, TitledGroup, type Changed } from './StationRows';
 import { useStationReads } from './stationReads';
+import { SowSectionList, sowSections, toggled } from './SowSections';
 import { StationsAfter } from './StationsAfter';
 
 type GroupKey = 'design_deliverables' | 'development_deliverables' | 'modules';
@@ -65,27 +65,6 @@ const OUT = 'Out of scope';
 const PRICE_ORDER: PriceLevel[] = ['standard', 'baseline', 'floor'];
 const NOT_YOURS = 'Only the project’s PM records this.';
 const noop = () => undefined;
-
-function TitledList({ title, one, rows, onChange }: { title: string; one: string; rows: Titled[]; onChange: (rows: Titled[]) => void }) {
-  const set = (n: number, change: Partial<Titled>) => onChange(rows.map((row, i) => (i === n ? { ...row, ...change } : row)));
-  return (
-    <fieldset className="wr-block">
-      <legend className="wr-head">{title}</legend>
-      {rows.map((row, n) => (
-        <div key={n} className="wr-block">
-          <TextField label={`${n + 1}. Title`} value={row.title} maxLength={120} onChange={(e) => set(n, { title: e.target.value })} />
-          <TextArea label={`${n + 1}. Description`} limit={400} value={row.description} onChange={(e) => set(n, { description: e.target.value })} />
-          <div className="wr-buttons">
-            <Button kind="text" onClick={() => onChange(rows.filter((_, i) => i !== n))}>{`Remove ${one} ${n + 1}`}</Button>
-          </div>
-        </div>
-      ))}
-      <div className="wr-buttons">
-        <Button kind="secondary" onClick={() => onChange([...rows, { title: '', description: '' }])}>{`Add ${one}`}</Button>
-      </div>
-    </fieldset>
-  );
-}
 
 const outRows = (text: string) => (text.trim() === '' ? [] : text.split('\n'));
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -804,22 +783,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const overviewCommand = find(IDS.overview);
   const editable = d.proposal_id !== null && !!overviewCommand;
   const drafted = d.overview?.drafted_by_agent || overview.drafted_by_agent;
-  const listOf = (rows: string[]) => (rows.length > 0 ? <ul className="sl-sec__list">{rows.map((r) => <li key={r}>{r}</li>)}</ul> : <p className="wr-hint">Nothing recorded yet.</p>);
-  const fromRecords = 'Written in PSL’s layout from the records confirmed at the earlier stations.';
-  const sections: { title: string; who: string; body: ReactNode }[] = [
-    { title: 'Cover', who: drafted ? 'Tola drafted' : 'You write', body: editable ? <TextField label="One-line brief (cover)" value={overview.brief} maxLength={300} onChange={(e) => setOverview({ ...overview, brief: e.target.value })} /> : <p>{overview.brief || 'Not written yet.'}</p> },
-    { title: 'Overview', who: drafted ? 'Tola drafted' : 'You write', body: editable ? <TextArea label="Project overview" limit={3000} value={overview.overview} onChange={(e) => setOverview({ ...overview, overview: e.target.value })} /> : <p>{overview.overview || 'Not written yet.'}</p> },
-    { title: 'Objectives', who: drafted ? 'Tola drafted' : 'You write', body: editable ? <TitledList title="Project objectives" one="objective" rows={overview.objectives} onChange={(rows) => setOverview({ ...overview, objectives: rows })} /> : listOf(overview.objectives.map((o) => o.title)) },
-    { title: 'Design deliverables', who: 'From the scope', body: listOf((d.scope?.design_deliverables ?? []).map((x) => x.title)) },
-    { title: 'Development deliverables', who: 'From the scope', body: listOf((d.scope?.development_deliverables ?? []).map((x) => x.title)) },
-    { title: 'Core modules', who: 'From the scope', body: listOf((d.scope?.modules ?? []).map((x) => x.title)) },
-    { title: `Timeline${d.estimates?.indicative_weeks ? ` (${d.estimates.indicative_weeks} weeks)` : ''}`, who: 'From the estimate', body: listOf((d.estimates?.milestones ?? []).map((m) => `${m.name} · weeks ${m.start_week}–${m.end_week}`)) },
-    { title: 'Pricing & billing', who: 'From the split', body: listOf((d.split?.billing_stages ?? []).map((x) => `${x.name} · ${x.percent}% · ${x.trigger}`)) },
-    { title: 'Communication & governance', who: 'PSL’s layout', body: <p className="wr-hint">{fromRecords}</p> },
-    { title: 'Out of scope', who: 'From the scope', body: listOf(d.scope?.out_of_scope ?? []) },
-    { title: 'Client acknowledgement', who: 'PSL’s layout', body: <p className="wr-hint">{fromRecords}</p> },
-    { title: 'Prepared by', who: 'PSL’s layout', body: <p className="wr-hint">{fromRecords}</p> },
-  ];
+  const sections = sowSections(d, { overview, setOverview, drafted: !!drafted, editable });
   const overviewStation = (
     <StationLayout
       id={stationFormId('overview')}
@@ -838,23 +802,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
             <span>Open a section to check it</span>
           </div>
           {d.proposal_id === null && body(d.proposal_reason ?? 'The SOW overview is saved once the proposal is ready.')}
-          <ol className="sl-secs" aria-label="Sections in PSL’s SOW layout">
-            {sections.map((sec, n) => {
-              const isOpen = secOpen.includes(n);
-              return (
-                <li key={sec.title} className={isOpen ? 'sl-sec sl-sec--open' : 'sl-sec'}>
-                  <button type="button" className="sl-sec__head" aria-expanded={isOpen} onClick={() => setSecOpen(isOpen ? secOpen.filter((x) => x !== n) : [...secOpen, n])}>
-                    <span className="sl-sec__num">{String(n + 1).padStart(2, '0')}</span>
-                    <strong>{sec.title}</strong>
-                    <span className="sl-row__gap" />
-                    <span className="sl-sec__who">{sec.who}</span>
-                    <Icon name="chev" />
-                  </button>
-                  {isOpen && <div className="sl-sec__body">{sec.body}</div>}
-                </li>
-              );
-            })}
-          </ol>
+          <SowSectionList sections={sections} open={secOpen} onToggle={(n) => setSecOpen(toggled(secOpen, n))} />
         </>
       }
       receipt={

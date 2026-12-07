@@ -115,7 +115,7 @@ def source_note_visible(actor, case, source):
 
 @transaction.atomic
 def record(actor, case_id, revision_id, receipt_id, client_name, responded_at, outcome, genuine,
-           proof_ids, note, operation_key, expected, predecessor=None, party_ref=None):
+           proof_ids, note, operation_key, expected, predecessor=None, party_ref=None, client_title=None):
     case = lock_case(actor, case_id, 'commercial.response', expected)
     authority = witness(actor, case)
     require(actor, case, 'evidence.add')
@@ -127,6 +127,8 @@ def record(actor, case_id, revision_id, receipt_id, client_name, responded_at, o
         key = str(UUID(str(operation_key)))
     except (ValueError, TypeError, AttributeError):
         raise ValidationError('Reload this response form before recording it.') from None
+    if client_title is not None and (not isinstance(client_title, str) or not client_title.strip() or len(client_title) > 160):
+        raise ValidationError('Give the signer’s title in at most 160 characters, or leave it out.')
     commercial.note_required(note)
     revision, receipt = receipt_for(case, revision_id, receipt_id)
     commercial.current_revision(case, revision.pk)
@@ -151,7 +153,9 @@ def record(actor, case_id, revision_id, receipt_id, client_name, responded_at, o
     command = digest({'revision': revision.pk, 'receipt': receipt.pk, 'client_name': client_name.strip(),
         'responded_at': instant.isoformat(), 'outcome': outcome, 'proofs': pins, 'note': note,
         'predecessor': predecessor, 'actor': actor.pk, 'party_ref': party_ref,
-        'party_identity_evidence': identity_id, 'signature_policy': policy_id})
+        'party_identity_evidence': identity_id, 'signature_policy': policy_id,
+        # only when given, so a response recorded without a title keeps the digest it always had
+        **({'client_title': client_title.strip()} if client_title is not None else {})})
     old = Evidence.objects.filter(case=case, kind=contract.KIND, source=contract.PREFIX + key).defer('body').first()
     if old:
         value, response = read(actor, case, old)
@@ -176,6 +180,8 @@ def record(actor, case_id, revision_id, receipt_id, client_name, responded_at, o
         'responded_at': instant.isoformat(), 'outcome': outcome, 'genuine': True, 'proofs': pins,
         'party_ref': party_ref, 'party_identity_evidence': identity_id, 'signature_policy': policy_id,
         'authority': authority, 'assurance': 'human_witness_only_not_signature_provider_authentication'}
+    if client_title is not None:
+        value['client_title'] = client_title.strip()
     contract.read(value)
     metadata = add_evidence(actor, case.pk, contract.KIND, json.dumps(value, sort_keys=True), contract.PREFIX + key)
     event(actor, case, 'commercial.client_witness', evidence=metadata.pk, sha256=metadata.sha256, response=response.pk)

@@ -528,6 +528,24 @@ class PslLineTests(TestCase):
         self.assertEqual(sow.blockers(f['case'], revision), [])
         self.assertEqual(sow.build(f['case'], revision)['prepared_by']['office'], '10B Admiralty Way, Lagos')
 
+    def test_the_read_gives_the_prepared_by_line_only_when_every_part_is_known(self):
+        # 7 Dec 2026 (STATION-f-sowreview): the PMO Lead sees the "Prepared by" line the SOW prints; unknown while the overview or the office is missing
+        f = self.make()
+        revision = self.through_approvals(f)
+        f['work'].refresh_from_db()
+        self.client.force_login(f['actor'])
+        url = f'/api/v1/work/{f["work"].pk}/sow'
+        self.assertIsNone(self.client.get(url).json()['prepared_by'])
+        draft, _ = self.tola(f, 'overview', OVERVIEW_REPLY)
+        stations.record_narrative(f['actor'], f['case'].pk, revision.pk, draft, self.key(), rev(f['case']))
+        self.assertIsNone(self.client.get(url).json()['prepared_by'])   # the office address is not recorded yet
+        with mock.patch.dict(sow.OFFICE_ADDRESSES, {f['case'].tenant: '10B Admiralty Way, Lagos'}):
+            organisation_rules.register(f['actor'], f['case'], f['actor'])
+            organisation_rules.record_address(f['case'].tenant, f['case'].synthetic)
+        line = self.client.get(url).json()['prepared_by']
+        self.assertTrue(line.endswith(', The Product Studio, 10B Admiralty Way, Lagos'), line)
+        self.assertEqual(line, f"{sow.preparer(f['actor'])['name']}, The Product Studio, 10B Admiralty Way, Lagos")
+
     def test_the_layout_is_for_sows_only_and_the_template_loads_once(self):
         with self.assertRaisesMessage(ValidationError, 'statements of work only'):
             validate_template(dict(sow.DEFINITION, document_type='status_report'))

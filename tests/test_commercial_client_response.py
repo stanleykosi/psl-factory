@@ -97,6 +97,39 @@ class CommercialClientResponseTests(CommercialClientFixture, TestCase):
         self.assertIsNone(self.client.get(url).json()['witness'])
         self.assertEqual(self.client.get(path).status_code, 403)
 
+    def test_signer_title_is_recorded_read_back_and_optional(self):
+        # 7 Dec 2026 (STATION-f-clientsigns): the signer's title is kept in the same exact record; without one the record reads None
+        url = f'/api/v1/projects/{self.case.pk}/commercial-response'
+        body = {'case_revision': rev(self.case), 'action': 'witness', 'revision_id': self.proposal.pk, 'receipt_id': self.receipt.pk,
+                'client_name': 'Synthetic client representative', 'responded_at': timezone.now().isoformat(), 'outcome': 'signed',
+                'genuine': True, 'proof_ids': [self.proof.pk], 'note': 'SAMPLE actual source received', 'operation_key': str(uuid4()),
+                'predecessor_id': None, 'party_ref': None}
+        done = self.client.post(url, {**body, 'client_title': '  Head of Operations '}, content_type='application/json')
+        self.assertEqual(done.status_code, 201, done.content)
+        witness = self.client.get(url).json()['witness']
+        self.assertEqual((witness['client_name'], witness['client_title'], witness['outcome']), ('Synthetic client representative', 'Head of Operations', 'signed'))
+        stored = Evidence.objects.get(pk=witness['id'])
+        self.assertEqual(contract.read(__import__('json').loads(stored.body))['client_title'], 'Head of Operations')
+        # an asked-for-changes response without a title reads None and keeps the earlier record in history
+        again = self.client.post(url, {**body, 'case_revision': rev(self.case), 'outcome': 'changes_requested', 'operation_key': str(uuid4()),
+                                       'predecessor_id': witness['id'], 'note': 'The client wants the timeline shortened.'}, content_type='application/json')
+        self.assertEqual(again.status_code, 201, again.content)
+        latest = self.client.get(url).json()['witness']
+        self.assertEqual((latest['outcome'], latest['client_title']), ('changes_requested', None))
+        self.assertTrue(Evidence.objects.filter(pk=witness['id']).exists())
+
+    def test_blank_or_overlong_signer_title_creates_no_record(self):
+        url = f'/api/v1/projects/{self.case.pk}/commercial-response'
+        for title in ('   ', 'x' * 161):
+            before = ClientResponse.objects.count()
+            body = {'case_revision': rev(self.case), 'action': 'witness', 'revision_id': self.proposal.pk, 'receipt_id': self.receipt.pk,
+                    'client_name': 'Synthetic client representative', 'responded_at': timezone.now().isoformat(), 'outcome': 'signed',
+                    'genuine': True, 'proof_ids': [self.proof.pk], 'note': 'SAMPLE', 'operation_key': str(uuid4()),
+                    'predecessor_id': None, 'party_ref': None, 'client_title': title}
+            refused = self.client.post(url, body, content_type='application/json')
+            self.assertIn(refused.status_code, (400, 422), refused.content)
+            self.assertEqual(ClientResponse.objects.count(), before)
+
     def test_exact_private_witness_dual_signatures_adoption_and_native_finance_receipt(self):
         self.configure()
         metadata, response = self.record(party_ref='synthetic-client')
