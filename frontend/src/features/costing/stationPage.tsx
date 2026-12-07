@@ -39,7 +39,14 @@ export const panelFor = (page: PslPage, viewing: string | null = null): string |
   return key ? (PANELS[key] ?? 'sow') : null;
 };
 
+/** The current block's words when it is not the reader's turn: the automatic Costing says what it is doing, any other station whose turn it is. */
+export function currentText(page: PslPage): string {
+  if (page.current === 'costing') return /^Calculating/.test(page.next.text) ? 'Calculating' : /^The cost is calculated/.test(page.next.text) ? 'Calculated' : 'Waiting';
+  const who = /^Waiting for (the project’s PM|the PMO Lead|Finance|the CEO|the client)/.exec(page.next.text)?.[1];
+  return who ? `With ${who.replace('the project’s ', '')}` : 'Not your turn';
+}
+
 export const PslStationBar = ({ page, viewing, onSelect }: { page: PslPage; viewing: string | null; onSelect: (key: string) => void }) => (
-  <StationBlocks page={page} label="Costing stations in order" viewing={viewing} onSelect={onSelect} />
+  <StationBlocks page={page} label="Costing stations in order" viewing={viewing} onSelect={onSelect} current={{ text: currentText(page) }} />
 );
 export const PslNextStep = LineNextStep;

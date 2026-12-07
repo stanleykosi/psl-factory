@@ -5,9 +5,12 @@
 // 4723 at Estimates, the PM's turn, with the background work paused; its draft endpoint answers Tola's estimate proposal (6 Dec 2026).
 // 7 Dec 2026 (Live receipt): 4724 at Costing (automatic), 4725 at Price and billing split, 4726 at Bid outcome (RFP path), 4727 at SOW, 4728 at SOW review
 // (the PMO Lead's turn), 4729 at Client signs: every station of the line, with the Harbourline sample figures the boards draw.
+// 7 Dec 2026 (design engineer's review): 4732 mirrors live work 3 (estimates confirmed, costing not calculated, waiting for the plan and the
+// two estimates); 4733 is calculating. Every item now also carries the commercial-response panel and the work's blocker, as the live API
+// serves them, so the page is checked against the panels the live path can draw.
 import { workLive } from './work-live.mjs';
 
-export const PSL_COSTING_PATH = /^\/api\/v1\/work\/(47(?:2\d|30|31))(\/project-rates|\/proposal-discount|\/sow\/draft|\/sow|\/commercial-decisions)?$/;
+export const PSL_COSTING_PATH = /^\/api\/v1\/work\/(47(?:2\d|3[0-3]))(\/project-rates|\/proposal-discount|\/sow\/draft|\/sow|\/commercial-decisions)?$/;
 
 const NOW = '2026-12-06T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -82,7 +85,14 @@ const harbour = (current, patch = {}) => sow({
   can_record: true, record_reason: null, scope: SCOPE, estimates: HARBOUR_ESTIMATES, split: HARBOUR_SPLIT, proposal_id: 2, proposal_number: 1, total: '₦27,946,800', proposal_reason: null,
   stations: stations(current, patch.path === 'rfp'), current_station: current, ...patch,
 });
-const atCosting = harbour('costing', { can_record: false, record_reason: 'Calculated by the platform.', next_step: { text: 'The factory is calculating the cost. Nothing is needed from you now.', for_you: false, target: null, button: null } });
+const costingPending = (text) => sow({
+  can_record: true, record_reason: null, scope: SCOPE, estimates: HARBOUR_ESTIMATES, stations: stations('costing'), current_station: 'costing',
+  waiting: 'Costing awaits source information: plan, engineering_estimate, security_estimate',
+  next_step: { text, for_you: false, target: null, button: null },
+});
+const atCostingBlocked = costingPending('Waiting for the delivery plan, the engineering estimate and the security estimate on this line’s commercial inputs. The PM adds them; the cost is calculated as soon as they are in.');
+const atCostingRunning = { ...costingPending('Calculating the cost from PSL’s costing rule. Nothing is needed from you now.'), waiting: null };
+const atCosting = harbour('costing', { can_record: false, record_reason: 'Calculated by the platform.', next_step: { text: 'The cost is calculated. Nothing is needed from you now.', for_you: false, target: null, button: null } });
 const atSplit = harbour('split', { split: null, next_step: { text: 'Propose the billing split: the stages and when each is billed, adding up to 100%.', for_you: true, target: 'split', button: 'Go to the billing split' } });
 const OVERVIEW = { id: 7, ...BY, brief: 'A fleet tracker for chilled and frozen deliveries across Lagos.', overview: 'Harbourline Fresh Foods moves chilled and frozen goods across Lagos and wants one place to see every vehicle.', objectives: [T('See every vehicle live')], source_ids: [], drafted_by_agent: true };
 const atBid = harbour('bid', { path: 'rfp', path_label: 'Answering a client RFP', split_locked: true, can_prepare_bid_price: true, bid: { sent: '₦27,946,800', approved: '₦27,946,800', differs: false }, next_step: { text: 'Record the client’s decision on the bid.', for_you: true, target: null, button: null } });
@@ -154,6 +164,8 @@ const START = {
   4727: { sow: atSow, decisions: review, progress: null },
   4728: { sow: atReview, decisions: review, progress: null },
   4729: { sow: atSigns, decisions: review, progress: null },
+  4732: { sow: atCostingBlocked, decisions: decisions(false), progress: { status: 'waiting', updated_at: NOW } },
+  4733: { sow: atCostingRunning, decisions: decisions(false), progress: { status: 'running', updated_at: NOW } },
 };
 
 const item = (id, progress) => {
@@ -176,12 +188,17 @@ const item = (id, progress) => {
     revision: 9,
     case_revision: 89,
     next_step: 'Continue eligible work or wait for the current owner',
-    blocker: '',
+    // as live work 3 serves it: the page must not draw it as a card (the Costing station's receipt says it in words)
+    blocker: id === 4732 ? 'Costing awaits source information: plan, engineering_estimate, security_estimate' : '',
     tasks: [],
     actions: ['background'],
     available_control: ['resume', 'cancel'],
     progress,
-    panels: ['project-rates', 'proposal-discount', 'sow', 'commercial-decisions'].map((key) => ({ key, url: `/api/v1/work/${id}/${key}`, contract_path: `/api/v1/work/{work_id}/${key}` })),
+    panels: [
+      ...['project-rates', 'proposal-discount', 'sow', 'commercial-decisions'].map((key) => ({ key, url: `/api/v1/work/${id}/${key}`, contract_path: `/api/v1/work/{work_id}/${key}` })),
+      // the live API adds the client's response panel to every Costing line item (apps/core/factory_api/work.py panels_for)
+      { key: 'commercial-response', url: `/api/v1/projects/00000000-0000-4000-8000-00000000${id === 4729 ? 4660 : 4664}/commercial-response`, contract_path: '/api/v1/projects/{case_id}/commercial-response' },
+    ],
   };
 };
 
@@ -199,6 +216,6 @@ export function pslCostingLive({ method, url, persona }) {
     case '/sow': return [200, start.sow];
     case '/commercial-decisions': return [200, start.decisions];
     case '/project-rates': return [200, rates];
-    default: return [200, discount(id >= 4724)];
+    default: return [200, discount(id >= 4724 && id < 4732)];
   }
 }

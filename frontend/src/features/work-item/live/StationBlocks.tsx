@@ -17,22 +17,25 @@ export const WHITE = 'var(--on-strong)';
 type Kind = 'done' | 'you' | 'waiting' | 'stopped' | 'todo';
 type Block = { key: string; label: string; kind: Kind; text: string };
 
-export function blocksOf(page: LinePage): Block[] {
+/** `current`: 7 Dec 2026, the Costing boards draw the current block orange in every state (the reader's turn, someone else's, the automatic
+ *  Costing) with the board's words; other lines keep the pale blue Waiting/Working block. */
+export function blocksOf(page: LinePage, current?: { text: string }): Block[] {
   return page.stations.map((s): Block => {
     if (s.status === 'done') return { key: s.key, label: s.label, kind: 'done', text: 'Done' };
     if (s.status === 'skipped') return { key: s.key, label: s.label, kind: 'todo', text: 'Skipped' };
     if (s.status === 'todo') return { key: s.key, label: s.label, kind: 'todo', text: 'Not yet' };
     if (page.closed) return { key: s.key, label: s.label, kind: 'stopped', text: 'Closed' };
     if (page.next.for_you) return { key: s.key, label: s.label, kind: 'you', text: 'Your turn' };
+    if (current) return { key: s.key, label: s.label, kind: 'you', text: current.text };
     return { key: s.key, label: s.label, kind: 'waiting', text: s.agent ? 'Working' : 'Waiting' };
   });
 }
 
 const MINI: Record<Kind, StationStatus> = { done: 'done', you: 'person', waiting: 'waiting', stopped: 'stopped', todo: 'todo' };
 
-export function StationBlocks({ page, label = 'Stations', viewing, onSelect }: { page: LinePage; label?: string; /** The station key being looked at (the current one by default). */ viewing?: string | null; onSelect?: (key: string) => void }) {
+export function StationBlocks({ page, label = 'Stations', viewing, onSelect, current }: { page: LinePage; label?: string; /** The station key being looked at (the current one by default). */ viewing?: string | null; onSelect?: (key: string) => void; /** The current block's words when it is not the reader's turn (drawn orange, as the Costing boards do). */ current?: { text: string } }) {
   const phone = useIsPhone();
-  const blocks = blocksOf(page);
+  const blocks = blocksOf(page, current);
   const at = Math.max(0, blocks.findIndex((b) => b.kind !== 'done' && b.kind !== 'todo'));
   const finished = page.current === null;
   if (phone) {
@@ -51,7 +54,7 @@ export function StationBlocks({ page, label = 'Stations', viewing, onSelect }: {
             <li
               key={b.key}
               className={`sl-block sl-block--${b.kind}`}
-              data-viewing={viewing === b.key ? 'true' : undefined}
+              data-viewing={viewing === b.key && b.key !== page.current ? 'true' : undefined}
               style={i > 0 ? { borderLeft: `2px solid ${joined ? WHITE : DARK}` } : undefined}
             >
               <button type="button" className="sl-block__btn" aria-current={page.current === b.key ? 'step' : undefined} aria-pressed={onSelect ? viewing === b.key : undefined} onClick={() => onSelect?.(b.key)}>

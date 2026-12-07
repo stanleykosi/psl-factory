@@ -7,7 +7,7 @@
 import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { ApiError } from '@/api/errors';
 import {
@@ -107,7 +107,7 @@ function Tabs2({ base, tab }: { base: string; tab: 'overview' | 'history' }) {
   );
 }
 
-function Header({ item, tracking, base, tab, controls, turn }: { item: LiveWorkItem; tracking: LiveTracking | null; base: string; tab: 'overview' | 'history'; /** The More actions button, drawn in the header on a page in the Live receipt layout. */ controls?: ReactNode; /** On the Costing line: whether it is this reader's turn (null until the line has been read). */ turn?: boolean | null }) {
+function Header({ item, tracking, base, tab, controls, turn, automatic = null }: { item: LiveWorkItem; tracking: LiveTracking | null; base: string; tab: 'overview' | 'history'; /** The More actions button, drawn in the header on a page in the Live receipt layout. */ controls?: ReactNode; /** On the Costing line: whether it is this reader's turn (null until the line has been read). */ turn?: boolean | null; /** The automatic Costing station's own tag. */ automatic?: string | null }) {
   const phone = useIsPhone();
   const tag = STATE_TAGS[item.state];
   const tagEl = (
@@ -146,7 +146,7 @@ function Header({ item, tracking, base, tab, controls, turn }: { item: LiveWorkI
           {subtitle && <p className="sl-header__sub">{subtitle}</p>}
           <div className="sl-header__right">
             <SampleLabel show={item.sample} />
-            {turn !== null && turn !== undefined && <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>}
+            {automatic ? <Tag tone={automatic.endsWith('WAITING') ? 'waiting' : 'done'} className="work-state">{automatic}</Tag> : turn !== null && turn !== undefined && <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>}
           </div>
           {tabs}
         </header>
@@ -162,7 +162,7 @@ function Header({ item, tracking, base, tab, controls, turn }: { item: LiveWorkI
           </div>
           <div className="sl-header__right">
             <SampleLabel show={item.sample} />
-            {turn !== null && turn !== undefined && <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>}
+            {automatic ? <Tag tone={automatic.endsWith('WAITING') ? 'waiting' : 'done'} className="work-state">{automatic}</Tag> : turn !== null && turn !== undefined && <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>}
             {tabs}
             {controls}
           </div>
@@ -200,6 +200,7 @@ function Header({ item, tracking, base, tab, controls, turn }: { item: LiveWorkI
 function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, lead = false }: { panel: PanelRef; ctx: LineContext; version: string; reloadItem: () => Promise<LiveWorkItem | null>; onAccessLost: (error: ApiError) => void; onRead?: (key: string, readback: unknown) => void; lead?: boolean }) {
   const adapter = adapterFor(panel.key);
   const ref = useReference();
+  const viewing = useContext(StationViewContext);
   const [ready, setReady] = useState<{ sections: Section[]; readback: unknown } | null>(null);
   const [failed, setFailed] = useState(false);
   // 404 and 403 on a panel read are the backend's access answer for this reader ("missing or not yours"): not an error to retry
@@ -242,9 +243,12 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, lead
       <Skeleton widths={[40, 90, 70]} />
     </>
   );
-  if (notYours) return <p className="work-panel-hidden">{PANEL_NOT_YOURS}</p>;
+  // the client's response panel joins the drawer only on a page in PSL's layout (a station is on screen); elsewhere it draws as it always did
+  const drawn = ref !== null && DRAWER_PANELS.has(panel.key) && (panel.key !== 'commercial-response' || viewing !== null);
+  const drawer = drawn ? (ref?.target(panel.key) ?? null) : null;
+  // 7 Dec 2026: on the Costing line's page a panel this reader may not see says so in the reference drawer, not as a line on the page
+  if (notYours) return drawn ? drawer && createPortal(<p className="work-panel-hidden">{PANEL_NOT_YOURS}</p>, drawer) : <p className="work-panel-hidden">{PANEL_NOT_YOURS}</p>;
   const sections = ready?.sections.map((section) => <SectionView key={section.key} section={section} level={2} />);
-  const drawer = ref?.target(panel.key) ?? null;
   const actions = ready && Actions && (
     <PanelBoundary>
       <Actions
@@ -259,9 +263,11 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, lead
       />
     </PanelBoundary>
   );
-  if (ref && DRAWER_PANELS.has(panel.key)) {
+  if (ref && drawn) {
     // the Costing line's page: the station's own panels draw their form on the page, everything else sits in the reference drawer
     const onPage = panel.key === 'sow' || panel.key === 'commercial-decisions';
+    // the client's response form draws on the Client signs station when it is on screen; its records stay in the drawer
+    const slot = panel.key === 'commercial-response' ? (ref.target('signs-form') ?? null) : null;
     const notice = failed && (
       <Callout kind="warning">
         We couldn’t load this part of the page.{' '}
@@ -274,7 +280,8 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, lead
       <>
         {onPage && notice}
         {onPage && actions}
-        {drawer && createPortal(<div className="work-panel">{!onPage && notice}{sections}{!onPage && actions}</div>, drawer)}
+        {slot && createPortal(actions, slot)}
+        {drawer && createPortal(<div className="work-panel">{!onPage && notice}{sections}{!onPage && !slot && actions}</div>, drawer)}
       </>
     );
   }
@@ -432,8 +439,10 @@ function Overview({
     return (
       <div className="work-columns work-columns--lone">
         <div className="work-column">
+          {/* 7 Dec 2026: header, station bar, the work and the receipt only. What the line waits for is the current station's receipt line;
+              the agent, the observation and the bid document are behind Reference. */}
           {costing ? <PslStationBar page={costing} viewing={viewing} onSelect={setPicked} /> : page ? <LineStationBar page={page} /> : null}
-          {item.blocker && (
+          {!costing && item.blocker && (
             <Callout kind="warning" announce={false} className="work-next">
               <strong>Why it is stuck.</strong> {item.blocker}
             </Callout>
@@ -608,7 +617,10 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
   const tracking = useLiveTracking(workId, readItem !== null && readItem.tracking_url !== null, state.status === 'ready' ? state.loadedAt : null, lose);
   const [reads, setReads] = useState<Record<string, unknown>>({});
   const onRead = useCallback((key: string, readback: unknown) => setReads((all) => (all[key] === readback ? all : { ...all, [key]: readback })), []);
-  const turn = pslPageOf(reads.sow)?.next.for_you ?? null;
+  const pslPage = pslPageOf(reads.sow);
+  const turn = pslPage?.next.for_you ?? null;
+  // the Costing station runs by itself: the header says so (STATION-f-costing: "AUTOMATIC · DONE"), never a bare WAITING
+  const automatic = pslPage?.current === 'costing' ? (/^Calculating/.test(pslPage.next.text) ? 'AUTOMATIC · CALCULATING' : /^The cost is calculated/.test(pslPage.next.text) ? 'AUTOMATIC · DONE' : 'AUTOMATIC · WAITING') : null;
   const base = `/work/${workId}`;
   usePhoneBack(tab === 'history' ? { label: 'Work item', href: base } : { label: 'Queue', href: '/my-work' });
 
@@ -626,6 +638,7 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
             tab={tab}
             controls={state.item.line === COSTING_LINE ? <ItemControls item={state.item} reload={reload} onAccessLost={lose} iconMore /> : undefined}
             turn={turn}
+            automatic={automatic}
           />
           {state.refreshFailed && <Callout kind="warning">We couldn’t refresh this item. Showing what we had at {formatDayTime(state.loadedAt)}.</Callout>}
           {tab === 'overview' ? (

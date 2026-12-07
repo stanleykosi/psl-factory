@@ -6,8 +6,8 @@
 // (read only) and the approvals in their turn; on the right the note and the buttons. A station that is not the one on screen draws nothing here.
 import { useState } from 'react';
 
-import { buttonClass, Tag, TextArea, useToastWhen } from '@/components';
-import { Receipt, StationLayout, type PrimaryAction } from '@/features/work-item/live/StationLayout';
+import { AgentAvatar, buttonClass, Icon, Tag, TextArea } from '@/components';
+import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction } from '@/features/work-item/live/StationLayout';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
@@ -29,7 +29,6 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
   const turn = myTurn(d);
   const station = viewed ?? (decide ? 'approvals' : review ? 'review' : null);
   const reads = useStationReads(ctx.workId, d.expected_revision, station ?? '');
-  useToastWhen(send.notice?.kind === 'success' ? send.notice.text : null);
   if (station !== 'approvals' && station !== 'review') return null;
   const press = async (command: NonNullable<typeof decide>, verdict: Verdict) => {
     if (noteHeld(note) !== null) return;
@@ -41,9 +40,11 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
           label: VERDICT_WORDS[verdict],
           ariaLabel: `${VERDICT_WORDS[verdict]}: ${what}`,
           kind: verdict === 'approve' ? 'primary' : verdict === 'reject' ? 'reject' : 'secondary',
-          reason: command.disabledReason ?? send.lockedReason(command.id) ?? noteHeld(note) ?? (send.busy ? 'Working…' : null),
+          // 7 Dec 2026: the pressed button's loader is the only feedback; no waiting words under the buttons
+          reason: command.disabledReason ?? send.lockedReason(command.id) ?? noteHeld(note),
           busy: send.pending === command.id,
-          busyLabel: 'Working…',
+          busyLabel: 'Saving…',
+          disabled: send.busy,
           onClick: () => void press(command, verdict),
         }))
       : [];
@@ -62,38 +63,53 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
     </a>
   );
   const waiting = d.approvals.find((row) => row.status === 'waiting');
+  const approvedSoFar = d.approvals.filter((row) => row.status === 'approved');
+  const nextAfter = turn ? d.approvals[d.approvals.indexOf(turn) + 1] : undefined;
+  const problemLine = send.notice?.kind === 'error' ? `${send.notice.text}${send.notice.detail ? ` ${send.notice.detail}` : ''}` : null;
   const noteField = command && (first || rest.length > 0) && (
-    <TextArea label="Note" limit={NOTE_LIMIT} hint={station === 'approvals' ? 'Needed to return or refuse' : undefined} value={note} onChange={(e) => setNote(e.target.value)} />
+    <TextArea label="Note, recorded with your decision" limit={NOTE_LIMIT} value={note} onChange={(e) => setNote(e.target.value)} />
   );
 
   return (
+    <ReceiptProblem.Provider value={problemLine}>
     <div id={stationFormId('approvals')}>
       {station === 'approvals' ? (
         <StationLayout
           label="Your decision"
-          title={command && turn ? `Your approval as ${turn.role}` : 'What is being approved · read only'}
-          badge={waiting && <Tag tone="person">{`${waiting.role.toUpperCase()} · ${waiting.can_decide ? 'YOUR TURN' : 'WAITING'}`}</Tag>}
+          title={<span className="sl-work__who"><AgentAvatar agent="tola" size={32} />What you are approving · read only</span>}
+          badge={approvedSoFar.length > 0 && <Tag tone="done">{`${approvedSoFar.map((r) => r.role).join(' AND ').toUpperCase()} ${approvedSoFar.length === 1 ? 'HAS' : 'HAVE'} APPROVED`}</Tag>}
           work={
             <>
-              <ul className="sl-table" aria-label="What is being approved">
-                <li className="sl-table__row"><span>Price · Standard</span><span>{naira(amountOf(price))}</span></li>
-                <li className="sl-table__row"><span>Billing split</span><span>{split}</span></li>
-                {f?.project_cost && <li className="sl-table__row"><span>Total cost · internal</span><span>{naira(amountOf(f.project_cost))}</span></li>}
-                {f?.margin_percent && <li className="sl-table__row"><span>Margin on cost</span><span>{`${f.margin_percent}%`}</span></li>}
-                {weeks ? <li className="sl-table__row"><span>Length</span><span>{`≈ ${weeks} weeks`}</span></li> : null}
-              </ul>
-              <ul className="sl-table" aria-label="Approvals in turn">
-                {d.approvals.map((row) => (
-                  <li key={row.role} className="sl-table__row">
-                    <span>{row.role}</span>
-                    <span>{approvalLine(row, d.approvals)}</span>
-                  </li>
-                ))}
+              <div className="sl-colhead sl-colhead--3">
+                <span>What</span>
+                <span>Detail</span>
+                <span>Value</span>
+              </div>
+              <ul className="sl-rows sl-rows--table" aria-label="What is being approved">
+                <li className="sl-row sl-what"><strong>Price</strong><span>Standard{f?.bands ? ` · +${f.bands.standard}%` : ''}<br /><small>What the client is quoted.</small></span><strong className="sl-what__value">{naira(amountOf(price))}</strong></li>
+                <li className="sl-row sl-what"><strong>Billing split</strong><span>{sow?.split ? sow.split.billing_stages.map((s) => <span key={s.name} className="sl-what__line">{`${s.name} · ${s.percent}%`}</span>) : 'Not proposed'}</span><strong className="sl-what__value">{split}</strong></li>
+                {f?.project_cost && <li className="sl-row sl-what"><strong>Total cost</strong><span>{f.breakdown ? `Team ${naira(amountOf(f.breakdown.resource_cost))} · running ${naira(amountOf(f.breakdown.operational_cost))} · contingency ${naira(amountOf(f.breakdown.contingency))}` : ''}<br /><small>Internal. Never reaches the client.</small></span><strong className="sl-what__value">{naira(amountOf(f.project_cost))}</strong></li>}
+                {f?.margin_percent && price && f.project_cost && <li className="sl-row sl-what"><strong>Margin</strong><span>{`${Number(f.margin_percent)}% on cost`}</span><strong className="sl-what__value">{naira(Math.round(((amountOf(price) ?? 0) - (amountOf(f.project_cost) ?? 0)) * 100) / 100)}</strong></li>}
+                {weeks ? <li className="sl-row sl-what"><strong>Length</strong><span>Indicative; planning sets real dates.</span><strong className="sl-what__value">{`≈ ${weeks} weeks`}</strong></li> : null}
               </ul>
             </>
           }
           receipt={
-            <Receipt title="Your decision" reference={<ReferenceRow keys={['estimate', 'rule']} />} action={first} more={rest} note={command ? 'Records your name and the time. Return and Refuse need your reason in the note.' : 'Waiting for the approver. Nothing is needed from you.'}>
+            <Receipt title={`Approvals${turn ? ` · ${turn.role} · your turn` : ''}`} reference={<ReferenceRow keys={['estimate', 'rule']} />} action={first} more={rest} note={command ? 'Records your name and the time. Return and Refuse need your reason in the note.' : undefined}>
+              {turn && <p className="sl-banner">{`Your approval is needed.${nextAfter ? ` Next after you: ${nextAfter.role}.` : ''}`}</p>}
+              {!turn && waiting && <p className="sl-banner sl-banner--quiet">{`Waiting for the ${waiting.role} to approve the price and billing split.`}</p>}
+              <ol className="sl-chain" aria-label="Approvals in turn">
+                {d.approvals.map((row, n) => (
+                  <li key={row.role} className={row.can_decide ? 'sl-chain__row sl-chain__row--you' : 'sl-chain__row'}>
+                    <span className={row.status === 'approved' ? 'sl-chain__dot sl-chain__dot--done' : 'sl-chain__dot'} aria-hidden="true">{row.status === 'approved' ? <Icon name="check" /> : n + 1}</span>
+                    <span>
+                      <strong>{row.role}</strong>
+                      <br />
+                      <small>{approvalLine(row, d.approvals)}</small>
+                    </span>
+                  </li>
+                ))}
+              </ol>
               {noteField}
             </Receipt>
           }
@@ -101,23 +117,30 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
       ) : (
         <StationLayout
           label="Review the SOW"
-          title="Tola’s SOW draft · open any section"
+          title={<span className="sl-work__who"><AgentAvatar agent="tola" size={32} />Tola’s SOW draft · read it in the PDF</span>}
           badge={<Tag tone="neutral">{`${SECTIONS.length} SECTIONS`}</Tag>}
           work={
             <>
-              <ul className="sl-table" aria-label="Sections in PSL’s SOW layout">
+              <div className="sl-colhead">
+                <span>Sections in PSL’s SOW layout</span>
+                <span>As the client receives it: the PDF</span>
+              </div>
+              <ol className="sl-secs" aria-label="Sections in PSL’s SOW layout">
                 {SECTIONS.map((name, n) => (
-                  <li key={name} className="sl-table__row">
-                    <span>{`${String(n + 1).padStart(2, '0')} ${name}`}</span>
+                  <li key={name} className="sl-sec">
+                    <span className="sl-sec__head">
+                      <span className="sl-sec__num">{String(n + 1).padStart(2, '0')}</span>
+                      <strong>{name}</strong>
+                    </span>
                   </li>
                 ))}
-              </ul>
+              </ol>
               {pdfLink && <p className="wr-hint">The PDF is the SOW exactly as the client will receive it.</p>}
             </>
           }
           receipt={
             <Receipt
-              title="SOW review · what the client will see"
+              title={`SOW review · ${turn || first ? 'PMO Lead · your turn' : 'PMO Lead'}`}
               lines={[
                 { key: 'price', label: 'Price', value: sow?.total ?? 'Unknown' },
                 { key: 'billing', label: 'Billing', value: split },
@@ -135,5 +158,6 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
         />
       )}
     </div>
+    </ReceiptProblem.Provider>
   );
 }

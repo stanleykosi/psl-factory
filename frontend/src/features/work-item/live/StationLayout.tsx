@@ -3,11 +3,14 @@
 // 7 Dec 2026 (CON-SP-F, "Live receipt"): the one layout every station of a line uses. On the left the station's work (Tola's proposal as
 // editable rows); on the right a receipt that updates live and holds the one primary action, with the reason beside it while the
 // action is not yet possible. On a phone the receipt follows the work. Buttons never wrap their text; rows wrap instead.
-import { useId, type ReactNode } from 'react';
+import { createContext, useContext, useId, type ReactNode } from 'react';
 
 import { Button, useIsPhone } from '@/components';
 
 import './station-layout.css';
+
+/** What the page's last press could not do: drawn as one line under the receipt's button (7 Dec 2026: never a card on the page). */
+export const ReceiptProblem = createContext<ReactNode>(null);
 
 export type ReceiptLine = { key: string; label: ReactNode; value: ReactNode; strong?: boolean; sub?: ReactNode };
 
@@ -32,6 +35,8 @@ export type PrimaryAction = {
   reason: string | null;
   busy?: boolean;
   busyLabel?: string;
+  /** Held while another of the page's writes is on its way (the pressed button shows its own loader; no words are added). */
+  disabled?: boolean;
   kind?: 'primary' | 'secondary' | 'reject';
   /** The accessible name when the visible label alone is not enough. */
   ariaLabel?: string;
@@ -39,33 +44,45 @@ export type PrimaryAction = {
 
 /** The receipt: a dark heading strip, the live lines, then in its own section the one primary action in full width (with why it cannot be pressed under it),
  *  the quiet note, the "back to Tola's" link and the REFERENCE links. `more` are the station's other buttons (Return, Refuse). */
-export function Receipt({ title = 'Updates as you change', lines, children, action, more, note, back, reference, summary }: { /** The phone's sticky bar: the key total beside the button (label, figure, and what sits at the right). */ summary?: { label: ReactNode; value: ReactNode; side?: ReactNode }; title?: string; lines?: ReceiptLine[]; children?: ReactNode; action?: PrimaryAction; more?: PrimaryAction[]; note?: ReactNode; back?: ReactNode; reference?: ReactNode }) {
+export function Receipt({ title = 'Updates as you change', lines, children, action, more, note, back, reference, summary, problem, lead }: { /** The phone's sticky bar: the key total beside the button (label, figure, and what sits at the right). */ summary?: { label: ReactNode; value: ReactNode; side?: ReactNode }; title?: string; lines?: ReceiptLine[]; children?: ReactNode; action?: PrimaryAction; more?: PrimaryAction[]; note?: ReactNode; back?: ReactNode; reference?: ReactNode; /** Drawn above the lines (the board's INTERNAL tag). */ lead?: ReactNode; /** 7 Dec 2026: what a press could not do, one line under the button (never a card on the page). */ problem?: ReactNode }) {
   const id = useId();
+  const pageProblem = useContext(ReceiptProblem);
+  problem = problem ?? pageProblem;
   const buttons = [...(action ? [action] : []), ...(more ?? [])];
   const reasons = [...new Set(buttons.map((a) => a.reason).filter((r): r is string => r !== null))];
   const describedBy = reasons.length > 0 ? `${id}-reason` : undefined;
   const phone = useIsPhone();
   const buttonEls = buttons.map((a) => (
-    <Button key={a.label} block aria-label={a.ariaLabel} aria-describedby={a.reason !== null ? describedBy : undefined} kind={a.kind ?? 'primary'} disabled={a.reason !== null || a.busy} busy={a.busy} busyLabel={a.busyLabel} onClick={a.onClick}>
+    <Button key={a.label} block aria-label={a.ariaLabel} aria-describedby={a.reason !== null ? describedBy : undefined} kind={a.kind ?? 'primary'} disabled={a.reason !== null || a.busy || a.disabled} busy={a.busy} busyLabel={a.busyLabel} onClick={a.onClick}>
       {a.label}
     </Button>
   ));
-  const reasonEl = reasons.length > 0 && (
-    <p id={`${id}-reason`} className="sl-receipt__reason">
-      {reasons.join(' ')}
-    </p>
+  const reasonEl = (reasons.length > 0 || problem) && (
+    <>
+      {reasons.length > 0 && (
+        <p id={`${id}-reason`} className="sl-receipt__reason">
+          {reasons.join(' ')}
+        </p>
+      )}
+      {problem && (
+        <p className="sl-receipt__reason" role="alert">
+          {problem}
+        </p>
+      )}
+    </>
   );
   return (
     <>
       <aside className="sl-receipt" aria-label="Receipt">
         <h3 className="sl-receipt__head">{title}</h3>
         <div className="sl-receipt__body">
+          {lead}
           {lines && <ReceiptLines lines={lines} />}
           {children}
         </div>
-        {(buttons.length > 0 || note || back || reference) && (
+        {(buttons.length > 0 || note || back || reference || problem) && (
           <div className="sl-receipt__foot">
-            {!phone && buttonEls}
+            {!phone && (buttons.length > 1 ? <div className="sl-receipt__buttons">{buttonEls}</div> : buttonEls)}
             {!phone && reasonEl}
             {note && <p className="sl-receipt__note">{note}</p>}
             {back}

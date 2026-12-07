@@ -174,7 +174,7 @@ describe('the forms', () => {
       </ToastProvider>,
     );
     
-    expect(screen.getByText('✓ Adds to 100%')).toBeTruthy();
+    expect(screen.getAllByText('✓ Adds to 100%').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: /Save the billing split/ }));
     await vi.waitFor(() => expect(fetchStub.mock.calls.some(([r]) => r.method === 'POST')).toBe(true));
     const request = fetchStub.mock.calls.find(([r]) => r.method === 'POST')![0];
@@ -190,7 +190,7 @@ describe('the forms', () => {
       </ToastProvider>,
     );
     expect(screen.getByText(/billing split is fixed/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Add billing stage/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Add a billing step/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Save the billing split/ })).toBeNull();
   });
   it('asks Tola for the estimate, shows people, days each, total days and why, and confirms what the PM left', async () => {
@@ -210,18 +210,19 @@ describe('the forms', () => {
         <SowActions readback={d} ctx={ctx} commands={sowCommands(d, ctx)} reload={async () => null} onAccessLost={() => undefined} />
       </ToastProvider>,
     );
-    expect(screen.getByRole('button', { name: /Confirm the estimate/ }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /Confirm estimate/ }).hasAttribute('disabled')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: /Ask Tola to propose the estimate/ }));
     await screen.findByText('40 d');
     expect((screen.getByRole('textbox', { name: 'People' }) as HTMLInputElement).value).toBe('2');
     expect((screen.getByRole('textbox', { name: 'Days each' }) as HTMLInputElement).value).toBe('20');
     fireEvent.click(screen.getByRole('button', { name: 'Why?' }));
-    expect((screen.getByLabelText(/^Why/) as HTMLInputElement).value).toBe('Two for the modules');
-    expect(screen.getByText(/Indicative duration: about 4 weeks/)).toBeTruthy();
-    expect((screen.getByLabelText(/Cloud infrastructure|Infrastructure running cost/) as HTMLInputElement).value).toBe('250000');
-    expect(screen.getByRole('button', { name: /Confirm the estimate/ }).hasAttribute('disabled')).toBe(true); // two running costs still empty
+    expect(screen.getByText('Two for the modules')).toBeTruthy(); // Tola's reason, read in the row under the role (7 Dec 2026: no edit box)
+    expect(screen.getByText('≈ 4 weeks')).toBeTruthy();
+    expect(screen.getByText(/Longest role is 20 days/)).toBeTruthy();
+    expect((screen.getByLabelText(/Cloud infrastructure|Infrastructure running cost/) as HTMLInputElement).value).toBe('250,000'); // grouped on screen; the body sent stays 250000
+    expect(screen.getByRole('button', { name: /Confirm estimate/ }).hasAttribute('disabled')).toBe(true); // two running costs still empty
     for (const name of [/QA running cost/, /AI cost/]) fireEvent.change(screen.getByLabelText(name), { target: { value: '0' } });
-    fireEvent.click(screen.getByRole('button', { name: /Confirm the estimate/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm estimate/ }));
     const writes = () => fetchStub.mock.calls.filter(([r]) => r.method === 'POST' && !r.url.endsWith('/draft'));
     await vi.waitFor(() => expect(writes().length).toBe(1));
     const body = JSON.parse(await writes()[0][0].text());

@@ -81,7 +81,7 @@ describe('the phone page', () => {
     fireEvent.click(dev);
     fireEvent.click(screen.getByRole('button', { name: 'Fewer people' }));
     expect(await screen.findByText('Changed')).toBeTruthy();
-    expect(screen.getByText('was 2 × 40')).toBeTruthy();
+    expect(screen.getByText(/was 2 × 40/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(screen.queryByText('Changed')).toBeNull());
   });
@@ -91,11 +91,11 @@ describe('the phone page', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Ask Tola to propose the estimate/ }));
     const bar = await screen.findByRole('region', { name: 'Your action' });
     expect(bar.className).toContain('sl-sticky');
-    expect(within(bar).getByRole('button', { name: /Confirm the estimate/ }).hasAttribute('disabled')).toBe(true);
+    expect(within(bar).getByRole('button', { name: /Confirm estimate/ }).hasAttribute('disabled')).toBe(true);
     expect(within(bar).getByText(/Team \+ running/)).toBeTruthy();
     expect(within(bar).getByText(/enter 0 if there is none/)).toBeTruthy();
     // the receipt in the page holds no second copy of the button
-    expect(screen.getAllByRole('button', { name: /Confirm the estimate/ })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Confirm estimate/ })).toHaveLength(1);
   });
 
   it('Scope: rows are one line and a tap opens the edit', async () => {

@@ -3,11 +3,25 @@
 
 // 7 Dec 2026 (CON-SP-F): the editable rows the station pages are made of: a small stepper, a group of titled rows with a quiet "Add a line"
 // row at its end (the same empty row the header "+" opens), and a group of one-line rows. Rows are 56px with an 8px gap and a soft divider.
-import { useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 
 import { Button, Icon, TextArea } from '@/components';
 
-import type { Titled } from './sow';
+import { useMoneyInput } from './moneyInput';
+import type { MilestoneRow, Titled } from './sow';
+
+/** A ₦ amount box: the naira sign beside a fixed-width, right-aligned input that groups thousands as you type (the value stays plain). */
+export function MoneyBox({ label, value, onChange, readOnly = false, describedBy }: { label: string; value: string; onChange: (plain: string) => void; readOnly?: boolean; describedBy?: string }) {
+  const money = useMoneyInput(value, onChange);
+  return (
+    <span className="sl-money">
+      <span className="sl-money__sign" aria-hidden="true">
+        ₦
+      </span>
+      <input {...money} aria-label={label} aria-describedby={describedBy} readOnly={readOnly} />
+    </span>
+  );
+}
 
 /** − [value] +: the buttons step by `step`, the field still takes typing. Empty or not a number steps from `from`. */
 export function Stepper({ label, value, onChange, step = 1, from = 1, min = 0, decimal = false }: { label: string; value: string; onChange: (v: string) => void; step?: number; from?: number; min?: number; decimal?: boolean }) {
@@ -140,7 +154,8 @@ export function TitledGroup({ title, one, rows, onChange, changedOf, onUndo, onA
             );
           }
           return (
-            <li key={n} className={`${changed ? 'sl-row sl-row--changed' : 'sl-row'}${phone ? ' sl-row--stack' : ''}`}>
+            <Fragment key={n}>
+            <li className={`${changed ? 'sl-row sl-row--changed' : 'sl-row'}${phone ? ' sl-row--stack' : ''}`}>
               <span className="sl-row__main">
                 {phone && <span className="sl-label">Row</span>}
                 <input className="psl-input" aria-label={`${title}, row ${n + 1}`} value={row.title} maxLength={120} ref={focusWhen(autoFocusRow === n)} onChange={(e) => set(n, { title: e.target.value })} />
@@ -164,8 +179,11 @@ export function TitledGroup({ title, one, rows, onChange, changedOf, onUndo, onA
                   <RowTail source={source} open={open === n} onWhy={() => setOpen(open === n ? null : n)} onRemove={() => onChange(rows.filter((_, i) => i !== n))} one={one} n={n} readOnly={readOnly} />
                 </>
               )}
-              {whyBlock}
+              {phone && whyBlock}
             </li>
+            {/* 7 Dec 2026: Why? opens a full-width row directly under its own row, never beside it */}
+            {!phone && whyBlock && <li className="sl-whyrow">{whyBlock}</li>}
+            </Fragment>
           );
         })}
         {!readOnly && <AddLineRow group={title} onAdd={onAdd} />}
@@ -183,8 +201,24 @@ export function LinesGroup({ title, one, rows, onChange, onAdd, readOnly, autoFo
     <div className="sl-group">
       <Head title={title} count={rows.length} />
       <ul className="sl-rows" aria-label={title}>
-        {rows.map((row, n) => (
-          <li key={n} className={phone ? 'sl-row sl-row--stack' : 'sl-row'}>
+        {rows.map((row, n) => {
+          const whyBlock = open === n && (
+            <div className="sl-why">
+              <p>
+                <strong>Tola · why this row?</strong> {why}
+              </p>
+              {phone && !readOnly && (
+                <p>
+                  <Button kind="link" aria-label={`Remove ${one} ${n + 1}`} onClick={() => onChange(rows.filter((_, i) => i !== n))}>
+                    Remove this row
+                  </Button>
+                </p>
+              )}
+            </div>
+          );
+          return (
+          <Fragment key={n}>
+          <li className={phone ? 'sl-row sl-row--stack' : 'sl-row'}>
             {phone && editing !== n && autoFocusRow !== n ? (
               <span className="sl-line">
                 <button type="button" className="sl-line__text" onClick={() => setEditing(n)}>
@@ -203,50 +237,53 @@ export function LinesGroup({ title, one, rows, onChange, onAdd, readOnly, autoFo
             <RowTail source={source} open={open === n} onWhy={() => setOpen(open === n ? null : n)} onRemove={() => onChange(rows.filter((_, i) => i !== n))} one={one} n={n} readOnly={readOnly} />
               </>
             )}
-            {open === n && (
-              <div className="sl-why">
-                <p>
-                  <strong>Tola · why this row?</strong> {why}
-                </p>
-                {phone && !readOnly && (
-                  <p>
-                    <Button kind="link" aria-label={`Remove ${one} ${n + 1}`} onClick={() => onChange(rows.filter((_, i) => i !== n))}>
-                      Remove this row
-                    </Button>
-                  </p>
-                )}
-              </div>
-            )}
+            {phone && whyBlock}
           </li>
-        ))}
+          {!phone && whyBlock && <li className="sl-whyrow">{whyBlock}</li>}
+          </Fragment>
+          );
+        })}
         {!readOnly && <AddLineRow group={title} onAdd={onAdd} />}
       </ul>
     </div>
   );
 }
 
-/** The milestones, compact: a name and its weeks on one row. */
-export function MilestoneRows({ rows, onChange }: { rows: { name: string; start_week: string; end_week: string }[]; onChange: (rows: { name: string; start_week: string; end_week: string }[]) => void }) {
-  const set = (n: number, change: Partial<(typeof rows)[number]>) => onChange(rows.map((row, i) => (i === n ? { ...row, ...change } : row)));
+/** The milestones, laid out as a table: name, then From week … to week …, one row each, and where the payment per milestone is set. */
+export function MilestoneRows({ rows, onChange, readOnly = false, ask }: { rows: MilestoneRow[]; onChange: (rows: MilestoneRow[]) => void; readOnly?: boolean; /** Tola's "plan the milestones" button, shown while there are none. */ ask?: ReactNode }) {
+  const set = (n: number, change: Partial<MilestoneRow>) => onChange(rows.map((row, i) => (i === n ? { ...row, ...change } : row)));
   return (
-    <div className="sl-strip">
+    <div className="sl-strip" role="group" aria-label="Milestones">
       <div className="sl-strip__head">
-        <span className="sl-label">Milestones by week</span>
+        <span className="sl-label">Milestones · by week</span>
+        <span className="sl-label">From week · to week</span>
       </div>
-      {rows.map((m, n) => (
-        <div key={n} className="sl-ms">
-          <input aria-label={`Milestone ${n + 1}`} value={m.name} maxLength={160} onChange={(e) => set(n, { name: e.target.value })} />
-          <input aria-label="Start week" inputMode="numeric" size={4} value={m.start_week} onChange={(e) => set(n, { start_week: e.target.value })} />
-          <input aria-label="End week" inputMode="numeric" size={4} value={m.end_week} onChange={(e) => set(n, { end_week: e.target.value })} />
-          <Button kind="text" aria-label={`Remove milestone ${n + 1}`} onClick={() => onChange(rows.filter((_, i) => i !== n))}>
-            <Icon name="close" />
+      <ul className="sl-mslist">
+        {rows.map((m, n) => (
+          <li key={n} className="sl-ms">
+            <input className="sl-ms__name" aria-label={`Milestone ${n + 1}`} value={m.name} maxLength={160} readOnly={readOnly} onChange={(e) => set(n, { name: e.target.value })} />
+            <span className="sl-ms__weeks">
+              <span className="sl-ms__word">Week</span>
+              <input aria-label={`Milestone ${n + 1}, start week`} inputMode="numeric" value={m.start_week} readOnly={readOnly} onChange={(e) => set(n, { start_week: e.target.value })} />
+              <span className="sl-ms__word">to</span>
+              <input aria-label={`Milestone ${n + 1}, end week`} inputMode="numeric" value={m.end_week} readOnly={readOnly} onChange={(e) => set(n, { end_week: e.target.value })} />
+            </span>
+            {!readOnly && (
+              <Button kind="text" aria-label={`Remove milestone ${n + 1}`} onClick={() => onChange(rows.filter((_, i) => i !== n))}>
+                <Icon name="close" />
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="sl-strip__foot">
+        {!readOnly && (
+          <Button kind="text" icon="plus" onClick={() => onChange([...rows, { name: '', start_week: '', end_week: '' }])}>
+            Add a milestone
           </Button>
-        </div>
-      ))}
-      <div className="sl-ms">
-        <Button kind="text" icon="plus" onClick={() => onChange([...rows, { name: '', start_week: '', end_week: '' }])}>
-          Add milestone
-        </Button>
+        )}
+        {rows.length === 0 && ask}
+        <p className="sl-strip__hint">Payment per milestone is set at Price &amp; billing split.</p>
       </div>
     </div>
   );
