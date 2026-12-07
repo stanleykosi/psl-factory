@@ -14,6 +14,7 @@ from django.views.decorators.http import require_POST, require_safe
 from adapters.case_uploads import read
 from apps.core.read_budget import ReadBudget, ReadLimit, limit_queries
 from apps.core import project_journey
+from apps.identity.factory_access import readable_cases
 from apps.identity.services import active_case_grants, require, visible_cases
 
 from .models import Template, TemplateFile
@@ -133,7 +134,7 @@ def upload(request, case_id):
 @require_safe
 @never_cache
 def download(request, case_id, template_id):
-    case = get_object_or_404(visible_cases(request.user), kind='project', pk=case_id)
+    case = get_object_or_404(readable_cases(request.user), kind='project', pk=case_id)
     try:
         candidates = visible_templates(request.user, case, candidate_ids=[template_id], budget=ReadBudget())
         attachment = get_object_or_404(TemplateFile.objects.select_related('upload', 'template'), case=case, template__in=candidates)

@@ -96,6 +96,33 @@ class OrganisationTemplatesTests(TestCase):
         self.assertEqual(Template.objects.filter(case=self.home).count(), 1)
         self.assertEqual(Template.objects.filter(case=project).count(), 1)
 
+    def test_members_with_document_access_can_download_the_home_template(self):
+        from django.test import override_settings
+        from apps.identity.services import visible_cases
+
+        self.start()
+        lead = self.join('pmo-lead', 'lead', 'kemi')
+        stranger = get_user_model().objects.create_user('outside-organisation')
+        with override_settings(ROOT_URLCONF='config.urls', PSL_DJANGO_UI=False):
+            previous = Template.objects.get(case=self.home)
+            response = self.replace(self.home, previous)
+            self.assertEqual(response.status_code, 200, response.content)
+            for actor in (self.ada, lead):
+                self.assertFalse(visible_cases(actor).filter(pk=self.home.pk).exists())
+                self.client.force_login(actor)
+                catalogue = self.client.get(f'/api/v1/projects/{self.home.pk}/templates')
+                self.assertEqual(catalogue.status_code, 200)
+                download = next(row['download_url'] for row in catalogue.json()['items'] if row['download_url'])
+                with patch('apps.documents.template_catalog.read', return_value=PDF):
+                    result = self.client.get(download)
+                    self.assertEqual(result.status_code, 200)
+                    self.assertEqual(b''.join(result.streaming_content), PDF)
+                    result.close()
+            self.client.force_login(stranger)
+            self.assertEqual(self.client.get(download).status_code, 404)
+            self.client.logout()
+            self.assertEqual(self.client.get(download).status_code, 401)
+
     def test_a_replacement_on_the_home_reaches_every_project_including_one_created_later(self):
         self.start()
         first = intake.create_case(self.ada, self.tenant, 'ACME-P1', 'Kora · tracker', 'project')
