@@ -116,7 +116,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const [runAll, setRunAll] = useState(false);
   const [secOpen, setSecOpen] = useState<number[]>([1]);
   const station = viewed ?? d.current_station ?? d.stations[d.stations.length - 1]?.key ?? 'scope';
-  const reads = useStationReads(ctx.workId, d.expected_revision, station);
+  const reads = useStationReads(ctx.workId, d, station);
   const find = (id: string) => commands.find((c) => c.id === id);
   const pdf = d.pdf_url && d.pdf_url.startsWith('/api/v1/') ? d.pdf_url : null;
   const pdfLink = pdf && (

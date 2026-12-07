@@ -6,12 +6,12 @@
 // (read only) and the approvals in their turn; on the right the note and the buttons. A station that is not the one on screen draws nothing here.
 import { useState } from 'react';
 
-import { AgentAvatar, buttonClass, Icon, Tag, TextArea } from '@/components';
+import { AgentAvatar, buttonClass, Icon, Tag, TextArea, useToastWhen } from '@/components';
 import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction } from '@/features/work-item/live/StationLayout';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
-import { approvalLine, IDS, myTurn, NOTE_LIMIT, noteHeld, VERDICT_WORDS, type Decisions, type Verdict } from './commercialDecisions';
+import { approvalLine, DONE_WORDS, IDS, myTurn, NOTE_LIMIT, noteHeld, VERDICT_WORDS, type Decisions, type Verdict } from './commercialDecisions';
 import { amountOf, naira } from './receipt';
 import { ReferenceRow } from './ReferenceDrawer';
 import { stationFormId, useViewedStation } from './stationPage';
@@ -24,16 +24,26 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
   const viewed = useViewedStation();
   const [note, setNote] = useState('');
+  // what the person pressed last, for the toast; and whether a press found the note missing (the words wait for a press)
+  const [pressed, setPressed] = useState<Verdict | null>(null);
+  const [asked, setAsked] = useState(false);
+  useToastWhen(send.notice?.kind === 'success' && pressed ? DONE_WORDS[pressed] : null);
   const decide = commands.find((c) => c.id === IDS.decide);
   const review = commands.find((c) => c.id === IDS.review);
   const turn = myTurn(d);
   const station = viewed ?? (decide ? 'approvals' : review ? 'review' : null);
-  const reads = useStationReads(ctx.workId, d.expected_revision, station ?? '');
+  const reads = useStationReads(ctx.workId, d, station ?? '');
   if (station !== 'approvals' && station !== 'review') return null;
   const press = async (command: NonNullable<typeof decide>, verdict: Verdict) => {
-    if (noteHeld(note) !== null) return;
+    if (noteHeld(note) !== null) {
+      setAsked(true);
+      return;
+    }
+    setPressed(verdict);
     if ((await send.run(command, { verdict, note: note.trim() })) === 'sent') setNote('');
   };
+  // an empty note is told only after a press; a note over the limit is told as it is typed
+  const noteReason = note.trim() === '' ? null : noteHeld(note);
   const actions = (command: NonNullable<typeof decide> | undefined, what: string): PrimaryAction[] =>
     command
       ? VERDICTS.filter((v) => d.verdicts.includes(v)).map((verdict) => ({
@@ -41,7 +51,7 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
           ariaLabel: `${VERDICT_WORDS[verdict]}: ${what}`,
           kind: verdict === 'approve' ? 'primary' : verdict === 'reject' ? 'reject' : 'secondary',
           // 7 Dec 2026: the pressed button's loader is the only feedback; no waiting words under the buttons
-          reason: command.disabledReason ?? send.lockedReason(command.id) ?? noteHeld(note),
+          reason: command.disabledReason ?? send.lockedReason(command.id) ?? noteReason,
           busy: send.pending === command.id,
           busyLabel: 'Saving…',
           disabled: send.busy,
@@ -54,7 +64,7 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
   const sow = reads.sow;
   const f = reads.figures?.figures_visible ? reads.figures.standard : null;
   const price = f?.price_before ?? sow?.total ?? null;
-  const split = sow?.split ? sow.split.billing_stages.map((s) => s.percent).join(' / ') : 'Not proposed';
+  const split = sow?.split ? sow.split.billing_stages.map((s) => s.percent).join(' / ') : sow ? 'Not proposed' : 'Unknown';
   const weeks = sow?.estimates?.indicative_weeks;
   const pdf = station === 'review' && d.document_version_id !== null ? `/api/v1/work/${ctx.workId}/sow/pdf` : null;
   const pdfLink = pdf && (
@@ -65,9 +75,10 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
   const waiting = d.approvals.find((row) => row.status === 'waiting');
   const approvedSoFar = d.approvals.filter((row) => row.status === 'approved');
   const nextAfter = turn ? d.approvals[d.approvals.indexOf(turn) + 1] : undefined;
-  const problemLine = send.notice?.kind === 'error' ? `${send.notice.text}${send.notice.detail ? ` ${send.notice.detail}` : ''}` : null;
+  const noteAsked = asked && note.trim() === '' ? noteHeld(note) : null;
+  const problemLine = send.notice?.kind === 'error' ? `${send.notice.text}${send.notice.detail ? ` ${send.notice.detail}` : ''}` : noteAsked;
   const noteField = command && (first || rest.length > 0) && (
-    <TextArea label="Note, recorded with your decision" limit={NOTE_LIMIT} value={note} onChange={(e) => setNote(e.target.value)} />
+    <TextArea label="Note, recorded with your decision" limit={NOTE_LIMIT} value={note} onChange={(e) => { setNote(e.target.value); setAsked(false); }} />
   );
 
   return (
@@ -87,7 +98,7 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
               </div>
               <ul className="sl-rows sl-rows--table" aria-label="What is being approved">
                 <li className="sl-row sl-what"><strong>Price</strong><span>Standard{f?.bands ? ` · +${f.bands.standard}%` : ''}<br /><small>What the client is quoted.</small></span><strong className="sl-what__value">{naira(amountOf(price))}</strong></li>
-                <li className="sl-row sl-what"><strong>Billing split</strong><span>{sow?.split ? sow.split.billing_stages.map((s) => <span key={s.name} className="sl-what__line">{`${s.name} · ${s.percent}%`}</span>) : 'Not proposed'}</span><strong className="sl-what__value">{split}</strong></li>
+                <li className="sl-row sl-what"><strong>Billing split</strong><span>{sow?.split ? sow.split.billing_stages.map((s) => <span key={s.name} className="sl-what__line">{`${s.name} · ${s.percent}%`}</span>) : sow ? 'Not proposed' : 'Not read yet'}</span><strong className="sl-what__value">{split}</strong></li>
                 {f?.project_cost && <li className="sl-row sl-what"><strong>Total cost</strong><span>{f.breakdown ? `Team ${naira(amountOf(f.breakdown.resource_cost))} · running ${naira(amountOf(f.breakdown.operational_cost))} · contingency ${naira(amountOf(f.breakdown.contingency))}` : ''}<br /><small>Internal. Never reaches the client.</small></span><strong className="sl-what__value">{naira(amountOf(f.project_cost))}</strong></li>}
                 {f?.margin_percent && price && f.project_cost && <li className="sl-row sl-what"><strong>Margin</strong><span>{`${Number(f.margin_percent)}% on cost`}</span><strong className="sl-what__value">{naira(Math.round(((amountOf(price) ?? 0) - (amountOf(f.project_cost) ?? 0)) * 100) / 100)}</strong></li>}
                 {weeks ? <li className="sl-row sl-what"><strong>Length</strong><span>Indicative; planning sets real dates.</span><strong className="sl-what__value">{`≈ ${weeks} weeks`}</strong></li> : null}

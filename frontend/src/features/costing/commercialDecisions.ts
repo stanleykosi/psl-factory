@@ -14,6 +14,7 @@ export type Verdict = 'approve' | 'return' | 'reject';
 export const NOTE_LIMIT = 4000;
 export const IDS = { decide: 'commercial.decide', review: 'commercial.review_document' } as const;
 export const VERDICT_WORDS: Record<Verdict, string> = { approve: 'Approve', return: 'Return with a note', reject: 'Refuse' };
+export const DONE_WORDS: Record<Verdict, string> = { approve: 'Your approval is recorded.', return: 'Your return is recorded.', reject: 'Your refusal is recorded.' };
 const NO_TOKEN = 'We don’t have this item’s current version yet. Reload and try again.';
 
 /** "Approved by Kemi Adebayo · 3 Dec, 10:12", "Waiting for this approval", "After the PMO Lead", "After Finance". */
@@ -55,7 +56,7 @@ export function decisionCommands(d: Decisions, ctx: { workId: number }): Command
   return out.map((c) => (tokens.expected_revision == null || tokens.case_revision == null ? { ...c, disabledReason: NO_TOKEN } : c));
 }
 
-/** Why a decision cannot be sent yet, in words, or null. A return or refusal needs a note; so does an approval (it is recorded). */
+/** Why a decision cannot be sent yet, in words, or null. The server needs a note on every verdict, an approval too (it is recorded); the page tells an empty note only after a press. */
 export function noteHeld(note: string): string | null {
   if (note.trim() === '') return 'Write a note first.';
   return note.length > NOTE_LIMIT ? `Use ${NOTE_LIMIT} characters or fewer in the note.` : null;

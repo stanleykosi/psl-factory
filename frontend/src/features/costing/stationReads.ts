@@ -15,7 +15,8 @@ const NEEDS_RATES = new Set(['estimates', 'costing']);
 const NEEDS_FIGURES = new Set(['costing', 'split', 'approvals']);
 const NEEDS_SOW = new Set(['approvals', 'review']);
 
-export function useStationReads(workId: number, version: number | null | undefined, station: string): StationReads {
+/** `read` is the panel's own latest readback: a new one (after a press, a poll, Try again) reads these again, even when the item's revision did not move. */
+export function useStationReads(workId: number, read: unknown, station: string): StationReads {
   const [reads, setReads] = useState<StationReads>({ rates: null, figures: null, sow: null });
   const rates = NEEDS_RATES.has(station);
   const figures = NEEDS_FIGURES.has(station);
@@ -40,6 +41,6 @@ export function useStationReads(workId: number, version: number | null | undefin
     return () => {
       active = false;
     };
-  }, [workId, version, rates, figures, sow]);
+  }, [workId, read, rates, figures, sow]);
   return reads;
 }
