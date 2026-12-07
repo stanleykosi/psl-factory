@@ -2276,3 +2276,6 @@ Setup → Costing rule rebuilt to SETUP-costing-f (desktop and phone): a daily r
 ## 7 December 2026 · Costing station pages read the rate unit (feat/costing-rule-daily-rates, merged with #266)
 API version set to 1.70.0 (nobody took it). `features/costing`: `receipt.dailyRate` takes the rate unit (a daily card's rate as it is), `sow.indicativeWeeks`/`weekDays` assume a 5-day week on a daily card, the Rates panel and the request form say "a day" or "a month". Server: `commercial_stations.indicative_weeks` assumes the same 5-day week when the card has no working days.
 
+
+## 7 December 2026 · Bid document as requirements (fix/bid-as-requirements, D-227)
+`commercial_stations.bid_sources`/`bid_sources_for` link the received bid's current document as `requirements` and the confirmed scope as the `sow` source when the estimate is confirmed; `link_psl_estimate_sources` does the same for a calculated line. No API change.
