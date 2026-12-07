@@ -16066,6 +16066,9 @@ export interface operations {
                         figures_visible: boolean;
                         standard: {
                             currency: string | null;
+                            /** @enum {string} */
+                            price_level: "standard" | "baseline" | "floor";
+                            price_standard: string | null;
                             price_before: string | null;
                             discount_amount: string | null;
                             price_after: string | null;
@@ -16100,6 +16103,9 @@ export interface operations {
                             recorded_at: string;
                             figures: {
                                 currency: string | null;
+                                /** @enum {string} */
+                                price_level: "standard" | "baseline" | "floor";
+                                price_standard: string | null;
                                 price_before: string | null;
                                 discount_amount: string | null;
                                 price_after: string | null;
@@ -16361,6 +16367,8 @@ export interface operations {
                                 percent: string;
                                 trigger: string;
                             }[];
+                            /** @enum {string} */
+                            price_level: "standard" | "baseline" | "floor";
                         } | null;
                         split_locked: boolean;
                         overview: {
@@ -16413,6 +16421,28 @@ export interface operations {
                                 replaced_at: string;
                                 by: string;
                                 reason: string;
+                            }[];
+                        } | null;
+                        bid_outcome: {
+                            can_record: boolean;
+                            record_reason: string | null;
+                            sent_at: string | null;
+                            recorded: {
+                                /** @enum {string} */
+                                result: "won" | "lost";
+                                /** Format: date-time */
+                                decided_at: string;
+                                note: string;
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                                file: string | null;
+                            } | null;
+                            approved_by: {
+                                role: string;
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
                             }[];
                         } | null;
                     };
@@ -16518,6 +16548,8 @@ export interface operations {
                         percent: string;
                         trigger: string;
                     }[];
+                    /** @enum {string} */
+                    price_level?: "standard" | "baseline" | "floor";
                 } | {
                     /** @constant */
                     action: "overview";
@@ -16540,6 +16572,17 @@ export interface operations {
                     action: "bid_price";
                     expected_revision: number;
                     case_revision: number;
+                } | {
+                    /** @constant */
+                    action: "bid_outcome";
+                    expected_revision: number;
+                    case_revision: number;
+                    /** @enum {string} */
+                    result: "won" | "lost";
+                    /** Format: date */
+                    decided_on: string;
+                    upload_id: number;
+                    note: string;
                 };
             };
         };

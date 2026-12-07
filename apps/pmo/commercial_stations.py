@@ -118,6 +118,11 @@ def checked_milestones(milestones):
     return rows
 
 
+# The costing rule's three prices the PM chooses from on the Price & billing split station (proposal_discount.BANDS).
+PRICE_LEVELS = ('standard', 'baseline', 'floor')
+LEVEL_NAMES = {'standard': 'Standard', 'baseline': 'Baseline', 'floor': 'Floor'}
+
+
 def percent(value):
     text = value.strip() if isinstance(value, str) else ''
     if not PERCENT.fullmatch(text):
@@ -142,7 +147,11 @@ def checked_split(value):
                      'trigger': _clean(row.get('trigger'), LIMITS['item'], f'when billing stage {index} is billed')})
     if total != 100:
         raise ValidationError(f'The billing stages add up to {_number_text(total)}%; they must add up to exactly 100%.')
-    return {'billing_stages': rows}
+    # 7 Dec 2026 (STATION-f-price, "Price · choose one"): the price level the split is billed on; a split saved before it is Standard
+    level = value.get('price_level', 'standard')
+    if level not in PRICE_LEVELS:
+        raise ValidationError('Choose the price: Standard, Baseline or Floor.')
+    return {'billing_stages': rows, 'price_level': level}
 
 
 def checked_narrative(value):
@@ -674,6 +683,10 @@ def record_split(actor, case_id, revision_id, value, operation_key, expected, pr
     payload = checked_split(value)
     _pm(actor, case)
     revision = _open_revision(case, revision_id)
+    from .proposal_discount import level_price
+    if payload['price_level'] != 'standard' and level_price(revision, payload['price_level']) is None:
+        raise ValidationError(f'The costing has no known {LEVEL_NAMES[payload["price_level"]]} price, so it cannot be chosen. '
+                              'Choose Standard, or check the costing rule.')
     row, new = _append(BillingSplit, actor, case, {'revision': revision}, payload, operation_key, expected, predecessor_id, 'billing split')
     if not new:
         return row
@@ -681,7 +694,8 @@ def record_split(actor, case_id, revision_id, value, operation_key, expected, pr
         raise ValidationError('The billing split is part of the commercial approval, and decisions have started on this '
                               'proposal. A revised proposal can carry a different split.')
     row.save()
-    event(actor, case, 'commercial.billing_split_recorded', revision=revision.pk, split=row.pk, replaces=row.predecessor_id)
+    event(actor, case, 'commercial.billing_split_recorded', revision=revision.pk, split=row.pk, replaces=row.predecessor_id,
+          price_level=payload['price_level'])
     case.refresh_from_db(fields=['revision'])
     bump(case)
     return row
@@ -743,18 +757,23 @@ def _current_id(case):
     return CommercialCase.objects.filter(case=case).values_list('current_id', flat=True).first()
 
 
-def uses_psl_line(case):
-    """True when the project's current commercial inputs select PSL's SOW template (read by the services, not a reader)."""
+def line_data(case):
+    """The project's current commercial inputs (read by the services, not a reader), or {} when there are none or they cannot be read."""
     from adapters.commercial_intake import CommercialIntakeAdapter
     from . import commercial_intake as intake
     head = intake.latest(case)
     if head is None:
-        return False
+        return {}
     try:
-        data = CommercialIntakeAdapter().read(head)['sources']
+        return CommercialIntakeAdapter().read(head)['sources'] or {}
     except (ValidationError, KeyError, TypeError, ValueError):
-        return False
-    return psl_line(case, data)
+        return {}
+
+
+def uses_psl_line(case):
+    """True when the project's current commercial inputs select PSL's SOW template (read by the services, not a reader)."""
+    data = line_data(case)
+    return bool(data) and psl_line(case, data)
 
 
 def line_revision(case):
@@ -848,6 +867,74 @@ def bid_price_check(case):
     except ValidationError:
         currency, amount, approved = None, None, None
     return {'sent': money(*sent), 'approved': approved, 'differs': (currency, amount) != sent}
+
+
+# Station 6 on this line (STATION-f-bidoutcome, 7 Dec 2026): the client's decision recorded from the Costing line's own page.
+
+def bid_submission(case):
+    """The latest bid response sent to the client on this project, or None."""
+    from .models import RFPSubmission
+    return RFPSubmission.objects.filter(response__rfp__case=case).order_by('-pk').first()
+
+
+def outside_bid_reason(case):
+    """Why a bid with no recorded submission cannot take its outcome on the Costing line yet, or None when it can: the line's
+    price is fully approved and no bid response work carries the bid (that work records its own outcome)."""
+    from apps.workflows import factory_rfp
+    from apps.workflows.models import FactoryWork
+    if FactoryWork.objects.filter(case=case, definition=factory_rfp.DEFINITION).exists():
+        return 'The bid response has not been sent yet, so there is no decision to record.'
+    try:
+        approved_price(case)
+    except ValidationError:
+        return 'The price is not fully approved yet, so there is no decision to record.'
+    return None
+
+
+def decided_at(day):
+    """When the client decided, from the date the PM gives: now for today, else the end of that day. Never a future date."""
+    from datetime import datetime, time
+    now = timezone.now()
+    today = timezone.localdate(now)
+    if day > today:
+        raise ValidationError('The date the client decided cannot be in the future.')
+    return now if day == today else timezone.make_aware(datetime.combine(day, time(23, 59, 59)))
+
+
+@transaction.atomic
+def record_bid_outcome(actor, case_id, result, day, role, evidence_id, note_text, expected):
+    """The client's decision on the bid, on the RFP's own records: the outcome against the bid response sent, then its disposition.
+
+    Won hands the line's approved proposal on to the SOW (rfp.dispose calls after_win). Lost closes the line with the reason
+    given: the outcome's note, also kept as the bid's lessons. Every rule is the RFP services' own (who may record an outcome,
+    its proof, its time after the submission); nothing is deleted. A bid sent outside the factory (no recorded submission and no
+    bid response work) records the decision on the bid itself, once the line's price is fully approved.
+    """
+    from . import rfp
+    if result not in ('won', 'lost'):
+        raise ValidationError('Choose Won or Lost.')
+    case = lock_case(actor, case_id, 'rfp.outcome', expected)
+    if bid_state(case) != 'open':
+        raise ValidationError('The client’s decision on this bid is already recorded.' if bid_state(case) in ('won', 'lost')
+                              else 'This project has no bid, so there is no bid outcome.')
+    submission = bid_submission(case)
+    if submission is None:
+        outside_reason = outside_bid_reason(case)
+        if outside_reason:
+            raise ValidationError(outside_reason)
+    outcome = rfp.outcome(actor, case.pk, submission.pk if submission else None, result, decided_at(day), role, evidence_id,
+                          note_text, case.revision, outside=submission is None)
+    case.refresh_from_db(fields=['revision'])
+    lessons = None
+    if result == 'lost':
+        lessons = add_evidence(actor, case.pk, 'rfp_lessons', json.dumps({'reason': note_text.strip(), 'outcome': outcome.pk}, sort_keys=True),
+                               f'{BID_OUTCOME_SOURCE}{outcome.pk}', case.revision)
+        case.refresh_from_db(fields=['revision'])
+    rfp.dispose(actor, case.pk, outcome.pk, lessons.pk if lessons else None, case.revision)
+    return outcome
+
+
+BID_OUTCOME_SOURCE = 'psl-costing-line/v1:bid-lost:'
 
 
 def after_win(actor, case):

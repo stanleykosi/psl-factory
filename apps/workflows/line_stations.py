@@ -164,14 +164,11 @@ def next_step(work, row, current, panels):
               'review the SOW', 'commercial-decisions', 'Go to the SOW review'),
       Station('signs', 'Client signs', PERSON, 'the client', 'Record the client’s signature on the SOW.', 'sign the SOW', 'commercial-response', 'Go to the client’s response'))
 def _costing(work, row):
-    from apps.pmo import commercial_intake
     from apps.pmo import commercial_stations as stations
     from . import factory_commercial
-    try:
-        data = commercial_intake.read(work.actor, work.case, commercial_intake.latest(work.case)) or {}
-    except UNREADABLE:
-        data = {}
-    rows, _ = stations.progress(work.case, data, factory_commercial.proposal(work), factory_commercial.document(work))
+    # 7 Dec 2026: the line's own commercial inputs, not read as the person who started the work (one without the costing source
+    # read saw no inputs, so the bar showed Estimates while the SOW read showed Bid outcome); the reader's access is checked by the read itself
+    rows, _ = stations.progress(work.case, stations.line_data(work.case), factory_commercial.proposal(work), factory_commercial.document(work))
     done = {r['key']: r['status'] == 'done' for r in rows}
     done.setdefault('bid', SKIP)   # the bid outcome is a station of the RFP path only
     return done

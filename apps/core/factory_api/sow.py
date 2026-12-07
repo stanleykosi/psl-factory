@@ -7,15 +7,19 @@ scope, the milestones and the overview for the PM to check. The organisation's o
 permanent) and Setup loads PSL's SOW template for every project; Finance reads the signed SOW's billing split. Every rule is the service's
 (apps/pmo/commercial_stations.py, apps/pmo/sow_document.py); the PDF is adapters/sow_pdf.py.
 """
+import json
+
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils.dateparse import parse_date
 
-from apps.core.services import event
+from apps.core.services import add_evidence, event
 from apps.documents.models import Template
 from apps.identity.services import require, visible_cases
-from apps.pmo import commercial, commercial_intake, commercial_stations as stations, sow_document as native
+from apps.pmo import commercial, commercial_intake, commercial_stations as stations, proposal_discount as discount_native, sow_document as native
 from apps.pmo.commercial_models import CommercialDocumentBinding
 from apps.pmo.rate_card import RUNNING_COSTS
 from apps.policy.services import decision_authority
@@ -59,6 +63,8 @@ ESTIMATES = {'roles': array(ROLE_IN, limit=20), 'running_costs': RUNNING_IN, 'mi
 ESTIMATE_DRAFT = {'roles': array(obj({'role_key': TEXT, 'people': PEOPLE, 'days_each': DAYS, 'reason': REASON}), limit=20),
                   'running_costs': RUNNING_IN, **SOURCES}
 SPLIT = {'billing_stages': array(STAGE, limit=6)}
+# 7 Dec 2026 (STATION-f-price): the price the split is billed on, one of the costing rule's three (Standard when not given)
+LEVEL = choice(*stations.PRICE_LEVELS)
 OVERVIEW = {'brief': {**TEXT, 'maxLength': 300}, 'overview': {**TEXT, 'maxLength': 3000}, 'objectives': array(TITLED, limit=6), **SOURCES}
 RECORDED = {'id': ID, 'recorded_by': TEXT, 'recorded_at': DATETIME}
 SOURCE = obj({'key': TEXT, 'label': TEXT, 'evidence_id': nullable(ID)})
@@ -134,6 +140,8 @@ def next_step(key, mine, d, rows):
             return step('Your approval is needed: check the price and billing split, then approve, return or refuse.', True, 'approvals', 'Go to the approval')
         return step(f'Waiting for {WHO.get(waiting["role"], waiting["role"])} to approve the price and billing split.')
     if key == 'bid':
+        if (d.get('bid_outcome') or {}).get('can_record'):
+            return step('Record the client’s decision on the bid: won or lost.', True, 'bid', 'Go to the bid outcome')
         if d['bid']:
             return step('The bid response is out. Waiting for the client’s decision on the bid.')
         return (step('The approvals are in. Prepare the bid price from the approved proposal, then send the bid response on the RFP response line.',
@@ -149,6 +157,50 @@ def next_step(key, mine, d, rows):
         return (step('Review the SOW before it goes to the client: approve, return or refuse it.', True, 'approvals', 'Go to the SOW review') if d.get('can_review_sow')
                 else step(f'Waiting for {WHO[stations.SOW_REVIEWER]} to review the SOW.'))
     return step('Waiting for the SOW to be sent and signed by the client.')
+
+
+BID_OUTCOME = obj({
+    'can_record': BOOLEAN, 'record_reason': nullable(TEXT), 'sent_at': nullable(DATETIME),
+    'recorded': nullable(obj({'result': choice('won', 'lost'), 'decided_at': DATETIME, 'note': TEXT, 'by': TEXT, 'at': DATETIME,
+                              'file': nullable(TEXT)})),
+    'approved_by': array(obj({'role': TEXT, 'by': TEXT, 'at': DATETIME}), limit=4)})
+
+
+def outcome_role(actor, case):
+    """The RFP outcome role this reader holds (the RFP's own configuration), or None."""
+    from .bid_responses import outcome_choices
+    roles = outcome_choices(actor, case)['roles']
+    return roles[0] if roles else None
+
+
+def bid_outcome(actor, case):
+    """7 Dec 2026 (STATION-f-bidoutcome): what the Bid outcome station draws on the RFP path: whether this reader may record the
+    client's decision (and why not), the decision once recorded, and who approved the price that was sent. None on a direct proposal."""
+    from apps.pmo.models import RFPOutcome
+    state = stations.bid_state(case)
+    if state == 'none':
+        return None
+    submission = stations.bid_submission(case)
+    reason = ('The client’s decision is recorded.' if state in ('won', 'lost')
+              else stations.outside_bid_reason(case) if submission is None else None)
+    if reason is None and not (allowed(require, actor, case, 'evidence.add') and outcome_role(actor, case)):
+        reason = 'Only the person named to record the bid’s outcome records the client’s decision.'
+    found = (RFPOutcome.objects.filter(Q(submission__response__rfp__case=case) | Q(rfp__case=case), result__in=('won', 'lost'))
+             .select_related('actor', 'evidence').order_by('-pk').first()) if state in ('won', 'lost') else None
+    recorded = None
+    if found is not None:
+        try:
+            name = json.loads(found.evidence.body).get('name') if found.evidence else None
+        except ValueError:
+            name = None
+        recorded = {'result': found.result, 'decided_at': found.observed_at, 'note': found.note, 'by': person(found.actor),
+                    'at': found.created_at, 'file': name if isinstance(name, str) else None}
+    revision = stations.line_revision(case)
+    decisions = commercial.latest_decisions(revision) if revision else {}
+    approved = [{'role': role, 'by': person(row.actor), 'at': row.created_at} for role, row in decisions.items()
+                if row.verdict == 'approve' and role != 'PM'][:4]
+    return {'can_record': reason is None, 'record_reason': reason, 'sent_at': submission.submitted_at if submission else None,
+            'recorded': recorded, 'approved_by': approved}
 
 
 def bid_document(actor, case):
@@ -171,12 +223,12 @@ def bid_document(actor, case):
     'roles': array(obj({'key': TEXT, 'name': TEXT}), limit=20), 'roles_problem': nullable(TEXT),
     'running_cost_labels': array(obj({'key': TEXT, 'label': TEXT})),
     'proposal_id': nullable(ID), 'proposal_number': nullable(ID), 'total': nullable(TEXT), 'proposal_reason': nullable(TEXT),
-    'split': nullable(obj({**RECORDED, **SPLIT})), 'split_locked': BOOLEAN,
+    'split': nullable(obj({**RECORDED, **SPLIT, 'price_level': LEVEL})), 'split_locked': BOOLEAN,
     'overview': nullable(obj({**RECORDED, **OVERVIEW})),
     'blockers': array(TEXT), 'closure': nullable(obj({'kind': choice('bid_lost', 'client_declined'), 'reason': TEXT, 'at': DATETIME})),
     'sources': array(SOURCE, limit=20), 'document_version_id': nullable(ID), 'pdf_url': nullable(TEXT),
     'bid': nullable(obj({'sent': TEXT, 'approved': nullable(TEXT), 'differs': BOOLEAN})), 'can_prepare_bid_price': BOOLEAN,
-    'bid_document': nullable(DOCUMENT)}),
+    'bid_document': nullable(DOCUMENT), 'bid_outcome': nullable(BID_OUTCOME)}),
     summary="Read the Costing line's scope, estimates, billing split and SOW overview, what still stops the SOW, and its PDF")
 def detail(request, work_id):
     actor = request.user
@@ -214,7 +266,8 @@ def detail(request, work_id):
         'running_cost_labels': [{'key': k, 'label': v} for k, v in RUNNING_COSTS],
         'proposal_id': revision.pk if revision else None, 'proposal_number': revision.number if revision else None,
         'total': total, 'proposal_reason': proposal_blocker(revision),
-        'split': _row(stations.current_split(revision)), 'split_locked': bool(revision and revision.decisions.exists()),
+        'split': _row(stations.current_split(revision), price_level=discount_native.price_level(revision)) if revision else None,
+        'split_locked': bool(revision and revision.decisions.exists()),
         'overview': _row(stations.current_narrative(revision)),
         'blockers': found, 'closure': stations.closure(case, revision),
         'sources': [{'key': r['key'], 'label': r['label'], 'evidence_id': r['evidence_id']}
@@ -224,6 +277,7 @@ def detail(request, work_id):
         'bid': stations.bid_price_check(case) if key == 'rfp' else None,
         'can_prepare_bid_price': blocker is None and key == 'rfp' and stations.bid_state(case) == 'open' and allowed(stations.approved_price, case),
         'bid_document': bid_document(actor, case) if key == 'rfp' else None,
+        'bid_outcome': bid_outcome(actor, case) if key == 'rfp' else None,
     }
     # 6 Dec 2026: the server says where the line stands and what this reader does next; the page only draws it.
     if layout:
@@ -242,9 +296,11 @@ KEYED = {'operation_key': UUID, 'predecessor_id': nullable(ID)}
 @endpoint(method='POST', request={'oneOf': [
     obj({'action': {'const': 'scope'}, **VERSIONS, **KEYED, **SCOPE}),
     obj({'action': {'const': 'estimates'}, **VERSIONS, **KEYED, **ESTIMATES}),
-    obj({'action': {'const': 'billing_split'}, **VERSIONS, **KEYED, 'proposal_id': ID, **SPLIT}),
+    obj({'action': {'const': 'billing_split'}, **VERSIONS, **KEYED, 'proposal_id': ID, **SPLIT, 'price_level': LEVEL}, optional=('price_level',)),
     obj({'action': {'const': 'overview'}, **VERSIONS, **KEYED, 'proposal_id': ID, **OVERVIEW}),
     obj({'action': {'const': 'bid_price'}, **VERSIONS}),
+    obj({'action': {'const': 'bid_outcome'}, **VERSIONS, 'result': choice('won', 'lost'), 'decided_on': {'type': 'string', 'format': 'date'},
+         'upload_id': ID, 'note': {'type': 'string', 'maxLength': 4000}}),
 ]}, response=RESPONSE, status=201,
     summary="The PM saves the scope, the estimates and milestones, the billing split or the SOW overview, or prepares the bid price from the approved proposal")
 @transaction.atomic
@@ -259,18 +315,10 @@ def save(request, work_id, *, body):
         row = stations.record_bid_terms(actor, work.case_id, body['case_revision'])
         event(actor, work.case, 'factory.commercial_station', work=work.pk, record=row.pk, command=action)
         return recorded(work, row)
-    fields = {'scope': SCOPE, 'estimates': ESTIMATES, 'billing_split': SPLIT, 'overview': OVERVIEW}[action]
-    value = {key: body[key] for key in fields}
-    args = (body['operation_key'], body['case_revision'], body['predecessor_id'])
-    if action in ('billing_split', 'overview'):
-        revision = current_proposal(work)
-        if revision is None or revision.pk != body['proposal_id']:
-            raise ValidationError('STALE_VERSION: choose this work’s current proposal')
-        record = stations.record_split if action == 'billing_split' else stations.record_narrative
-        row = record(actor, work.case_id, revision.pk, value, *args)
+    if action == 'bid_outcome':
+        row = record_outcome(actor, work, body)
     else:
-        record = stations.record_scope if action == 'scope' else stations.record_estimates
-        row = record(actor, work.case_id, value, *args)
+        row = record_station(actor, work, action, body)
     work.revision += 1
     if work.status == 'waiting':
         work.status = 'ready'
@@ -279,6 +327,45 @@ def save(request, work_id, *, body):
     event(actor, work.case, 'factory.commercial_station', work=work.pk, record=row.pk, command=action)
     wake_waiting(work.pk)
     return recorded(work, row)
+
+
+def record_outcome(actor, work, body):
+    """Station 6: the award letter (or the client's message) becomes the outcome's proof, then the RFP services record the decision."""
+    from .work_proofs import owned_pdf
+    case = work.case
+    role = outcome_role(actor, case)
+    if role is None:
+        raise PermissionDenied('Only the person named to record the bid’s outcome records the client’s decision.')
+    day = parse_date(body['decided_on'])
+    if day is None:
+        raise ValidationError('Enter the date the client decided.')
+    submission = stations.bid_submission(case)
+    proof = owned_pdf(actor, case, body['upload_id'])
+    evidence = add_evidence(actor, case.pk, 'rfp_outcome', json.dumps({**proof, 'submission': submission.pk if submission else None,
+                                                                        'outcome': body['result'], 'decided_on': body['decided_on']},
+                                                                       sort_keys=True),
+                            f"bid-outcome-copy/v1:{proof['upload_id']}", body['case_revision'])
+    case.refresh_from_db(fields=['revision'])
+    note = body['note'].strip()
+    if body['result'] == 'won' and not note:
+        note = 'The client chose PSL; their award letter is attached.'   # the Won note is optional on the board; the outcome record keeps a line
+    if body['result'] == 'lost' and not note:
+        raise ValidationError('Give the reason the bid was lost: the project closes with it.')
+    return stations.record_bid_outcome(actor, case.pk, body['result'], day, role, evidence.pk, note, case.revision)
+
+
+def record_station(actor, work, action, body):
+    fields = {'scope': SCOPE, 'estimates': ESTIMATES, 'billing_split': {**SPLIT, 'price_level': LEVEL}, 'overview': OVERVIEW}[action]
+    value = {key: body[key] for key in fields if key in body}
+    args = (body['operation_key'], body['case_revision'], body['predecessor_id'])
+    if action in ('billing_split', 'overview'):
+        revision = current_proposal(work)
+        if revision is None or revision.pk != body['proposal_id']:
+            raise ValidationError('STALE_VERSION: choose this work’s current proposal')
+        record = stations.record_split if action == 'billing_split' else stations.record_narrative
+        return record(actor, work.case_id, revision.pk, value, *args)
+    record = stations.record_scope if action == 'scope' else stations.record_estimates
+    return record(actor, work.case_id, value, *args)
 
 
 DRAFTS = {'anyOf': [obj(SCOPE), obj(ESTIMATE_DRAFT), obj({'milestones': array(MILESTONE, limit=14), **SOURCES}), obj(OVERVIEW)]}

@@ -4,7 +4,8 @@ When a client asks for money off PSL's price, the PM records it on the current p
 reason and the client's request as proof. The price drops and the costs stay the same (the same team days), so PSL's
 margin shrinks:
 
-* the price before the discount is the standard price of the costing calculation the proposal is bound to;
+* the price before the discount is the price of the costing calculation the proposal is bound to, at the level the PM chose on
+  the billing split (Standard unless Baseline or Floor was chosen, 7 Dec 2026);
 * the health label compares the discounted price with the calculation's own prices (4 Dec 2026, decided under the
   user's overnight authority): Healthy at or above its baseline price, Below baseline under the baseline price and at
   or above its floor price, Below floor under the floor price;
@@ -127,16 +128,36 @@ def breakdown(run, outputs, known):
     return figures
 
 
+def price_level(revision):
+    """The price the PM chose on the proposal's billing split: 'standard', 'baseline' or 'floor' (7 Dec 2026, STATION-f-price).
+    Standard until a split chooses another."""
+    from .commercial_stations import current_split
+    split = current_split(revision)
+    return (split.payload.get('price_level') if split else None) or 'standard'
+
+
+def _outputs(revision):
+    run = bound_run(revision)
+    outputs = {row['key']: row['value'] for row in (run.result.get('values') or [])} if run else {}
+    return run, outputs, bool(run) and run.result.get('status') == 'known'
+
+
+def level_price(revision, level):
+    """The calculation's price at a level (a Decimal), or None when it is not known."""
+    _, outputs, known = _outputs(revision)
+    return _number(outputs.get('price:' + level)) if known and level in BANDS else None
+
+
 def figures(revision, kind=None, value=None):
     """The price, cost, margin and label of the proposal, with the discount applied when one is given.
 
+    The price before any discount is the calculation's price at the level the PM chose (Standard, Baseline or Floor).
     Values are decimal strings; anything not known is None and the label is 'unknown'.
     """
-    run = bound_run(revision)
-    outputs = {row['key']: row['value'] for row in (run.result.get('values') or [])} if run else {}
-    known = bool(run) and run.result.get('status') == 'known'
+    run, outputs, known = _outputs(revision)
+    level = price_level(revision)
     cost = _number(outputs.get('project_cost')) if known else None
-    before = _number(outputs.get('price:standard')) if known else None
+    before = _number(outputs.get('price:' + level)) if known else None
     bands = bands_of(run.rule) if run else None
     thresholds = {key: _number(outputs.get('price:' + key)) if known else None for key in ('baseline', 'floor')}
     after = before
@@ -147,6 +168,7 @@ def figures(revision, kind=None, value=None):
     margin, label = health(after, cost, thresholds)
     return {
         'run': run.pk if run else None, 'currency': run.rule.payload.get('currency') if run else None,
+        'price_level': level, 'price_standard': _text(_number(outputs.get('price:standard')) if known else None),
         'price_before': _text(before), 'discount_amount': _text(before - after) if before is not None and after is not None else None,
         'price_after': _text(after), 'project_cost': _text(cost),
         'price_baseline': _text(thresholds['baseline']), 'price_floor': _text(thresholds['floor']),
