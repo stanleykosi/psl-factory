@@ -101,7 +101,7 @@ function CostingStation({ d, reads, daily }: Pick<Props, 'd' | 'reads' | 'daily'
                 <span />
                 <span />
                 <span />
-                <strong className="sl-calc__num">{b?.contingency ? money(b.contingency) : 'Not calculated yet'}</strong>
+                <strong className="sl-calc__num">{b?.contingency ? money(b.contingency) : 'Not yet'}</strong>
               </li>
             </ul>
             <p className="sl-calc__total">
@@ -128,7 +128,7 @@ function CostingStation({ d, reads, daily }: Pick<Props, 'd' | 'reads' | 'daily'
           <p className={state.kind === 'done' ? 'sl-state sl-state--done' : 'sl-state'} role="status">
             {state.kind === 'done' ? `✓ ${state.text}` : state.text}
           </p>
-          <p className="sl-receipt__note">Calculated by the platform from PSL’s costing rule. Price = total cost × (1 + margin).</p>
+          <p className="sl-receipt__note">{state.kind === 'done' ? 'Calculated by the platform from PSL’s costing rule.' : 'The platform calculates it from PSL’s costing rule.'} Price = total cost × (1 + margin).</p>
           <div>
             <p className="sl-label">Next</p>
             <p className="sl-receipt__note">
@@ -147,7 +147,7 @@ function BidStation({ d, find, primary }: Pick<Props, 'd' | 'find' | 'primary'>)
     <StationLayout
       id={stationFormId('bid')}
       label="Bid outcome"
-      title="What did the client decide?"
+      title={<span className="sl-work__who"><Icon name="doc" />What did the client decide?</span>}
       work={
         <>
           <p className="wr-hint">
@@ -168,7 +168,20 @@ function BidStation({ d, find, primary }: Pick<Props, 'd' | 'find' | 'primary'>)
       }
       receipt={
         <Receipt
-          title="The approved price"
+          title="Bid outcome · what happens next"
+          lead={
+            <>
+              <div>
+                <p className="sl-label">If won</p>
+                <p className="sl-receipt__note"><strong>SOW in PSL’s layout</strong>, drafted by Tola. The PM checks it next.</p>
+              </div>
+              <div>
+                <p className="sl-label">If lost</p>
+                <p className="sl-receipt__note"><strong>The project closes</strong> with the reason given. Nothing is deleted.</p>
+              </div>
+              <p className="sl-label">The approved price</p>
+            </>
+          }
           lines={[
             { key: 'price', label: 'Price', value: d.total ?? UNKNOWN },
             { key: 'billing', label: 'Billing split', value: stagesText(d) },

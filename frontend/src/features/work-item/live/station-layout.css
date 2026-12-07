@@ -243,7 +243,7 @@
 .sl-est--head { text-transform: uppercase; }
 .sl-est { width: 100%; }
 .sl-est__name strong { overflow-wrap: anywhere; }
-.sl-receipt__line--total .sl-receipt__sub { text-align: left; font-family: inherit; font-size: var(--text-hint-size); }
+.sl-receipt__line--total .sl-receipt__sub { text-align: left; font-family: var(--font-sans); font-weight: 400; font-size: var(--text-hint-size); color: var(--ink-muted); }
 .sl-receipt__line--total > span:first-child { font-size: 16px; }
 .sl-receipt__line--total .sl-receipt__value { white-space: nowrap; }
 .sl-receipt__plain { font-family: var(--font-sans); font-weight: 400; font-size: var(--text-hint-size); color: var(--signal-ink); }
