@@ -24,6 +24,7 @@ import {
   estimatesHeld,
   IDS,
   indicativeWeeks,
+  weekDays,
   NEW_ROLE,
   overviewBody,
   overviewForm,
@@ -306,9 +307,10 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const roleOptions = d.roles.map((r) => ({ value: r.key, label: r.name }));
   const roleName = Object.fromEntries(d.roles.map((r) => [r.key, r.name]));
   const setRole = (n: number, change: Partial<RoleRow>) => setEstimates((f) => ({ ...f, roles: f.roles.map((r, i) => (i === n ? { ...r, ...change } : r)) }));
-  const weeks = indicativeWeeks(estimates.roles, d.working_days);
+  const unit = reads.rates?.rate_unit ?? 'month';
+  const weeks = indicativeWeeks(estimates.roles, d.working_days, unit);
   const runningLabels = Object.fromEntries(d.running_cost_labels.map((c) => [c.key, c.label]));
-  const daily: Record<string, number | null> = Object.fromEntries((reads.rates?.roles ?? []).map((r) => [r.key, reads.rates?.rates_visible ? dailyRate(r.project_monthly, reads.rates.working_days) : null]));
+  const daily: Record<string, number | null> = Object.fromEntries((reads.rates?.roles ?? []).map((r) => [r.key, reads.rates?.rates_visible ? dailyRate(r.project_monthly, reads.rates.working_days, reads.rates.rate_unit) : null]));
   const mine = totals(estimates.roles, daily, estimates.running_costs);
   const tolas = tolaEstimate ? totals(tolaEstimate, daily, estimates.running_costs) : null;
   const rateKnown = reads.rates?.rates_visible === true;
@@ -319,7 +321,8 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   };
   const changedLines = estimates.roles.filter((_, n) => wasOf(n)).length;
   const longest = Math.max(0, ...estimates.roles.map((r) => (Number.isFinite(parseFloat(r.days_each)) ? parseFloat(r.days_each) : 0)));
-  const weekDays = d.working_days ? Math.round((d.working_days / 4) * 10) / 10 : null;
+  const week = weekDays(d.working_days, unit);
+  const assumedWeek = !d.working_days && week !== null;
   const estimatesCommand = find(IDS.estimates);
   const savedBy = tolas ? saving(mine.teamCost, tolas.teamCost) : null;
   const effectText = (n: number) => {
@@ -551,7 +554,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               ))}
             </div>
             <p className="sl-receipt__note">
-              {weeks !== null ? `Indicative duration: about ${weeks} weeks. Longest role is ${longest} days; a week is ${weekDays ?? '?'} working days. A hint for planning, not a rule.` : 'Enter the days to see an indicative length.'}
+              {weeks !== null ? `Indicative duration: about ${weeks} weeks. Longest role is ${longest} days; a week is ${week ?? '?'} working days${assumedWeek ? ' (assumed; PSL to confirm)' : ''}. A hint for planning, not a rule.` : 'Enter the days to see an indicative length.'}
             </p>
           </div>
         </Receipt>

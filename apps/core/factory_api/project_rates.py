@@ -4,6 +4,7 @@ The read lists the roles on the project's rate card with the card's monthly rate
 request waiting for a decision; rates are shown only to people who may read the costing source. The writes are the PM's
 request (with the reason and proof), the independent approval or return (the project's Head of PMO, or the CEO when the
 Head of PMO asked), and the requester's withdrawal. Every rule is the service's (apps/pmo/project_rates.py).
+7 Dec 2026: on a card of daily rates the `*_monthly` and `monthly_rate` fields carry daily rates; `rate_unit` says which.
 """
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -65,6 +66,7 @@ def waiting(actor, row):
 
 
 @endpoint(response=obj({**VERSIONS, 'rates_visible': BOOLEAN, 'currency': nullable(TEXT), 'working_days': nullable(ID),
+                        'rate_unit': nullable(choice('month', 'day')),
                         'roles': array(ROLE, limit=20), 'history': array(DECIDED, limit=20), 'fixed': BOOLEAN,
                         'can_request': BOOLEAN, 'request_reason': nullable(TEXT), 'note': nullable(TEXT)}),
           summary='Read the project’s rates by role: the card rate, any different rate in force and any request waiting')
@@ -98,7 +100,9 @@ def detail(request, work_id):
         # 6 Dec 2026: a project that priced work with the earlier organisation rule keeps it and its figures.
         note = costing_studio.earlier_rule_note(case) or note
     return {'expected_revision': work.revision, 'case_revision': case.revision, 'rates_visible': visible,
-            'currency': card['currency'] if card else None, 'working_days': card['working_days'] if card else None,
+            'currency': card['currency'] if card else None, 'working_days': card.get('working_days') if card else None,
+            # 7 Dec 2026: a card of daily rates has no working days; its rates (and the ones asked for) are a day's
+            'rate_unit': native.rate_unit(card) if card else None,
             'roles': rows, 'history': history, 'fixed': native.signed(case),
             'can_request': bool(card) and blocker is None, 'request_reason': blocker, 'note': note}
 

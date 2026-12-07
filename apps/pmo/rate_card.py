@@ -18,6 +18,11 @@ A rate card entered before 5 Dec has no contingency. Its rule is rebuilt exactly
 breakdown), so a version already confirmed keeps working and priced projects keep their figures, but such a version can no
 longer be confirmed: unknown is never zero, and a contingency of 0 counts only when it is recorded as 0.
 
+7 Dec 2026 (design engineer, CON-SP-RULE): the card holds a daily rate per role; monthly rates and working days go. A
+card saved before keeps its monthly form (its hash pins its rule), and is read as daily rates through `daily_rate`, rounded
+to the kobo exactly as its rule's parameters already are, so its costings reproduce unchanged. A daily card's rule is
+confirmed by role (`BY_ROLE`): whoever is the PMO Lead, then whoever is Finance, as Who does what names them.
+
 `rule_from_rate_card` turns that rate card into the platform's declared costing calculation (adapters/costing.py): the
 daily rates and margin factors are fixed parameters, the days and running costs are the project's inputs, and the
 outputs are the project cost and the three prices. The rates and margins are PSL's own values, entered by PSL in Setup;
@@ -39,6 +44,10 @@ CONTINGENCY_BASES = (('resource_cost', 'Resource cost'), ('resource_and_operatio
 DEFAULT_CONTINGENCY_BASE = 'resource_cost'
 DEFAULT_CONTINGENCY_RATE = '0.1'
 BREAKDOWN = ('resource_cost', 'operational_cost')
+# 7 Dec 2026: a daily-rate card's rule names no person; the PMO Lead and Finance confirm it as their roles (apps/pmo/costing.py).
+BY_ROLE = 'psl-rate-card:by-role'
+OWNER_ROLE, FINANCE_ROLE = 'PMO Lead', 'Finance'
+CENT = Decimal('0.01')
 
 
 def _money(value, label):
@@ -102,17 +111,29 @@ def checked(card, *, require_contingency=False):
         raise ValidationError('Enter between 1 and 20 roles.')
     keys = set()
     out_roles = []
+    monthly = 'working_days' in card   # a card saved before 7 Dec 2026
     for row in roles:
         key, name = str(row.get('key', '')).strip(), str(row.get('name', '')).strip()
         if not key or not key.replace('_', '').isalnum() or key in keys or not name:
             raise ValidationError('Each role needs a name and its own short key (letters, numbers and _).')
         keys.add(key)
-        rate = _money(row.get('monthly_rate'), f'{name} monthly rate')
+        if monthly:
+            rate = _money(row.get('monthly_rate'), f'{name} monthly rate')
+            if rate == 0:
+                raise ValidationError(f'{name}: the monthly rate must be more than zero.')
+            out_roles.append({'key': key, 'name': name, 'monthly_rate': _text(rate)})
+            continue
+        value = row.get('daily_rate')
+        if value is None or str(value).strip() == '':
+            raise ValidationError(f'{name}: enter the daily rate. An unknown rate is never counted as zero.')
+        rate = _money(str(value).replace(',', '').strip(), f'{name} daily rate')
         if rate == 0:
-            raise ValidationError(f'{name}: the monthly rate must be more than zero.')
-        out_roles.append({'key': key, 'name': name, 'monthly_rate': _text(rate)})
+            raise ValidationError(f'{name}: the daily rate must be more than zero. An unknown rate is never counted as zero.')
+        if rate != rate.quantize(CENT):
+            raise ValidationError(f'{name}: enter the daily rate in naira, to the kobo at most.')
+        out_roles.append({'key': key, 'name': name, 'daily_rate': _text(rate)})
     days = card.get('working_days')
-    if type(days) is not int or not 1 <= days <= 31:
+    if monthly and (type(days) is not int or not 1 <= days <= 31):
         raise ValidationError('Working days per month: enter a whole number from 1 to 31.')
     margins = card.get('margins') or {}
     out_margins = {}
@@ -126,20 +147,25 @@ def checked(card, *, require_contingency=False):
     currency = card.get('currency', 'NGN')
     if not (isinstance(currency, str) and len(currency) == 3 and currency.isalpha() and currency.isupper()):
         raise ValidationError('Currency: a three-letter code such as NGN.')
-    out = {'roles': out_roles, 'working_days': days, 'margins': out_margins, 'currency': currency}
+    out = {'roles': out_roles, 'margins': out_margins, 'currency': currency}
+    if monthly:
+        out['working_days'] = days
     if require_contingency or 'contingency' in card:
         out['contingency'] = _contingency(card.get('contingency'))
     return out
 
 
 def rule_from_rate_card(card, *, parameter_evidence, calculator_version, source_locator, owner_id, oracle_owner_id,
-                        owner_role='pmo-lead', oracle_role='finance-lead'):
+                        owner_role='pmo-lead', oracle_role='finance-lead', by_role=False):
     """The declared costing calculation for this rate card.
 
     `parameter_evidence` maps each parameter key (`rate:<role>`, `margin:<name>`, `contingency:rate`) to the evidence id of its decision proof.
+    `by_role` (7 Dec 2026): the rule names no person; the PMO Lead confirms it and Finance its sample check, as their roles.
     """
     card = checked(card)
-    currency, days = card['currency'], Decimal(card['working_days'])
+    currency = card['currency']
+    if by_role:
+        owner_id, oracle_owner_id, owner_role, oracle_role = None, None, OWNER_ROLE, FINANCE_ROLE
     inputs, parameters, nodes = [], [], []
 
     def node(key, op, left, right, places=2):
@@ -154,12 +180,11 @@ def rule_from_rate_card(card, *, parameter_evidence, calculator_version, source_
         return 'parameter:' + key
 
     total = None
-    for role in card['roles']:
-        inputs.append({'key': f'days:{role["key"]}', 'unit': 'days'})
-        daily = (Decimal(role['monthly_rate']) / days).quantize(Decimal('0.01'))
-        rate = parameter(f'rate:{role["key"]}', _text(daily), currency)
-        cost = node(f'cost:{role["key"]}', 'multiply', f'input:days:{role["key"]}', rate)
-        total = cost if total is None else node(f'subtotal:{role["key"]}', 'add', total, cost)
+    for key, _, daily in role_rates(card):
+        inputs.append({'key': f'days:{key}', 'unit': 'days'})
+        rate = parameter(f'rate:{key}', _text(daily), currency)
+        cost = node(f'cost:{key}', 'multiply', f'input:days:{key}', rate)
+        total = cost if total is None else node(f'subtotal:{key}', 'add', total, cost)
     resources = total
     if 'contingency' in card:
         outputs = breakdown(card, inputs, nodes, node, parameter)
@@ -181,7 +206,7 @@ def rule_from_rate_card(card, *, parameter_evidence, calculator_version, source_
     rule = {
         'implementation': 'declared_decimal_graph_v1', 'implementation_version': '1',
         'calculator_ref': 'psl-rate-card', 'calculator_version': calculator_version,
-        'calculator_sha256': digest(card), 'contract_basis': 'psl-rate-card', 'currency': currency,
+        'calculator_sha256': digest(card), 'contract_basis': BY_ROLE if by_role else 'psl-rate-card', 'currency': currency,
         'source_class': 'supplied_contract', 'source_locator': source_locator,
         'owner_id': owner_id, 'owner_role': owner_role, 'oracle_owner_id': oracle_owner_id, 'oracle_role': oracle_role,
         'override_mode': 'new_rule_version', 'inputs': inputs, 'parameters': parameters, 'nodes': nodes,
@@ -247,4 +272,20 @@ def card_for(rule):
 
 def daily_rate(monthly, working_days):
     """The daily rate the card uses for a monthly rate: monthly / working days, to the kobo."""
-    return (Decimal(monthly) / Decimal(working_days)).quantize(Decimal('0.01'))
+    return (Decimal(monthly) / Decimal(working_days)).quantize(CENT)
+
+
+def role_rates(card):
+    """[(key, name, daily rate)] of a checked card: its own daily rates, or a monthly card's read through `daily_rate`."""
+    if 'working_days' in card:
+        return [(r['key'], r['name'], daily_rate(r['monthly_rate'], card['working_days'])) for r in card['roles']]
+    return [(r['key'], r['name'], Decimal(r['daily_rate'])) for r in card['roles']]
+
+
+def as_daily(card):
+    """The card as Setup shows it (7 Dec 2026): a daily rate per role, a monthly card's rates mapped to the kobo as its rule has
+    them. The stored card is never rewritten: its hash pins the rule it was confirmed for."""
+    card = checked(card)
+    out = {key: value for key, value in card.items() if key != 'working_days'}
+    out['roles'] = [{'key': key, 'name': name, 'daily_rate': _text(rate)} for key, name, rate in role_rates(card)]
+    return out

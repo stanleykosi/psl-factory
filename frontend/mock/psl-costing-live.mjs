@@ -100,7 +100,7 @@ const decisions = (can) => ({
 });
 const MONTHLY = { pm_ba: '1320000.00', senior_developer: '2970000.00', developer: '2200000.00', uiux: '1100000.00', qa: '1100000.00', infrastructure: '1650000.00', security: '1760000.00' };
 const rates = {
-  expected_revision: 9, case_revision: 89, rates_visible: true, currency: 'NGN', working_days: 22, history: [], fixed: false, can_request: false, request_reason: null, note: null,
+  expected_revision: 9, case_revision: 89, rates_visible: true, currency: 'NGN', working_days: 22, rate_unit: 'month', history: [], fixed: false, can_request: false, request_reason: null, note: null,
   roles: TOLA_ROLES.map((r) => ({ key: r.role_key, name: r.role, card_monthly: MONTHLY[r.role_key], project_monthly: MONTHLY[r.role_key], differs: false, in_force: null, waiting: null })),
 };
 const FIGURES = {

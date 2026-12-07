@@ -15,11 +15,16 @@ export function thousandthsOf(r: Pick<RoleRow, 'people' | 'days_each'>): number 
   return parseInt(r.people, 10) * (parseInt(days[1], 10) * 1000 + parseInt((days[2] ?? '').padEnd(3, '0'), 10));
 }
 
-/** The daily rate of a role: its monthly rate over the card's working days, in naira; null when either is unknown. */
-export function dailyRate(monthly: string | null | undefined, workingDays: number | null | undefined): number | null {
-  if (!monthly || !workingDays || workingDays <= 0) return null;
-  const n = Number(monthly.replace(/,/g, ''));
-  return Number.isFinite(n) ? n / workingDays : null;
+/**
+ * The daily rate of a role, in naira; null when it is unknown. A card of daily rates (7 Dec 2026, `rate_unit` "day") gives it as it is;
+ * a monthly card gives the monthly rate over the card's working days.
+ */
+export function dailyRate(rate: string | null | undefined, workingDays: number | null | undefined, unit: 'day' | 'month' | null = 'month'): number | null {
+  if (!rate) return null;
+  const n = Number(rate.replace(/,/g, ''));
+  if (!Number.isFinite(n)) return null;
+  if (unit === 'day') return n;
+  return workingDays && workingDays > 0 ? n / workingDays : null;
 }
 
 /** One row's cost in naira, to the kobo, or null while the days or the rate are not known. */

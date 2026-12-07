@@ -102,6 +102,29 @@ class ProjectRateTests(TestCase):
         self.assertEqual((after['resource_cost'], after['contingency'], after['project_cost'], after['price:standard']),
                          ('19375000.00', '1937500.00', '21312500.00', '25575000.00'))
 
+    def test_on_a_card_of_daily_rates_the_rate_asked_for_is_a_days(self):
+        # 7 Dec 2026: the card holds daily rates; the Developer agreed at NGN 125,000 a day instead of 100,000 prices the
+        # project exactly as the monthly example above (NGN 2,500,000 a month over 20 working days).
+        from tests.test_costing_setup import CARD as DAILY
+
+        f = self.make({**DAILY, 'contingency': {'rate': '0', 'base': 'resource_cost'}})
+        self.assertEqual(outputs(f['run'])['project_cost'], '17325000.00')
+        roles, card = rates.card_roles(rates.configured_rule(f['case'], f['actor']))
+        self.assertEqual((rates.rate_unit(card), {k: str(r) for k, _, r in roles}['developer']), ('day', '100000.00'))
+        with self.assertRaisesMessage(ValidationError, 'daily rate'):
+            self.ask(f, monthly='0')
+        row = self.ask(f, monthly='125000')
+        self.assertEqual((str(row.card_monthly), str(row.monthly_rate), row.working_days), ('100000.00', '125000.00', 1))
+        self.client.force_login(f['actor'])
+        read = self.client.get(f'/api/v1/work/{f["work"].pk}/project-rates').json()
+        self.assertEqual((read['rate_unit'], read['working_days']), ('day', None))
+        rates.decide(f['ceo'], f['case'].pk, row.pk, 'approve', 'Agreed with the contractor.', rev(f['case']))
+        w = f['work']
+        factory.run_until_wait(w.pk)
+        w.refresh_from_db()
+        after = outputs(factory_commercial.calculation(w))
+        self.assertEqual((after['project_cost'], after['price:standard']), ('19375000.00', '23250000.00'))
+
     def test_return_withdraw_and_a_signed_sow_fixes_the_rates(self):
         f = self.make()
         row = self.ask(f, role='qa', monthly='1200000')

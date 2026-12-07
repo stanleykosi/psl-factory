@@ -185,10 +185,17 @@ def role_rows(payload):
     return rows
 
 
+# 7 Dec 2026: a card of daily rates has no working days a month, so the hint assumes a week of 5 working days, as the
+# Estimates board says ("a week is 5 working days"). An assumption for planning, not a rule; PSL to confirm.
+ASSUMED_WEEK_DAYS = 5
+
+
 def indicative_weeks(payload, working_days):
-    """A planning hint, not a rule: the longest role's days each, in whole weeks (a week is a quarter of the card's working days a month)."""
+    """A planning hint, not a rule: the longest role's days each, in whole weeks (a week is a quarter of the card's working
+    days a month, or the assumed 5 working days for a card of daily rates, `working_days` None)."""
     longest = max((Decimal(row['days_each']) for row in role_rows(payload)), default=Decimal(0))
-    return int((longest * 4 / Decimal(working_days)).to_integral_value(rounding='ROUND_CEILING')) if longest else None
+    week = Decimal(working_days) / 4 if working_days else Decimal(ASSUMED_WEEK_DAYS)
+    return int((longest / week).to_integral_value(rounding='ROUND_CEILING')) if longest else None
 
 
 def checked_estimates(case, value, actor):

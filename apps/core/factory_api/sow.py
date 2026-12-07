@@ -73,13 +73,13 @@ def _row(row, **more):
     return {'id': row.pk, 'recorded_by': person(row.actor), 'recorded_at': row.created_at, **row.payload, **more} if row else None
 
 
-def _estimates(row, scope, working_days):
+def _estimates(row, scope, working_days, weeks=True):
     """The saved estimates as people x days each (an older estimate of days only reads as one person), with who confirmed and when."""
     payload = dict(row.payload, roles=stations.role_rows(row.payload))
     return _row(row, **{**payload, 'for_current_scope': bool(scope and row.scope_id == scope.pk),
                         'confirmed_by': payload.get('confirmed_by') or person(row.actor),
                         'confirmed_at': payload.get('confirmed_at') or row.created_at,
-                        'indicative_weeks': stations.indicative_weeks(payload, working_days) if working_days else None})
+                        'indicative_weeks': stations.indicative_weeks(payload, working_days) if weeks else None})
 
 
 def record_blocker(actor, case):
@@ -189,7 +189,8 @@ def detail(request, work_id):
         roles, problem = [{'key': k, 'name': n} for k, n in stations.card(case, actor)[0]], None
     except ValidationError as exc:
         roles, problem = [], exc.messages[0]
-    working_days = stations.card(case, actor)[1]['working_days'] if not problem else None
+    # 7 Dec 2026: a card of daily rates has no working days a month; its indicative weeks assume a 5-day week
+    working_days = stations.card(case, actor)[1].get('working_days') if not problem else None
     total = None
     if revision is not None and allowed(require, actor, case, 'commercial.prepare'):
         price = native.price(revision)
@@ -206,7 +207,8 @@ def detail(request, work_id):
         'waiting': work.finding or None if work.status == 'waiting' else None,
         'can_record': blocker is None, 'record_reason': blocker,
         'scope': _row(scope),
-        'estimates': _estimates(estimates, scope, working_days) if estimates else None, 'working_days': working_days,
+        'estimates': _estimates(estimates, scope, working_days, weeks=not problem) if estimates else None,
+        'working_days': working_days,
         'roles': roles, 'roles_problem': problem,
         'running_cost_labels': [{'key': k, 'label': v} for k, v in RUNNING_COSTS],
         'proposal_id': revision.pk if revision else None, 'proposal_number': revision.number if revision else None,

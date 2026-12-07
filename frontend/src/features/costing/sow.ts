@@ -91,10 +91,21 @@ export function totalDays(r: Pick<RoleRow, 'people' | 'days_each'>): string | nu
   return rest ? `${whole}.${rest}` : String(whole);
 }
 
-/** A planning hint, not a rule: the longest role's days each in whole weeks (a week is a quarter of the card's working days a month). */
-export function indicativeWeeks(rows: Pick<RoleRow, 'people' | 'days_each'>[], workingDays: number | null): number | null {
+/** A card of daily rates has no working days a month: the planning hint assumes a 5-day week, as the Estimates board says (PSL to confirm). */
+export const ASSUMED_WEEK_DAYS = 5;
+
+/** Working days in a week for the hint: a quarter of the card's working days a month, or the assumed 5 on a card of daily rates; null when unknown. */
+export function weekDays(workingDays: number | null, unit: 'day' | 'month' | null = 'month'): number | null {
+  if (workingDays) return Math.round((workingDays / 4) * 10) / 10;
+  return unit === 'day' ? ASSUMED_WEEK_DAYS : null;
+}
+
+/** A planning hint, not a rule: the longest role's days each in whole weeks (see `weekDays`). */
+export function indicativeWeeks(rows: Pick<RoleRow, 'people' | 'days_each'>[], workingDays: number | null, unit: 'day' | 'month' | null = 'month'): number | null {
   const longest = Math.max(0, ...rows.map((r) => (DAYS.test(r.days_each.trim()) ? parseFloat(r.days_each) : 0)));
-  return workingDays && longest > 0 ? Math.ceil((longest * 4) / workingDays - 1e-9) : null;
+  if (longest <= 0) return null;
+  if (workingDays) return Math.ceil((longest * 4) / workingDays - 1e-9);
+  return unit === 'day' ? Math.ceil(longest / ASSUMED_WEEK_DAYS - 1e-9) : null;
 }
 
 export function estimatesForm(e: EstimatesRecord | null, keys: string[]): EstimatesForm {

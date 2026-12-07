@@ -34,15 +34,34 @@ def oracle_for(r,pk):
     if not o:raise ValidationError('Oracle must identify this exact rule')
     return o
 
+def put_in_use(case):
+    """Ids of the rules this case ever put forward as its costing policy (each use registers its exact rule)."""
+    from apps.policy.models import RegisteredReference
+    from apps.policy.costing_validators import SCHEMAS
+    return set(RegisteredReference.objects.filter(case=case,schema_ref=SCHEMAS[COMPONENT][0]).values_list('content__rule_id',flat=True))
+
+def superseded(r):
+    """A newer version supersedes a rule. 7 Dec 2026: a rule confirmed by role (PSL's organisation rate card) stays current while
+    newer drafts wait, until one of them is put in use; a draft that is not the newest and never was in use is superseded."""
+    newer=CostingRule.objects.filter(case=r.case,reference=r.reference,version__gt=r.version)
+    if not by_role(r.payload) or not newer.exists():return newer.exists()
+    used=put_in_use(r.case)
+    return r.pk not in used or newer.filter(pk__in=used).exists()
+
+def by_role(v):
+    from .rate_card import BY_ROLE
+    return v.get('contract_basis')==BY_ROLE and v['owner_id'] is None and v['oracle_owner_id'] is None
+
 def current_source(r,o=None):
-    if CostingRule.objects.filter(case=r.case,reference=r.reference,version__gt=r.version).exists() or r.sha256!=digest(r.payload):raise ValidationError('Rule source superseded or hash changed')
+    if superseded(r) or r.sha256!=digest(r.payload):raise ValidationError('Rule source superseded or hash changed')
     from .costing_proposals import validate_adoption
     validate_adoption(r)
     if o and (o.rule_id!=r.pk or o.sha256!=digest(o.payload) or CostingOracle.objects.filter(rule=r,reference=o.reference,version__gt=o.version).exists()):raise ValidationError('Independent oracle changed; revalidate expectations')
 
 @transaction.atomic
-def capture_rule(a,case_id,reference,evidence_id,expected=None,predecessor=None):
-    c=locked(a,case_id,'costing.capture',expected);readable(a,c,True);validate(KEY,reference);e=subject(c,evidence_id,'p14_rule');v=SuppliedCostingContractAdapter().read_rule(e);graph(v)
+def capture_rule(a,case_id,reference,evidence_id,expected=None,predecessor=None,action='costing.capture'):
+    # 7 Dec 2026: Setup saves PSL's rate card as the PMO Lead or Finance under their review action (costing_setup.editor)
+    c=locked(a,case_id,action,expected);readable(a,c,True);validate(KEY,reference);e=subject(c,evidence_id,'p14_rule');v=SuppliedCostingContractAdapter().read_rule(e);graph(v)
     if not c.synthetic and v['source_class']=='synthetic_fixture':raise ValidationError('Synthetic calculator cannot enter operational scope')
     if v['owner_id'] is not None and v['owner_id']==v['oracle_owner_id']:raise ValidationError('Independent oracle owner must differ from rule owner')
     for param in v['parameters']:subject(c,param['evidence_id'],'p14_parameter')
@@ -78,9 +97,15 @@ def oracle_evidence(case, rule, rule_hash, proof):
     return value
 
 
-def oracle_owner_authority(actor, case, rule, preparer_id):
+def oracle_owner_authority(actor, case, rule, preparer_id, confirmer_id=None):
     readable(actor, case, True)
     require(actor, case, 'costing.oracle.review')
+    if by_role(rule):
+        # 7 Dec 2026 (design engineer): the two confirmations come from two different people. Whoever changed the rule may
+        # confirm as their own role, since the other role's confirmer reviews the change.
+        if actor.pk == confirmer_id:
+            raise PermissionDenied('The two confirmations come from two different people: you confirmed this rule as PMO Lead.')
+        return decision_authority(actor, case, rule['oracle_role'])
     if rule['oracle_owner_id'] is None or rule['oracle_role'] is None:
         raise ValidationError('Configure the relevant actual costing evidence owner and role before confirmation')
     if actor.pk != rule['oracle_owner_id']:
@@ -90,10 +115,15 @@ def oracle_owner_authority(actor, case, rule, preparer_id):
     return decision_authority(actor, case, rule['oracle_role'])
 
 
+def rule_confirmer(r):
+    row=CostingReview.objects.filter(rule=r,oracle=None).order_by('-pk').first()
+    return row.actor_id if row and row.verdict=='confirm' else None
+
 def authority(a,r,o=None):
     if o:
-        return oracle_owner_authority(a,r.case,r.payload,r.actor_id)
+        return oracle_owner_authority(a,r.case,r.payload,r.actor_id,rule_confirmer(r) if by_role(r.payload) else None)
     readable(a,r.case,True);require(a,r.case,'costing.rule.review');v=r.payload
+    if by_role(v):return decision_authority(a,r.case,v['owner_role'])  # 7 Dec 2026: whoever is the PMO Lead confirms
     if v['owner_id'] is None or v['owner_role'] is None:raise ValidationError('Configure the relevant actual costing evidence owner and role before confirmation')
     if a.pk!=v['owner_id']:raise PermissionDenied('Exact configured costing evidence owner required; case approval grants do not appoint model owners')
     return decision_authority(a,r.case,v['owner_role'])

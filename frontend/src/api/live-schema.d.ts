@@ -4716,10 +4716,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the costing rate card, its price check, confirmations and use for the organisation */
+        /** Read the organisation’s costing rule: daily rates, margins, sample check and confirmations */
         get: operations["costing_setup_costing_rule"];
         put?: never;
-        /** Enter the rate card or price check, confirm them, or use the rule for the organisation */
+        /** Change the costing rule (a new draft), confirm it as PMO Lead or Finance, or use it for PSL */
         post: operations["costing_setup_command"];
         delete?: never;
         options?: never;
@@ -16874,6 +16874,7 @@ export interface operations {
                         rates_visible: boolean;
                         currency: string | null;
                         working_days: number | null;
+                        rate_unit: ("month" | "day") | null;
                         roles: {
                             key: string;
                             name: string;
@@ -35305,9 +35306,8 @@ export interface operations {
                             roles: {
                                 key: string;
                                 name: string;
-                                monthly_rate: string;
+                                daily_rate: string;
                             }[];
-                            working_days: number;
                             margins: {
                                 standard: string;
                                 baseline: string;
@@ -35323,91 +35323,65 @@ export interface operations {
                         rule: {
                             id: number;
                             version: number;
-                            owner: {
-                                id: number;
-                                name: string;
-                                role: string;
-                                appointed: boolean;
-                            };
-                            price_check_owner: {
-                                id: number;
-                                name: string;
-                                role: string;
-                                appointed: boolean;
-                            };
                             /** @enum {string} */
-                            status: "waiting" | "confirmed" | "disputed" | "withdrawn";
-                            has_contingency: boolean;
+                            state: "draft" | "in_use";
+                            saved_by: string;
+                            /** Format: date-time */
+                            saved_at: string;
                         } | null;
-                        examples: {
+                        in_use: {
                             id: number;
                             version: number;
+                        } | null;
+                        confirmations: {
                             /** @enum {string} */
-                            status: "waiting" | "confirmed" | "disputed" | "withdrawn";
-                            items: {
+                            key: "pmo_lead" | "finance";
+                            role: string;
+                            /** @enum {string} */
+                            status: "waiting" | "confirmed";
+                            by: string | null;
+                            at: string | null;
+                            people: string[];
+                            yours: boolean;
+                            can: boolean;
+                            reason: string | null;
+                        }[];
+                        sample: {
+                            lines: {
+                                key: string;
+                                name: string;
+                                days: string;
+                                daily_rate: string;
+                                cost: string | null;
+                            }[];
+                            team_cost: string | null;
+                            contingency_rate: string | null;
+                            contingency: string | null;
+                            total_cost: string | null;
+                            prices: {
                                 /** @enum {string} */
-                                key: "normal" | "exception";
-                                inputs: {
-                                    key: string;
-                                    label: string;
-                                    value: string | null;
-                                }[];
-                                expected: {
-                                    key: string;
-                                    label: string;
-                                    value: string | null;
-                                }[];
-                                actual: {
-                                    key: string;
-                                    label: string;
-                                    value: string | null;
-                                }[];
-                                /** @enum {string} */
-                                expected_status: "known" | "held";
-                                /** @enum {string} */
-                                actual_status: "known" | "held";
-                                findings: string[];
-                                matches: boolean;
+                                key: "standard" | "baseline" | "floor";
+                                margin: string;
+                                value: string | null;
                             }[];
                         } | null;
-                        publication: {
-                            /** @enum {string} */
-                            state: "not_published" | "current" | "older";
-                            source_id: number | null;
-                        };
                         can: {
-                            rate_card: boolean;
-                            examples: boolean;
-                            rule_review: boolean;
-                            oracle_review: boolean;
-                            publish: boolean;
+                            edit: boolean;
+                            use: boolean;
                         };
-                        people: {
-                            id: number;
-                            name: string;
-                        }[];
-                        roles: string[];
-                        proofs: {
-                            id: number;
-                            version: number;
-                        }[];
-                        outputs: {
-                            key: string;
-                            label: string;
-                        }[];
-                        running: {
-                            key: string;
-                            label: string;
-                        }[];
-                        contingency_bases: {
-                            key: string;
-                            label: string;
-                        }[];
+                        edit_reason: string | null;
+                        use_reason: string | null;
                         default_contingency: {
                             rate: string;
                             /** @enum {string} */
                             base: "resource_cost" | "resource_and_operational_cost";
                         };
+                        history: {
+                            /** Format: date-time */
+                            at: string;
+                            by: string;
+                            text: string;
+                        }[];
                     };
                 };
             };
@@ -35446,15 +35420,14 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @constant */
-                    action: "rate_card";
+                    action: "save";
                     revision: number;
                     card: {
                         roles: {
                             key: string;
                             name: string;
-                            monthly_rate: string;
+                            daily_rate: string;
                         }[];
-                        working_days: number;
                         margins: {
                             standard: string;
                             baseline: string;
@@ -35468,66 +35441,18 @@ export interface operations {
                         };
                     };
                     predecessor_id: number | null;
-                    evidence_id: number;
-                    owner_id: number;
-                    /** @enum {string} */
-                    owner_role: "HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team";
-                    price_check_owner_id: number;
-                    /** @enum {string} */
-                    price_check_role: "HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team";
                 } | {
                     /** @constant */
-                    action: "examples";
-                    revision: number;
-                    rule_id: number;
-                    predecessor_id: number | null;
-                    normal: {
-                        days: {
-                            key: string;
-                            value: string;
-                        }[];
-                        running: {
-                            key: string;
-                            value: string;
-                        }[];
-                        expected: {
-                            key: string;
-                            value: string;
-                        }[];
-                    };
-                    exception: {
-                        days: {
-                            key: string;
-                            value: string;
-                        }[];
-                        running: {
-                            key: string;
-                            value: string;
-                        }[];
-                        unknown: string;
-                    };
-                } | {
-                    /** @constant */
-                    action: "rule_review";
+                    action: "confirm";
                     revision: number;
                     rule_id: number;
                     /** @enum {string} */
-                    verdict: "confirm" | "dispute" | "withdraw";
+                    as: "pmo_lead" | "finance";
                 } | {
                     /** @constant */
-                    action: "oracle_review";
+                    action: "use";
                     revision: number;
                     rule_id: number;
-                    /** @enum {string} */
-                    verdict: "confirm" | "dispute" | "withdraw";
-                    oracle_id: number;
-                } | {
-                    /** @constant */
-                    action: "publish";
-                    revision: number;
-                    rule_id: number;
-                    oracle_id: number;
-                    evidence_id: number;
                 };
             };
         };
