@@ -150,7 +150,7 @@ function CostingStation({ d, reads, daily }: Pick<Props, 'd' | 'reads' | 'daily'
 const OUTCOME_HELD_WON = 'The date and the award letter are needed to record Won.';
 
 /** 7 Dec 2026 (STATION-f-bidoutcome): what the client decided. Won or Lost; Won needs the date and the client's award letter (outside proof,
- *  uploaded here), Lost needs the reason the project closes with. The RFP services record it: Won opens the SOW, Lost closes the line. */
+ *  uploaded here), Lost needs only the reason the project closes with (unless a bid response was sent: its outcome keeps the client's message). The RFP services record it: Won opens the SOW, Lost closes the line. */
 function BidStation({ d, find, primary, caseId }: Pick<Props, 'd' | 'find' | 'primary' | 'caseId'>) {
   const phone = useIsPhone();
   const prepare = find(IDS.bidPrice);
@@ -163,6 +163,9 @@ function BidStation({ d, find, primary, caseId }: Pick<Props, 'd' | 'find' | 'pr
   const [reason, setReason] = useState('');
   const recorded = outcome?.recorded ?? null;
   const level = d.split?.price_level ?? 'standard';
+  // a bid sent outside the factory records Lost with the reason alone; one with a recorded response keeps the client's message as proof
+  const lostNeedsFile = Boolean(outcome?.sent_at);
+  const showProof = result !== 'lost' || lostNeedsFile;
   const held =
     result === null
       ? 'Choose Won or Lost.'
@@ -170,7 +173,7 @@ function BidStation({ d, find, primary, caseId }: Pick<Props, 'd' | 'find' | 'pr
         ? !day || !file ? OUTCOME_HELD_WON : null
         : !reason.trim()
           ? 'The reason is needed to record Lost: the project closes with it.'
-          : !day || !file ? 'The date and the client’s message are needed to record Lost.' : null;
+          : lostNeedsFile && (!day || !file) ? 'The date and the client’s message are needed to record Lost.' : null;
   const approvedBy = (outcome?.approved_by ?? []).map((a) => `${a.role} ${a.by}`).join(', ');
   const lastAt = (outcome?.approved_by ?? []).map((a) => a.at).sort().at(-1);
   const choice = (key: 'won' | 'lost', title: string, hint: string) => (
@@ -183,6 +186,8 @@ function BidStation({ d, find, primary, caseId }: Pick<Props, 'd' | 'find' | 'pr
       </span>
     </label>
   );
+  // the phone board draws each part as its own card, in this order: the choice, what the client sent, the lost reason, what happens next
+  const phoneCard = (label: string, body: ReactNode) => (phone ? <section className="sl-card"><span className="sl-label">{label}</span>{body}</section> : body);
   const work =
     d.path !== 'rfp' ? (
       <p className="wr-hint">This is a direct proposal, so there is no bid outcome: this station is skipped and the line goes on to the SOW.</p>
@@ -190,15 +195,20 @@ function BidStation({ d, find, primary, caseId }: Pick<Props, 'd' | 'find' | 'pr
       <p className="wr-hint">The approvals are in. Prepare the bid’s price and scope from the approved proposal, then send the bid response on the RFP response line.</p>
     ) : (
       <>
-        <div className="sl-colhead">
-          <span>Choose one</span>
-          <span>Won opens the SOW · Lost closes the project</span>
-        </div>
-        <fieldset className="sl-ro sl-choices" disabled={!command}>
-          <legend className="cmp-sr">What did the client decide?</legend>
-          {choice('won', 'Won', 'The client chose PSL')}
-          {choice('lost', 'Lost', 'The client chose someone else')}
-        </fieldset>
+        {!phone && (
+          <div className="sl-colhead">
+            <span>Choose one</span>
+            <span>Won opens the SOW · Lost closes the project</span>
+          </div>
+        )}
+        {phoneCard(
+          'What did the client decide?',
+          <fieldset className="sl-ro sl-choices" disabled={!command}>
+            <legend className="cmp-sr">What did the client decide?</legend>
+            {choice('won', 'Won', 'The client chose PSL')}
+            {choice('lost', 'Lost', 'The client chose someone else')}
+          </fieldset>,
+        )}
         {recorded ? (
           <p className="wr-hint">
             {`${recorded.result === 'won' ? 'Won' : 'Lost'} · decided ${formatDate(recorded.decided_at)} · recorded by ${recorded.by}, ${formatDayTime(recorded.at)}.`}
@@ -208,22 +218,43 @@ function BidStation({ d, find, primary, caseId }: Pick<Props, 'd' | 'find' | 'pr
         ) : (
           command && (
             <>
-              <div className="sl-colhead">
-                <span>{result === 'lost' ? 'What the client sent' : 'If won · what the client sent'}</span>
-                <span>Outside proof · upload it here</span>
-              </div>
-              <div className="sl-outcome">
-                <DateField label="Date the client decided" value={day} onChange={setDay} unavailable={(iso) => (iso > new Date().toISOString().slice(0, 10) ? 'The client cannot have decided in the future.' : undefined)} />
-                <EvidencePicker caseId={caseId} value={file} onChange={setFile} accept={['.pdf']} label={result === 'lost' ? 'The client’s message (PDF)' : 'The client’s award letter'} />
-                {result !== 'lost' && <TextArea label="Note" optional limit={4000} value={note} onChange={(e) => setNote(e.target.value)} />}
-              </div>
-              <div className={result === 'lost' ? 'sl-lost sl-lost--open' : 'sl-lost'}>
-                <p className="sl-lost__head">
-                  <strong>If lost: reason (required) — the project closes with this reason</strong>
-                  <Tag tone="neutral">ONLY IF YOU CHOOSE LOST</Tag>
-                </p>
-                {result === 'lost' && <TextArea label="Reason" limit={4000} value={reason} onChange={(e) => setReason(e.target.value)} />}
-              </div>
+              {showProof && (
+                <>
+                  {!phone && (
+                    <div className="sl-colhead">
+                      <span>{result === 'lost' ? 'What the client sent' : 'If won · what the client sent'}</span>
+                      <span>Outside proof · upload it here</span>
+                    </div>
+                  )}
+                  {phoneCard(
+                    result === 'lost' ? 'What the client sent' : 'If won · what the client sent',
+                    <div className="sl-outcome">
+                      <DateField label="Date the client decided" value={day} onChange={setDay} unavailable={(iso) => (iso > new Date().toISOString().slice(0, 10) ? 'The client cannot have decided in the future.' : undefined)} />
+                      <EvidencePicker caseId={caseId} value={file} onChange={setFile} accept={['.pdf']} label={result === 'lost' ? 'The client’s message (PDF)' : 'The client’s award letter'} />
+                      {result !== 'lost' && <TextArea label="Note" optional limit={4000} value={note} onChange={(e) => setNote(e.target.value)} />}
+                    </div>,
+                  )}
+                </>
+              )}
+              {phone ? (
+                <details className="sl-card sl-card--fold" open={result === 'lost'}>
+                  <summary>
+                    <strong>If lost: reason (required) — the project closes with this reason</strong>
+                    <svg aria-hidden="true" width="10" height="7" viewBox="0 0 12 8"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" /></svg>
+                  </summary>
+                  <div>
+                    <TextArea label="Reason" limit={4000} value={reason} onChange={(e) => setReason(e.target.value)} />
+                  </div>
+                </details>
+              ) : (
+                <div className={result === 'lost' ? 'sl-lost sl-lost--open' : 'sl-lost'}>
+                  <p className="sl-lost__head">
+                    <strong>If lost: reason (required) — the project closes with this reason</strong>
+                    <Tag tone="neutral">ONLY IF YOU CHOOSE LOST</Tag>
+                  </p>
+                  {result === 'lost' && <TextArea label="Reason" limit={4000} value={reason} onChange={(e) => setReason(e.target.value)} />}
+                </div>
+              )}
             </>
           )
         )}
@@ -234,35 +265,46 @@ function BidStation({ d, find, primary, caseId }: Pick<Props, 'd' | 'find' | 'pr
     <StationLayout
       id={stationFormId('bid')}
       label="Bid outcome"
+      cards={phone}
       title={<span className="sl-work__who"><Icon name="doc" />What did the client decide?</span>}
       badge={command && <Tag tone="person">YOUR TURN</Tag>}
       work={work}
       receipt={
         <Receipt
           title={phone ? 'What happens next' : 'Bid outcome · what happens next'}
+          card
+          held
           lead={
-            <>
-              <div>
-                <p className="sl-label">If won</p>
-                <p className="sl-receipt__note"><strong>SOW in PSL’s layout</strong>, drafted by Tola. You check it next.</p>
-              </div>
-              <div>
-                <p className="sl-label">If lost</p>
-                <p className="sl-receipt__note"><strong>The project closes</strong> with the reason you give. Nothing is deleted.</p>
-              </div>
-              <p className="sl-label">The approved price that was sent</p>
-            </>
+            phone ? (
+              <>
+                <p><strong>Won →</strong> SOW in PSL’s layout, drafted by Tola.</p>
+                <p><strong>Lost →</strong> the project closes with the reason.</p>
+                <p className="sl-label">The approved price that was sent</p>
+              </>
+            ) : (
+              <>
+                <div>
+                  <p className="sl-label">If won</p>
+                  <p className="sl-receipt__note"><strong>SOW in PSL’s layout</strong>, drafted by Tola. You check it next.</p>
+                </div>
+                <div>
+                  <p className="sl-label">If lost</p>
+                  <p className="sl-receipt__note"><strong>The project closes</strong> with the reason you give. Nothing is deleted.</p>
+                </div>
+                <p className="sl-label">The approved price that was sent</p>
+              </>
+            )
           }
           lines={[
             { key: 'price', label: `Price · ${LEVEL_NAMES[level]}`, value: d.bid?.sent ?? d.total ?? UNKNOWN },
             { key: 'billing', label: 'Billing split', value: stagesText(d) },
             { key: 'len', label: 'Length', value: d.estimates?.indicative_weeks ? `≈ ${d.estimates.indicative_weeks} weeks` : 'Not entered' },
           ]}
-          action={command ? primary(command, 'Record outcome', held, () => ({ result, decided_on: day, upload_id: file?.upload_id, note: result === 'lost' ? reason.trim() : note.trim() })) : prepare ? primary(prepare, 'Prepare the bid price', null, () => ({})) : undefined}
-          note={command ? 'Records your name and the time. The choice and the award letter stay in the history.' : undefined}
+          action={command ? primary(command, 'Record outcome', held, () => ({ result, ...(showProof ? { decided_on: day, upload_id: file?.upload_id } : {}), note: result === 'lost' ? reason.trim() : note.trim() })) : prepare ? primary(prepare, 'Prepare the bid price', null, () => ({})) : undefined}
+          note={command ? (phone ? 'Records your name and the time.' : 'Records your name and the time. The choice and the award letter stay in the history.') : undefined}
           reference={<ReferenceRow keys={['bid', 'approvals']} />}
         >
-          {approvedBy && (
+          {approvedBy && !phone && (
             <div>
               <p className="sl-label">Approved by</p>
               <p className="sl-receipt__note">{`${approvedBy}${lastAt ? ` · ${formatDayMonth(lastAt)}` : ''}`}</p>

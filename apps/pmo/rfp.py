@@ -290,7 +290,9 @@ def outcome(actor,case_id,submission_id,result,observed_at,role,evidence_id,note
     if result != 'lost' and (loss_reason_key or loss_catalog_id is not None or debrief_version_id is not None):
         raise ValidationError('Add a loss reason or debrief only to a customer loss.')
     evidence = None
-    if evidence_id:
+    if outside and result == 'lost' and not evidence_id:
+        pass   # the station's direct Lost needs only the reason (the note), no file; the project closes with it
+    elif evidence_id:
         evidence = subject(case,evidence_id,'rfp_outcome')
         if not public_evidence(case.evidence.filter(pk=evidence.pk)).exists():
             raise ValidationError('Choose available customer outcome evidence')

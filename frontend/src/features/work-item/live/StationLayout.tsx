@@ -44,7 +44,7 @@ export type PrimaryAction = {
 
 /** The receipt: a dark heading strip, the live lines, then in its own section the one primary action in full width (with why it cannot be pressed under it),
  *  the quiet note, the "back to Tola's" link and the REFERENCE links. `more` are the station's other buttons (Return, Refuse). */
-export function Receipt({ title = 'Updates as you change', lines, children, action, more, note, back, reference, summary, problem, lead }: { /** The phone's sticky bar: the key total beside the button (label, figure, and what sits at the right). */ summary?: { label: ReactNode; value: ReactNode; side?: ReactNode }; title?: string; lines?: ReceiptLine[]; children?: ReactNode; action?: PrimaryAction; more?: PrimaryAction[]; note?: ReactNode; back?: ReactNode; reference?: ReactNode; /** Drawn above the lines (the board's INTERNAL tag). */ lead?: ReactNode; /** 7 Dec 2026: what a press could not do, one line under the button (never a card on the page). */ problem?: ReactNode }) {
+export function Receipt({ title = 'Updates as you change', lines, children, action, more, note, back, reference, summary, problem, lead, held, card }: { /** 7 Dec 2026 (bid outcome board): the reason the button is off, as an amber note above it (not a red line under it). */ held?: boolean; /** On a phone: the receipt is one plain card (a label, the lines) and the note sits under the sticky button, as the phone board draws it. */ card?: boolean; /** The phone's sticky bar: the key total beside the button (label, figure, and what sits at the right). */ summary?: { label: ReactNode; value: ReactNode; side?: ReactNode }; title?: string; lines?: ReceiptLine[]; children?: ReactNode; action?: PrimaryAction; more?: PrimaryAction[]; note?: ReactNode; back?: ReactNode; reference?: ReactNode; /** Drawn above the lines (the board's INTERNAL tag). */ lead?: ReactNode; /** 7 Dec 2026: what a press could not do, one line under the button (never a card on the page). */ problem?: ReactNode }) {
   const id = useId();
   const pageProblem = useContext(ReceiptProblem);
   problem = problem ?? pageProblem;
@@ -57,13 +57,14 @@ export function Receipt({ title = 'Updates as you change', lines, children, acti
       {a.label}
     </Button>
   ));
+  const reasonLine = reasons.length > 0 && (
+    <p id={`${id}-reason`} className={held ? 'sl-receipt__reason sl-receipt__reason--held' : 'sl-receipt__reason'}>
+      {reasons.join(' ')}
+    </p>
+  );
   const reasonEl = (reasons.length > 0 || problem) && (
     <>
-      {reasons.length > 0 && (
-        <p id={`${id}-reason`} className="sl-receipt__reason">
-          {reasons.join(' ')}
-        </p>
-      )}
+      {!held && reasonLine}
       {problem && (
         <p className="sl-receipt__reason" role="alert">
           {problem}
@@ -73,15 +74,16 @@ export function Receipt({ title = 'Updates as you change', lines, children, acti
   );
   return (
     <>
-      <aside className="sl-receipt" aria-label="Receipt">
-        <h3 className="sl-receipt__head">{title}</h3>
+      <aside className={card && phone ? 'sl-receipt sl-receipt--card' : 'sl-receipt'} aria-label="Receipt">
+        {card && phone ? <p className="sl-label">{title}</p> : <h3 className="sl-receipt__head">{title}</h3>}
         <div className="sl-receipt__body">
           {lead}
           {lines && <ReceiptLines lines={lines} />}
           {children}
         </div>
-        {(buttons.length > 0 || note || back || reference || problem) && (
+        {!(card && phone) && (buttons.length > 0 || note || back || reference || problem) && (
           <div className="sl-receipt__foot">
+            {!phone && held && reasonLine}
             {!phone && (buttons.length > 1 ? <div className="sl-receipt__buttons">{buttonEls}</div> : buttonEls)}
             {!phone && reasonEl}
             {note && <p className="sl-receipt__note">{note}</p>}
@@ -102,8 +104,10 @@ export function Receipt({ title = 'Updates as you change', lines, children, acti
               {summary.side && <span className="sl-sticky__side">{summary.side}</span>}
             </div>
           )}
+          {held && reasonLine}
           {buttonEls}
           {reasonEl}
+          {card && note && <p className="sl-receipt__note">{note}</p>}
         </div>
       )}
     </>
@@ -111,9 +115,9 @@ export function Receipt({ title = 'Updates as you change', lines, children, acti
 }
 
 /** The work on the left, the receipt on the right. */
-export function StationLayout({ id, label, title, badge, work, receipt }: { id?: string; label: string; title: ReactNode; badge?: ReactNode; work: ReactNode; receipt: ReactNode }) {
+export function StationLayout({ id, label, title, badge, work, receipt, cards }: { id?: string; label: string; title: ReactNode; badge?: ReactNode; work: ReactNode; receipt: ReactNode; /** On a phone the work is separate cards, with no frame or title bar of its own (the bid outcome board). */ cards?: boolean }) {
   return (
-    <div className="sl" id={id}>
+    <div className={cards ? 'sl sl--cards' : 'sl'} id={id}>
       <section className="sl-work" aria-label={label}>
         <div className="sl-work__head">
           <h3 className="sl-work__title">{title}</h3>

@@ -908,11 +908,14 @@ def record_bid_outcome(actor, case_id, result, day, role, evidence_id, note_text
     Won hands the line's approved proposal on to the SOW (rfp.dispose calls after_win). Lost closes the line with the reason
     given: the outcome's note, also kept as the bid's lessons. Every rule is the RFP services' own (who may record an outcome,
     its proof, its time after the submission); nothing is deleted. A bid sent outside the factory (no recorded submission and no
-    bid response work) records the decision on the bid itself, once the line's price is fully approved.
+    bid response work) records the decision on the bid itself, once the line's price is fully approved: Won needs the date and the
+    client's award letter, Lost needs only the reason (the note; the date defaults to today, and no file is needed).
     """
     from . import rfp
     if result not in ('won', 'lost'):
         raise ValidationError('Choose Won or Lost.')
+    if result == 'won' and (day is None or evidence_id is None):
+        raise ValidationError('The date and the award letter are needed to record Won.')
     case = lock_case(actor, case_id, 'rfp.outcome', expected)
     if bid_state(case) != 'open':
         raise ValidationError('The client’s decision on this bid is already recorded.' if bid_state(case) in ('won', 'lost')
@@ -922,7 +925,7 @@ def record_bid_outcome(actor, case_id, result, day, role, evidence_id, note_text
         outside_reason = outside_bid_reason(case)
         if outside_reason:
             raise ValidationError(outside_reason)
-    outcome = rfp.outcome(actor, case.pk, submission.pk if submission else None, result, decided_at(day), role, evidence_id,
+    outcome = rfp.outcome(actor, case.pk, submission.pk if submission else None, result, decided_at(day or timezone.localdate()), role, evidence_id,
                           note_text, case.revision, outside=submission is None)
     case.refresh_from_db(fields=['revision'])
     lessons = None

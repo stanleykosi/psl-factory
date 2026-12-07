@@ -193,7 +193,7 @@ def bid_outcome(actor, case):
             name = json.loads(found.evidence.body).get('name') if found.evidence else None
         except ValueError:
             name = None
-        recorded = {'result': found.result, 'decided_at': found.observed_at, 'note': found.note, 'by': person(found.actor),
+        recorded = {'result': found.result, 'decided_at': found.observed_at, 'note': None if found.note == WON_NOTE else found.note, 'by': person(found.actor),
                     'at': found.created_at, 'file': name if isinstance(name, str) else None}
     revision = stations.line_revision(case)
     decisions = commercial.latest_decisions(revision) if revision else {}
@@ -300,7 +300,7 @@ KEYED = {'operation_key': UUID, 'predecessor_id': nullable(ID)}
     obj({'action': {'const': 'overview'}, **VERSIONS, **KEYED, 'proposal_id': ID, **OVERVIEW}),
     obj({'action': {'const': 'bid_price'}, **VERSIONS}),
     obj({'action': {'const': 'bid_outcome'}, **VERSIONS, 'result': choice('won', 'lost'), 'decided_on': {'type': 'string', 'format': 'date'},
-         'upload_id': ID, 'note': {'type': 'string', 'maxLength': 4000}}),
+         'upload_id': ID, 'note': {'type': 'string', 'maxLength': 4000}}, optional=('decided_on', 'upload_id')),
 ]}, response=RESPONSE, status=201,
     summary="The PM saves the scope, the estimates and milestones, the billing split or the SOW overview, or prepares the bid price from the approved proposal")
 @transaction.atomic
@@ -329,6 +329,9 @@ def save(request, work_id, *, body):
     return recorded(work, row)
 
 
+WON_NOTE = 'Recorded as won. No note was added.'
+
+
 def record_outcome(actor, work, body):
     """Station 6: the award letter (or the client's message) becomes the outcome's proof, then the RFP services record the decision."""
     from .work_proofs import owned_pdf
@@ -336,22 +339,29 @@ def record_outcome(actor, work, body):
     role = outcome_role(actor, case)
     if role is None:
         raise PermissionDenied('Only the person named to record the bid’s outcome records the client’s decision.')
-    day = parse_date(body['decided_on'])
-    if day is None:
-        raise ValidationError('Enter the date the client decided.')
     submission = stations.bid_submission(case)
-    proof = owned_pdf(actor, case, body['upload_id'])
-    evidence = add_evidence(actor, case.pk, 'rfp_outcome', json.dumps({**proof, 'submission': submission.pk if submission else None,
-                                                                        'outcome': body['result'], 'decided_on': body['decided_on']},
-                                                                       sort_keys=True),
-                            f"bid-outcome-copy/v1:{proof['upload_id']}", body['case_revision'])
+    won = body['result'] == 'won'
+    # Won, or any outcome of a bid with a recorded submission, needs the date and the client's file; a direct Lost needs only the reason
+    if (won or submission is not None) and (not body.get('decided_on') or body.get('upload_id') is None):
+        raise ValidationError('The date and the award letter are needed to record Won.' if won
+                              else 'The date and the client’s message are needed to record Lost.')
+    day = parse_date(body['decided_on']) if body.get('decided_on') else None
+    if body.get('decided_on') and day is None:
+        raise ValidationError('Enter the date the client decided.')
+    evidence = None
+    if body.get('upload_id') is not None:
+        proof = owned_pdf(actor, case, body['upload_id'])
+        evidence = add_evidence(actor, case.pk, 'rfp_outcome', json.dumps({**proof, 'submission': submission.pk if submission else None,
+                                                                            'outcome': body['result'], 'decided_on': body.get('decided_on')},
+                                                                           sort_keys=True),
+                                f"bid-outcome-copy/v1:{proof['upload_id']}", body['case_revision'])
     case.refresh_from_db(fields=['revision'])
     note = body['note'].strip()
-    if body['result'] == 'won' and not note:
-        note = 'The client chose PSL; their award letter is attached.'   # the Won note is optional on the board; the outcome record keeps a line
-    if body['result'] == 'lost' and not note:
+    if won and not note:
+        note = WON_NOTE   # the Won note is optional on the board; the outcome record needs one, so a plain default is kept (never shown as the PM's words)
+    if not won and not note:
         raise ValidationError('Give the reason the bid was lost: the project closes with it.')
-    return stations.record_bid_outcome(actor, case.pk, body['result'], day, role, evidence.pk, note, case.revision)
+    return stations.record_bid_outcome(actor, case.pk, body['result'], day, role, evidence.pk if evidence else None, note, case.revision)
 
 
 def record_station(actor, work, action, body):

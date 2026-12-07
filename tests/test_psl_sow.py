@@ -690,11 +690,16 @@ class PslLineTests(TestCase):
                                            sha256=hashlib.sha256(data).hexdigest(), size=len(data))
         return upload, data
 
-    def record_outcome_http(self, f, result, note, upload, data, decided_on=None):
+    def record_outcome_http(self, f, result, note, upload, data, decided_on=None, only=None):
+        """only: the fields to send of the date and the file (default both), to press with one of them missing."""
         url = f'/api/v1/work/{f["work"].pk}/sow'
         read = self.client.get(url).json()
         body = {'action': 'bid_outcome', 'expected_revision': read['expected_revision'], 'case_revision': read['case_revision'],
-                'result': result, 'decided_on': (decided_on or timezone.localdate()).isoformat(), 'upload_id': upload.pk, 'note': note}
+                'result': result, 'note': note}
+        if only is None or 'date' in only:
+            body['decided_on'] = (decided_on or timezone.localdate()).isoformat()
+        if only is None or 'file' in only:
+            body['upload_id'] = upload.pk
         with mock.patch('adapters.case_uploads.read', return_value=data):   # the upload store is outside the factory
             return self.client.post(url, body, content_type='application/json')
 
@@ -752,6 +757,91 @@ class PslLineTests(TestCase):
         self.assertEqual(commercial.CommercialCase.objects.get(case=f['case']).current_id, revision.pk)
         recorded = self.client.get(f'/api/v1/work/{f["work"].pk}/sow').json()['bid_outcome']
         self.assertEqual((recorded['can_record'], recorded['recorded']['result'], recorded['recorded']['file']), (False, 'won', 'award-letter.pdf'))
+
+    def test_a_bid_sent_outside_the_factory_records_lost_with_only_its_reason_and_the_line_closes(self):
+        """STATION-f-bidoutcome: Lost needs the reason, no file and no date; Won still needs both."""
+        from apps.pmo.models import RFPDisposition, RFPOutcome
+        f = self.make(rfp=True)
+        self.client.force_login(f['actor'])
+        revision = self.through_approvals(f)
+        upload, data = self.award_letter(f)
+        for only in ([], ['date'], ['file']):           # Won refuses without the date or without the letter, and keeps nothing
+            refused = self.record_outcome_http(f, 'won', '', upload, data, only=only)
+            self.assertEqual(refused.status_code, 422, refused.content)
+            self.assertIn('date and the award letter are needed', refused.json()['message'])
+        self.assertFalse(RFPOutcome.objects.filter(rfp__case=f['case']).exists())
+        none = self.record_outcome_http(f, 'lost', '  ', upload, data, only=[])
+        self.assertEqual(none.status_code, 422, none.content)
+        self.assertIn('reason the bid was lost', none.json()['message'])
+        saved = self.record_outcome_http(f, 'lost', 'The client chose a cheaper supplier', upload, data, only=[])
+        self.assertEqual(saved.status_code, 201, saved.content)
+        lost = RFPOutcome.objects.get(rfp__case=f['case'])
+        self.assertEqual((lost.result, lost.submission_id, lost.evidence_id, lost.note), ('lost', None, None, 'The client chose a cheaper supplier'))
+        self.assertEqual(lost.observed_at.date(), timezone.localdate())
+        self.assertEqual(RFPDisposition.objects.get(rfp__case=f['case']).kind, 'loss_archive')
+        closed = stations.closure(f['case'], revision)
+        self.assertEqual((closed['kind'], closed['reason']), ('bid_lost', 'The client chose a cheaper supplier'))
+        recorded = self.client.get(f'/api/v1/work/{f["work"].pk}/sow').json()['bid_outcome']
+        self.assertEqual((recorded['recorded']['result'], recorded['recorded']['file'], recorded['can_record']), ('lost', None, False))
+
+    def test_the_won_note_is_optional_and_the_saved_default_is_never_shown_as_the_pms_words(self):
+        from apps.pmo.models import RFPOutcome
+        f = self.make(rfp=True)
+        self.client.force_login(f['actor'])
+        self.through_approvals(f)
+        upload, data = self.award_letter(f)
+        self.assertEqual(self.record_outcome_http(f, 'won', '', upload, data).status_code, 201)
+        self.assertEqual(RFPOutcome.objects.get(rfp__case=f['case']).note, 'Recorded as won. No note was added.')
+        recorded = self.client.get(f'/api/v1/work/{f["work"].pk}/sow').json()['bid_outcome']['recorded']
+        self.assertIsNone(recorded['note'])
+
+    def test_a_bid_with_a_recorded_submission_still_needs_the_clients_file_to_record_lost(self):
+        """The submission path is unchanged: only the station's direct outcome drops the file for Lost."""
+        from django.db import IntegrityError, transaction
+        from apps.pmo import rfp
+        from apps.pmo.models import RFPOutcome
+        f = self.make(rfp=True)
+        revision, submission = self.rfp_through_bid(f)
+        self.client.force_login(f['actor'])
+        f['work'].refresh_from_db()
+        upload, data = self.award_letter(f, 'client-email.pdf')
+        for only in ([], ['date'], ['file']):
+            refused = self.record_outcome_http(f, 'lost', 'They went elsewhere', upload, data, only=only)
+            self.assertEqual(refused.status_code, 422, refused.content)
+            self.assertIn('date and the client’s message are needed', refused.json()['message'])
+        case = f['case']
+        case.refresh_from_db()
+        from apps.core.factory_api.sow import outcome_role
+        role = outcome_role(f['actor'], case)
+        with self.assertRaises(ValidationError):                      # the service itself still wants the evidence for a submission's outcome
+            rfp.outcome(f['actor'], case.pk, submission.pk, 'lost', timezone.now(), role, None, 'They went elsewhere', case.revision)
+        self.assertFalse(submission.outcomes.exists())
+        columns = dict(actor=f['actor'], observed_at=timezone.now(), role='PM', authority={}, note='x')
+        for kwargs in (dict(submission=submission, result='lost'), dict(rfp=submission.response.rfp, result='won')):
+            with self.subTest(kwargs=sorted(kwargs)), self.assertRaises(IntegrityError), transaction.atomic():
+                RFPOutcome.objects.create(**columns, **kwargs)        # no file: refused for a submission's outcome and for a direct Won
+
+    def test_the_my_work_row_counts_the_lines_own_stations_and_shows_none_without_a_source(self):
+        from types import SimpleNamespace
+        from apps.core.factory_api.work import line_station, queue_summary
+        from apps.workflows import line_stations
+        f = self.make(rfp=True)
+        self.rfp_through_bid(f)
+        self.client.force_login(f['actor'])
+        queue = self.client.get('/api/v1/work?queue=mine').json()
+        row = next(item for item in queue['items'] if item['id'] == f['work'].pk)
+        self.assertEqual({k: row['station'][k] for k in ('index', 'count', 'name')}, {'index': 6, 'count': 9, 'name': 'Bid outcome'})
+        # every line with stations counts them, whatever the line: its own number, never the five generic ones
+        for definition, (stations_of_line, _) in line_stations.LINES.items():
+            with mock.patch.dict(line_stations.LINES, {definition: (stations_of_line, lambda work, row: {})}), \
+                    mock.patch.object(line_stations, 'verified', return_value=False):
+                got = line_station(SimpleNamespace(definition=definition), {})
+            self.assertEqual((definition, got['index'], got['count']), (definition, 1, len(stations_of_line)))
+        work = f['work']
+        work.refresh_from_db()
+        self.assertIsNone(line_station(SimpleNamespace(definition='process-handoff/v1'), {}))   # no station source: no "of N"
+        with mock.patch.dict(line_stations.LINES, clear=True):
+            self.assertIsNone(line_station(work, {}))
 
     def test_the_pm_records_lost_with_its_reason_and_the_line_closes_keeping_its_records(self):
         f = self.make(rfp=True)
