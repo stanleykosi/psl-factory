@@ -118,7 +118,7 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
         <StationLayout
           label="Review the SOW"
           title={<span className="sl-work__who"><AgentAvatar agent="tola" size={32} />Tola’s SOW draft · read it in the PDF</span>}
-          badge={<Tag tone="neutral">{`${SECTIONS.length} SECTIONS`}</Tag>}
+          badge={<Tag tone="person">{`${SECTIONS.length} SECTIONS`}</Tag>}
           work={
             <>
               <div className="sl-colhead">

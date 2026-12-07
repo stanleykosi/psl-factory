@@ -623,7 +623,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
         id={stationFormId('split')}
         label="Billing split"
         title="Price and billing split · change the steps"
-        badge={figures && <Tag tone="neutral">PRICE FROM THE COSTING RULE</Tag>}
+        badge={figures && <Tag tone="agent">PRICE FROM THE COSTING RULE</Tag>}
         work={
           <>
             {figures && (

@@ -55,7 +55,7 @@ function CostingStation({ d, reads, daily }: Pick<Props, 'd' | 'reads' | 'daily'
       id={stationFormId('costing')}
       label="Costing"
       title={<span className="sl-work__who"><Icon name="doc" />How the cost was worked out</span>}
-      badge={<Tag tone="neutral">{state.kind === 'done' ? 'AUTOMATIC · NOTHING TO CHECK IN' : state.kind === 'calculating' ? 'AUTOMATIC · CALCULATING' : 'AUTOMATIC · WAITING'}</Tag>}
+      badge={<Tag tone="agent">{state.kind === 'done' ? 'AUTOMATIC · NOTHING TO CHECK IN' : state.kind === 'calculating' ? 'AUTOMATIC · CALCULATING' : 'AUTOMATIC · WAITING'}</Tag>}
       work={
         !f && !known ? (
           <p className="wr-hint">The working is shown to people who can read the costing.</p>
