@@ -1,4 +1,6 @@
 # PSL Operations Factory build state
+## 7 December 2026 · The received bid counts as the requirements (fix/bid-as-requirements, D-227)
+Confirming the estimate on a bid's PSL line links the bid's current document as `requirements` and the confirmed scope as the `sow` source, so the proposal is made after the calculation and the billing split station follows. `link_psl_estimate_sources` does it for work already calculated (live work 3).
 
 ## 7 December 2026 · A costing rule draft never stops the rule in use (fix/rule-in-use-while-draft, D-228)
 Live bug: after Administration changed Setup → Costing rule, the unconfirmed draft stopped every project's costing (Estimates showed role keys, every cost Unknown, Costing waiting). What works now:

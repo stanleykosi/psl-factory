@@ -9,7 +9,9 @@ from apps.workflows.models import FactoryWork
 class Command(BaseCommand):
     help = ('7 Dec 2026: for a Costing line (commercial/v1) on PSL\'s line whose estimate was confirmed before confirming linked it, '
             'show what is missing and with --apply link the confirmed estimate as the plan, engineering and security estimate its '
-            'commercial inputs do not name, as the PM who confirmed it, then wake the work so the calculation runs. Run again: '
+            'commercial inputs do not name, as the PM who confirmed it, and for a received bid also link the bid\'s current document as the '
+            'requirements (never replacing requirements a person linked) and the confirmed scope as the SOW source, then wake the work so '
+            'the calculation and the proposal run. Run again: '
             'a line with nothing missing changes nothing.')
 
     def add_arguments(self, parser):
@@ -26,7 +28,7 @@ class Command(BaseCommand):
         pm = estimates.actor
         line = f'work {row.pk} ({row.case.title}): estimate {estimates.pk} confirmed by {pm.get_full_name() or pm.username}'
         if not apply:
-            self.stdout.write(f'Would link the confirmed estimate where the commercial inputs name no plan or estimate: {line} (run again with --apply)')
+            self.stdout.write(f'Would link the confirmed estimate where the commercial inputs name no plan or estimate, and a received bid\'s document as the requirements where none is linked: {line} (run again with --apply)')
             return
         try:
             head = stations.link_estimate_sources(pm, row.case_id)
@@ -36,4 +38,4 @@ class Command(BaseCommand):
             self.stdout.write(f'Nothing to link: {line}')
             return
         wake_waiting(row.pk)
-        self.stdout.write(f'Linked as commercial inputs {head.pk}: {line}. The work picks it up and calculates the cost.')
+        self.stdout.write(f'Linked as commercial inputs {head.pk}: {line}. The work picks it up: it calculates the cost and prepares the proposal.')
