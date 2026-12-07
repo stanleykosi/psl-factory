@@ -9,8 +9,20 @@ STUDIO_SCHEMA = 'schema:psl/commercial-costing-oracle/v2'
 STUDIO_VALUE = copy.deepcopy(SCHEMAS[COMPONENT][1])
 STUDIO_VALUE['properties']['studio_source_id'] = ID
 STUDIO_VALUE['required'].append('studio_source_id')
+WORKBOOK_SCHEMA = 'schema:psl/official-costing-workbook/v1'
+WORKBOOK_VALUE = obj({'rule_id': ID, 'rule_sha256': HASH, 'upload_id': ID, 'upload_sha256': HASH})
+WORKBOOK_VALUE['properties']['studio_source_id'] = ID
 
 def validate_reference(component,target,case,runtime=False):
+    if target.schema_ref == WORKBOOK_SCHEMA:
+        from apps.pmo import costing, official_costing_workbook
+        from apps.pmo.costing_studio import source_case as studio_case
+        value = typed(target, WORKBOOK_SCHEMA, WORKBOOK_VALUE)
+        owner = studio_case(None, case, value) if 'studio_source_id' in value else case
+        rule = costing.rule_for(owner, value['rule_id'])
+        official_costing_workbook.receipt(owner, rule, value)
+        return
+
     studio = target.schema_ref == STUDIO_SCHEMA
     v=typed(target,STUDIO_SCHEMA,STUDIO_VALUE) if studio else typed(target,*SCHEMAS[component])
     from apps.pmo import costing as d

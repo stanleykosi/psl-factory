@@ -309,8 +309,21 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   );
 
   // ---- Estimates
-  const roleOptions = d.roles.map((r) => ({ value: r.key, label: r.name }));
   const roleName = Object.fromEntries(d.roles.map((r) => [r.key, r.name]));
+  // 7 Dec 2026: a role is costed once, so the picker for a new row offers only the rate-card roles that are not already rows
+  const usedRoles = new Set(estimates.roles.map((r) => r.role_key).filter(Boolean));
+  const roleOptions = d.roles.filter((r) => !usedRoles.has(r.key)).map((r) => ({ value: r.key, label: r.name }));
+  const everyRoleUsed = d.roles.length > 0 && roleOptions.length === 0;
+  const removeRole = (n: number) => {
+    setEstimates((f) => ({ ...f, roles: f.roles.filter((_, i) => i !== n) }));
+    setWhyOpen(null);
+    setOpenRow(null);
+  };
+  const removeButton = (n: number, r: RoleRow) => (
+    <Button kind="text" className="sl-est__remove" aria-label={`Remove ${roleName[r.role_key] ?? `role ${n + 1}`}`} onClick={() => removeRole(n)}>
+      <Icon name="close" />
+    </Button>
+  );
   const setRole = (n: number, change: Partial<RoleRow>) => setEstimates((f) => ({ ...f, roles: f.roles.map((r, i) => (i === n ? { ...r, ...change } : r)) }));
   const unit = reads.rates?.rate_unit ?? 'month';
   const weeks = indicativeWeeks(estimates.roles, d.working_days, unit);
@@ -324,7 +337,9 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
     const now = estimates.roles[n];
     return was && (was.people !== now.people || was.days_each !== now.days_each) ? was : null;
   };
-  const changedLines = estimates.roles.filter((_, n) => wasOf(n)).length;
+  // a role Tola proposed and the person removed is a change too
+  const removedLines = tolaEstimate ? tolaEstimate.filter((t) => !estimates.roles.some((r) => r.role_key === t.role_key)).length : 0;
+  const changedLines = estimates.roles.filter((_, n) => wasOf(n)).length + removedLines;
   const longest = Math.max(0, ...estimates.roles.map((r) => (Number.isFinite(parseFloat(r.days_each)) ? parseFloat(r.days_each) : 0)));
   const week = weekDays(d.working_days, unit);
   const assumedWeek = !d.working_days && week !== null;
@@ -353,13 +368,6 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
             <strong>{`${r.proposed_by === 'tola' ? 'Tola' : 'You'} · why ${asked.people} × ${asked.days_each}?`}</strong> {r.reason || 'No reason was given for this row.'}
           </p>
           {effect && <p className="sl-why__effect">{effect}</p>}
-          {r.proposed_by === 'person' && (
-            <p>
-              <Button kind="link" aria-label={`Remove role ${n + 1}`} onClick={() => setEstimates((f) => ({ ...f, roles: f.roles.filter((_, i) => i !== n) }))}>
-                Remove this role
-              </Button>
-            </p>
-          )}
         </div>
       </div>
     );
@@ -397,6 +405,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
             <span />
             <span>Days</span>
             <span>Cost</span>
+            <span />
             <span />
           </div>
           <ul className="sl-rows sl-rows--table" aria-label="Roles">
@@ -440,6 +449,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
                               Undo
                             </Button>
                           )}
+                          {estimatesCommand && removeButton(n, r)}
                         </div>
                         {whyOpen === n && whyPanel(n, r)}
                       </>
@@ -476,6 +486,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
                           Why?
                         </Button>
                       </span>
+                      <span>{estimatesCommand && removeButton(n, r)}</span>
                     </span>
                   </li>
                   {whyOpen === n && <li className="sl-whyrow">{whyPanel(n, r)}</li>}
@@ -483,9 +494,14 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               );
             })}
             <li className="sl-row sl-row--add">
-              <Button kind="text" icon="plus" onClick={() => setEstimates((f) => ({ ...f, roles: [...f.roles, NEW_ROLE] }))}>
+              <Button kind="text" icon="plus" disabled={everyRoleUsed} aria-describedby={everyRoleUsed ? 'add-role-why' : undefined} onClick={() => setEstimates((f) => ({ ...f, roles: [...f.roles, NEW_ROLE] }))}>
                 Add a role
               </Button>
+              {everyRoleUsed && (
+                <span id="add-role-why" className="wr-hint">
+                  Every role on the costing rule is already here.
+                </span>
+              )}
             </li>
           </ul>
           <div className="sl-strip" role="group" aria-label="Running costs">
@@ -655,20 +671,24 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
             </div>
             {!splitCommand && d.split && body('Decisions have started, so the billing split is fixed. A revised proposal can carry a new one.')}
             <fieldset className="sl-ro" disabled={!splitCommand}>
-              <datalist id="split-milestones">
-                {milestones.map((m) => (
-                  <option key={m.name} value={m.name} label={`${m.name} · ${weeksText(m)}`} />
-                ))}
-              </datalist>
+              {stages.map((_, n) => (
+                <datalist key={n} id={`split-milestones-${n}`}>
+                  {milestones.filter((x) => !stages.some((o, i) => i !== n && o.name.trim() === x.name)).map((x) => (
+                    <option key={x.name} value={x.name} label={`${x.name} · ${weeksText(x)}`} />
+                  ))}
+                </datalist>
+              ))}
               <ul className="sl-rows sl-rows--table" aria-label="Billing stages">
                 {stages.map((s, n) => {
                   const m = milestoneOf(s.name);
+                  // a milestone is billed once: this stage's picker offers the milestones no other stage has taken
+                  const twice = m !== null && stages.some((o, i) => i !== n && o.name.trim() === m.name);
                   return (
                     <Fragment key={n}>
                       <li className="sl-row sl-stage">
                         <span className="sl-stage__name">
-                          <input className="psl-input" list="split-milestones" aria-label={`Billing stage ${n + 1}: a milestone`} placeholder="Pick a milestone" value={s.name} maxLength={160} onChange={(e) => pickMilestone(n, e.target.value)} />
-                          <span className="sl-stage__weeks">{m ? `Milestone · ${weeksText(m)}` : s.trigger ? `Billed: ${s.trigger}` : 'Not a milestone'}</span>
+                          <input className="psl-input" list={`split-milestones-${n}`} aria-label={`Billing stage ${n + 1}: a milestone`} placeholder="Pick a milestone" value={s.name} maxLength={160} onChange={(e) => pickMilestone(n, e.target.value)} />
+                          <span className="sl-stage__weeks">{twice ? 'Already billed in another stage' : m ? `Milestone · ${weeksText(m)}` : s.trigger ? `Billed: ${s.trigger}` : 'Not a milestone'}</span>
                         </span>
                         <Stepper label={`Stage ${n + 1} percent`} value={s.percent} step={5} from={0} decimal onChange={(v) => setStage(n, { percent: v })} />
                         <span className="sl-est__x" aria-hidden="true">%</span>
@@ -719,7 +739,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               { key: 'split', label: 'Billing split', value: total?.exact ? <span className="sl-chip sl-chip--ok">✓ Adds to 100%</span> : <span className="sl-receipt__plain">{total ? total.text : 'Enter each %'}</span> },
             ]}
             summary={{ label: 'Chosen price · Standard', value: naira(price), side: total ? (total.exact ? '✓ Adds to 100%' : total.text) : undefined }}
-            action={splitCommand ? primary(splitCommand, splitCommand.label, splitHeld(stages), () => splitBody(stages)) : undefined}
+            action={splitCommand ? primary(splitCommand, splitCommand.label, splitHeld(stages, milestones.map((m) => m.name)), () => splitBody(stages)) : undefined}
             reference={<ReferenceRow keys={['rule', 'estimate', 'approvals']} />}
             note={
               <>

@@ -98,3 +98,8 @@
   .crule-actions--phone .psl-btn, .crule-actions--phone .crule-use { min-height: 48px; font-size: 16px; }
   .crule-history__row { flex-direction: column; gap: var(--space-1); }
 }
+
+.crule-workbook { display: grid; gap: 1rem; }
+.crule-workbook p { margin: 0; }
+.crule-workbook__assumptions { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); margin: 0; gap: .75rem; }
+.crule-workbook__assumptions dd { margin: .25rem 0 0; font-weight: 600; }

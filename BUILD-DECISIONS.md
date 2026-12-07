@@ -1,5 +1,10 @@
 # Build decisions
 
+## 7 December 2026 · The authorised workbook upload sets PSL’s official rates
+
+PSL confirmed that an upload by Administration, the PMO Lead or Finance Lead puts the workbook’s selected rates directly in use. The workbook selects its rate period and supplies the monthly rates, working days and margins. The existing 10% contingency applies to resource cost. The uploader and exact workbook are recorded for each version. The project price keeps its own approval steps and priced work keeps the version it used. Tola can cite the official rates in a staff conversation with costing access.
+
+
 ## 7 December 2026 · The confirmed estimate stands as the calculation's plan and estimates on PSL's line (D-226)
 Engineering proposal (for the design engineer to confirm; not a business rule): live work 3 showed that a bid assigned on PSL's line can never be costed. Its commercial inputs name only PSL's SOW template, and the calculation pins a plan, an engineering estimate and a security estimate. On PSL's line the PM's confirmed estimate is that record (people and days per role, confirmed by the PM).
 - Confirming the estimate adds, for each of the three the inputs do not name, a record of that kind holding the confirmed roles (no amounts), the estimate's id and who confirmed it, and links it in a new version of the commercial inputs. The calculation then runs from the confirmed days and PSL's costing rule as before.

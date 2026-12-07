@@ -7,7 +7,7 @@
 // server's; the page never calculates a cost. Station chrome: Overview | History and the More menu.
 import { Suspense, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
-import { Button, formatDayTime, MenuButton, PageGate, Tabs, Tag, TextField, useIsPhone, useToast } from '@/components';
+import { Button, FileUpload, formatDayTime, MenuButton, PageGate, Table, Tabs, Tag, TextField, useIsPhone, useToast } from '@/components';
 import { useMoneyInput } from '@/features/costing/moneyInput';
 import { SampleLabel } from '@/shell/SampleLabel';
 import { useMe } from '@/shell/AppShell';
@@ -18,7 +18,7 @@ import { SetupReadState } from '../ReadStates';
 import { SetupGate, useKeptQuery, useSetupPhoneBack } from '../SetupFrame';
 import { ScopedPage } from '../SetupScope';
 import { failureNotice, useSetupWrite } from '../writes';
-import { readCostingRule, sendCommand, type Confirmation, type CostingRuleRead } from './api';
+import { readCostingRule, sendCommand, uploadCostingWorkbook, type Confirmation, type CostingRuleRead } from './api';
 import { cardFrom, draftFrom, fractionToPercent, groupRate, naira, ruleStatus, sameCard, type Draft } from './model';
 
 import './costing.css';
@@ -92,6 +92,11 @@ function RulePage({ caseId, read, refresh }: { caseId: string; read: CostingRule
       <div id="crule-view" role="tabpanel" aria-label={view === 'overview' ? 'Overview' : 'History'}>
         {view === 'history' ? (
           <History read={read} />
+        ) : read.workbook || read.can_upload_workbook ? (
+          <div className="crule-cols">
+            <WorkbookCard caseId={caseId} read={read} refresh={refresh} />
+            <aside className="crule-aside"><SampleCheckView read={read} /></aside>
+          </div>
         ) : phone ? (
           <div className="crule-phone">
             <SampleCheckView read={read} />
@@ -124,6 +129,75 @@ function RulePage({ caseId, read, refresh }: { caseId: string; read: CostingRule
         )}
       </div>
     </div>
+  );
+}
+
+function WorkbookCard({ caseId, read, refresh }: {
+  caseId: string; read: CostingRuleRead; refresh: () => Promise<unknown>;
+}) {
+  const { workbook, card } = read;
+  const [uploading, setUploading] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const { busy, run } = useSetupWrite();
+  const monthly = new Map(workbook?.monthly_rates.map(({ key, monthly_rate }) => [key, monthly_rate]));
+
+  async function upload(file: File) {
+    setUploading(file.name);
+    setNotice(null);
+    const result = await run(() => uploadCostingWorkbook(caseId, read.revision, file));
+    if (!result) return;
+    setUploading(null);
+    if (!result.ok) {
+      const failure = failureNotice(result.error);
+      setNotice(result.error.kind === 'too_large' || result.error.kind === 'unsupported'
+        ? { tone: 'problem', text: 'Choose PSL’s Excel costing workbook (up to 5 MiB).' } : failure);
+      await refresh();
+      return;
+    }
+    await refresh();
+    setNotice(result.value.projects_waiting
+      ? { tone: 'warning', text: 'The workbook is in use. Some projects need their costing setup refreshed.' }
+      : { tone: 'success', text: 'The uploaded workbook is in use.' });
+  }
+
+  return (
+    <section className="crule-rule" aria-label="Official costing workbook">
+      <div className="crule-bar"><h2 className="crule-bar__title">Official costing workbook</h2></div>
+      <div className="crule-rule__body crule-workbook">
+        {workbook && <p>{workbook.working_days} working days per month. Rates from {workbook.period}.</p>}
+        {workbook && <a href={workbook.download_url}>Download {workbook.filename}</a>}
+        {read.can_upload_workbook && (
+          <FileUpload
+            label={workbook ? 'Replacement workbook' : 'Costing workbook'}
+            accept={['.xlsx']}
+            maxBytes={5 * 1024 * 1024}
+            hint="Uploading puts these rates in use."
+            pending={busy}
+            state={uploading ? { status: 'uploading', name: uploading } : { status: 'empty' }}
+            onFile={(file) => void upload(file)}
+            onRemove={() => setUploading(null)}
+          />
+        )}
+        {notice && <OutcomeNotice notice={notice} />}
+        {workbook && card && (
+          <>
+            <Table caption="Official role rates" empty="The workbook has no role rates." rows={card.roles} rowKey={(role) => role.key}
+              columns={[
+                { key: 'role', header: 'Role', cell: (role) => role.name },
+                { key: 'monthly', header: 'Monthly rate', num: true, cell: (role) => naira(monthly.get(role.key)) },
+                { key: 'daily', header: 'Daily rate', num: true, cell: (role) => naira(role.daily_rate) },
+              ]}
+            />
+            <dl className="crule-workbook__assumptions">
+              <div><dt>Standard margin</dt><dd>{fractionToPercent(card.margins.standard)}%</dd></div>
+              <div><dt>Baseline margin</dt><dd>{fractionToPercent(card.margins.baseline)}%</dd></div>
+              <div><dt>Minimum margin</dt><dd>{fractionToPercent(card.margins.floor)}%</dd></div>
+              <div><dt>Contingency</dt><dd>{fractionToPercent(card.contingency?.rate ?? read.default_contingency.rate)}% of resource cost</dd></div>
+            </dl>
+          </>
+        )}
+      </div>
+    </section>
   );
 }
 

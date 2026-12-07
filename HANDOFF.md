@@ -1,3 +1,7 @@
+## 7 December 2026 · Official costing workbook
+
+Setup → Costing rule is the upload point for PSL’s official workbook. It reads the Rate Card tab and the rate period in Project Cost Calculator B8. Administration, the PMO Lead and Finance Lead can replace it. A verified upload activates the new version and records its exact file and uploader. The existing project-price approvals still apply.
+
 ## 7 December 2026 · Costing Live receipt (PR from feat/costing-live-receipt)
 
 ## 7 December 2026 · Costing pages to the boards (fix/costing-pages-to-boards)

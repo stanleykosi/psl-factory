@@ -174,6 +174,28 @@ def transfer(actor, turn_id, target):
     return conversation
 
 
+def official_rate_source(conversation):
+    if conversation.persona != 'tola':
+        return []
+    actor, case = conversation.actor, conversation.case
+    if conversation.scope == 'department':
+        cases = open_cases(actor, 'tola').filter(tenant=case.tenant, synthetic=case.synthetic)
+        case = granted(actor, ['costing.read', 'costing.source.read']).filter(pk__in=cases.values('pk')).first()
+    if case is None:
+        return []
+    from apps.pmo.official_costing_workbook import assistant_fact
+
+    try:
+        official = assistant_fact(actor, case)
+    except (PermissionDenied, ValidationError):
+        return []
+    if official is None:
+        return []
+    rule, fact = official
+    return [{'label': 'Official costing workbook', 'fact': fact, 'url': reverse('commercial', args=[case.pk]),
+             'record': {'field': 'rate_card', 'pk': rule.pk}}]
+
+
 def tool_context(conversation, *, question=''):
     from apps.pmo.bid_sharing import chat_sources
 
@@ -185,7 +207,7 @@ def tool_context(conversation, *, question=''):
 
         check(conversation.actor, conversation)
         if conversation.scope == 'department':
-            return records(conversation, question) + chat_sources(conversation, question), []
+            return official_rate_source(conversation) + records(conversation, question) + chat_sources(conversation, question), []
         native, next_work = _tool_context(conversation)
         # Keep source pins needed to start drafts and specialist recipient reports.
         draft_groups = {'packet': 'planning', 'requirements': 'planning', 'rfp_intake': 'bid', 'handoff': 'handoff'}
@@ -198,7 +220,7 @@ def tool_context(conversation, *, question=''):
             elif field in ('bu_report', 'payroll_report') or source['url'].startswith(
                     reverse('hrfinance', args=[conversation.case_id]) + 'snapshots/'):
                 pinned.append(source)
-        return pinned + records(conversation, question) + chat_sources(conversation, question), next_work
+        return official_rate_source(conversation) + pinned + records(conversation, question) + chat_sources(conversation, question), next_work
     sources, next_work = _tool_context(conversation)
     from .department_context import work_definitions
     from .specialist_memory import hr_outcome_sources, outcome_sources, sources_for
@@ -207,7 +229,7 @@ def tool_context(conversation, *, question=''):
     sources=outcome_sources(conversation.actor,cases,definitions)+sources_for(conversation.actor,cases,definitions)+sources
     if conversation.persona == 'zainab':
         sources = hr_outcome_sources(conversation.actor, cases) + sources
-    sources = assistant_access.project_sources(conversation, sources + chat_sources(conversation, question))
+    sources = assistant_access.project_sources(conversation, official_rate_source(conversation) + sources + chat_sources(conversation, question))
     return sources, next_work if sources else []
 
 
@@ -393,6 +415,14 @@ def cached_tool_context(conversation, *, question=''):
                                                   case__tenant=conversation.case.tenant, case__synthetic=conversation.case.synthetic)
         if conversation.scope == 'project':
             feeds = feeds.filter(case_id=conversation.case_id)
+        from apps.policy.costing_validators import COMPONENT
+        from apps.policy.models import ScopeState
+
+        access.append(list(ScopeState.objects.filter(
+            source__kind='organization', source__ref=conversation.case.tenant,
+            source__configuration__case__synthetic=conversation.case.synthetic,
+            source__configuration__component=COMPONENT,
+        ).order_by('-pk').values_list('pk', flat=True)[:1]))
         access.append('jira-project-links/v1')
         if feeds.exists():
             # Project and issue visibility can change at the source between two polls of this chat.

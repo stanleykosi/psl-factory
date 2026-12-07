@@ -1,5 +1,8 @@
 # Build progress log
 
+7 December 2026. Added a versioned official workbook upload with a direct handoff to the organisation’s decimal costing rule and the authorised assistant’s sources. The full original workbook is downloadable from Costing rule.
+
+
 7 December 2026. Costing pages to the boards and the estimate-to-calculation fix (fix/costing-pages-to-boards, D-226). Backend: `commercial_stations.estimate_sources` / `link_estimate_sources`, `record_estimates` links the confirmed estimate as the missing plan and estimates; `costing_words` turns the work's finding into the Costing station's words, used by the SOW read's next step; command `link_psl_estimate_sources`. Frontend: StationRows (MoneyBox, why rows, milestone table), moneyInput hook, SowActions (Estimates, Price & billing split, SOW sections), StationsAfter (Costing states, Client signs slot), CommercialDecisionsActions (chain in the receipt), StationLayout (`problem`, `lead`, `disabled`, side-by-side buttons), StationBlocks (orange current block on the Costing line), ReferenceDrawer (client's response panel, PanelSlot), LiveWorkItemView (no blocker card, automatic header tag, not-yours in the drawer), Setup daily rates. Mock: 4732 mirrors live work 3, 4733 calculating, every item carries the commercial-response panel. No API change (no new read).
 
 6 December 2026. Line stations for every line (design/line-stations, D-219): `apps/workflows/line_stations.py` registers each line's board stations, a reading of which are done from that line's records, and the next step for the reader (`needs_me`). `work_tracking.tracking` serves `line` (API 1.65.0). The Costing line's SOW review is now its own station in `commercial_stations` and the SOW read. In the frontend, `LineStations.tsx` is the shared station bar and next-step card used by every line, Costing included. Each panel has its own box for the Next step button. The mock (`line-stations-live.mjs`, ids 4730 to 4735) covers six lines.
@@ -2277,5 +2280,10 @@ Setup → Costing rule rebuilt to SETUP-costing-f (desktop and phone): a daily r
 API version set to 1.70.0 (nobody took it). `features/costing`: `receipt.dailyRate` takes the rate unit (a daily card's rate as it is), `sow.indicativeWeeks`/`weekDays` assume a 5-day week on a daily card, the Rates panel and the request form say "a day" or "a month". Server: `commercial_stations.indicative_weeks` assumes the same 5-day week when the card has no working days.
 
 
+<<<<<<< HEAD
 ## 7 December 2026 · Bid document as requirements (fix/bid-as-requirements, D-227)
 `commercial_stations.bid_sources`/`bid_sources_for` link the received bid's current document as `requirements` and the confirmed scope as the `sow` source when the estimate is confirmed; `link_psl_estimate_sources` does the same for a calculated line. No API change.
+=======
+## 7 December 2026 · Estimates role rows and the receipt panel (fix/estimate-role-rows)
+Estimates: the picker for a new role offers only rate-card roles not already rows, "Add a role" is disabled with "Every role on the costing rule is already here." when all are used, and every role row has a visible × (Remove <role>, 44px) after Why?; the hidden "Remove this role" link is gone. A removed role Tola proposed counts as a changed line and "Back to all of Tola's numbers" restores it. Billing stages: each stage's milestone picker leaves out milestones other stages took, a stage typed onto a taken milestone says so, and Confirm is held ("Bill each milestone once."). Scope rows keep duplicate text on purpose. Shared receipt (`station-layout.css`): content height, sticky, scrolls inside itself when taller than the screen, button directly under the content; phone unchanged.
+>>>>>>> origin/main

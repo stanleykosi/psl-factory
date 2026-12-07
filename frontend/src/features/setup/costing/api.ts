@@ -16,5 +16,16 @@ const path = (caseId: string) => ({ path: { case_id: caseId } });
 
 export const readCostingRule = (caseId: string) => call(liveApi.GET('/api/v1/setup/{case_id}/costing-rule', { params: path(caseId) }));
 
+export function uploadCostingWorkbook(caseId: string, revision: number, file: File) {
+  const form = new FormData();
+  form.append('revision', String(revision));
+  form.append('file', file);
+  return call(liveApi.POST('/api/v1/setup/{case_id}/costing-workbook', {
+    params: { ...path(caseId), ...csrfHeader },
+    body: { revision, file: '' },
+    bodySerializer: () => form,
+  }));
+}
+
 export const sendCommand = (caseId: string, body: Command) =>
   call(liveApi.POST('/api/v1/setup/{case_id}/costing-rule', { params: { ...path(caseId), ...csrfHeader }, body }));
