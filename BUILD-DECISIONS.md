@@ -1,5 +1,13 @@
 # Build decisions
 
+## 7 December 2026 · A costing rule draft never stops the rule in use; a priced project keeps its version (D-228)
+Bug fix to the design engineer's rule (7 Dec): while a new costing rule version waits for the PMO Lead's and Finance's confirmations, every project keeps the version in use, exactly as before the edit. Only Use for PSL changes it, and then by the 6 Dec follow rule.
+- **Cause.** `costing.superseded` kept the version in use current only when that version was itself confirmed by role (a daily card). PSL's version in use on live was a card saved before 7 Dec (named owners), so the first daily draft superseded it at once. The organisation's source then failed its runtime check (INVALID), and every project's pin to it failed with "Choose a current reviewed studio calculator source".
+- **Fix.** What keeps the version in use is the by-role draft waiting behind it, whatever the in-use version's own basis. A rule-correction on a project's own named-owner calculator still supersedes the old version at once, as before.
+- **Second cause, same path.** After Use for PSL, a priced project's pin was accepted (`costing_studio.usable`, pinned and priced), but its rule then failed `current_source` because a newer version was in use. Such a project now keeps its version (`costing_studio.kept`): only the supersession check is set aside for it. The hashes, the PMO Lead's and Finance's confirmations and their authority are still checked.
+- The Estimates page never shows role keys: when the costing rule cannot be read it shows the station's reason in place of the roles.
+
+
 ## 7 December 2026 · The authorised workbook upload sets PSL’s official rates
 
 PSL confirmed that an upload by Administration, the PMO Lead or Finance Lead puts the workbook’s selected rates directly in use. The workbook selects its rate period and supplies the monthly rates, working days and margins. The existing 10% contingency applies to resource cost. The uploader and exact workbook are recorded for each version. The project price keeps its own approval steps and priced work keeps the version it used. Tola can cite the official rates in a staff conversation with costing access.
