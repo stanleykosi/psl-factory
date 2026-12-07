@@ -9,12 +9,14 @@ decisions start; the client never sees cost, contingency or margin. The price is
 import json
 import os
 import uuid
+from datetime import timedelta
 from importlib.util import find_spec
 from unittest import mock, skipUnless
 
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test import TestCase
+from django.utils import timezone
 
 from apps.agents import sow_writer
 from apps.core.services import add_evidence
@@ -223,6 +225,33 @@ class PslLineTests(TestCase):
                                   {'billing_stages': [dict(STAGES[0], percent='50'), dict(STAGES[1], percent='20'), STAGES[2]]},
                                   self.key(), rev(f['case']), split.pk)
         return revision
+
+    def test_confirming_scope_and_estimates_wakes_the_background_request_and_the_worker_reaches_costing(self):
+        from apps.workflows import factory_progress
+        from apps.workflows.models import FactoryProgress
+        f = self.make()
+        factory_progress.set_progress(f['actor'], f['work'].pk, f['work'].revision, True, initial=True)
+        job = FactoryProgress.objects.get(work=f['work'])
+        later = timezone.now() + timedelta(minutes=10)
+        FactoryProgress.objects.filter(pk=job.pk).update(status='waiting', available_at=later)
+        self.scope(f)                                   # the confirmed scope wakes the waiting request
+        job.refresh_from_db()
+        self.assertLessEqual(job.available_at, timezone.now())
+        FactoryProgress.objects.filter(pk=job.pk).update(status='waiting', available_at=later)
+        self.estimates(f)                               # so do the confirmed estimates
+        job.refresh_from_db()
+        self.assertLessEqual(job.available_at, timezone.now())
+        def work_on():
+            for _ in range(4):
+                factory_progress.run_once(work_id=f['work'].pk)
+                FactoryProgress.objects.filter(pk=job.pk, status__in=['waiting', 'queued']).update(available_at=timezone.now())
+            f['work'].refresh_from_db()
+            return f['work'].finding
+        self.assertIn('waiting for the milestones', work_on())
+        draft, _ = self.tola(f, 'milestones', MILESTONES_REPLY)
+        self.estimates(f, draft['milestones'], predecessor=stations.current_estimates(f['case']).pk)
+        self.assertIn('billing split', work_on())     # the worker ran the costing; no manual command
+        self.assertIsNotNone(self.proposal(f))
 
     def test_direct_proposal_from_scope_to_the_client_sow_in_psl_layout_and_the_clients_decline(self):
         f = self.make()

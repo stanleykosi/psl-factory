@@ -171,7 +171,7 @@ def start_bid_work(assigner, pm, case, bid):
     assignment stands and the refusal is recorded, so the work can be started later (`start_assigned_bid_work`)."""
     from adapters.commercial_intake import FIELDS
     from apps.pmo import commercial_intake
-    from apps.workflows import factory_commercial
+    from apps.workflows import factory_commercial, factory_progress
     from apps.workflows.models import FactoryWork
 
     line = factory_commercial.DEFINITION
@@ -187,6 +187,13 @@ def start_bid_work(assigner, pm, case, bid):
                 head = commercial_intake.capture(pm, case.pk, {**dict.fromkeys(FIELDS), 'template_id': template.pk if template else None}, None)
             case.refresh_from_db(fields=['revision'])
             work = factory_commercial.start(pm, case.pk, f'bid-work:{bid.pk}', head.pk, bid.reference)
+            # Ask for background progress as the intake does, so the line moves through Scope, Estimates and Costing
+            # by itself; a refusal keeps the assignment and is recorded.
+            try:
+                factory_progress.set_progress(pm, work.pk, work.revision, True, initial=True)
+            except (PermissionDenied, ValidationError) as exc:
+                event(assigner, case, 'rfp.bid_work_progress_held', work=work.pk, pm=pm.pk, intake=bid.current_intake_id,
+                      reason='; '.join(getattr(exc, 'messages', None) or [str(exc)])[:300])
     except (PermissionDenied, ValidationError) as exc:
         event(assigner, case, 'rfp.bid_work_not_started', pm=pm.pk, intake=bid.current_intake_id,
               reason='; '.join(getattr(exc, 'messages', None) or [str(exc)])[:300])
