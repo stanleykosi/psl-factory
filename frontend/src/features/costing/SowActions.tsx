@@ -825,7 +825,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const other = (
     <StationsAfter station={station} d={d} reads={reads} find={find} primary={primary} send={send} pdfLink={pdfLink} daily={daily} confirmedBy={confirmedBy} />
   );
-  const page = station === 'scope' ? scopeStation : station === 'estimates' ? estimatesStation : station === 'split' ? splitStation : station === 'sow' ? overviewStation : other;
+  const page = station === 'scope' ? scopeStation : station === 'estimates' ? estimatesStation : station === 'split' ? splitStation : station === 'sow' ? overviewStation : ['costing', 'bid', 'signs'].includes(station) ? other : null;
 
   // 7 Dec 2026: what a press or Tola's draft could not do is one line in the receipt, under its button; the page has no other cards
   const problemLine = draftProblem ?? (problem ? `${problem.text}${problem.detail ? ` ${problem.detail}` : ''}` : null);
