@@ -1,12 +1,15 @@
-"""Setup: PSL's costing rule from its rate card, its price check, their confirmations and use for the organisation.
+"""Setup: PSL's costing rule for the whole organisation (7 Dec 2026, CON-SP-RULE, boards SETUP-costing-f-desktop and -phone).
 
-Using a rule for the organisation also moves every project that has not priced work yet onto it (6 Dec 2026).
+One rule: a daily rate per role, three margins (standard, baseline, floor) and a contingency on the team cost. Every change is
+saved as a new draft version of the rule (apps/pmo/rate_card.py, confirmed by role), so a change carries no confirmation. The
+PMO Lead confirms the rule; Finance then confirms its sample check (Developer 10 days and QA Tester 5 days, worked out by the
+calculator every costing uses). Use for PSL needs both, and the confirmations are the proof: they record who and when, and
+nothing is uploaded. The rule in use stays in use, with its audit history, until a newer version is put in use; using it also
+moves every project that has not priced work yet onto it (6 Dec 2026).
 
-The rate card (roles with monthly rates, working days, three margins and an optional contingency) becomes the declared calculation of
-`apps/pmo/rate_card.py`; each parameter cites the signed decision the person attaches. The price check is a normal and an
-unknown-value example entered by the price-check owner. The rule's owner and the price-check owner confirm through the
-existing costing review. Publishing runs the existing policy and scope steps, each under its own permission check. Nothing
-here supplies a rate, margin, owner or approver: every value is entered by a person and every refusal comes from the service.
+Who may change, confirm and use the rule comes from the server's existing checks shared with the Django paths (`require` and
+`apps/pmo/costing.authority`, which reads Who does what); nothing here names a person or supplies a rate, margin or approver.
+A card saved before 7 Dec 2026 (monthly rates and working days) is shown as daily rates, mapped to the kobo as its rule has them.
 """
 import json
 import uuid
@@ -18,49 +21,42 @@ from django.db import transaction
 from django.http import Http404
 from django.utils import timezone
 
-from adapters.costing import calculate, compare, number
-from apps.core.evidence_access import public_evidence
+from adapters.costing import calculate
 from apps.core.services import add_evidence
-from apps.documents.contracts import digest
 from apps.identity.factory_access import readable_cases
 from apps.identity.services import require
-from apps.identity.team_models import StaffMembership
 from apps.pmo import costing as native
 from apps.pmo.costing_models import CostingOracle, CostingReview, CostingRule
-from apps.pmo.rate_card import (CONTINGENCY_BASES, DEFAULT_CONTINGENCY_BASE, DEFAULT_CONTINGENCY_RATE, MARGINS,
-                                 RUNNING_COSTS, checked, has_contingency, inputs_for, running_lines, rule_from_rate_card)
+from apps.pmo.rate_card import (CONTINGENCY_BASES, DEFAULT_CONTINGENCY_BASE, DEFAULT_CONTINGENCY_RATE, FINANCE_ROLE, MARGINS,
+                                 OWNER_ROLE, as_daily, card_for, checked, inputs_for, rule_from_rate_card)
 from apps.policy import organisation_rules, scopes
 from apps.policy.costing_drafts import draft_costing_policy
-from apps.policy.costing_validators import COMPONENT
-from apps.policy.document_validators import ROLES
+from apps.policy.costing_validators import COMPONENT, SCHEMAS
+from apps.policy.models import RegisteredReference
 from apps.policy.services import active_component, reference_values, transition
 
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, array, choice, endpoint, nullable, obj
 
-# The rule stores the owner's role as a single token, so only the one-word decision roles can be named (not "PMO Lead").
-OWNER_ROLES = list(ROLES)   # every decision role name, e.g. "PMO Lead", "Head of PMO", "Finance"
 RULE_REFERENCE = 'psl-rate-card'
 CHECK_REFERENCE = 'psl-price-check'
-# 5 Dec 2026: the cost breakdown (resource, operational and third-party, contingency, total) before the three prices.
-OUTPUTS = (('resource_cost', 'Resource cost'), ('operational_cost', 'Operational and third-party costs'),
-           ('contingency', 'Contingency'), ('project_cost', 'Total cost'), ('price:standard', 'Standard price'),
-           ('price:baseline', 'Baseline price'), ('price:floor', 'Floor price'))
-AMOUNT = {**TEXT, 'maxLength': 40}
-KEYED = obj({'key': TEXT, 'value': AMOUNT})
-ROLE_ROW = obj({'key': {**TEXT, 'maxLength': 60}, 'name': {**TEXT, 'maxLength': 80}, 'monthly_rate': AMOUNT})
+# The board's sample check: a Developer for 10 days and a QA Tester for 5 (the first two roles when the card has neither).
+SAMPLE = (('Developer', 10), ('QA Tester', 5))
+AMOUNT = {'type': 'string', 'maxLength': 40}   # an empty rate reaches the service, which says why it is refused
+ROLE_ROW = obj({'key': {**TEXT, 'maxLength': 60}, 'name': {'type': 'string', 'maxLength': 80}, 'daily_rate': AMOUNT})
 CONTINGENCY = obj({'rate': AMOUNT, 'base': choice(*(key for key, _ in CONTINGENCY_BASES))})
-CARD_FIELDS = {'roles': array(ROLE_ROW, limit=20), 'working_days': {'type': 'integer', 'minimum': 1, 'maximum': 31},
-               'margins': obj({'standard': AMOUNT, 'baseline': AMOUNT, 'floor': AMOUNT}),
-               'currency': {'type': 'string', 'minLength': 3, 'maxLength': 3}, 'contingency': CONTINGENCY}
-CARD = obj(CARD_FIELDS, optional=('contingency',))
+CARD = obj({'roles': array(ROLE_ROW, limit=20), 'margins': obj({'standard': AMOUNT, 'baseline': AMOUNT, 'floor': AMOUNT}),
+            'currency': {'type': 'string', 'minLength': 3, 'maxLength': 3}, 'contingency': CONTINGENCY},
+           optional=('contingency',))
 DEFAULT_CONTINGENCY = {'rate': DEFAULT_CONTINGENCY_RATE, 'base': DEFAULT_CONTINGENCY_BASE}
-STATUS = choice('waiting', 'confirmed', 'disputed', 'withdrawn')
-PERSON = obj({'id': ID, 'name': TEXT, 'role': TEXT, 'appointed': BOOLEAN})
-LINE = obj({'key': TEXT, 'label': TEXT, 'value': nullable(TEXT)})
-EXAMPLE = obj({'key': choice('normal', 'exception'), 'inputs': array(LINE, limit=60), 'expected': array(LINE, limit=10),
-               'actual': array(LINE, limit=10), 'expected_status': choice('known', 'held'),
-               'actual_status': choice('known', 'held'), 'findings': array(TEXT, limit=60), 'matches': BOOLEAN})
-ACTIONS = ('rate_card', 'examples', 'rule_review', 'oracle_review', 'publish')
+WHO = choice('pmo_lead', 'finance')
+CONFIRMATION = obj({'key': WHO, 'role': TEXT, 'status': choice('waiting', 'confirmed'), 'by': nullable(TEXT),
+                    'at': nullable(DATETIME), 'people': array(TEXT, limit=20), 'yours': BOOLEAN, 'can': BOOLEAN,
+                    'reason': nullable(TEXT)})
+SAMPLE_LINE = obj({'key': TEXT, 'name': TEXT, 'days': TEXT, 'daily_rate': TEXT, 'cost': nullable(TEXT)})
+PRICE = obj({'key': choice(*(key for key, _ in MARGINS)), 'margin': TEXT, 'value': nullable(TEXT)})
+SAMPLE_CHECK = obj({'lines': array(SAMPLE_LINE, limit=2), 'team_cost': nullable(TEXT), 'contingency_rate': nullable(TEXT),
+                    'contingency': nullable(TEXT), 'total_cost': nullable(TEXT), 'prices': array(PRICE, limit=3)})
+EVENT = obj({'at': DATETIME, 'by': TEXT, 'text': TEXT})
 
 
 def allowed(check, *args):
@@ -79,327 +75,313 @@ def workspace(actor, case_id):
     return case
 
 
-def newest(case, reference):
+def newest(case, reference=RULE_REFERENCE):
     return CostingRule.objects.filter(case=case, reference=reference).order_by('-version').first()
 
 
-def card_of(case, rule):
-    """The plain rate card the rule was built from: the stored card whose hash the rule pins."""
-    for proof in case.evidence.filter(kind='p14_rate_card').order_by('-pk')[:20]:
-        card = json.loads(proof.body)
-        if digest(card) == rule.payload['calculator_sha256']:
-            return card
-    return None
-
-
-def people(case):
-    """People with a staff account in the organisation or who can already read this workspace."""
-    seen = {}
-    rows = StaffMembership.objects.filter(active=True, user__is_active=True, case__tenant=case.tenant,
-                                          case__synthetic=case.synthetic, case__kind='project').select_related('user')
-    for row in rows.order_by('user__first_name', 'user__username', 'pk')[:500]:
-        seen.setdefault(row.user_id, row.user)
-    readers = get_user_model().objects.filter(is_active=True, grant__case=case, grant__action='case.read',
-                                              grant__active=True).order_by('first_name', 'username')[:500]
-    for user in readers:
-        seen.setdefault(user.pk, user)
-    return seen
+def newest_check(rule):
+    return CostingOracle.objects.filter(rule=rule, reference=CHECK_REFERENCE).order_by('-version').first() if rule else None
 
 
 def person_name(user):
-    return user.get_full_name() or user.get_username()
+    return (user.get_full_name() or user.get_username()) if user else 'Unknown person'
 
 
-def appointed(case, user_id, role):
-    """Whether the workspace's current role assignments (D05) name this person for this role."""
+def holders(case, role):
+    """The names Who does what (D05) gives this role on the workspace, for "waiting for …"; none when it names nobody."""
     try:
         values = reference_values(active_component('D05.role_principal_assignments', case))
     except Exception:
-        return False
-    return any(v['user_id'] == user_id and v['role'] == role for v in values)
-
-
-def named(case, user_id, role, directory):
-    user = directory.get(user_id) or get_user_model().objects.filter(pk=user_id).first()
-    return {'id': user_id, 'name': person_name(user) if user else 'Unknown person', 'role': role,
-            'appointed': appointed(case, user_id, role)}
-
-
-def labelled(card, rule):
-    labels = {f'days:{row["key"]}': f'{row["name"]} (days)' for row in card['roles']}
-    labels.update({f'running:{key}': label for key, label in running_lines(card, rule=rule)})
-    return labels
-
-
-def outputs_of(rule):
-    """[(key, label)] of the rule's outputs in order; today's full breakdown when there is no rule yet."""
-    names = dict(OUTPUTS)
-    return [(key, names.get(key, key)) for key in rule.payload['outputs']] if rule else list(OUTPUTS)
-
-
-def example_rows(card, rule, scenario, oracle):
-    labels = labelled(card, rule.payload)
-    actual = calculate(rule.payload, scenario['inputs'])
-    expected = scenario['expected']
-    names = dict(OUTPUTS)
-    return {'key': scenario['scenario'],
-            'inputs': [{'key': row['key'], 'label': labels.get(row['key'], row['key']), 'value': row['value']}
-                       for row in scenario['inputs']],
-            'expected': [{'key': row['key'], 'label': names.get(row['key'], row['key']), 'value': row['value']}
-                         for row in expected['values']],
-            'actual': [{'key': row['key'], 'label': names.get(row['key'], row['key']), 'value': row['value']}
-                       for row in actual['values']],
-            'expected_status': expected['status'], 'actual_status': actual['status'],
-            'findings': [f'{labels.get(item[len("unknown:input:"):], item)} is unknown' for item in actual['findings']
-                         if item.startswith('unknown:input:')],
-            'matches': compare(actual, expected)}
+        return []
+    ids = [v['user_id'] for v in values if v['role'] == role]
+    users = get_user_model().objects.filter(pk__in=ids, is_active=True).order_by('first_name', 'username')
+    return [person_name(user) for user in users][:20]
 
 
 def review_status(rule, oracle=None):
-    latest = CostingReview.objects.filter(rule=rule, oracle=oracle).order_by('-pk').first()
     try:
-        native.confirmed(rule, oracle)
-        return 'confirmed'
+        return 'confirmed', native.confirmed(rule, oracle)
     except (PermissionDenied, ValidationError):
-        pass
-    if latest is not None and latest.verdict == 'dispute':
-        return 'disputed'
-    if latest is not None and latest.verdict == 'withdraw':
-        return 'withdrawn'
-    return 'waiting'
+        return 'waiting', None
 
 
-def published(case, rule, oracle):
-    """not_published, current (the organisation uses exactly this rule and price check) or older (an earlier one)."""
+def in_use(case):
+    """(rule id, ScopeVersion) of the costing rule the organisation uses from this workspace, or (None, None)."""
     for source in organisation_rules.active_sources(case.tenant, case.synthetic):
         if source.configuration.component == COMPONENT and source.configuration.case_id == case.pk:
-            value = reference_values(source.configuration)[0]
-            if rule is not None and oracle is not None and (value['rule_id'], value['oracle_id']) == (rule.pk, oracle.pk):
-                return {'state': 'current', 'source_id': source.pk}
-            return {'state': 'older', 'source_id': source.pk}
-    return {'state': 'not_published', 'source_id': None}
+            return reference_values(source.configuration)[0]['rule_id'], source
+    return None, None
 
 
-def proofs(case):
-    rows = public_evidence(case.evidence.filter(kind='policy_decision')).order_by('-pk').only('id', 'version')[:25]
-    return [{'id': row.pk, 'version': row.version} for row in rows]
+def sample_inputs(card, rule):
+    """The sample check's roles [(key, name, days)] and the calculator's input rows for them on this rule."""
+    named = {row['name'].strip().lower(): row for row in card['roles']}
+    picks = [named.get(name.lower()) for name, _ in SAMPLE]
+    spare = iter(row for row in card['roles'] if row not in picks)
+    picks = [row or next(spare, None) for row in picks]
+    chosen = [(row['key'], row['name'], days) for row, (_, days) in zip(picks, SAMPLE) if row]
+    return chosen, inputs_for(card, {key: days for key, _, days in chosen}, {}, rule=rule.payload)
+
+
+def sample(card, rule):
+    """The sample check worked out by the costing calculator on the exact saved rule: each line on its own, then together."""
+    chosen, inputs = sample_inputs(card, rule)
+    rates = {p['key']: p['value'] for p in rule.payload['parameters']}
+
+    def team(values):   # a rule from before 5 Dec 2026 has no breakdown: with no running costs its project cost is the team's
+        return values.get('resource_cost', values.get('project_cost'))
+
+    def values(days):
+        return {v['key']: v['value'] for v in calculate(rule.payload, inputs_for(card, days, {}, rule=rule.payload))['values']}
+
+    lines = [{'key': key, 'name': name, 'days': str(days), 'daily_rate': rates[f'rate:{key}'],
+              'cost': team(values({key: days}))} for key, name, days in chosen]
+    total = {v['key']: v['value'] for v in calculate(rule.payload, inputs)['values']}
+    return {'lines': lines, 'team_cost': team(total),
+            'contingency_rate': card['contingency']['rate'] if 'contingency' in card else None,
+            'contingency': total.get('contingency'), 'total_cost': total.get('project_cost'),
+            'prices': [{'key': key, 'margin': card['margins'][key], 'value': total.get(f'price:{key}')} for key, _ in MARGINS]}
+
+
+def history(case):
+    """Who changed, confirmed and put each version in use, and when, newest first."""
+    rules = {r.pk: r for r in CostingRule.objects.filter(case=case, reference=RULE_REFERENCE).select_related('actor')
+             .order_by('-version')[:30]}
+    rows = [{'at': r.created_at, 'by': person_name(r.actor), 'text': f'Version {r.version} saved'} for r in rules.values()]
+    reviews = (CostingReview.objects.filter(rule__in=list(rules), verdict='confirm').select_related('actor', 'rule')
+               .order_by('-pk')[:60])
+    rows += [{'at': row.created_at, 'by': person_name(row.actor),
+              'text': f'Version {row.rule.version} confirmed as {"Finance" if row.oracle_id else "PMO Lead"}'} for row in reviews]
+    used = (RegisteredReference.objects.filter(case=case, schema_ref=SCHEMAS[COMPONENT][0]).select_related('evidence__created_by')
+            .order_by('-pk')[:30])
+    for row in used:
+        rule = rules.get(row.content.get('rule_id'))
+        if rule is not None:
+            rows.append({'at': row.evidence.created_at, 'by': person_name(row.evidence.created_by),
+                         'text': f'Version {rule.version} put in use for PSL'})
+    return sorted(rows, key=lambda row: row['at'], reverse=True)[:50]
+
+
+def confirmations(actor, case, rule, check):
+    """The PMO Lead's confirmation of the rule and Finance's of its sample check, with who may give each and why not."""
+    out = []
+    by_role = native.by_role(rule.payload)
+    rule_status, rule_review = review_status(rule)
+    check_status, check_review = review_status(rule, check) if check else ('waiting', None)
+    for key, role, status, review in (('pmo_lead', OWNER_ROLE, rule_status, rule_review),
+                                      ('finance', FINANCE_ROLE, check_status, check_review)):
+        # `yours`: the reader holds this role for this version, so the page offers them its button (the server still decides)
+        yours = by_role and (allowed(native.authority, actor, rule) if key == 'pmo_lead' else finance_may(actor, case, rule))
+        can, reason = False, None
+        if status == 'confirmed':
+            pass
+        elif not by_role:
+            reason = 'This version was saved before 7 Dec 2026. Change any value to make a new draft to confirm.'
+        elif key == 'pmo_lead':
+            can = yours
+            reason = None if can else 'Only the PMO Lead confirms the rule.'
+        else:
+            can = yours and rule_status == 'confirmed'
+            reason = (None if can else 'Finance confirms after the PMO Lead.' if rule_status != 'confirmed'
+                      else 'Only Finance, someone other than whoever changed or confirmed the rule, confirms the sample check.')
+        name = review.actor if review else None
+        out.append({'key': key, 'role': role, 'status': status, 'by': person_name(name) if name else None,
+                    'at': review.created_at if review else None,
+                    'people': holders(case, role) if by_role else holders_of(rule, key), 'yours': yours, 'can': can,
+                    'reason': reason})
+    return out, rule_status == check_status == 'confirmed'
+
+
+def holders_of(rule, key):
+    """The person a rule saved before 7 Dec 2026 names for this confirmation."""
+    user_id = rule.payload['owner_id' if key == 'pmo_lead' else 'oracle_owner_id']
+    user = get_user_model().objects.filter(pk=user_id).first() if user_id else None
+    return [person_name(user)] if user else []
+
+
+def finance_may(actor, case, rule):
+    return (allowed(native.oracle_owner_authority, actor, case, rule.payload, rule.actor_id, native.rule_confirmer(rule))
+            and all(allowed(require, actor, case, a) for a in ('costing.oracle.capture', 'evidence.add')))
 
 
 READ = obj({
     'revision': REVISION, 'organisation': TEXT, 'is_home': BOOLEAN, 'home_case_id': nullable(UUID),
-    'card': nullable(CARD), 'rule': nullable(obj({'id': ID, 'version': {'type': 'integer', 'minimum': 1},
-        'owner': PERSON, 'price_check_owner': PERSON, 'status': STATUS, 'has_contingency': BOOLEAN})),
-    'examples': nullable(obj({'id': ID, 'version': {'type': 'integer', 'minimum': 1}, 'status': STATUS,
-        'items': array(EXAMPLE, limit=2)})),
-    'publication': obj({'state': choice('not_published', 'current', 'older'), 'source_id': nullable(ID)}),
-    'can': obj({action: BOOLEAN for action in ACTIONS}),
-    'people': array(obj({'id': ID, 'name': TEXT}), limit=500), 'roles': array(TEXT, limit=40),
-    'proofs': array(obj({'id': ID, 'version': ID}), limit=25),
-    'outputs': array(obj({'key': TEXT, 'label': TEXT}), limit=10),
-    'running': array(obj({'key': TEXT, 'label': TEXT}), limit=10),
-    'contingency_bases': array(obj({'key': TEXT, 'label': TEXT}), limit=5), 'default_contingency': CONTINGENCY,
+    'card': nullable(CARD),
+    'rule': nullable(obj({'id': ID, 'version': {'type': 'integer', 'minimum': 1}, 'state': choice('draft', 'in_use'),
+                          'saved_by': TEXT, 'saved_at': DATETIME})),
+    'in_use': nullable(obj({'id': ID, 'version': {'type': 'integer', 'minimum': 1}})),
+    'confirmations': array(CONFIRMATION, limit=2), 'sample': nullable(SAMPLE_CHECK),
+    'can': obj({'edit': BOOLEAN, 'use': BOOLEAN}), 'edit_reason': nullable(TEXT), 'use_reason': nullable(TEXT),
+    'default_contingency': CONTINGENCY, 'history': array(EVENT, limit=50),
 })
 
 
-@endpoint(response=READ, summary='Read the costing rate card, its price check, confirmations and use for the organisation')
+@endpoint(response=READ, summary='Read the organisation’s costing rule: daily rates, margins, sample check and confirmations')
 def costing_rule(request, case_id):
     actor = request.user
     case = workspace(actor, case_id)
     rule_set = organisation_rules.current_set(case.tenant, case.synthetic)
-    rule = newest(case, RULE_REFERENCE)
-    oracle = CostingOracle.objects.filter(rule=rule, reference=CHECK_REFERENCE).order_by('-version').first() if rule else None
-    card = card_of(case, rule) if rule else None
-    directory = people(case)
-    owner = rule.payload if rule else {}
-    rule_status = review_status(rule) if rule else None
-    oracle_status = review_status(rule, oracle) if oracle else None
-    # 5 Dec 2026: a rate card without contingency is never confirmed; a version confirmed before stays confirmed.
-    contingent = rule is not None and has_contingency(rule.payload)
-    can_review = contingent and allowed(native.authority, actor, rule) and rule_status != 'confirmed'
-    # 4 Dec 2026: the examples are confirmed against a confirmed rule, so the rule owner goes first.
-    can_check = (contingent and oracle is not None and rule_status == 'confirmed'
-                 and allowed(native.authority, actor, rule, oracle) and oracle_status != 'confirmed')
-    publication = published(case, rule, oracle)
-    can = {
-        'rate_card': all(allowed(require, actor, case, a) for a in ('costing.capture', 'evidence.add')),
-        'examples': rule is not None and actor.pk == owner.get('oracle_owner_id')
-                    and all(allowed(require, actor, case, a) for a in ('costing.oracle.capture', 'evidence.add')),
-        'rule_review': can_review, 'oracle_review': can_check,
-        'publish': rule is not None and oracle is not None and rule_status == oracle_status == 'confirmed'
-                   and publication['state'] != 'current'
-                   and all(allowed(require, actor, case, a) for a in ('policy.configure', 'policy.activate', 'evidence.add')),
-    }
+    is_home = rule_set is not None and rule_set.home_id == case.pk
+    rule = newest(case)
+    check = newest_check(rule)
+    card = card_for(rule) if rule else None
+    used_id, _ = in_use(case)
+    used = CostingRule.objects.filter(pk=used_id).first() if used_id else None
+    people, both = confirmations(actor, case, rule, check) if rule else ([], False)
+    edit = all(allowed(require, actor, case, a) for a in ('costing.capture', 'evidence.add'))
+    may_use = is_home and all(allowed(require, actor, case, a) for a in ('policy.configure', 'policy.activate', 'evidence.add'))
+    current = rule is not None and used_id == rule.pk
+    use_reason = None
+    if rule is None:
+        use_reason = 'Enter the daily rates first.'
+    elif current:
+        use_reason = 'This version is in use for PSL.'
+    elif not both:
+        use_reason = 'Turns on when both have confirmed.'
+    elif not may_use:
+        use_reason = 'Only Administration puts the rule in use for PSL.'
     return {
-        'revision': case.revision, 'organisation': case.tenant, 'is_home': rule_set is not None and rule_set.home_id == case.pk,
-        'home_case_id': rule_set.home_id if rule_set else None, 'card': card,
-        'rule': {'id': rule.pk, 'version': rule.version, 'owner': named(case, owner['owner_id'], owner['owner_role'], directory),
-                 'price_check_owner': named(case, owner['oracle_owner_id'], owner['oracle_role'], directory),
-                 'status': rule_status, 'has_contingency': contingent} if rule else None,
-        'examples': {'id': oracle.pk, 'version': oracle.version, 'status': oracle_status,
-                     'items': [example_rows(card, rule, row, oracle) for row in oracle.payload['scenarios']]}
-                    if oracle and card else None,
-        'publication': publication, 'can': can, 'people': [{'id': pk, 'name': person_name(u)} for pk, u in directory.items()],
-        'roles': OWNER_ROLES, 'proofs': proofs(case), 'outputs': [{'key': k, 'label': v} for k, v in outputs_of(rule)],
-        'running': [{'key': k, 'label': v} for k, v in (running_lines(card, rule=rule.payload) if card else RUNNING_COSTS)],
-        'contingency_bases': [{'key': k, 'label': v} for k, v in CONTINGENCY_BASES],
-        'default_contingency': DEFAULT_CONTINGENCY,
+        'revision': case.revision, 'organisation': case.tenant, 'is_home': is_home,
+        'home_case_id': rule_set.home_id if rule_set else None, 'card': as_daily(card) if card else None,
+        'rule': {'id': rule.pk, 'version': rule.version, 'state': 'in_use' if current else 'draft',
+                 'saved_by': person_name(rule.actor), 'saved_at': rule.created_at} if rule else None,
+        'in_use': {'id': used.pk, 'version': used.version} if used else None,
+        'confirmations': people, 'sample': sample(card, rule) if card else None,
+        'can': {'edit': edit, 'use': use_reason is None}, 'use_reason': use_reason,
+        'edit_reason': None if edit else 'Only Administration changes the costing rule.',
+        'default_contingency': DEFAULT_CONTINGENCY, 'history': history(case),
     }
 
 
-RATE_CARD = {'action': {'const': 'rate_card'}, 'revision': REVISION, 'card': CARD, 'predecessor_id': nullable(ID),
-             'evidence_id': ID, 'owner_id': ID, 'owner_role': choice(*OWNER_ROLES), 'price_check_owner_id': ID,
-             'price_check_role': choice(*OWNER_ROLES)}
-SCENARIO = {'days': array(KEYED, limit=20), 'running': array(KEYED, limit=10)}
-EXAMPLES = {'action': {'const': 'examples'}, 'revision': REVISION, 'rule_id': ID, 'predecessor_id': nullable(ID),
-            'normal': obj({**SCENARIO, 'expected': array(KEYED, limit=10)}),
-            'exception': obj({**SCENARIO, 'unknown': {**TEXT, 'maxLength': 100}})}
-REVIEW = {'revision': REVISION, 'rule_id': ID, 'verdict': choice('confirm', 'dispute', 'withdraw')}
-PUBLISH = {'action': {'const': 'publish'}, 'revision': REVISION, 'rule_id': ID, 'oracle_id': ID, 'evidence_id': ID}
+SAVE = {'action': {'const': 'save'}, 'revision': REVISION, 'card': CARD, 'predecessor_id': nullable(ID)}
+CONFIRM = {'action': {'const': 'confirm'}, 'revision': REVISION, 'rule_id': ID, 'as': WHO}
+USE = {'action': {'const': 'use'}, 'revision': REVISION, 'rule_id': ID}
 
 
-@endpoint(method='POST', request={'oneOf': [
-    obj(RATE_CARD), obj(EXAMPLES), obj({'action': {'const': 'rule_review'}, **REVIEW}),
-    obj({'action': {'const': 'oracle_review'}, **REVIEW, 'oracle_id': ID}), obj(PUBLISH)]},
-    response=obj({'id': ID, 'revision': REVISION}), status=201,
-    summary='Enter the rate card or price check, confirm them, or use the rule for the organisation')
+@endpoint(method='POST', request={'oneOf': [obj(SAVE), obj(CONFIRM), obj(USE)]},
+          response=obj({'id': ID, 'revision': REVISION}), status=201,
+          summary='Change the costing rule (a new draft), confirm it as PMO Lead or Finance, or use it for PSL')
 def command(request, case_id, *, body):
     actor = request.user
     case = workspace(actor, case_id)
-    action = body['action']
-    row = {'rate_card': enter_rate_card, 'examples': enter_examples, 'rule_review': confirm, 'oracle_review': confirm,
-           'publish': publish}[action](actor, case, body)
+    row = {'save': save, 'confirm': confirm, 'use': use}[body['action']](actor, case, body)
     case.refresh_from_db(fields=['revision'])
     return {'id': row.pk, 'revision': case.revision}
 
 
-def proof_for(case, evidence_id):
-    proof = public_evidence(case.evidence.filter(pk=evidence_id, kind='policy_decision')).first()
-    if proof is None:
-        raise ValidationError('Choose a recorded signed decision in this workspace.')
-    return proof
-
-
-def parameter_proofs(actor, case, card, proof):
-    out = {}
-    names = {f'rate:{row["key"]}': row['name'] for row in card['roles']}
-    names.update({f'margin:{key}': label for key, label in MARGINS})
-    if 'contingency' in card:
-        names['contingency:rate'] = 'Contingency'
-    for key, name in names.items():
-        body = json.dumps({'parameter': key, 'label': name, 'decision_evidence_id': proof.pk}, sort_keys=True)
-        out[key] = add_evidence(actor, case.pk, 'p14_parameter', body, 'rate-card/v1').pk
-    return out
-
-
 @transaction.atomic
-def enter_rate_card(actor, case, body):
+def save(actor, case, body):
+    """A changed rule: a new draft version (the version in use stays in use), with no confirmation yet."""
     card = checked({'contingency': DEFAULT_CONTINGENCY, **body['card']}, require_contingency=True)
     native.locked(actor, case.pk, 'costing.capture', body['revision'])
-    directory = people(case)
-    owner_id, check_id = body['owner_id'], body['price_check_owner_id']
-    if owner_id == check_id:
-        raise ValidationError('The price check must be owned by someone other than the rule owner.')
-    if owner_id not in directory or check_id not in directory:
-        raise ValidationError('Choose people who have staff accounts in this organisation.')
-    proof = proof_for(case, body['evidence_id'])
-    previous = newest(case, RULE_REFERENCE)
+    previous = newest(case)
     if (previous.pk if previous else None) != body['predecessor_id']:
-        raise ValidationError('Stale revision; the rate card changed since you opened it.')
-    stored = add_evidence(actor, case.pk, 'p14_rate_card', json.dumps(card, sort_keys=True), 'rate-card/v1')
-    rule = rule_from_rate_card(
-        card, parameter_evidence=parameter_proofs(actor, case, card, proof),
-        calculator_version=f'v{(previous.version if previous else 0) + 1}', source_locator=f'Rate card entered in Setup (evidence {stored.pk})',
-        owner_id=owner_id, oracle_owner_id=check_id, owner_role=body['owner_role'], oracle_role=body['price_check_role'])
-    evidence = add_evidence(actor, case.pk, 'p14_rule', json.dumps(rule, sort_keys=True), 'rate-card/v1')
+        raise ValidationError('Stale revision; the costing rule changed since you opened it.')
+    before = card_for(previous) if previous else None
+    if before is not None and as_daily(before) == card:
+        raise ValidationError('Nothing changed, so the rule stays as it is.')
+    stored = add_evidence(actor, case.pk, 'p14_rate_card', json.dumps(card, sort_keys=True), 'rate-card/v2')
+    keys = ([f'rate:{row["key"]}' for row in card['roles']] + [f'margin:{key}' for key, _ in MARGINS] + ['contingency:rate'])
+    # The parameters cite the card as entered; the PMO Lead's and Finance's confirmations are their decision (7 Dec 2026).
+    parameters = add_evidence(actor, case.pk, 'p14_parameter', json.dumps(
+        {'parameters': keys, 'rate_card_evidence_id': stored.pk, 'decided_by': 'the PMO Lead and Finance confirming in Setup'},
+        sort_keys=True), 'rate-card/v2')
+    version = (previous.version if previous else 0) + 1
+    rule = rule_from_rate_card(card, parameter_evidence=dict.fromkeys(keys, parameters.pk), calculator_version=f'v{version}',
+                               source_locator=f'Rate card entered in Setup (evidence {stored.pk})', owner_id=None,
+                               oracle_owner_id=None, by_role=True)
+    evidence = add_evidence(actor, case.pk, 'p14_rule', json.dumps(rule, sort_keys=True), 'rate-card/v2')
     return native.capture_rule(actor, case.pk, RULE_REFERENCE, evidence.pk, None, body['predecessor_id'])
 
 
-def scenario_inputs(card, rule, part, unknown=None):
-    rows = inputs_for(card, {r['key']: r['value'] for r in part['days']},
-                      {r['key']: r['value'] for r in part['running']}, rule=rule)
-    if unknown is not None:
-        if unknown not in {row['key'] for row in rows}:
-            raise ValidationError('Choose which value is unknown from the card’s roles and running costs.')
-        rows = [dict(row, value=None) if row['key'] == unknown else row for row in rows]
-    return rows
-
-
-@transaction.atomic
-def enter_examples(actor, case, body):
-    rule = native.rule_for(case, body['rule_id'])
-    if newest(case, RULE_REFERENCE).pk != rule.pk:
-        raise ValidationError('These examples must be for the current rate card.')
-    if actor.pk != rule.payload['oracle_owner_id']:
-        raise PermissionDenied('Only the price-check owner enters the examples.')
-    native.locked(actor, case.pk, 'costing.oracle.capture', body['revision'])
-    card = card_of(case, rule)
-    if card is None:
-        raise ValidationError('The rate card for this rule is not available.')
-    normal, exception = body['normal'], body['exception']
-    expected = {row['key']: row['value'] for row in normal['expected']}
-    outputs = [key for key, _ in outputs_of(rule)]
-    if set(expected) != set(outputs):
-        raise ValidationError('Enter every expected amount for the normal example: '
-                              + ', '.join(label.lower() for _, label in outputs_of(rule)) + '.')
-    normal_inputs = scenario_inputs(card, rule.payload, normal)
-    exception_inputs = scenario_inputs(card, rule.payload, exception, exception['unknown'])
-    currency = rule.payload['currency']
-    try:
-        values = [{'key': key, 'unit': currency, 'value': format(number(expected[key]).normalize(), 'f')}
-                  for key in outputs]
-    except Exception:
-        raise ValidationError('Expected amounts must be numbers.') from None
-    held = calculate(rule.payload, exception_inputs)
-    if held['status'] != 'held' or any(row['value'] is not None for row in held['values']
-                                       if row['key'] == 'project_cost' or row['key'].startswith('price:')):
-        raise ValidationError('The value you marked unknown must leave the project unpriced.')
-    proof = {
-        'rule_sha256': rule.sha256, 'calculator_ref': rule.payload['calculator_ref'],
-        'calculator_version': rule.payload['calculator_version'], 'source_class': 'independent_owner_examples',
-        'source_locator': 'Price-check examples entered in Setup by the price-check owner',
-        'scenarios': [
-            {'key': 'normal', 'scenario': 'normal', 'inputs': normal_inputs,
-             'expected': {'status': 'known', 'values': values, 'findings': []}},
-            {'key': 'exception', 'scenario': 'exception', 'inputs': exception_inputs,
-             'expected': {'status': 'held', 'findings': held['findings'],
-                          # 5 Dec 2026: a breakdown line the unknown value does not touch (say the operational
-                          # costs when a role's days are unknown) stays known; the total cost and prices are held.
-                          'values': [{'key': row['key'], 'unit': currency, 'value': row['value']}
-                                     for row in held['values']]}}]}
-    evidence = add_evidence(actor, case.pk, 'p14_oracle', json.dumps(proof, sort_keys=True), 'price-check/v1')
-    return native.capture_oracle(actor, case.pk, rule.pk, CHECK_REFERENCE, evidence.pk, None, body['predecessor_id'])
+def current_draft(case, rule_id):
+    rule = native.rule_for(case, rule_id)
+    if newest(case).pk != rule.pk:
+        raise ValidationError('The costing rule changed since you opened it; refresh and look at the newest version.')
+    if not native.by_role(rule.payload):
+        raise ValidationError('This version was saved before 7 Dec 2026. Change any value to make a new draft to confirm.')
+    return rule
 
 
 @transaction.atomic
 def confirm(actor, case, body):
-    rule = native.rule_for(case, body['rule_id'])
-    oracle = native.oracle_for(rule, body['oracle_id']) if body['action'] == 'oracle_review' else None
-    native.locked(actor, case.pk, 'costing.oracle.review' if oracle else 'costing.rule.review', body['revision'])
-    note = json.dumps({'verdict': body['verdict'], 'rule_id': rule.pk, 'oracle_id': oracle.pk if oracle else None,
-                       'rule_sha256': rule.sha256}, sort_keys=True)
-    proof = add_evidence(actor, case.pk, 'p14_review', note, 'setup-confirmation/v1')
-    return native.review(actor, case.pk, rule.pk, oracle.pk if oracle else None, body['verdict'],
-                         f'setup-{uuid.uuid4().hex}', proof.pk, None)
+    """The PMO Lead confirms the rule; Finance then confirms its sample check. Who and when is the record."""
+    rule = current_draft(case, body['rule_id'])
+    key = f'setup-{uuid.uuid4().hex}'
+    if body['as'] == 'pmo_lead':
+        native.locked(actor, case.pk, 'costing.rule.review', body['revision'])
+        if review_status(rule)[0] == 'confirmed':
+            raise ValidationError('The PMO Lead has already confirmed this version.')
+        proof = add_evidence(actor, case.pk, 'p14_review', json.dumps(
+            {'verdict': 'confirm', 'as': OWNER_ROLE, 'rule_id': rule.pk, 'rule_sha256': rule.sha256}, sort_keys=True),
+            'setup-confirmation/v2')
+        return native.review(actor, case.pk, rule.pk, None, 'confirm', key, proof.pk, None)
+    native.locked(actor, case.pk, 'costing.oracle.review', body['revision'])
+    if review_status(rule)[0] != 'confirmed':
+        raise ValidationError('Finance confirms after the PMO Lead has confirmed the rule.')
+    check = newest_check(rule)
+    if check is not None and review_status(rule, check)[0] == 'confirmed':
+        raise ValidationError('Finance has already confirmed this version.')
+    native.oracle_owner_authority(actor, case, rule.payload, rule.actor_id, native.rule_confirmer(rule))
+    check = record_sample(actor, case, rule)
+    proof = add_evidence(actor, case.pk, 'p14_review', json.dumps(
+        {'verdict': 'confirm', 'as': FINANCE_ROLE, 'rule_id': rule.pk, 'oracle_id': check.pk, 'rule_sha256': rule.sha256},
+        sort_keys=True), 'setup-confirmation/v2')
+    return native.review(actor, case.pk, rule.pk, check.pk, 'confirm', key, proof.pk, None)
+
+
+def record_sample(actor, case, rule):
+    """The sample check Finance confirms, as the rule's examples: the sample, and the same with the first role's days unknown
+    (held, never priced). The expected figures are the calculator's on this exact rule, which Finance reads before confirming."""
+    card = card_for(rule)
+    if card is None:
+        raise ValidationError('The rate card for this rule is not available.')
+    chosen, inputs = sample_inputs(card, rule)
+    unknown = f'days:{chosen[0][0]}'
+    held = [dict(row, value=None) if row['key'] == unknown else row for row in inputs]
+    currency = rule.payload['currency']
+
+    def expected(rows):
+        result = calculate(rule.payload, rows)
+        return {'status': result['status'], 'findings': result['findings'],
+                'values': [{'key': v['key'], 'unit': currency, 'value': v['value']} for v in result['values']]}
+
+    proof = {'rule_sha256': rule.sha256, 'calculator_ref': rule.payload['calculator_ref'],
+             'calculator_version': rule.payload['calculator_version'], 'source_class': 'independent_owner_examples',
+             'source_locator': 'Sample check in Setup, worked out by the costing calculator and confirmed by Finance',
+             'scenarios': [{'key': 'normal', 'scenario': 'normal', 'inputs': inputs, 'expected': expected(inputs)},
+                           {'key': 'exception', 'scenario': 'exception', 'inputs': held, 'expected': expected(held)}]}
+    evidence = add_evidence(actor, case.pk, 'p14_oracle', json.dumps(proof, sort_keys=True), 'price-check/v2')
+    previous = newest_check(rule)
+    return native.capture_oracle(actor, case.pk, rule.pk, CHECK_REFERENCE, evidence.pk, None,
+                                 previous.pk if previous else None)
 
 
 @transaction.atomic
-def publish(actor, case, body):
-    """Draft, validate and switch on the costing rule on this workspace, then share it with the organisation."""
-    rule = native.rule_for(case, body['rule_id'])
-    oracle = native.oracle_for(rule, body['oracle_id'])
+def use(actor, case, body):
+    """Use for PSL: switch the confirmed rule on for the organisation; the confirmations are its recorded decision."""
+    rule = current_draft(case, body['rule_id'])
     rule_set = organisation_rules.current_set(case.tenant, case.synthetic)
     if rule_set is None or rule_set.home_id != case.pk:
         raise ValidationError('The organisation’s rules are set on its home workspace.')
     native.locked(actor, case.pk, 'policy.configure', body['revision'])
     for action, step in (('policy.configure', 'prepare and validate the rule'), ('policy.activate', 'switch the rule on')):
         if not allowed(require, actor, case, action):
-            raise ValidationError(f'Using this rule for the organisation needs someone who can {step} for this workspace.')
-    if newest(case, RULE_REFERENCE).pk != rule.pk or published(case, rule, oracle)['state'] == 'current':
-        raise ValidationError('This is not the current rate card, or the organisation already uses it.')
-    reviews = (native.confirmed(rule), native.confirmed(rule, oracle))
-    proof = proof_for(case, body['evidence_id'])
-    value = {'rule_id': rule.pk, 'rule_sha256': rule.sha256, 'rule_review_id': reviews[0].pk, 'oracle_id': oracle.pk,
-             'oracle_sha256': oracle.sha256, 'oracle_review_id': reviews[1].pk}
+            raise PermissionDenied(f'Using this rule for PSL needs someone who can {step} for this workspace.')
+    if in_use(case)[0] == rule.pk:
+        raise ValidationError('This version is already in use for PSL.')
+    check = newest_check(rule)
+    if check is None or review_status(rule)[0] != 'confirmed' or review_status(rule, check)[0] != 'confirmed':
+        raise ValidationError('Use for PSL turns on when the PMO Lead and Finance have both confirmed.')
+    reviews = (native.confirmed(rule), native.confirmed(rule, check))
+    decision = {'rule_id': rule.pk, 'version': rule.version, 'put_in_use_by': person_name(actor),
+                'confirmed': [{'as': role, 'by': person_name(row.actor), 'at': row.created_at.isoformat(), 'review_id': row.pk}
+                              for role, row in zip((OWNER_ROLE, FINANCE_ROLE), reviews)]}
+    proof = add_evidence(actor, case.pk, 'policy_decision',
+                         f'Costing rule version {rule.version} put in use for PSL on the confirmations of the PMO Lead and '
+                         f'Finance.\n\n{json.dumps(decision, sort_keys=True)}', 'setup-costing-rule/v2')
+    value = {'rule_id': rule.pk, 'rule_sha256': rule.sha256, 'rule_review_id': reviews[0].pk, 'oracle_id': check.pk,
+             'oracle_sha256': check.sha256, 'oracle_review_id': reviews[1].pk}
     draft = draft_costing_policy(actor, case.pk, value, proof.pk, timezone.now() - timedelta(seconds=1))
     transition(actor, draft.pk, 'validated')
     source = scopes.create(actor, draft.pk, 'organization', case.tenant, [])

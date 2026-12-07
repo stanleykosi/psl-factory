@@ -8,6 +8,8 @@ example a specialist contractor, without changing the card for anyone else:
   (4 Dec 2026, decided under the user's overnight authority);
 * the daily rate is worked out the card's way (monthly / the card's working days), and every costing calculated on the
   project from then on uses it. A costing calculated before it no longer counts and is calculated again;
+* 7 Dec 2026: on a card of daily rates the rate asked for is a daily rate (`rate_unit`), held in the same fields with one
+  working day, so it is used as asked;
 * it belongs to the exact costing rule it was asked against; a project moved to a newer card starts from the card again;
 * once the statement of work is signed the project's rates are fixed.
 
@@ -55,12 +57,18 @@ def configured_rule(case, actor=None):
     return rule
 
 
+def rate_unit(card):
+    """'month' for a card saved with monthly rates and working days, 'day' for a card of daily rates (7 Dec 2026)."""
+    return 'month' if 'working_days' in card else 'day'
+
+
 def card_roles(rule):
-    """[(key, name, card monthly rate)] for a rate-card rule, or [] for a rule not built from PSL's rate card."""
+    """[(key, name, card rate in its unit)] for a rate-card rule, or [] for a rule not built from PSL's rate card."""
     card = card_for(rule) if rule else None
     if card is None:
         return [], None
-    return [(row['key'], row['name'], Decimal(row['monthly_rate']).quantize(CENT)) for row in card['roles']], card
+    field = 'monthly_rate' if rate_unit(card) == 'month' else 'daily_rate'
+    return [(row['key'], row['name'], Decimal(row[field]).quantize(CENT)) for row in card['roles']], card
 
 
 def in_force(case, rule):
@@ -192,7 +200,8 @@ def request(actor, case_id, role_key, monthly_rate, reason, upload_ids, operatio
         raise ValidationError('Choose a role from the project’s rate card.')
     monthly = _money(monthly_rate)
     if monthly is None or monthly <= 0 or monthly != monthly.quantize(CENT):
-        raise ValidationError('Enter the monthly rate in naira, more than zero, to two decimal places at most.')
+        raise ValidationError(f'Enter the {"monthly" if rate_unit(card) == "month" else "daily"} rate in naira, more than '
+                              'zero, to two decimal places at most.')
     monthly = monthly.quantize(CENT)
     reason = _note(reason, 'reason for the different rate')
     if role_key in pending(case, rule):
@@ -205,7 +214,7 @@ def request(actor, case_id, role_key, monthly_rate, reason, upload_ids, operatio
     proof = _proof(actor, case, upload_ids, {'rule_id': rule.pk, 'role': role_key, 'monthly_rate': format(monthly, 'f'),
                                             'reason': reason})
     row = ProjectRate.objects.create(case=case, rule=rule, role_key=role_key, role_name=role[1], card_monthly=role[2],
-                                     monthly_rate=monthly, working_days=card['working_days'], reason=reason,
+                                     monthly_rate=monthly, working_days=card.get('working_days', 1), reason=reason,
                                      evidence=proof, authority=authority, operation_key=operation_key, actor=actor)
     event(actor, case, 'costing.project_rate_requested', rate=row.pk, rule=rule.pk, role=role_key,
           monthly=format(monthly, 'f'), card=format(role[2], 'f'))

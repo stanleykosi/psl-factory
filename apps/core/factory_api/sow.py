@@ -189,7 +189,8 @@ def detail(request, work_id):
         roles, problem = [{'key': k, 'name': n} for k, n in stations.card(case, actor)[0]], None
     except ValidationError as exc:
         roles, problem = [], exc.messages[0]
-    working_days = stations.card(case, actor)[1]['working_days'] if not problem else None
+    # 7 Dec 2026: a card of daily rates has no working days a month, so it gives no indicative weeks (unknown is not zero)
+    working_days = stations.card(case, actor)[1].get('working_days') if not problem else None
     total = None
     if revision is not None and allowed(require, actor, case, 'commercial.prepare'):
         price = native.price(revision)

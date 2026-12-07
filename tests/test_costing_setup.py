@@ -1,29 +1,47 @@
-"""4 Dec 2026: Setup builds PSL's costing rule from its rate card and uses it for every new project of the organisation.
+"""7 Dec 2026: Setup's costing rule for all of PSL (CON-SP-RULE, boards SETUP-costing-f-desktop and -phone).
 
-Real services and PostgreSQL. The administration lead enters the rate card and publishes; the named rule owner (a PMO
-lead) confirms the rule; the named price-check owner (a Finance lead) enters and confirms the examples. The rate card and
-PSL's worked example are the PMO costing spreadsheet's, used as test data only.
+Real services and PostgreSQL. The administration lead enters a daily rate per role, the margins and the contingency; the PMO
+Lead confirms the rule, Finance confirms its sample check, and the administration lead puts it in use for PSL. Nothing is
+uploaded: the confirmations record who and when. Any change is a new draft with no confirmation, and the version in use stays
+in use until the draft is. The daily rates are the board's (PSL's June 2026 monthly rates over 20 working days), used as test
+data only; the platform's rates are entered by PSL in Setup.
 """
+import json
 import re
+import uuid
+from decimal import Decimal
 from io import StringIO
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
 
+from adapters.costing import calculate
 from apps.core.models import Case
 from apps.core.services import add_evidence
 from apps.identity import intake, staff
 from apps.identity.models import Grant
 from apps.pmo import costing
+from apps.pmo.rate_card import checked, daily_rate, inputs_for, rule_from_rate_card
 from apps.policy.services import register_reference, resolve
 from tests.helpers import activate, rev
-from tests.test_rate_card import CARD as SHEET
+from tests.test_rate_card import CARD as MONTHLY_CARD
 
 BASE = '/api/v1'
 PASSWORD = 'a-throwaway-test-passphrase-91'
-CARD = {**SHEET, 'roles': [{**r, 'monthly_rate': str(r['monthly_rate'])} for r in SHEET['roles']]}
+DAILY = [('pm_ba', 'PM/BA', '60000'), ('senior_developer', 'Senior Developer', '135000'), ('developer', 'Developer', '100000'),
+         ('website_developer', 'Website Developer', '60000'), ('senior_uiux', 'Senior UI/UX', '75000'),
+         ('uiux', 'UI/UX', '50000'), ('senior_qa', 'Senior QA Tester', '55000'), ('qa', 'QA Tester', '50000'),
+         ('security', 'Security Engineer', '80000'), ('infrastructure', 'Infrastructure Engineer', '75000'),
+         ('sharepoint', 'SharePoint Engineer', '218750')]
+CARD = {'roles': [{'key': k, 'name': n, 'daily_rate': r} for k, n, r in DAILY],
+        'margins': {'standard': '0.2', 'baseline': '0.15', 'floor': '0.1'}, 'currency': 'NGN',
+        'contingency': {'rate': '0.1', 'base': 'resource_cost'}}
 WORKED = {'pm_ba': 100, 'developer': 82, 'uiux': 25, 'qa': 30, 'infrastructure': 5}
+# The spreadsheet's worked example on these rates with 10% contingency on the team cost.
+PRICED = {'resource_cost': '17325000.00', 'operational_cost': '0.00', 'contingency': '1732500.00',
+          'project_cost': '19057500.00', 'price:standard': '22869000.00', 'price:baseline': '21916125.00',
+          'price:floor': '20963250.00'}
 
 
 def costing_projects_list_has_home(test, user, home):
@@ -32,8 +50,8 @@ def costing_projects_list_has_home(test, user, home):
                for row in test.client.get(f'{BASE}/projects').json().get('items', []))
 
 
-def rows(values):
-    return [{'key': key, 'value': str(value)} for key, value in values.items()]
+def with_rate(card, key, rate):
+    return {**card, 'roles': [dict(row, daily_rate=rate) if row['key'] == key else row for row in card['roles']]}
 
 
 class CostingSetupTests(TestCase):
@@ -46,14 +64,13 @@ class CostingSetupTests(TestCase):
         users = get_user_model().objects
         self.ada = users.get(username='ada@acme.example')
         self.home = Case.objects.get(tenant='acme')
-        # The named owners: grants on the home workspace stand in for staff admission, which these tests do not exercise.
+        # Grants on the home workspace stand in for staff admission, which these tests do not exercise.
         self.pat = self.person('pat@acme.example', 'case.read', 'costing.read', 'costing.source.read',
                                'costing.rule.review', 'evidence.add')
-        # Entering examples is a grant, not a lead action, until PSL decides otherwise (see the PR note).
         self.fin = self.person('fin@acme.example', 'case.read', 'costing.read', 'costing.source.read',
                                'costing.oracle.capture', 'costing.oracle.review', 'evidence.add')
         self.proof = add_evidence(self.ada, self.home.pk, 'policy_decision', 'Signed decision.', 'synthetic:test')
-        self.appoint({self.pat: 'PMO', self.fin: 'Finance'})
+        self.appoint({self.pat: 'PMO Lead', self.fin: 'Finance'})
 
     def person(self, username, *actions):
         user = get_user_model().objects.create_user(username, first_name=username.split('@')[0].title(), password=PASSWORD)
@@ -81,30 +98,26 @@ class CostingSetupTests(TestCase):
         self.assertEqual(response.status_code, status, response.content)
         return response.json()
 
-    def rate_card(self, card=CARD, status=201):
-        return self.send(self.ada, {
-            'action': 'rate_card', 'card': card, 'predecessor_id': None, 'evidence_id': self.proof.pk,
-            'owner_id': self.pat.pk, 'owner_role': 'PMO', 'price_check_owner_id': self.fin.pk,
-            'price_check_role': 'Finance'}, status)
+    def save(self, card=CARD, predecessor=None, status=201, user=None):
+        return self.send(user or self.ada, {'action': 'save', 'card': card, 'predecessor_id': predecessor}, status)
 
-    def examples(self, rule_id, user=None, expected=None, status=201):
-        expected = expected or {'resource_cost': '17325000.00', 'operational_cost': '0.00', 'contingency': '0.00',
-                                'project_cost': '17325000.00', 'price:standard': '20790000.00',
-                                'price:baseline': '19923750.00', 'price:floor': '19057500.00'}
-        return self.send(user or self.fin, {
-            'action': 'examples', 'rule_id': rule_id, 'predecessor_id': None,
-            'normal': {'days': rows(WORKED), 'running': rows({'qa_operations': 0}), 'expected': rows(expected)},
-            'exception': {'days': rows({'pm_ba': 10, 'qa': 4}), 'running': [], 'unknown': 'days:qa'}}, status)
+    def confirm(self, user, rule_id, who, status=201):
+        return self.send(user, {'action': 'confirm', 'rule_id': rule_id, 'as': who}, status)
 
-    def confirm(self, user, action, rule_id, oracle_id=None, status=201, verdict='confirm'):
-        body = {'action': action, 'rule_id': rule_id, 'verdict': verdict}
-        if oracle_id:
-            body['oracle_id'] = oracle_id
-        return self.send(user, body, status)
+    def use(self, user, rule_id, status=201):
+        return self.send(user, {'action': 'use', 'rule_id': rule_id}, status)
 
-    def publish(self, user, rule_id, oracle_id, status=201):
-        return self.send(user, {'action': 'publish', 'rule_id': rule_id, 'oracle_id': oracle_id,
-                                'evidence_id': self.proof.pk}, status)
+    def version(self, card=CARD, predecessor=None, use=True):
+        """A version saved, confirmed by the PMO Lead and Finance, and (unless `use` is False) put in use."""
+        rule_id = self.save(card, predecessor)['id']
+        self.confirm(self.pat, rule_id, 'pmo_lead')
+        self.confirm(self.fin, rule_id, 'finance')
+        if use:
+            self.use(self.ada, rule_id)
+        return rule_id
+
+    def confirmations(self, read):
+        return {row['key']: row for row in read['confirmations']}
 
     def test_the_organisation_costing_rule_opens_from_the_home_with_nothing_to_choose(self):
         # 6 Dec 2026: Setup reads the home workspace the scopes name; an organisation with no rule yet shows what is missing.
@@ -112,19 +125,20 @@ class CostingSetupTests(TestCase):
         scopes = self.client.get(f'{BASE}/setup/scopes').json()
         self.assertEqual(scopes['organisation_homes'], [{'organisation': 'acme', 'case_id': str(self.home.pk)}])
         start = self.read(self.ada)
-        self.assertEqual((start['is_home'], start['card'], start['rule'], start['examples']), (True, None, None, None))
-        self.assertEqual(start['publication']['state'], 'not_published')
-        self.assertTrue(start['can']['rate_card'])
+        self.assertEqual((start['is_home'], start['card'], start['rule'], start['sample']), (True, None, None, None))
+        self.assertEqual((start['confirmations'], start['in_use']), ([], None))
+        self.assertEqual((start['can'], start['use_reason']), ({'edit': True, 'use': False}, 'Enter the daily rates first.'))
         # A plain person on the home who holds no costing authority can neither read the rule's details nor change it.
         plain = self.person('plain@acme.example', 'case.read', 'policy.read', 'costing.read')
         self.client.force_login(plain)
         self.assertEqual(self.client.get(self.url()).status_code, 403)
-        self.send(plain, {'action': 'rate_card', 'card': CARD, 'predecessor_id': None, 'evidence_id': self.proof.pk,
-                          'owner_id': self.pat.pk, 'owner_role': 'PMO', 'price_check_owner_id': self.fin.pk,
-                          'price_check_role': 'Finance'}, 403)
+        self.save(user=plain, status=403)
+        self.assertFalse(self.read(self.pat)['can']['edit'])
+        self.save(user=self.pat, status=403)                                   # the PMO Lead confirms; she does not change it
+        self.assertEqual(self.read(self.pat)['edit_reason'], 'Only Administration changes the costing rule.')
 
-    def test_the_admin_attaches_the_signed_decision_on_the_home_workspace(self):
-        # 4 Dec 2026: the rate card's proof upload answered 404 for the admin, whose access comes through a staff role.
+    def test_the_admin_attaches_files_on_the_home_workspace(self):
+        # 4 Dec 2026: an upload to the home answered 404 for the admin, whose access comes through a staff role.
         from unittest.mock import patch
         from django.core.files.uploadedfile import SimpleUploadedFile
         from adapters import case_uploads
@@ -154,129 +168,264 @@ class CostingSetupTests(TestCase):
         active = [row for row in versions.json()['items'] if row['state'] == 'active']
         self.assertTrue(active and active[0]['actions'] == ['revoked'], versions.json())
 
-    def test_rate_card_to_a_new_project_priced_the_way_the_spreadsheet_prices_it(self):
-        start = self.read(self.ada)
-        self.assertEqual((start['card'], start['rule'], start['is_home']), (None, None, True))
-        self.assertTrue(start['can']['rate_card'])
-        self.assertFalse(start['can']['publish'])
+    def test_the_sample_check_is_the_board_worked_out_by_the_costing_calculator(self):
+        rule_id = self.save()['id']
+        read = self.read(self.fin)
+        self.assertEqual(read['card']['roles'][2], {'key': 'developer', 'name': 'Developer', 'daily_rate': '100000'})
+        self.assertNotIn('working_days', read['card'])
+        self.assertEqual(read['rule']['state'], 'draft')
+        sample = read['sample']
+        self.assertEqual([(l['name'], l['days'], l['daily_rate'], l['cost']) for l in sample['lines']],
+                         [('Developer', '10', '100000', '1000000.00'), ('QA Tester', '5', '50000', '250000.00')])
+        self.assertEqual((sample['team_cost'], sample['contingency_rate'], sample['contingency'], sample['total_cost']),
+                         ('1250000.00', '0.1', '125000.00', '1375000.00'))
+        self.assertEqual([(p['key'], p['margin'], p['value']) for p in sample['prices']],
+                         [('standard', '0.2', '1650000.00'), ('baseline', '0.15', '1581250.00'), ('floor', '0.1', '1512500.00')])
+        # The same figures as the calculator gives on the exact saved rule: price = total cost × (1 + margin).
+        rule = costing.CostingRule.objects.get(pk=rule_id)
+        result = calculate(rule.payload, inputs_for(CARD, {'developer': 10, 'qa': 5}, {}))
+        self.assertEqual({v['key']: v['value'] for v in result['values']}['price:baseline'], '1581250.00')
+        self.assertEqual(Decimal('1375000') * Decimal('1.15'), Decimal('1581250'))
+        # Without a Developer or QA Tester the sample uses the first roles on the card.
+        later = self.save({**CARD, 'roles': CARD['roles'][:2]}, rule_id)['id']
+        lines = self.read(self.fin)['sample']['lines']
+        self.assertEqual([(l['name'], l['days']) for l in lines], [('PM/BA', '10'), ('Senior Developer', '5')])
+        self.assertNotEqual(later, rule_id)
 
-        rule_id = self.rate_card()['id']
-        read = self.read(self.ada)
-        self.assertEqual(read['card']['working_days'], 20)
-        self.assertEqual(read['card']['roles'][0], {'key': 'pm_ba', 'name': 'PM / BA', 'monthly_rate': '1200000'})
-        self.assertEqual((read['rule']['status'], read['rule']['owner']['name'], read['rule']['owner']['appointed']),
-                         ('waiting', 'Pat', True))
-        self.assertFalse(self.read(self.pat)['can']['examples'])
-        self.assertTrue(self.read(self.fin)['can']['examples'])
+    def test_confirmed_by_the_pmo_lead_then_finance_then_used_for_psl_and_the_costing_prices_with_it(self):
+        rule_id = self.save()['id']
+        waiting = self.confirmations(self.read(self.fin))
+        self.assertEqual((waiting['pmo_lead']['status'], waiting['pmo_lead']['people'], waiting['pmo_lead']['can']),
+                         ('waiting', ['Pat'], False))
+        self.assertEqual((waiting['finance']['people'], waiting['finance']['can'], waiting['finance']['reason']),
+                         (['Fin'], False, 'Finance confirms after the PMO Lead.'))
+        self.assertTrue(self.confirmations(self.read(self.pat))['pmo_lead']['can'])
 
-        oracle_id = self.examples(rule_id)['id']
-        examples = self.read(self.fin)['examples']
-        normal, exception = examples['items']
-        self.assertTrue(normal['matches'] and exception['matches'])
-        self.assertEqual({row['key']: row['value'] for row in normal['actual']}['price:standard'], '20790000.00')
-        self.assertEqual((exception['actual_status'], exception['actual'][0]['value']), ('held', None))
-        self.assertIn('QA Tester (days)', ' '.join(exception['findings']))
+        self.confirm(self.pat, rule_id, 'pmo_lead')
+        read = self.read(self.fin)
+        mine = self.confirmations(read)
+        self.assertEqual((mine['pmo_lead']['status'], mine['pmo_lead']['by']), ('confirmed', 'Pat'))
+        self.assertIsNotNone(mine['pmo_lead']['at'])
+        self.assertTrue(mine['finance']['can'])
+        self.assertEqual(read['use_reason'], 'Turns on when both have confirmed.')
+        self.assertTrue(mine['finance']['yours'] and not mine['pmo_lead']['yours'])
 
-        self.assertTrue(self.read(self.pat)['can']['rule_review'])
-        self.assertFalse(self.read(self.pat)['can']['oracle_review'])
-        self.confirm(self.pat, 'rule_review', rule_id)
-        self.confirm(self.fin, 'oracle_review', rule_id, oracle_id)
+        self.confirm(self.fin, rule_id, 'finance')
         done = self.read(self.ada)
-        self.assertEqual((done['rule']['status'], done['examples']['status']), ('confirmed', 'confirmed'))
-        self.assertTrue(done['can']['publish'])
-        self.assertEqual(done['publication']['state'], 'not_published')
+        self.assertEqual(self.confirmations(done)['finance']['by'], 'Fin')
+        self.assertEqual((done['can']['use'], done['use_reason']), (True, None))
+        self.assertFalse(self.read(self.fin)['can']['use'])                    # Finance confirms; Administration puts it in use
+        self.use(self.fin, rule_id, status=403)
+        self.use(self.ada, rule_id)
+        used = self.read(self.ada)
+        self.assertEqual((used['rule']['state'], used['in_use']['id']), ('in_use', rule_id))
+        self.assertEqual(used['use_reason'], 'This version is in use for PSL.')
+        self.assertEqual([row['text'] for row in used['history']],
+                         ['Version 1 put in use for PSL', 'Version 1 confirmed as Finance', 'Version 1 confirmed as PMO Lead',
+                          'Version 1 saved'])
+        # The recorded decision is the two confirmations: who and when, nothing uploaded.
+        from apps.core.models import Evidence
+        decision = Evidence.objects.filter(case=self.home, kind='policy_decision').order_by('-pk').first()
+        recorded = json.loads(decision.body.split('\n\n', 1)[1])
+        self.assertEqual([(row['as'], row['by']) for row in recorded['confirmed']], [('PMO Lead', 'Pat'), ('Finance', 'Fin')])
 
-        self.publish(self.ada, rule_id, oracle_id)
-        self.assertEqual(self.read(self.ada)['publication']['state'], 'current')
-        self.assertFalse(self.read(self.ada)['can']['publish'])
-
+        # A new project's costing station prices with this rule and its daily rates.
         project = intake.create_case(self.ada, 'acme', 'ACME-P1', 'Kora Logistics · fleet tracker', 'project')
-        # 4 Dec 2026: copying the organisation's rules moves the project's version on; the caller holds the current one.
-        self.assertEqual(project.revision, Case.objects.get(pk=project.pk).revision)
         self.assertFalse(costing_projects_list_has_home(self, self.ada, self.home))
         self.assertEqual(resolve(costing.COMPONENT, project).status, 'ACTIVE')
-        from apps.pmo.rate_card import inputs_for
-        from adapters.costing import calculate
+        self.assertEqual(costing.configured(project, self.ada)[1].pk, rule_id)
+        run = price(self, project)
+        self.assertEqual((run.rule_id, run.result['status']), (rule_id, 'known'))
+        self.assertEqual({v['key']: v['value'] for v in run.result['values']}, PRICED)
 
-        rule = costing.CostingRule.objects.get(pk=rule_id)
-        result = calculate(rule.payload, inputs_for(CARD, WORKED, {}))
-        self.assertEqual({v['key']: v['value'] for v in result['values']}['project_cost'], '17325000.00')
-        _, configured, _, _ = costing.configured(project, self.ada)
-        self.assertEqual(configured.pk, rule_id)
+    def test_use_for_psl_is_refused_until_both_have_confirmed(self):
+        rule_id = self.save()['id']
+        self.use(self.ada, rule_id, status=422)                                # nothing confirmed yet
+        self.confirm(self.fin, rule_id, 'finance', status=422)                 # Finance confirms after the PMO Lead
+        self.confirm(self.pat, rule_id, 'pmo_lead')
+        self.confirm(self.pat, rule_id, 'pmo_lead', status=422)                # once is enough
+        problem = self.use(self.ada, rule_id, status=422)                      # Finance is still waiting
+        self.assertIn('both confirmed', str(problem))
+        self.assertIsNone(self.read(self.ada)['in_use'])
+        self.confirm(self.fin, rule_id, 'finance')
+        self.use(self.ada, rule_id)
+        self.use(self.ada, rule_id, status=422)                                # already in use
+        self.assertEqual(self.read(self.ada)['in_use'], {'id': rule_id, 'version': 1})
 
-    def test_only_the_named_people_confirm_and_nothing_is_used_before_both_confirm(self):
-        rule_id = self.rate_card()['id']
-        oracle_id = self.examples(rule_id)['id']
-        self.confirm(self.fin, 'rule_review', rule_id, status=403)              # not the rule's owner
-        self.confirm(self.ada, 'rule_review', rule_id, status=403)
-        self.confirm(self.pat, 'oracle_review', rule_id, oracle_id, status=403)  # the owner never confirms the price check
-        self.publish(self.ada, rule_id, oracle_id, status=422)                   # nothing confirmed yet
-        self.confirm(self.pat, 'rule_review', rule_id)
-        self.publish(self.ada, rule_id, oracle_id, status=422)                   # the price check is still waiting
-        self.assertEqual(self.read(self.ada)['publication']['state'], 'not_published')
-        self.confirm(self.fin, 'oracle_review', rule_id, oracle_id)
-        self.publish(self.pat, rule_id, oracle_id, status=403)                   # the owner cannot configure rules
-        self.assertEqual(resolve(costing.COMPONENT, self.home).status, 'MISSING')
+    def test_the_wrong_role_is_refused(self):
+        rule_id = self.save()['id']
+        self.confirm(self.fin, rule_id, 'pmo_lead', status=403)                # Finance is not the PMO Lead
+        self.confirm(self.ada, rule_id, 'pmo_lead', status=403)                # nor is Administration
+        # A person who holds the review action but whom Who does what does not name PMO Lead is refused too.
+        other = self.person('other@acme.example', 'case.read', 'costing.read', 'costing.source.read',
+                            'costing.rule.review', 'evidence.add')
+        self.confirm(other, rule_id, 'pmo_lead', status=403)
+        self.confirm(self.pat, rule_id, 'pmo_lead')
+        self.confirm(self.pat, rule_id, 'finance', status=403)                 # the PMO Lead is not Finance
+        self.confirm(self.ada, rule_id, 'finance', status=403)
+        self.assertEqual(self.confirmations(self.read(self.ada))['finance']['status'], 'waiting')
 
-    def test_wrong_expected_prices_and_the_wrong_person_are_refused(self):
-        rule_id = self.rate_card()['id']
-        self.examples(rule_id, user=self.pat, status=403)
-        wrong = {'resource_cost': '17325000.00', 'operational_cost': '0', 'contingency': '0', 'project_cost': '1',
-                 'price:standard': '2', 'price:baseline': '3', 'price:floor': '4'}
-        oracle_id = self.examples(rule_id, expected=wrong)['id']
-        self.assertFalse(self.read(self.fin)['examples']['items'][0]['matches'])
-        self.confirm(self.pat, 'rule_review', rule_id)
-        self.confirm(self.fin, 'oracle_review', rule_id, oracle_id, status=422)  # examples must match the rule
+    def test_an_edit_clears_both_confirmations_and_the_rule_in_use_stays_until_the_new_one_is_used(self):
+        first = self.version()
+        project = intake.create_case(self.ada, 'acme', 'ACME-P1', 'Kora Logistics · fleet tracker', 'project')
+        self.assertEqual(costing.configured(project, self.ada)[1].pk, first)
+        second = self.save(with_rate(CARD, 'developer', '110000'), first)['id']
+        read = self.read(self.ada)
+        self.assertEqual((read['rule']['id'], read['rule']['version'], read['rule']['state']), (second, 2, 'draft'))
+        self.assertEqual({row['key']: row['status'] for row in read['confirmations']},
+                         {'pmo_lead': 'waiting', 'finance': 'waiting'})
+        self.assertEqual(read['sample']['lines'][0]['cost'], '1100000.00')
+        # The version in use stays in use (and valid) while the draft waits; its history is kept.
+        self.assertEqual(read['in_use'], {'id': first, 'version': 1})
+        self.assertEqual(resolve(costing.COMPONENT, project).status, 'ACTIVE')
+        fresh = intake.create_case(self.ada, 'acme', 'ACME-P2', 'Anchoria · portal', 'project')
+        self.assertEqual(costing.configured(fresh, self.ada)[1].pk, first)   # a new project still starts on version 1
+        self.assertEqual(costing.configured(project, self.ada)[1].pk, first)
+        self.assertIn('Version 1 put in use for PSL', [row['text'] for row in read['history']])
+        self.save(CARD, first, status=422)                                     # the draft moved on: stale
+        # The older draft can no longer be confirmed or used.
+        third = self.save(with_rate(CARD, 'developer', '120000'), second)['id']
+        self.confirm(self.pat, second, 'pmo_lead', status=422)
+        self.use(self.ada, second, status=422)
+        self.confirm(self.pat, third, 'pmo_lead')
+        self.confirm(self.fin, third, 'finance')
+        # A change after the confirmations clears them again.
+        fourth = self.save(with_rate(CARD, 'developer', '125000'), third)['id']
+        self.assertEqual({row['status'] for row in self.read(self.ada)['confirmations']}, {'waiting'})
+        self.use(self.ada, fourth, status=422)
+        self.confirm(self.pat, fourth, 'pmo_lead')
+        self.confirm(self.fin, fourth, 'finance')
+        self.use(self.ada, fourth)
+        self.assertEqual(self.read(self.ada)['in_use']['id'], fourth)
+        self.assertEqual(costing.configured(project, self.ada)[1].pk, fourth)  # an unpriced project follows the new rule
 
-    def test_contingency_defaults_to_ten_percent_and_its_examples_prove_it(self):
-        self.rate_card({**CARD, 'contingency': {'rate': '', 'base': 'resource_cost'}}, 422)
+    def test_an_empty_or_zero_rate_and_other_bad_values_are_refused(self):
+        for rate in ('', ' ', '0', '0.00'):
+            problem = self.save(with_rate(CARD, 'developer', rate), status=422)
+            self.assertIn('never counted as zero', str(problem))
+            self.assertIn('Developer', str(problem))
+        for card in ({**CARD, 'contingency': {'rate': '', 'base': 'resource_cost'}},
+                     with_rate(CARD, 'qa', '-5'), with_rate(CARD, 'qa', '12.345'), with_rate(CARD, 'qa', 'abc'),
+                     {**CARD, 'margins': {'standard': '0.1', 'baseline': '0.15', 'floor': '0.1'}},
+                     {**CARD, 'roles': []}):
+            self.save(card, status=422)
         self.assertIsNone(self.read(self.ada)['rule'])
-        card = {k: v for k, v in CARD.items() if k != 'contingency'}
-        rule_id = self.rate_card(card)['id']
-        read = self.read(self.fin)
-        self.assertEqual(read['card']['contingency'], {'rate': '0.1', 'base': 'resource_cost'})
-        self.assertEqual(read['card']['contingency'], read['default_contingency'])
-        self.assertTrue(read['rule']['has_contingency'])
-        self.assertIn({'key': 'contingency', 'label': 'Contingency'}, read['outputs'])
-        self.assertIn('third_party_apis', [row['key'] for row in read['running']])
-        expected = {'resource_cost': '17325000.00', 'operational_cost': '0.00', 'contingency': '1732500.00',
-                    'project_cost': '19057500.00', 'price:standard': '22869000.00', 'price:baseline': '21916125.00',
-                    'price:floor': '20963250.00'}
-        without = {k: v for k, v in expected.items() if k != 'contingency'}
-        self.examples(rule_id, expected=without, status=422)                            # the check must prove contingency
-        oracle_id = self.examples(rule_id, expected=expected)['id']
-        normal = self.read(self.fin)['examples']['items'][0]
-        self.assertTrue(normal['matches'])
-        self.assertIn({'key': 'contingency', 'label': 'Contingency', 'value': '1732500.00'}, normal['actual'])
-        self.confirm(self.pat, 'rule_review', rule_id)
-        self.confirm(self.fin, 'oracle_review', rule_id, oracle_id)
-        self.assertEqual(self.read(self.ada)['examples']['status'], 'confirmed')
+        rule_id = self.save()['id']
+        self.save(CARD, rule_id, status=422)                                   # nothing changed: no new version
+        self.save({**CARD, 'roles': [dict(row, daily_rate=f'{int(row["daily_rate"]):,}') for row in CARD['roles']]},
+                  rule_id, status=422)                                         # "100,000" is the same rate
 
-    def test_a_waiting_version_without_contingency_cannot_be_confirmed(self):
-        from unittest.mock import patch
 
-        from apps.core.factory_api import costing_setup
+class FinanceIndependenceTests(TestCase):
+    """Finance confirms independently of whoever changed the rule."""
+    setUp = CostingSetupTests.setUp
+    person = CostingSetupTests.person
+    appoint = CostingSetupTests.appoint
+    url = CostingSetupTests.url
+    read = CostingSetupTests.read
+    send = CostingSetupTests.send
+    save = CostingSetupTests.save
+    confirm = CostingSetupTests.confirm
 
-        legacy = {k: v for k, v in CARD.items() if k != 'contingency'}
-        with patch.object(costing_setup, 'checked', side_effect=lambda card, **_: legacy):   # saved before 5 Dec
-            rule_id = self.rate_card()['id']
-        read = self.read(self.pat)
-        self.assertIsNone(read['card'].get('contingency'))
-        self.assertFalse(read['rule']['has_contingency'])
-        self.assertFalse(read['can']['rule_review'])
-        problem = self.confirm(self.pat, 'rule_review', rule_id, status=422)
-        self.assertIn('contingency', str(problem).lower())
+    def test_finance_who_changed_the_rule_cannot_confirm_it(self):
+        Grant.objects.create(case=self.home, user=self.fin, action='costing.capture')
+        rule_id = self.save(user=self.fin)['id']
+        self.confirm(self.pat, rule_id, 'pmo_lead')
+        self.confirm(self.fin, rule_id, 'finance', status=403)
+        self.assertFalse({row['key']: row for row in self.read(self.fin)['confirmations']}['finance']['can'])
 
-    def test_a_bad_card_and_a_missing_owner_are_refused(self):
-        body = {'action': 'rate_card', 'card': {**CARD, 'working_days': 0}, 'predecessor_id': None,
-                'evidence_id': self.proof.pk, 'owner_id': self.pat.pk, 'owner_role': 'PMO',
-                'price_check_owner_id': self.fin.pk, 'price_check_role': 'Finance'}
-        self.send(self.ada, body, 422)
-        self.send(self.ada, {**body, 'card': CARD, 'price_check_owner_id': self.pat.pk}, 422)   # same person for both
-        stranger = get_user_model().objects.create_user('stranger')
-        self.send(self.ada, {**body, 'card': CARD, 'owner_id': stranger.pk}, 422)
-        self.send(self.pat, {**body, 'card': CARD}, 403)                                       # not allowed to enter it
-        self.assertEqual(self.read(self.ada)['rule'], None)
+
+class MonthlyCardTests(TestCase):
+    """A card saved before 7 Dec 2026 (monthly rates, 20 working days) reads as daily rates to the kobo, and its rule and
+    costings reproduce exactly: a daily card of those rates prices the same, and a frozen costing is never recalculated."""
+    setUp = CostingSetupTests.setUp
+    person = CostingSetupTests.person
+    appoint = CostingSetupTests.appoint
+    url = CostingSetupTests.url
+    read = CostingSetupTests.read
+    send = CostingSetupTests.send
+    save = CostingSetupTests.save
+    confirm = CostingSetupTests.confirm
+
+    def monthly_rule(self, card):
+        """The rule as Setup saved a monthly card before 7 Dec 2026 (named owners, a signed decision per parameter)."""
+        stored = add_evidence(self.ada, self.home.pk, 'p14_rate_card', json.dumps(checked(card), sort_keys=True),
+                              'rate-card/v1')
+        keys = [f'rate:{r["key"]}' for r in card['roles']] + ['margin:standard', 'margin:baseline', 'margin:floor',
+                                                               'contingency:rate']
+        proof = add_evidence(self.ada, self.home.pk, 'p14_parameter', '{"decision_evidence_id": 1}', 'rate-card/v1')
+        rule = rule_from_rate_card(card, parameter_evidence=dict.fromkeys(keys, proof.pk), calculator_version='v1',
+                                   source_locator=f'Rate card entered in Setup (evidence {stored.pk})',
+                                   owner_id=self.pat.pk, oracle_owner_id=self.fin.pk, owner_role='PMO Lead',
+                                   oracle_role='Finance')
+        evidence = add_evidence(self.ada, self.home.pk, 'p14_rule', json.dumps(rule, sort_keys=True), 'rate-card/v1')
+        previous = costing.CostingRule.objects.filter(case=self.home).order_by('-version').first()
+        return costing.capture_rule(self.ada, self.home.pk, 'psl-rate-card', evidence.pk, None,
+                                    previous.pk if previous else None)
+
+    def test_a_monthly_card_reads_as_its_daily_rates_and_prices_the_same(self):
+        monthly = {**MONTHLY_CARD, 'contingency': {'rate': '0.1', 'base': 'resource_cost'}}
+        # A rate that does not divide evenly: 1,000,003 over 21 working days is 47,619.190476..., 47,619.19 to the kobo.
+        odd = {**monthly, 'working_days': 21,
+               'roles': monthly['roles'][:-1] + [{'key': 'sharepoint', 'name': 'SharePoint Engineer', 'monthly_rate': 1000003}]}
+        for card in (monthly, odd):
+            with self.subTest(working_days=card['working_days']):
+                old = self.monthly_rule(card)
+                read = self.read(self.ada)
+                shown = {row['key']: row['daily_rate'] for row in read['card']['roles']}
+                expected = {row['key']: format(daily_rate(row['monthly_rate'], card['working_days']).normalize(), 'f')
+                            for row in card['roles']}
+                self.assertEqual(shown, expected)
+                self.assertNotIn('working_days', read['card'])
+                # The mapped rates are exactly the rule's own daily rate parameters.
+                parameters = {p['key'][5:]: p['value'] for p in old.payload['parameters'] if p['key'].startswith('rate:')}
+                self.assertEqual(shown, parameters)
+                # Its confirmations still name its own people; confirming it needs a new draft.
+                people = {row['key']: (row['people'], row['can'], row['reason']) for row in read['confirmations']}
+                self.assertEqual(people['pmo_lead'][0], ['Pat'])
+                self.assertIn('Change any value', people['pmo_lead'][2])
+                # A daily card of the shown rates prices every input exactly as the monthly card's rule.
+                daily = self.save({'roles': read['card']['roles'], 'margins': card['margins'], 'currency': 'NGN',
+                                   'contingency': card['contingency']}, old.pk)['id']
+                new = costing.CostingRule.objects.get(pk=daily)
+                days = {**WORKED, 'sharepoint': 7, 'senior_qa': 3}
+                inputs = inputs_for(card, days, {'ai': 273000, 'third_party_apis': 1000})
+                self.assertEqual(calculate(new.payload, inputs), calculate(old.payload, inputs))
+                self.assertEqual([p for p in new.payload['parameters'] if p['key'].startswith('rate:')],
+                                 [dict(p, evidence_id=new.payload['parameters'][0]['evidence_id'])
+                                  for p in old.payload['parameters'] if p['key'].startswith('rate:')])
+                self.assertEqual(new.payload['nodes'], old.payload['nodes'])
+
+    def test_a_card_from_before_contingency_still_reads_with_its_sample(self):
+        legacy = {k: v for k, v in MONTHLY_CARD.items() if k != 'contingency'}   # saved before 5 Dec 2026
+        self.monthly_rule(legacy)
+        read = self.read(self.ada)
+        self.assertNotIn('contingency', read['card'])
+        sample = read['sample']
+        self.assertEqual((sample['team_cost'], sample['contingency'], sample['total_cost']), ('1250000.00', None, '1250000.00'))
+        self.assertEqual(sample['prices'][0]['value'], '1500000.00')
+
+    def test_the_monthly_rule_is_never_rewritten_by_a_new_daily_version(self):
+        monthly = {**MONTHLY_CARD, 'contingency': {'rate': '0.1', 'base': 'resource_cost'}}
+        old = self.monthly_rule(monthly)
+        before = old.payload
+        self.save({**CARD}, old.pk)
+        old.refresh_from_db()
+        self.assertEqual(old.payload, before)                                   # the confirmed rule is never rewritten
+        self.assertEqual(costing.CostingRule.objects.filter(case=self.home).count(), 2)
+
+
+def price(test, project):
+    """A costing calculation on the project with its current rule (the project's own grants stand in for staff)."""
+    pm = test.person(f'pm-{uuid.uuid4().hex[:6]}@acme.example', 'case.read', 'costing.read', 'costing.source.read')
+    Grant.objects.bulk_create([Grant(case=project, user=pm, action=action) for action in
+                               ('case.read', 'costing.read', 'costing.calculate', 'costing.source.read', 'evidence.add')])
+    ids = {kind: add_evidence(pm, project.pk, kind, f'{kind} for the test', 'synthetic:test').pk
+           for kind in ('plan', 'engineering_estimate', 'security_estimate')}
+    inputs = add_evidence(pm, project.pk, 'p14_inputs', json.dumps(inputs_for(CARD, WORKED, {})), 'synthetic:test')
+    project.refresh_from_db()
+    return costing.run(pm, project.pk, ids['plan'], ids['engineering_estimate'], ids['security_estimate'], inputs.pk,
+                       f'test-{uuid.uuid4().hex}', rev(project))
 
 
 class CostingSetupThroughTeamRolesTests(CostingSetupTests):
@@ -308,12 +457,6 @@ class CostingSetupThroughTeamRolesTests(CostingSetupTests):
         staff.accept(token, PASSWORD)
         return get_user_model().objects.get(username=username)
 
-    def rate_card(self, card=CARD, status=201):
-        return self.send(self.ada, {
-            'action': 'rate_card', 'card': card, 'predecessor_id': None, 'evidence_id': self.proof.pk,
-            'owner_id': self.pat.pk, 'owner_role': 'PMO Lead', 'price_check_owner_id': self.fin.pk,
-            'price_check_role': 'Finance'}, status)
-
     def test_department_leads_read_the_organisation_rules_but_never_change_them(self):
         from django.core.exceptions import PermissionDenied
 
@@ -323,6 +466,6 @@ class CostingSetupThroughTeamRolesTests(CostingSetupTests):
             self.client.force_login(lead)
             self.assertEqual(self.client.get(f'{BASE}/setup/{self.home.pk}/rules').status_code, 200)
             require(lead, self.home, 'policy.read')
-            for action in ('policy.configure', 'policy.activate'):
+            for action in ('policy.configure', 'policy.activate', 'costing.capture'):
                 with self.assertRaises(PermissionDenied):
                     require(lead, self.home, action)
