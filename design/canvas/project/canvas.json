@@ -3731,6 +3731,15 @@
       "x": 19200,
       "y": 0
     },
+    "SETUP-costing-upload-concepts.dc.html": {
+      "expand": "fill",
+      "h": 4860,
+      "page": "open",
+      "title": "Setup · Costing rule · workbook upload · 4 concepts",
+      "w": 1440,
+      "x": 22400,
+      "y": 0
+    },
     "SITEMAP-desktop.dc.html": {
       "expand": "fill",
       "h": 1500,
@@ -5678,6 +5687,7 @@
     "SCR-07-tabs-dark-band.dc.html",
     "STATION-page-concepts.dc.html",
     "SETUP-costing-rule-simple.dc.html",
+    "SETUP-costing-upload-concepts.dc.html",
     "STATION-e-desktop.dc.html",
     "STATION-e-phone.dc.html",
     "STATION-f-desktop.dc.html",
