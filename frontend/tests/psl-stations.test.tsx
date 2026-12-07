@@ -89,7 +89,7 @@ describe('the station bar', () => {
   it('lets the reader look at another station, and the current one stays marked', async () => {
     await open(4725);
     fireEvent.click(within(blocks()[0]).getByRole('button'));
-    await screen.findByRole('button', { name: 'Ask Tola to propose the scope' });
+    await screen.findByRole('button', { name: 'Confirm scope' }); // a scope already drafted: no Ask Tola button (7 Dec 2026)
     expect(blocks()[3].querySelector('[aria-current="step"]')).toBeTruthy();
   });
 });

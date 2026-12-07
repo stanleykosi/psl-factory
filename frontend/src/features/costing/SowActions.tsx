@@ -223,7 +223,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
         <span className="sl-bar">
           {phone && <ReferenceLink />}
           {!phone && changedRows > 0 && <Tag tone="person">{plural(changedRows, 'ROW')} CHANGED</Tag>}
-          {tolaButton('scope', 'Ask Tola to propose the scope')}
+          {GROUPS.every((g) => scope[g.key].length === 0) && tolaButton('scope', 'Ask Tola to propose the scope')}
           <IconButton icon="plus" label="Add a line" disabled={!scopeCommand} onClick={() => addTo(lastGroup)} />
         </span>
       }
