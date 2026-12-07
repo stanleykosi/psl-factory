@@ -127,7 +127,7 @@ function BidStation({ d, find, primary }: Pick<Props, 'd' | 'find' | 'primary'>)
             { key: 'billing', label: 'Billing split', value: stagesText(d) },
             { key: 'len', label: 'Length', value: d.estimates?.indicative_weeks ? `≈ ${d.estimates.indicative_weeks} weeks` : 'Not entered' },
           ]}
-          action={command ? primary(command, 'Prepare the bid price from the approved proposal', null, () => ({})) : undefined}
+          action={command ? primary(command, 'Prepare the bid price', null, () => ({})) : undefined}
           note="The outcome and the client’s award letter are recorded on the RFP response line."
           reference={<ReferenceRow keys={['bid', 'approvals']} />}
         />
