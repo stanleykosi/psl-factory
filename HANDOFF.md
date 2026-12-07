@@ -1,3 +1,7 @@
+## 7 December 2026 · Costing Live receipt (PR from feat/costing-live-receipt)
+
+Nothing to run. Frontend only. Open items for the design engineer: bid outcome and client signature recording (award letter, signed SOW upload) still live on the RFP response line and the client response screens; price chooser, per-row sources and Suggest one need APIs. Other lines can adopt `StationLayout` / `StationBlocks` from `frontend/src/features/work-item/live/`.
+
 ## 6 December 2026 · Tola proposes the estimate (D-225)
 
 Nothing to run. API 1.67.0: the SOW read's `estimates.roles` rows carry `people`, `days_each`, `total_days`, `reason`, `proposed_by`, and the estimates carry `confirmed_by`, `confirmed_at`, `indicative_weeks` (the read also gives `working_days`); saving takes the same fields with no proof fields, the read no longer lists `team_inputs`, and every running cost is required (an empty string is refused with a plain message); `POST /work/{id}/sow/draft` accepts `kind: estimates`. Estimates saved as days only read as one person for those days. Needs PSL: nothing new; whether four-weeks-a-month (a week = a quarter of the card's working days) is how PSL counts duration for the hint. Next: the weekly duration could also pre-fill the milestones' end week once the design engineer agrees.

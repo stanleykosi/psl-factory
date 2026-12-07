@@ -5,6 +5,7 @@
 // history pages older events by the next_before cursor. Only what the API serves is drawn: no agent steps, no placeholder where a part is absent.
 // Writes: the controls row (ItemControls, F-87) and a line's own `Actions` slot; both send through useWorkCommand. Access is the backend's answer (404 = missing or not yours).
 import Link from 'next/link';
+import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
@@ -29,7 +30,8 @@ import {
   Tag,
   useIsPhone,
 } from '@/components';
-import { panelFor, pslPageOf, PslStationBar } from '@/features/costing/stationPage';
+import { DRAWER_PANELS, ReferenceProvider, useReference } from '@/features/costing/ReferenceDrawer';
+import { panelFor, pslPageOf, PslStationBar, StationViewContext } from '@/features/costing/stationPage';
 import { adapterFor, type LineContext, type PanelRef } from '@/features/workspace/adapter';
 import type { Section } from '@/features/workspace/labels';
 import { SectionView } from '@/features/workspace/Sections';
@@ -53,6 +55,7 @@ import { useLiveWorkItem } from './useLiveWorkItem';
 
 import '../work-item.css';
 
+const COSTING_LINE = 'commercial/v1';
 const UNAVAILABLE = 'This record is unavailable.';
 const PANEL_NOT_YOURS = 'Some details on this work aren’t available to your role.';
 
@@ -104,7 +107,7 @@ function Tabs2({ base, tab }: { base: string; tab: 'overview' | 'history' }) {
   );
 }
 
-function Header({ item, tracking, base, tab }: { item: LiveWorkItem; tracking: LiveTracking | null; base: string; tab: 'overview' | 'history' }) {
+function Header({ item, tracking, base, tab, controls, turn }: { item: LiveWorkItem; tracking: LiveTracking | null; base: string; tab: 'overview' | 'history'; /** The More actions button, drawn in the header on a page in the Live receipt layout. */ controls?: ReactNode; /** On the Costing line: whether it is this reader's turn (null until the line has been read). */ turn?: boolean | null }) {
   const phone = useIsPhone();
   const tag = STATE_TAGS[item.state];
   const tagEl = (
@@ -129,12 +132,50 @@ function Header({ item, tracking, base, tab }: { item: LiveWorkItem; tracking: L
     </div>
   );
   const tabs = <Tabs2 base={base} tab={tab} />;
+  if (controls) {
+    // 7 Dec 2026 (Live receipt): the title and its subtitle on the left; the badge, Overview | History and More actions on the right
+    const subtitle = [item.reference, item.owner ? `PM ${item.owner}` : null].filter(Boolean).join(' · ');
+    if (phone) {
+      // the phone board: title with the three-dot button at its right, the subtitle, the badges, then Overview | History as a full-width toggle
+      return (
+        <header className="work-header work-header--end sl-header sl-header--phone">
+          <div className="sl-header__row">
+            <h1 className="shell-title">{item.title}</h1>
+            {controls}
+          </div>
+          {subtitle && <p className="sl-header__sub">{subtitle}</p>}
+          <div className="sl-header__right">
+            <SampleLabel show={item.sample} />
+            {turn !== null && turn !== undefined && <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>}
+          </div>
+          {tabs}
+        </header>
+      );
+    }
+    return (
+      <header className="work-header work-header--end sl-header">
+        {!phone && <Breadcrumb items={[{ label: 'My work', href: '/my-work' }, { label: lineName(item.line) }]} current={<span>Work {item.id}{item.reference ? ` · ${item.reference}` : ''}</span>} />}
+        <div className="sl-header__row">
+          <div className="sl-header__title">
+            <h1 className="shell-title">{item.title}</h1>
+            {subtitle && <p className="sl-header__sub">{subtitle}</p>}
+          </div>
+          <div className="sl-header__right">
+            <SampleLabel show={item.sample} />
+            {turn !== null && turn !== undefined && <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>}
+            {tabs}
+            {controls}
+          </div>
+        </div>
+      </header>
+    );
+  }
   return (
     <header className="work-header work-header--end">
       {!phone && (
         <div className="work-crumbrow">
           <Breadcrumb items={[{ label: 'My work', href: '/my-work' }, { label: lineName(item.line) }]} current={<span>Work {item.id}{item.reference ? ` · ${item.reference}` : ''}</span>} />
-          <div className="work-crumbright">{tabs}</div>
+          <div className="work-crumbright">{tabs}{controls}</div>
         </div>
       )}
       <div className="work-titleline">
@@ -145,6 +186,7 @@ function Header({ item, tracking, base, tab }: { item: LiveWorkItem; tracking: L
         <div className="work-tagline">
           {tagEl}
           {tabs}
+          {controls}
         </div>
       )}
       {sub}
@@ -157,6 +199,7 @@ function Header({ item, tracking, base, tab }: { item: LiveWorkItem; tracking: L
  *  command lock it holds (an uncertain result at this revision) survives the failed read and Try again. */
 function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, lead = false }: { panel: PanelRef; ctx: LineContext; version: string; reloadItem: () => Promise<LiveWorkItem | null>; onAccessLost: (error: ApiError) => void; onRead?: (key: string, readback: unknown) => void; lead?: boolean }) {
   const adapter = adapterFor(panel.key);
+  const ref = useReference();
   const [ready, setReady] = useState<{ sections: Section[]; readback: unknown } | null>(null);
   const [failed, setFailed] = useState(false);
   // 404 and 403 on a panel read are the backend's access answer for this reader ("missing or not yours"): not an error to retry
@@ -201,6 +244,7 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, lead
   );
   if (notYours) return <p className="work-panel-hidden">{PANEL_NOT_YOURS}</p>;
   const sections = ready?.sections.map((section) => <SectionView key={section.key} section={section} level={2} />);
+  const drawer = ref?.target(panel.key) ?? null;
   const actions = ready && Actions && (
     <PanelBoundary>
       <Actions
@@ -215,6 +259,25 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, lead
       />
     </PanelBoundary>
   );
+  if (ref && DRAWER_PANELS.has(panel.key)) {
+    // the Costing line's page: the station's own panels draw their form on the page, everything else sits in the reference drawer
+    const onPage = panel.key === 'sow' || panel.key === 'commercial-decisions';
+    const notice = failed && (
+      <Callout kind="warning">
+        We couldn’t load this part of the page.{' '}
+        <Button kind="secondary" size="sm" onClick={() => { setFailed(false); setAttempt((n) => n + 1); }}>
+          Try again
+        </Button>
+      </Callout>
+    );
+    return (
+      <>
+        {onPage && notice}
+        {onPage && actions}
+        {drawer && createPortal(<div className="work-panel">{!onPage && notice}{sections}{!onPage && actions}</div>, drawer)}
+      </>
+    );
+  }
   return (
     // the panel's own box, so a line's Next step button can take the reader to it (6 Dec 2026)
     <div id={stationFormId(panel.key)} className="work-panel">
@@ -336,7 +399,11 @@ function Overview({
   tracking,
   trackingError,
   retryTracking,
+  reads,
+  onRead,
 }: {
+  reads: Record<string, unknown>;
+  onRead: (key: string, readback: unknown) => void;
   item: LiveWorkItem;
   ctx: LineContext;
   reload: () => Promise<LiveWorkItem | null>;
@@ -349,22 +416,55 @@ function Overview({
   // 6 Dec 2026 ("Yes, all lines"): every line's own stations and one real next step replace the generic five steps and figures
   // (the tracking read's `line`). On PSL's Costing line the SOW read (psl_layout) says more, and its current station's form comes
   // first. A line that serves no stations keeps the generic top.
-  const [reads, setReads] = useState<Record<string, unknown>>({});
-  const onRead = useCallback((key: string, readback: unknown) => setReads((all) => (all[key] === readback ? all : { ...all, [key]: readback })), []);
   const costing = pslPageOf(reads.sow);
+  // 7 Dec 2026 (Live receipt): the station page on screen is the current one until the reader picks another in the block bar
+  const [picked, setPicked] = useState<string | null>(null);
+  const viewing = costing ? (picked ?? costing.current ?? costing.stations[costing.stations.length - 1]?.key ?? null) : null;
+  // the Costing line draws its More actions button in the header
+  const inHeader = item.line === COSTING_LINE;
   const sowBid = (reads.sow as { bid_document?: BidDocument | null } | undefined)?.bid_document ?? null;
   const page = costing ?? linePageOf(tracking);
-  const first = costing ? panelFor(costing) : (page?.next.target ?? null);
+  const first = costing ? panelFor(costing, picked) : (page?.next.target ?? null);
   const panels = first ? [...item.panels.filter((p) => p.key === first), ...item.panels.filter((p) => p.key !== first)] : item.panels;
   const controls = <ItemControls item={item} reload={reload} onAccessLost={lose} />;
+  if (inHeader) {
+    // 7 Dec 2026 (Live receipt): the Costing line's page is the station bar and the station's two panels; the rest is in the reference drawer
+    return (
+      <div className="work-columns work-columns--lone">
+        <div className="work-column">
+          {costing ? <PslStationBar page={costing} viewing={viewing} onSelect={setPicked} /> : page ? <LineStationBar page={page} /> : null}
+          {item.blocker && (
+            <Callout kind="warning" announce={false} className="work-next">
+              <strong>Why it is stuck.</strong> {item.blocker}
+            </Callout>
+          )}
+          <StationViewContext.Provider value={viewing}>
+            <ReferenceProvider
+              extra={
+                <>
+                  {costing && sowBid && <ReplaceBidDocument doc={sowBid} reload={reload} />}
+                  <AgentCard item={item} tracking={tracking} />
+                  <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />
+                </>
+              }
+            >
+              {item.panels.map((panel) => (
+                <PanelView key={panel.key} panel={panel} ctx={ctx} version={item.updated_at} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={false} />
+              ))}
+            </ReferenceProvider>
+          </StationViewContext.Provider>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="work-columns work-columns--lone">
       <div className="work-column">
-        {costing ? <PslStationBar page={costing} /> : page ? <LineStationBar page={page} /> : <TrackingBlock item={item} tracking={tracking} error={trackingError} onRetry={retryTracking} />}
-        {page && <LineNextStep page={page} more={controls} />}
+        {costing ? <PslStationBar page={costing} viewing={viewing} onSelect={setPicked} /> : page ? <LineStationBar page={page} /> : <TrackingBlock item={item} tracking={tracking} error={trackingError} onRetry={retryTracking} />}
+        {page && !(costing?.next.for_you) && <LineNextStep page={costing ? { ...costing, next: { ...costing.next, target: null, button: null } } : page} more={inHeader ? undefined : controls} />}
         {costing && sowBid && <ReplaceBidDocument doc={sowBid} reload={reload} />}
         <AgentCard item={item} tracking={tracking} />
-        {!page && controls}
+        {!page && !inHeader && controls}
         <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />
         {item.blocker && (
           <Callout kind="warning" announce={false} className="work-next">
@@ -409,9 +509,11 @@ function Overview({
             </a>
           </p>
         )}
-        {panels.map((panel) => (
-          <PanelView key={panel.key} panel={panel} ctx={ctx} version={item.updated_at} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={panel.key === first} />
-        ))}
+        <StationViewContext.Provider value={viewing}>
+          {panels.map((panel) => (
+            <PanelView key={panel.key} panel={panel} ctx={ctx} version={item.updated_at} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={panel.key === first} />
+          ))}
+        </StationViewContext.Provider>
       </div>
     </div>
   );
@@ -504,6 +606,9 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
     [readItem],
   );
   const tracking = useLiveTracking(workId, readItem !== null && readItem.tracking_url !== null, state.status === 'ready' ? state.loadedAt : null, lose);
+  const [reads, setReads] = useState<Record<string, unknown>>({});
+  const onRead = useCallback((key: string, readback: unknown) => setReads((all) => (all[key] === readback ? all : { ...all, [key]: readback })), []);
+  const turn = pslPageOf(reads.sow)?.next.for_you ?? null;
   const base = `/work/${workId}`;
   usePhoneBack(tab === 'history' ? { label: 'Work item', href: base } : { label: 'Queue', href: '/my-work' });
 
@@ -514,10 +619,17 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
     <PageGate key={workId} hold={!ready}>
       {ready && (
         <>
-          <Header item={state.item} tracking={tracking.tracking} base={base} tab={tab} />
+          <Header
+            item={state.item}
+            tracking={tracking.tracking}
+            base={base}
+            tab={tab}
+            controls={state.item.line === COSTING_LINE ? <ItemControls item={state.item} reload={reload} onAccessLost={lose} iconMore /> : undefined}
+            turn={turn}
+          />
           {state.refreshFailed && <Callout kind="warning">We couldn’t refresh this item. Showing what we had at {formatDayTime(state.loadedAt)}.</Callout>}
           {tab === 'overview' ? (
-            ctx && <Overview item={state.item} ctx={ctx} reload={reload} lose={lose} tracking={tracking.tracking} trackingError={tracking.error} retryTracking={() => void tracking.retry()} />
+            ctx && <Overview item={state.item} ctx={ctx} reload={reload} lose={lose} tracking={tracking.tracking} trackingError={tracking.error} retryTracking={() => void tracking.retry()} reads={reads} onRead={onRead} />
           ) : (
             <History id={workId} />
           )}

@@ -1,0 +1,68 @@
+'use client';
+/* eslint-disable no-restricted-syntax -- each block is the board's own button, drawn by .sl-block__btn */
+
+// 7 Dec 2026 (CON-SP-F, "Live receipt"): the block station bar across a line's stations. Done blocks are dark, with a white divider
+// between two neighbouring dark blocks and a dark one otherwise; the current station is orange "Your turn" when it is the viewer's
+// turn, else pale blue "Waiting" or "Working" (an agent); the rest read "Not yet". A phone draws the one-line bar. Clicking a block
+// asks to look at that station's page (the current one by default). Nothing here decides who may act.
+import { MiniStationBar, useIsPhone, type StationStatus } from '@/components';
+
+import type { LinePage } from './LineStations';
+
+import './station-layout.css';
+
+export const DARK = 'var(--ink)';
+export const WHITE = 'var(--on-strong)';
+
+type Kind = 'done' | 'you' | 'waiting' | 'stopped' | 'todo';
+type Block = { key: string; label: string; kind: Kind; text: string };
+
+export function blocksOf(page: LinePage): Block[] {
+  return page.stations.map((s): Block => {
+    if (s.status === 'done') return { key: s.key, label: s.label, kind: 'done', text: 'Done' };
+    if (s.status === 'skipped') return { key: s.key, label: s.label, kind: 'todo', text: 'Skipped' };
+    if (s.status === 'todo') return { key: s.key, label: s.label, kind: 'todo', text: 'Not yet' };
+    if (page.closed) return { key: s.key, label: s.label, kind: 'stopped', text: 'Closed' };
+    if (page.next.for_you) return { key: s.key, label: s.label, kind: 'you', text: 'Your turn' };
+    return { key: s.key, label: s.label, kind: 'waiting', text: s.agent ? 'Working' : 'Waiting' };
+  });
+}
+
+const MINI: Record<Kind, StationStatus> = { done: 'done', you: 'person', waiting: 'waiting', stopped: 'stopped', todo: 'todo' };
+
+export function StationBlocks({ page, label = 'Stations', viewing, onSelect }: { page: LinePage; label?: string; /** The station key being looked at (the current one by default). */ viewing?: string | null; onSelect?: (key: string) => void }) {
+  const phone = useIsPhone();
+  const blocks = blocksOf(page);
+  const at = Math.max(0, blocks.findIndex((b) => b.kind !== 'done' && b.kind !== 'todo'));
+  const finished = page.current === null;
+  if (phone) {
+    return (
+      <section className="work-psltrack work-psltrack--mini" aria-label="Stations">
+        <MiniStationBar stations={blocks.map((b) => MINI[b.kind])} text={finished ? `All ${blocks.length} stations done` : `${at + 1} of ${blocks.length} · ${blocks[at].label}`} />
+      </section>
+    );
+  }
+  return (
+    <section aria-label="Stations">
+      <ol className="sl-blocks" aria-label={finished ? `${label}, all ${blocks.length} done` : `${label}, ${at + 1} of ${blocks.length}: ${blocks[at].label}`}>
+        {blocks.map((b, i) => {
+          const joined = i > 0 && b.kind === 'done' && blocks[i - 1].kind === 'done';
+          return (
+            <li
+              key={b.key}
+              className={`sl-block sl-block--${b.kind}`}
+              data-viewing={viewing === b.key ? 'true' : undefined}
+              style={i > 0 ? { borderLeft: `2px solid ${joined ? WHITE : DARK}` } : undefined}
+            >
+              <button type="button" className="sl-block__btn" aria-current={page.current === b.key ? 'step' : undefined} aria-pressed={onSelect ? viewing === b.key : undefined} onClick={() => onSelect?.(b.key)}>
+                <b>{String(i + 1).padStart(2, '0')}</b>
+                <strong>{b.label}</strong>
+                <span>{b.text}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}

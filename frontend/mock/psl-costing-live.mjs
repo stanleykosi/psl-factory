@@ -1,11 +1,13 @@
 // 6 Dec 2026: the Costing line in PSL's way of working in the live shapes of contract 1.67.x: GET /work/{id} (line commercial/v1) and its four
 // panels (project-rates, proposal-discount, sow, commercial-decisions), with the stations and the next step the SOW read now carries.
-// Integer ids 4720 to 4723 only; every other id falls through. Sample data; no business rules, no real amounts. Reads only (and Tola's draft): any other write answers 409.
+// Integer ids 4720 to 4729 only; every other id falls through. Sample data; no business rules, no real amounts. Reads only (and Tola's draft): any other write answers 409.
 // 4720 at Scope, the PM's turn; 4721 at Approvals, the PMO Lead's turn; 4722 at Approvals, waiting for someone else (a viewer with no action);
 // 4723 at Estimates, the PM's turn, with the background work paused; its draft endpoint answers Tola's estimate proposal (6 Dec 2026).
+// 7 Dec 2026 (Live receipt): 4724 at Costing (automatic), 4725 at Price and billing split, 4726 at Bid outcome (RFP path), 4727 at SOW, 4728 at SOW review
+// (the PMO Lead's turn), 4729 at Client signs: every station of the line, with the Harbourline sample figures the boards draw.
 import { workLive } from './work-live.mjs';
 
-export const PSL_COSTING_PATH = /^\/api\/v1\/work\/(472[0-3])(\/project-rates|\/proposal-discount|\/sow\/draft|\/sow|\/commercial-decisions)?$/;
+export const PSL_COSTING_PATH = /^\/api\/v1\/work\/(47(?:2\d|30|31))(\/project-rates|\/proposal-discount|\/sow\/draft|\/sow|\/commercial-decisions)?$/;
 
 const NOW = '2026-12-06T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -18,18 +20,32 @@ const KEYS = [
   ['costing', 'Costing'],
   ['split', 'Price & billing split'],
   ['approvals', 'Approvals'],
+  ['bid', 'Bid outcome'],
   ['sow', 'SOW'],
   ['review', 'SOW review'],
   ['signs', 'Client signs'],
 ];
-const stations = (current) => {
-  const at = KEYS.findIndex(([key]) => key === current);
-  return KEYS.map(([key, label], i) => ({ key, label, status: i < at ? 'done' : i === at ? 'current' : 'todo' }));
+// the Bid outcome station is the RFP path's only
+const stations = (current, rfp = false) => {
+  const keys = KEYS.filter(([key]) => key !== 'bid' || rfp);
+  const at = keys.findIndex(([key]) => key === current);
+  return keys.map(([key, label], i) => ({ key, label, status: i < at ? 'done' : i === at ? 'current' : 'todo' }));
 };
 const T = (title) => ({ title, description: `${title}: what the client receives.` });
 const BY = { recorded_by: 'Ada Obi', recorded_at: '2026-12-05T09:00:00Z' };
 const SCOPE = { id: 3, ...BY, design_deliverables: [T('Brand and UX')], development_deliverables: [T('Learning app')], modules: [T('Learning'), T('Payments')], out_of_scope: ['Native apps'], source_ids: [], drafted_by_agent: true };
 const RUNNING = { infrastructure: '0', qa_operations: '0', ai: '0', third_party_apis: '0', security_testing: '0', maintenance: '0' };
+const ROLE = (role_key, role, people, days_each, reason, proposed_by = 'tola') => ({ role_key, role, people, days_each, total_days: String(people * Number(days_each)), reason, proposed_by, proof_evidence_id: null, rfp_contribution_id: null, source_party: null });
+// Tola's estimate for the Harbourline fleet tracker: seven roles at the card's daily rates (monthly rate over 22 working days)
+const TOLA_ROLES = [
+  ROLE('pm_ba', 'PM / BA', 1, '60', 'One PM / BA from kickoff to go-live'),
+  ROLE('senior_developer', 'Senior Developer', 1, '50', 'Leads the build and reviews the code'),
+  ROLE('developer', 'Developer', 2, '40', 'Two developers so the driver app and the dashboard are built in parallel'),
+  ROLE('uiux', 'UI/UX', 1, '25', 'Designs the driver app and the dashboard'),
+  ROLE('qa', 'QA Tester', 1, '30', 'Tests every module before UAT'),
+  ROLE('infrastructure', 'Infrastructure Engineer', 1, '10', 'Sets up hosting and the pipelines'),
+  ROLE('security', 'Security Engineer', 1, '8', 'Security testing before go-live'),
+];
 const ESTIMATES = {
   id: 5, ...BY, for_current_scope: true, milestones_drafted_by_agent: false, confirmed_by: 'Ada Obi', confirmed_at: '2026-12-05T09:00:00Z', indicative_weeks: 20,
   roles: [{ role_key: 'pm_ba', role: 'PM / BA', people: 1, days_each: '100', total_days: '100', reason: 'Runs the project from kickoff to go-live', proposed_by: 'tola', proof_evidence_id: null, rfp_contribution_id: null, source_party: null }],
@@ -41,8 +57,8 @@ const SPLIT = { id: 6, ...BY, billing_stages: [{ name: 'Upfront', percent: '30',
 const sow = (patch) => ({
   expected_revision: 9, case_revision: 89, path: 'direct', path_label: 'Direct proposal', psl_layout: true, waiting: null,
   can_record: false, record_reason: 'Only the project’s PM records the scope, estimates, billing split and SOW overview.',
-  scope: null, estimates: null, roles: [{ key: 'pm_ba', name: 'PM / BA' }, { key: 'developer', name: 'Developer' }, { key: 'qa', name: 'QA' }], roles_problem: null, working_days: 20,
-  running_cost_labels: [{ key: 'infrastructure', label: 'Cloud infrastructure and hosting' }, { key: 'qa_operations', label: 'QA running cost' }, { key: 'ai', label: 'AI cost' }],
+  scope: null, estimates: null, roles: TOLA_ROLES.map((r) => ({ key: r.role_key, name: r.role })), roles_problem: null, working_days: 22,
+  running_cost_labels: [{ key: 'infrastructure', label: 'Cloud hosting' }, { key: 'third_party_apis', label: 'SMS/WhatsApp' }, { key: 'qa_operations', label: 'QA running cost' }, { key: 'ai', label: 'AI cost' }],
   proposal_id: null, proposal_number: null, total: null, proposal_reason: 'No proposal is ready yet.', split: null, split_locked: false,
   overview: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false, bid_document: null,
   stations: [], current_station: null, next_step: null, ...patch,
@@ -56,6 +72,23 @@ const atEstimates = sow({
   can_record: true, record_reason: null, scope: SCOPE, stations: stations('estimates'), current_station: 'estimates',
   next_step: { text: 'Ask Tola to propose the estimate, adjust people and days, then confirm it', for_you: true, target: 'estimates', button: 'Go to the estimates' },
 });
+const HARBOUR_ESTIMATES = {
+  ...ESTIMATES, roles: TOLA_ROLES, indicative_weeks: 12, running_costs: { ...RUNNING, infrastructure: '250000', third_party_apis: '500000' },
+  milestones: [{ name: 'Design', start_week: 1, end_week: 3 }, { name: 'Build', start_week: 3, end_week: 10 }, { name: 'Pilot', start_week: 10, end_week: 12 }],
+};
+const HARBOUR_SPLIT = { id: 6, ...BY, billing_stages: [{ name: 'Contract signed', percent: '30', trigger: 'On signing' }, { name: 'Pilot live (April 2027)', percent: '40', trigger: 'At the pilot' }, { name: 'Full rollout (May 2027)', percent: '30', trigger: 'At go-live' }] };
+// the line from the costing station on, for the Harbourline fleet tracker: its proposal, split and SOW overview
+const harbour = (current, patch = {}) => sow({
+  can_record: true, record_reason: null, scope: SCOPE, estimates: HARBOUR_ESTIMATES, split: HARBOUR_SPLIT, proposal_id: 2, proposal_number: 1, total: '₦27,946,800', proposal_reason: null,
+  stations: stations(current, patch.path === 'rfp'), current_station: current, ...patch,
+});
+const atCosting = harbour('costing', { can_record: false, record_reason: 'Calculated by the platform.', next_step: { text: 'The factory is calculating the cost. Nothing is needed from you now.', for_you: false, target: null, button: null } });
+const atSplit = harbour('split', { split: null, next_step: { text: 'Propose the billing split: the stages and when each is billed, adding up to 100%.', for_you: true, target: 'split', button: 'Go to the billing split' } });
+const OVERVIEW = { id: 7, ...BY, brief: 'A fleet tracker for chilled and frozen deliveries across Lagos.', overview: 'Harbourline Fresh Foods moves chilled and frozen goods across Lagos and wants one place to see every vehicle.', objectives: [T('See every vehicle live')], source_ids: [], drafted_by_agent: true };
+const atBid = harbour('bid', { path: 'rfp', path_label: 'Answering a client RFP', split_locked: true, can_prepare_bid_price: true, bid: { sent: '₦27,946,800', approved: '₦27,946,800', differs: false }, next_step: { text: 'Record the client’s decision on the bid.', for_you: true, target: null, button: null } });
+const atSow = harbour('sow', { split_locked: true, overview: OVERVIEW, document_version_id: null, pdf_url: '/api/v1/work/4727/sow/pdf', next_step: { text: 'Check and save the SOW overview so Tola can draft the SOW.', for_you: true, target: 'overview', button: 'Go to the SOW' } });
+const atReview = harbour('review', { can_record: false, record_reason: 'Only the project’s PM records this.', split_locked: true, overview: OVERVIEW, document_version_id: 31, pdf_url: '/api/v1/work/4728/sow/pdf', next_step: { text: 'Review the SOW before it goes to the client: approve, return or refuse it.', for_you: true, target: 'approvals', button: 'Go to the SOW review' } });
+const atSigns = harbour('signs', { split_locked: true, overview: OVERVIEW, document_version_id: 31, pdf_url: '/api/v1/work/4729/sow/pdf', next_step: { text: 'Waiting for the SOW to be sent and signed by the client.', for_you: true, target: null, button: null } });
 const atApprovals = (next) => sow({
   scope: SCOPE, estimates: ESTIMATES, split: SPLIT, proposal_id: 2, proposal_number: 1, total: '₦20,790,000', proposal_reason: null, split_locked: true,
   stations: stations('approvals'), current_station: 'approvals', next_step: next,
@@ -65,31 +98,62 @@ const decisions = (can) => ({
   expected_revision: 9, case_revision: 89, proposal_number: 1, verdicts: ['approve', 'return', 'reject'], document_version_id: null, can_review_document: false,
   approvals: [PM, { role: 'PMO Lead', status: 'waiting', by: null, at: null, can_decide: can }, { role: 'Finance', status: 'not_yet', by: null, at: null, can_decide: false }, { role: 'CEO', status: 'not_yet', by: null, at: null, can_decide: false }],
 });
+const MONTHLY = { pm_ba: '1320000.00', senior_developer: '2970000.00', developer: '2200000.00', uiux: '1100000.00', qa: '1100000.00', infrastructure: '1650000.00', security: '1760000.00' };
 const rates = {
   expected_revision: 9, case_revision: 89, rates_visible: true, currency: 'NGN', working_days: 22, history: [], fixed: false, can_request: false, request_reason: null, note: null,
-  roles: [{ key: 'pm_ba', name: 'PM / BA', card_monthly: '2200000.00', project_monthly: '2200000.00', differs: false, in_force: null, waiting: null }],
+  roles: TOLA_ROLES.map((r) => ({ key: r.role_key, name: r.role, card_monthly: MONTHLY[r.role_key], project_monthly: MONTHLY[r.role_key], differs: false, in_force: null, waiting: null })),
 };
-const discount = {
-  expected_revision: 9, case_revision: 89, proposal_id: null, proposal_number: null, figures_visible: false, standard: null, discount: null,
+const FIGURES = {
+  currency: 'NGN', price_before: '27946800.00', discount_amount: '0.00', price_after: '27946800.00', project_cost: '23289000.00', price_baseline: '26782350.00', price_floor: '25617900.00',
+  margin_percent: '20.00', label: 'healthy', bands: { standard: '20', baseline: '15', floor: '10' },
+  breakdown: { resource_cost: '20490000.00', operational_cost: '750000.00', contingency: '2049000.00', contingency_percent: '10', contingency_base: 'resource_cost' },
+};
+const discount = (visible) => ({
+  expected_revision: 9, case_revision: 89, proposal_id: visible ? 2 : null, proposal_number: visible ? 1 : null, figures_visible: visible, standard: visible ? FIGURES : null, discount: null,
   below_floor: { status: 'not_needed', by: null, at: null, note: 'The discount is not below the floor.', can_approve: false }, hold: null, can_record: false, record_reason: null,
-};
+});
 
 // Tola's proposal for the Estimates form: rows for rate-card roles with a reason each, and only the running cost the scope clearly needs.
 const ESTIMATE_DRAFT = {
-  roles: [
-    { role_key: 'pm_ba', people: 1, days_each: '60', reason: 'One PM / BA from kickoff to go-live' },
-    { role_key: 'developer', people: 2, days_each: '45', reason: 'Two developers for the learning and payments modules' },
-    { role_key: 'qa', people: 1, days_each: '25.5', reason: 'Testing the two modules before UAT' },
-  ],
-  running_costs: { infrastructure: '250000', qa_operations: '', ai: '' },
+  roles: TOLA_ROLES.map((r) => ({ role_key: r.role_key, people: r.people, days_each: r.days_each, reason: r.reason })),
+  running_costs: { infrastructure: '250000', third_party_apis: '500000', qa_operations: '', ai: '' },
   source_ids: [], drafted_by_agent: true,
 };
 
+const APPROVED = (role, by, at) => ({ role, status: 'approved', by, at, can_decide: false });
+const review = {
+  expected_revision: 9, case_revision: 89, proposal_number: 1, verdicts: ['approve', 'return', 'reject'], document_version_id: 31, can_review_document: true,
+  approvals: [APPROVED('PM', 'Camala Chelsea', '2026-12-06T15:20:00Z'), APPROVED('PMO Lead', 'Kosisochukwu Alimba', '2026-12-06T16:05:00Z'), APPROVED('Finance', 'Temisan Agbeyegbe', '2026-12-06T17:00:00Z'), APPROVED('CEO', 'Dele Momodu', '2026-12-07T08:00:00Z')],
+};
+// Tola's scope proposal (Harbourline fleet tracker), asked for at Scope on 4720
+const SCOPE_DRAFT = {
+  design_deliverables: [{ title: 'Driver app screens', description: 'The screens of the driver app.' }, { title: 'Dispatcher dashboard screens', description: 'The screens of the dispatcher dashboard.' }],
+  development_deliverables: [
+    { title: 'Driver mobile app: Android, offline sync, proof of delivery', description: 'Built for Android with offline sync.' },
+    { title: 'Dispatcher web dashboard: live map, routing, alerts', description: 'The live dashboard.' },
+    { title: 'Customer delivery tracking: SMS link, ETA', description: 'A link customers open to follow a delivery.' },
+    { title: 'Integrations: Business Central, GPS/temperature sensors, messaging', description: 'The three integrations.' },
+  ],
+  modules: ['Routing & dispatch', 'Proof of delivery', 'Temperature monitoring', 'Notifications', 'Reporting'].map((title) => ({ title, description: `${title}: what the client receives.` })),
+  out_of_scope: ['Replacing the order system', 'Buying GPS trackers/sensors', 'iPhone driver app in phase 1'],
+  source_ids: [], drafted_by_agent: true,
+};
+// 4730 at Scope and 4731 at Estimates with Tola's proposal already saved (the fidelity check and the screenshots look at filled pages)
+const atScopeFilled = sow({ ...atScope, scope: { id: 3, ...BY, ...SCOPE_DRAFT }, sources: [{ key: 'rfp3', label: 'RFP §3', evidence_id: null }, { key: 'rfp4', label: 'RFP §4', evidence_id: null }] });
+const atEstimatesFilled = sow({ ...atEstimates, estimates: HARBOUR_ESTIMATES });
 const START = {
   4720: { sow: atScope, decisions: decisions(false), progress: { status: 'running', updated_at: NOW } },
   4721: { sow: atApprovals({ text: 'Your approval is needed: check the price and billing split, then approve, return or refuse.', for_you: true, target: 'approvals', button: 'Go to the approval' }), decisions: decisions(true), progress: null },
   4722: { sow: atApprovals({ text: 'Waiting for the PMO Lead to approve the price and billing split.', for_you: false, target: null, button: null }), decisions: decisions(false), progress: null },
   4723: { sow: atEstimates, decisions: decisions(false), progress: { status: 'paused', updated_at: NOW } },
+  4730: { sow: atScopeFilled, decisions: decisions(false), progress: null },
+  4731: { sow: atEstimatesFilled, decisions: decisions(false), progress: null },
+  4724: { sow: atCosting, decisions: decisions(false), progress: null },
+  4725: { sow: atSplit, decisions: decisions(false), progress: null },
+  4726: { sow: atBid, decisions: review, progress: null },
+  4727: { sow: atSow, decisions: review, progress: null },
+  4728: { sow: atReview, decisions: review, progress: null },
+  4729: { sow: atSigns, decisions: review, progress: null },
 };
 
 const item = (id, progress) => {
@@ -127,6 +191,7 @@ export function pslCostingLive({ method, url, persona }) {
   const id = Number(found[1]);
   if (persona === 'none') return [404, BODY_404];
   if (found[2] === '/sow/draft' && method === 'post' && id === 4723) return [200, { kind: 'estimates', draft: ESTIMATE_DRAFT, sources: [] }];
+  if (found[2] === '/sow/draft' && method === 'post' && id === 4720) return [200, { kind: 'scope', draft: SCOPE_DRAFT, sources: [] }];
   if (method !== 'get') return [409, BODY_409];
   const start = START[id];
   switch (found[2]) {
@@ -134,6 +199,6 @@ export function pslCostingLive({ method, url, persona }) {
     case '/sow': return [200, start.sow];
     case '/commercial-decisions': return [200, start.decisions];
     case '/project-rates': return [200, rates];
-    default: return [200, discount];
+    default: return [200, discount(id >= 4724)];
   }
 }

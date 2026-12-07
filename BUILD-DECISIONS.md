@@ -1817,3 +1817,9 @@ Engineering decisions (proposals, not source-backed; listed for review):
 - **Only before the response is started:** any bid response on the bid refuses the replacement with a plain message. Replacing later (after a response or submission) needs its own rule; kept simple for now.
 - **Carried forward, not re-decided:** the new intake gets a copy of the latest assignment (same PM, role, authority, evidence and assigner) so the bid stays assigned and the assigner's Waiting view holds. The P45 intake receipt is not repeated for the copy. Team inputs and customer instructions are copied too. The old records are never edited.
 - **Received time and note** stay the original's; the reason is in the audit event `rfp.document_replaced` and the carried assignment's note.
+
+## 7 December 2026 · Live receipt layout for the Costing line (design engineer confirmed CON-SP-F)
+- One layout for every station; the station on screen is the current one until the reader picks another in the block bar (earlier stations stay editable where the server offers the command).
+- Receipt figures that update live are worked out in the browser from the rows and the project's rates; what is saved and what the server calculates stay the server's. Unknown stays unknown.
+- Primary action labels follow the commands (Save the billing split, Save the SOW overview) where the board's wording ("Send for approval", "Send to the PMO Lead") would claim more than the action does.
+- Engineering proposal, not a business rule: no price chooser (the quoted price stays Standard; a discount is recorded in its own panel).

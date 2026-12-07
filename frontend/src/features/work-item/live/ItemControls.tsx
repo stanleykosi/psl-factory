@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ApiError } from '@/api/errors';
 import type { LiveWorkItem } from '@/api/types';
-import { Button, Callout, Dialog, MenuButton, useToastWhen, type MenuItem } from '@/components';
+import { Button, Callout, Dialog, IconButton, MenuButton, useToastWhen, type MenuItem } from '@/components';
 import { workItemCommands } from '@/features/workspace/workItemCommands';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
@@ -29,7 +29,8 @@ function fits(id: string, status: string | null): boolean {
   return true;
 }
 
-export function ItemControls({ item, reload, onAccessLost }: { item: LiveWorkItem; reload: () => Promise<LiveWorkItem | null>; onAccessLost: (error: ApiError) => void }) {
+/** `iconMore`: the engine's controls sit behind a three-dot icon button ("More actions") for a page that draws them in its header (7 Dec 2026, Live receipt). */
+export function ItemControls({ item, reload, onAccessLost, iconMore = false }: { item: LiveWorkItem; reload: () => Promise<LiveWorkItem | null>; onAccessLost: (error: ApiError) => void; iconMore?: boolean }) {
   const commands = useMemo(() => workItemCommands(item), [item]);
   const send = useWorkCommand({ item, reload, onAccessLost });
   const [confirming, setConfirming] = useState(false);
@@ -105,9 +106,15 @@ export function ItemControls({ item, reload, onAccessLost }: { item: LiveWorkIte
             <div className="work-control">
               {/* while an engine control is sent, the menu's button says so and nothing else can be sent */}
               {send.pending !== null && ENGINE.has(send.pending) ? (
-                <Button kind="secondary" size="sm" disabled busy busyLabel="Working…">
-                  More
-                </Button>
+                iconMore ? (
+                  <IconButton icon="more" label="More actions" disabled />
+                ) : (
+                  <Button kind="secondary" size="sm" disabled busy busyLabel="Working…">
+                    More
+                  </Button>
+                )
+              ) : iconMore ? (
+                <MenuButton label="More actions" menuLabel="More actions" icon="more" iconOnly align="end" items={more} />
               ) : (
                 <MenuButton label="More" menuLabel="More controls" kind="secondary" size="sm" align="end" items={more} />
               )}
