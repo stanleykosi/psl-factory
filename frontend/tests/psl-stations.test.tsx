@@ -279,6 +279,21 @@ describe('the other stations', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Lost/ }));
     expect(screen.getByRole('textbox', { name: 'Reason' })).toBeTruthy();
     expect(receipt.getByText('The reason is needed to record Lost: the project closes with it.')).toBeTruthy();
+    // Lost needs only the reason: no date and no file are asked for
+    expect(screen.queryByText('The client’s message (PDF)')).toBeNull();
+    expect(screen.queryByText('Date the client decided')).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), { target: { value: 'The client chose a cheaper supplier' } });
+    expect(record.hasAttribute('disabled')).toBe(false);
+    expect(receipt.queryByText(/needed to record/)).toBeNull();
+  });
+  it('Bid outcome: the reason the button is off is an amber note above it, not a line under it', async () => {
+    await open(4726);
+    fireEvent.click(screen.getByRole('radio', { name: /Won/ }));
+    const receipt = screen.getByLabelText('Receipt');
+    const note = within(receipt).getByText('The date and the award letter are needed to record Won.');
+    const button = within(receipt).getByRole('button', { name: 'Record outcome' });
+    expect(note.className).toContain('sl-receipt__reason--held');
+    expect(note.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it('Approvals: the approver decides from the receipt, with what is being approved beside it', async () => {
     await open(4721);
