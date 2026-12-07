@@ -1,5 +1,10 @@
 # Actual test execution ledger
 
+7 December 2026 (open projects beside each PM, feat/assign-pm-workload, API 1.72.0). One process at a time on psl_lane_pmload:
+- Backend: tests.test_bid_pm_assignment ran 7 tests, OK (includes the 3 new: counts rise as bids are assigned and another PM's are not counted; no count (null) when the PM's projects cannot be read; no `open_projects` for a PM or Finance person without the assigning permission). Closure and lost-outcome exclusion are in the code but have no test: a closed delivery dossier or a lost outcome needs a long fixture chain.
+- Frontend: assign-pm.test.tsx (option text, accessible label "Amara Okoye, 2 projects", 0 shown as 0, missing count shows no number, "1 project") plus styles-drift, focus-rules and api-live-schema-drift: 34 tests, OK; my-work, received-bid and next-config: 85 tests, OK. tsc and eslint clean.
+- Screenshots (mock dev server, port 3012, stopped): scratchpad pm-load/desktop-1440.png and phone-390.png.
+
 7 December 2026 (a costing rule draft never stops the rule in use, fix/rule-in-use-while-draft, D-228). One process on psl_lane_ruledraft:
 - On the old code, tests.test_costing_rule_draft (new, 2 tests) failed both. With a card from before 7 Dec in use (as on live), the Setup read had no version in use as soon as the draft was saved. With a daily card in use, the priced project went INVALID once the new version was put in use.
 - With the fix, on top of main 01041b81 (`--keepdb`): test_costing_rule_draft, test_costing_setup, test_costing_follow, test_psl_costing_advance and test_psl_bid_requirements ran 37 tests, OK (436 s).

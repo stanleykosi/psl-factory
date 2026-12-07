@@ -133,3 +133,6 @@
   .rfp-bids__row { flex-wrap: wrap; }
   .rfp-bids__row .psl-btn { min-height: var(--control-phone); min-width: var(--control-phone); }
 }
+/* The PM list: name on the left, the PM's open projects as a quiet number on the right (7 Dec 2026). */
+.rfp-assign .psl-option { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.rfp-assign__load { font-variant-numeric: tabular-nums; font-weight: 400; color: var(--ink-muted); }

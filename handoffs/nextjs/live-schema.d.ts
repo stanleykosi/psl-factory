@@ -4727,6 +4727,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/{case_id}/costing-workbook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the full official costing workbook */
+        get: operations["costing_setup_download_workbook"];
+        put?: never;
+        /** Publish the uploaded Excel workbook as the official costing rule */
+        post: operations["costing_setup_upload_workbook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup/{case_id}/pre-sale-decisions": {
         parameters: {
             query?: never;
@@ -9523,6 +9541,7 @@ export interface operations {
                         nominees: {
                             id: number;
                             label: string;
+                            open_projects: number | null;
                         }[];
                         next_steps: {
                             key: string;
@@ -35382,6 +35401,20 @@ export interface operations {
                             by: string;
                             text: string;
                         }[];
+                        can_upload_workbook?: boolean;
+                        workbook?: {
+                            filename: string;
+                            download_url: string;
+                            period: string;
+                            working_days: number;
+                            monthly_rates: {
+                                key: string;
+                                monthly_rate: string;
+                            }[];
+                            /** Format: date-time */
+                            uploaded_at: string;
+                            uploaded_by: string;
+                        } | null;
                     };
                 };
             };
@@ -35466,6 +35499,103 @@ export interface operations {
                     "application/json": {
                         id: number;
                         revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    costing_setup_download_workbook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    costing_setup_upload_workbook: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    revision: number;
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        revision: number;
+                        projects_waiting: number;
                     };
                 };
             };

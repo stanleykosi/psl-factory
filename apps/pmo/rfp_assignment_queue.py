@@ -4,11 +4,13 @@ from django.contrib.auth import get_user_model
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import OuterRef, Subquery
 
 from apps.core.services import event, lock_case
+from apps.core.models import Case
 from apps.core.workbench import active, granted
 from apps.identity.models import Grant
-from apps.identity.pm_projects import PM_PROJECT_ACTIONS
+from apps.identity.pm_projects import PM_PROJECT_ACTIONS, managed_cases
 from apps.identity.services import require
 from apps.identity.team_models import StaffMembership
 from apps.policy import role_sync
@@ -16,7 +18,9 @@ from apps.policy.role_assignments import COMPONENT, eligibility
 from apps.policy.services import active_component, reference_values
 
 from . import rfp
+from .delivery_models import DeliveryRecord
 from .models import RFPCase
+from .rfp_models import RFPAssignment, RFPOutcome
 
 
 PAGE_SIZE = 12
@@ -118,6 +122,32 @@ def nominees(case, records):
     return [person for person in people.order_by('first_name', 'last_name', 'username')
             if (person.pk not in named or eligibility(case, records, person.pk, active=True)['eligible_role_bundle'])
             and (person.pk in staff or may_all(person, case, NOMINEE_ACTIONS))]
+
+
+def open_projects(case, people):
+    """How many open projects each person is now the accountable PM of, by user id (7 Dec 2026).
+
+    Received bids whose current assignment names them and that are not yet decided, plus the projects whose current
+    role assignment names them PM (`pm_projects.managed_cases`), less lost bids and projects with a recorded closure.
+    One project is counted once. A person whose projects cannot be read has None: show no number, never 0."""
+    here = Case.objects.filter(tenant=case.tenant, synthetic=case.synthetic)
+    newest = RFPAssignment.objects.filter(intake=OuterRef('current_intake')).order_by('-pk').values('pm_id')[:1]
+    decided = RFPOutcome.objects.filter(result__in=('won', 'lost')).values('submission__response__rfp_id')
+    ended = set(DeliveryRecord.objects.filter(kind='closure', dossier__case__in=here).values_list('dossier__case_id', flat=True))
+    ended |= set(RFPOutcome.objects.filter(result='lost', submission__response__rfp__case__in=here)
+                 .values_list('submission__response__rfp__case_id', flat=True))
+    held = dict.fromkeys((person.pk for person in people), None)
+    open_cases = {pk: set() for pk in held}
+    for case_id, pm_id in (bids().filter(case__in=here).exclude(pk__in=decided).annotate(pm=Subquery(newest))
+                           .filter(pm__in=open_cases).values_list('case_id', 'pm')):
+        open_cases[pm_id].add(case_id)
+    for person in people:
+        try:
+            named = set(here.filter(pk__in=managed_cases(person)).values_list('pk', flat=True))
+        except Exception:
+            continue
+        held[person.pk] = len(((open_cases[person.pk]) | named) - ended)
+    return held
 
 
 def give_pm_access(actor, case, person, intake_id):

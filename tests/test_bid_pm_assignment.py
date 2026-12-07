@@ -7,6 +7,7 @@ organisation's PMO staff and the assignment itself names the PM in D05 and store
 """
 import json
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -118,7 +119,7 @@ class BidPmAssignmentTests(TestCase):
         self.assertFalse(self.allowed(self.camala, 'rfp.read'))
         screen = self.screen()
         self.assertEqual({row['id'] for row in screen['nominees']}, {self.pat.pk, self.camala.pk})
-        self.assertIn({'id': self.camala.pk, 'label': 'Camala Chelsea'}, screen['nominees'])
+        self.assertIn({'id': self.camala.pk, 'label': 'Camala Chelsea', 'open_projects': 0}, screen['nominees'])
 
         self.post(self.camala)
         assigned = RFPAssignment.objects.get(intake=self.bid)
@@ -155,6 +156,53 @@ class BidPmAssignmentTests(TestCase):
         self.assertNotIn(str(self.project.pk), {item['case_id'] for item in listed})
         role_sync.sync(self.project)
         self.assertIn(('PM', self.camala.pk), keys(in_force(self.project)[1]))
+
+    def another_bid(self, reference, name):
+        project = intake.create_case(self.ada, 'acme', reference, name, 'project')
+        source = add_evidence(self.pat, project.pk, 'rfp_intake', 'Tender.', 'synthetic:bid')
+        bid = rfp.intake(self.pat, project.pk, reference, source.pk, timezone.now() - timedelta(minutes=1),
+                         'unknown', None, None, 'Received by email.', rev(project))
+        return project, bid
+
+    def counts(self):
+        return {row['id']: row['open_projects'] for row in self.screen()['nominees']}
+
+    def test_each_candidate_shows_the_open_projects_they_are_pm_of(self):
+        self.assertEqual(self.counts(), {self.pat.pk: 0, self.camala.pk: 0})
+        self.post(self.camala)
+        other, bid = self.another_bid('ACME-SECOND', 'Second Bid')
+        self.assertEqual(queue.open_projects(other, [self.pat, self.camala]), {self.pat.pk: 0, self.camala.pk: 1})
+        # A second received bid for Camala counts too, and the PMO Lead's own count is not hers.
+        self.client.force_login(self.pat)
+        response = self.client.post(f'{presale.BASE}/received-bids/{other.pk}/assignment', {
+            'intake': bid.pk, 'revision': rev(other), 'candidate': self.camala.pk, 'role': 'PMO Lead',
+            'reason': 'She is free.'}, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(queue.open_projects(other, [self.pat, self.camala]), {self.pat.pk: 0, self.camala.pk: 2})
+        third, _ = self.another_bid('ACME-THIRD', 'Third Bid')
+        self.client.force_login(self.pat)
+        listed = self.client.get(f'{presale.BASE}/received-bids/{third.pk}/assignment').json()['nominees']
+        self.assertEqual({row['id']: row['open_projects'] for row in listed}, {self.pat.pk: 0, self.camala.pk: 2})
+
+    def test_a_bid_with_a_decided_outcome_or_a_person_who_cannot_be_read_is_not_counted_as_zero(self):
+        self.post(self.camala)
+        with patch.object(queue, 'managed_cases', side_effect=RuntimeError('unreadable')):
+            self.assertEqual(queue.open_projects(self.project, [self.pat, self.camala]),
+                             {self.pat.pk: None, self.camala.pk: None})
+            self.client.force_login(self.pat)
+            third, _ = self.another_bid('ACME-THIRD', 'Third Bid')
+            listed = self.client.get(f'{presale.BASE}/received-bids/{third.pk}/assignment').json()['nominees']
+        self.assertEqual({row['open_projects'] for row in listed}, {None})
+
+    def test_no_count_is_returned_without_the_assigning_permission(self):
+        self.client.force_login(self.camala)
+        response = self.client.get(f'{presale.BASE}/received-bids/{self.project.pk}/assignment')
+        self.assertIn(response.status_code, (403, 404))
+        self.assertNotIn('open_projects', response.content.decode())
+        self.client.force_login(self.fin)
+        response = self.client.get(f'{presale.BASE}/received-bids/{self.project.pk}/assignment')
+        self.assertIn(response.status_code, (403, 404))
+        self.assertNotIn('open_projects', response.content.decode())
 
     def test_staff_outside_the_pmo_and_inactive_accounts_are_not_offered_and_are_refused(self):
         self.assertNotIn(self.fin.pk, {row['id'] for row in self.screen()['nominees']})

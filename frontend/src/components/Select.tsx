@@ -14,6 +14,8 @@ export type SelectOption = {
   label: string;
   /** A second line ("Finance Lead"). */
   hint?: ReactNode;
+  /** The name read for the option where its drawn text is not the whole of it ("Camala Chelsea, 2 projects"). */
+  ariaLabel?: string;
   /** Why this option cannot be chosen; shown as its second line. */
   disabledReason?: string;
   /** A group label in mono caps, shown above the first option of the group. */
@@ -179,6 +181,7 @@ function SelectRow({ option, id, index, groupStart, selected, active, onChoose }
         tabIndex={-1}
         className={cx('psl-option', active && 'is-active')}
         aria-selected={selected}
+        aria-label={option.ariaLabel}
         aria-disabled={option.disabledReason ? true : undefined}
         onMouseDown={(event) => event.preventDefault()}
         onClick={onChoose}
