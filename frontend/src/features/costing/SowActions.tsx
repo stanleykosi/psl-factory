@@ -699,7 +699,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
                   </Button>
                 )}
                 <span className="sl-row__gap" />
-                <strong>{`Total ${total ? total.text.replace('Adds up to ', '').replace(' (must be 100%)', '') : '?'}`}</strong>
+                <strong>{total ? `Total ${total.text.replace('Adds up to ', '').replace(' (must be 100%)', '')}` : 'Total: enter each %'}</strong>
                 {total?.exact && <span className="sl-chip sl-chip--ok">✓ Adds to 100%</span>}
                 <span className="sl-est__cost">{naira(price)}</span>
               </div>
