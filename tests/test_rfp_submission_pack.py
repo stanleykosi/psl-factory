@@ -35,7 +35,7 @@ class RFPSubmissionPackTests(TestCase):
             for action in ('case.read', 'factory.read', 'rfp.read', 'rfp.review',
                            'document.read', 'document.review_controlled')
         ])
-        roles = {'PM': maker, 'Head of PMO': maker, 'CEO': maker, 'Client': maker,
+        roles = {'PM': maker, 'Head of PMO': maker, 'Finance': maker, 'CEO': maker, 'Client': maker,
                  'Engineering Lead': maker, 'PMO Lead': cls.reviewer}
         refs = [register_reference(maker, case.pk, 'pack:' + role, 'schema:psl/role-assignment/v1',
                                    {'role': role, 'user_id': user.pk}, proof.pk).ref

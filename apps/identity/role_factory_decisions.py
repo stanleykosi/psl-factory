@@ -324,7 +324,7 @@ def native_panel(actor, row):
         panel = factory_closure.projection(actor,work,include_execution=False)
         if not panel['document'] or panel['document'].pk!=row.factory_subject or panel['decision']:
             return None
-        return panel['verdicts'],'Head of PMO',panel['document'].payload_sha256
+        return panel['verdicts'],'PMO Lead',panel['document'].payload_sha256
     request,_ = factory_escalation.source(work,actor)
     factory_escalation.settled(work)
     if request.pk!=row.factory_subject or request.target!='Client' or request.decisions.exists():

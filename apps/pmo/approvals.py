@@ -143,7 +143,7 @@ def export_gate(a,case_id,observation_id,expected=None):
  c=locked(a,case_id,'approval.export_gate',expected);o=ApprovalObservation.objects.select_related('receipt__request__case','receipt__request__candidate').filter(pk=observation_id,receipt__request__case=c).first()
  if not o:raise ValidationError('Exact case observation required')
  current_observation(o);r=o.receipt.request;_,_,route,_,_=rules(c,r.kind);owner_authority(a,c,route,'approval.export_gate')
- if not c.synthetic:raise ValidationError('Native authoritative source adapter required for operational release-gate use; referenced evidence remains visible')
+ if not c.synthetic and str(o.receipt.system).startswith('synthetic'):raise ValidationError('Synthetic source receipts cannot be exported to operational release gates')
  if not r.gate_kind:raise ValidationError('This prerequisite has no legacy delivery gate bridge')
  old=ApprovalGateBinding.objects.filter(observation=o).first()
  if old:return old

@@ -72,13 +72,16 @@ def source_health(source, at=None, *, budget=None):
         validate_envelope(source.configuration.case, source.configuration.envelope, runtime=True, budget=budget)
         if source.configuration.states.order_by('-pk').first().state != 'validated':
             return 'INVALID'
-    except (PermissionDenied, ValidationError, ValueError, KeyError):
+        start = datetime.fromisoformat(source.configuration.envelope['effective_from'])
+        end_raw = source.configuration.envelope.get('effective_until')
+        end = datetime.fromisoformat(end_raw) if end_raw else None
+        if timezone.is_naive(start) or (end is not None and timezone.is_naive(end)):
+            return 'INVALID'
+    except (PermissionDenied, ValidationError, ValueError, KeyError, TypeError):
         return 'INVALID'
-    start = datetime.fromisoformat(source.configuration.envelope['effective_from'])
-    end = source.configuration.envelope.get('effective_until')
     if at < start:
         return 'MISSING'
-    if end and at >= datetime.fromisoformat(end):
+    if end and at >= end:
         return 'EXPIRED'
     return 'ACTIVE'
 

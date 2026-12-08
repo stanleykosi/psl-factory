@@ -35,7 +35,7 @@ class CommercialOrderTests(TestCase):
 
     def test_the_chain_is_pm_then_pmo_lead_then_finance_then_ceo(self):
         self.assertEqual(commercial.ROLES, ['PM', 'PMO Lead', 'Finance', 'CEO'])
-        self.assertEqual(commercial.RFP_ROLES, ['PM', 'Head of PMO', 'Finance', 'CEO'])
+        self.assertEqual(commercial.RFP_ROLES, ['PM', 'PMO Lead', 'Finance', 'CEO'])
         for early in ('PMO Lead', 'Finance', 'CEO'):
             with self.assertRaises(ValidationError):
                 self.decide(early)

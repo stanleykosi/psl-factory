@@ -253,9 +253,12 @@ class DeliveryTests(DeliveryFixture,TestCase):
         other,c=setup_case(username='other-delivery');self.client.force_login(other);self.assertEqual(self.client.get(f'/cases/{self.case.pk}/delivery/').status_code,404)
 
     def test_operational_source_verification_cannot_use_synthetic_adapter(self):
+        from adapters.delivery import SyntheticDeliverySourceAdapter
         s=self.source('registration',verify=False)
         self.case.synthetic=False;self.case.save(update_fields=['synthetic'])
-        with self.assertRaisesMessage(ValidationError,'authoritative verification'):verify_source(self.actor,self.case.pk,s.pk,rev(self.case))
+        with self.assertRaisesMessage(ValidationError,'cannot use a synthetic adapter'):verify_source(self.actor,self.case.pk,s.pk,rev(self.case),SyntheticDeliverySourceAdapter())
+        v=verify_source(self.actor,self.case.pk,s.pk,rev(self.case))
+        self.assertEqual(v.adapter,'owner-attested-operational-v1')
 
     def test_staff_ui_agent_policy_draft_and_cited_unknowns(self):
         self.client.force_login(self.actor);url=f'/cases/{self.case.pk}/delivery/'

@@ -516,21 +516,33 @@ def closure_inputs(d,data):
         'debt_waived':False,'deployment_authorized':False}
 
 
+def _closure_authority(actor, case, verdict=None):
+    for role in ('PMO Lead', 'Head of PMO'):
+        try:
+            return role, decision_authority(actor, case, role, verdict)
+        except (PermissionDenied, ValidationError):
+            continue
+    return 'PMO Lead', decision_authority(actor, case, 'PMO Lead', verdict)
+
+
 @transaction.atomic
 def decide_closure(actor,case_id,version_id,verdict,evidence_id,note,expected):
+    from apps.identity.factory_access import role_managed
     case=lock_case(actor,case_id,'delivery.closure_decide',expected);note_required(note)
     binding=DeliveryDocumentBinding.objects.filter(version_id=version_id,dossier__case=case,purpose='closure').first()
     if not binding:raise ValidationError('Select this case exact prepared closure report')
     d=dossier_for(case,binding.dossier_id);ensure_open(d)
     if verdict not in ['approve','return','reject']:raise ValidationError('Choose explicit closure verdict')
-    authority=decision_authority(actor,case,'Head of PMO',verdict)
+    if verdict == 'approve' and role_managed(actor) and actor.pk == binding.actor_id:
+        raise PermissionDenied('You prepared this closure report, so PMO Lead approval needs someone else.')
+    role, authority=_closure_authority(actor,case,verdict)
     from apps.documents.controlled import current_version, validate_review
     validate_review(case, current_version(case, version_id))
     prior = latest(d, 'closure_decision', False)
     if (verdict == 'approve' and prior and prior.data['version_id'] == version_id
             and prior.data['verdict'] in ('return', 'reject')):
         raise ValidationError('Record corrected source and review the new closure report before approval.')
-    return record(actor,case,d,'closure_decision',subject(case,evidence_id),{'verdict':verdict,'authority':authority,'note':note,'version_id':version_id},binding.snapshot)
+    return record(actor,case,d,'closure_decision',subject(case,evidence_id),{'verdict':verdict,'role':role,'authority':authority,'note':note,'version_id':version_id},binding.snapshot)
 
 
 def current_closure_approval(d,version_id=None):
@@ -540,8 +552,17 @@ def current_closure_approval(d,version_id=None):
     binding=DeliveryDocumentBinding.objects.filter(version_id=decision.data['version_id'],dossier=d,purpose='closure').first()
     if not binding or version_id is not None and binding.version_id!=version_id:
         raise ValidationError('Exact current closure report and prescribed decision required')
-    if decision.data['verdict']!='approve' or decision.data['authority']!=decision_authority(decision.actor,d.case,'Head of PMO') or decision.snapshot!=closure_inputs(d,binding.data):
-        raise ValidationError('Current Head of PMO approval of exact closure sources required')
+    role = decision.data.get('role')
+    valid_authority = False
+    for candidate in ([role] if role else ('PMO Lead', 'Head of PMO')):
+        try:
+            if decision.data['authority'] == decision_authority(decision.actor, d.case, candidate):
+                valid_authority = True
+                break
+        except (PermissionDenied, ValidationError):
+            continue
+    if decision.data['verdict']!='approve' or not valid_authority or decision.snapshot!=closure_inputs(d,binding.data):
+        raise ValidationError('Current PMO Lead approval of exact closure sources required')
     from apps.documents.controlled import current_version, validate_review
     validate_review(d.case, current_version(d.case, binding.version_id))
     return decision,binding

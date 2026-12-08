@@ -10,7 +10,9 @@ done
 run_child() {
     "$@" &
     child=$!
-    wait "$child"
+    if ! wait "$child"; then
+        echo "Worker command failed (continuing poll loop): $*" >&2
+    fi
     child=
 }
 
@@ -39,6 +41,9 @@ progress() {
     run_child python manage.py work_native_stations --limit 20
     run_child python manage.py work_factory_progress
     run_child python manage.py work_reports --limit 20
+    run_child python manage.py work_escalations --limit 50
+    run_child python manage.py work_delivery_obligations --limit 50
+    run_child python manage.py work_emergency_obligations --limit 50
 }
 
 uploads() {
@@ -61,7 +66,7 @@ poll assistant &
 assistant_worker=$!
 
 workers="$source_worker $effect_worker $progress_worker $upload_worker $assistant_worker"
-if [ -n "${PSL_PMO_TRACKERS+x}${PSL_JIRA_CONNECTIONS+x}" ]; then
+if [ -n "${PSL_PMO_TRACKERS:-}${PSL_JIRA_CONNECTIONS:-}" ]; then
     trackers() { run_child python manage.py sync_pmo_trackers || echo 'Check PMO tracker configuration' >&2; }
     poll trackers &
     tracker_worker=$!

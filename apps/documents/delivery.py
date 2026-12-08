@@ -149,25 +149,30 @@ def run_publication_once(adapter=None,case_id=None,job_id=None,lookup_only=False
     if type(adapter) is not InternalPublicationAdapter and not job.publication.version.document.case.synthetic:
         finish_publication(job_id,fence,'unknown' if uncertain_original else 'held','Fault/test adapters are restricted to synthetic cases')
         return True
+    def _finish(status,error=''):
+        try:
+            finish_publication(job_id,fence,status,error)
+        except ValidationError:
+            return
     try:
         # Reconcile persisted effects before checking whether new delivery is still permitted.
         receipt=adapter.lookup(job.publication)
         if receipt:
-            finish_publication(job_id,fence,'confirmed')
+            _finish('confirmed')
             return True
         if lookup_only:
             raise TimeoutError('Receipt-only reconciliation found no verified receipt; no delivery authorised')
         if job.attempts>5:
-            finish_publication(job_id,fence,'held','Attempt budget exhausted; operator reconciliation required')
+            _finish('held','Attempt budget exhausted; operator reconciliation required')
             return True
         adapter.deliver(job_id,fence)
     except (TimeoutError,ConnectionError):
-        finish_publication(job_id,fence,'unknown','Outcome unknown; receipt lookup required before retry')
+        _finish('unknown','Outcome unknown; receipt lookup required before retry')
     except (ValidationError,PermissionDenied,ValueError) as exc:
         # An unsuccessful lookup cannot turn an uncertain original into safe-to-retry work.
-        finish_publication(job_id,fence,'unknown' if uncertain_original else 'held',str(exc))
+        _finish('unknown' if uncertain_original else 'held',str(exc))
     else:
-        finish_publication(job_id,fence,'confirmed')
+        _finish('confirmed')
     return True
 
 

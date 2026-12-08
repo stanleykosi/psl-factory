@@ -33,7 +33,7 @@ def cases(a,c,ids):
 def locked(a,case_id,purpose,ids):
     c=Case.objects.get(pk=case_id);access(a,c,purpose);selected=cases(a,c,ids)
     list(Case.objects.select_for_update().filter(pk__in=[c.pk]+[r.pk for r in selected]).order_by('pk'))
-    list(get_user_model().objects.select_for_update().order_by('pk'))
+    list(get_user_model().objects.select_for_update().filter(pk=a.pk).order_by('pk'))
     list(Grant.objects.select_for_update().filter(case_id__in=[c.pk]+[r.pk for r in selected]).order_by('pk'))
     a.refresh_from_db();access(a,c,purpose);cases(a,c,ids);return c
 

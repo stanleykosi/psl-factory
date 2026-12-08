@@ -1,3 +1,12 @@
+## 7 December 2026 · Phase 0 production-readiness hardening & production Postgres resilience (D-230)
+
+- **Production database (`production`):** PITR (daily + weekly), 3-node HA cluster, and PgBouncer (`session` pool mode) are live on `psl-production-postgres`; `psl-production-api` (`/health/` -> `ok HTTP:200`) and `psl-production-worker` are wired with `PGDATABASE=${{PgBouncer.POSTGRES_DB}}`.
+- **Local `main` working tree:** Synced to `dc29fd5bb` (API 1.75.0) with all Phase 0 fixes applied and verified against real Railway PostgreSQL (including reversible migration `workflows.0117_phase0_guard_and_pmo_lead_fixes` and `tests/test_phase0_hardening.py`). Changes are **not yet committed, pushed, or deployed** to `design-acceptance` or `production`.
+- **Next steps:**
+  1. Commit and push Phase 0 changes (or open a PR), deploy to `design-acceptance` first, run `manage.py migrate` (applying `workflows.0117`), verify smoke tests and frontend security headers, then promote to `production` (setting `PSL_ENV=production` / `PSL_PUBLIC_OPENAPI=0` and running `manage.py migrate`).
+  2. Optionally fix the two pre-existing test-suite quirks noted during verification (`tests/test_payments.py:194` nav-bar `'password'` assertion and `tests/test_organisation_templates.py:120` `result.close()` inside Django `TestCase` on psycopg3).
+  3. Proceed to **Phase 1** audit items (Finance readiness/coverage polish, frontend hardening, agent/specialist enhancements, and optional external connector wiring such as Jira when ready).
+
 ## 7 December 2026 · A costing rule draft never stops the rule in use (fix/rule-in-use-while-draft, D-228)
 
 Nothing to run on live: once deployed, live's rule 2 is current again while draft 3 waits, and work 3 reads its card with names. When the PMO Lead and Finance confirm draft 3 and Use for PSL is pressed, projects that have priced nothing follow it; work 3 (priced) keeps rule 2 and says the organisation's rule changed. Known small gap, not changed here: on a priced project kept on an earlier version, `factory_commercial` may still list an owner review for the calculator rule (it calls `costing.confirmed` without `kept`); the review itself would be refused. Fix it there if it shows on the page.

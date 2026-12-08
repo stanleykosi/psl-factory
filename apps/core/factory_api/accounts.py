@@ -1,9 +1,12 @@
 """Same-origin login, staff onboarding and one-use account recovery."""
 
+import hashlib
+import logging
 from urllib.parse import urlsplit
 
 from django.contrib.auth import login as django_login, logout as django_logout, update_session_auth_hash
 from django.contrib.auth.forms import PasswordChangeForm
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.middleware.csrf import get_token
 from django.views.decorators.debug import sensitive_variables
@@ -29,6 +32,40 @@ FRONTEND_PAGES = frozenset(('my-work', 'projects', 'overview', 'assistant', 'set
                             'exceptions', 'finance', 'notifications', 'settings'))
 FRONTEND_SIGN_IN = '/sign-in'
 FRONTEND_HOME = '/my-work'
+SECURITY_LOG = logging.getLogger('django.security')
+RATE_WINDOW_SECONDS = 300
+IP_RATE_LIMIT = 25
+ACCOUNT_FAIL_LIMIT = 10
+
+
+def _client_ip(request):
+    forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
+    if forwarded:
+        return forwarded.split(',')[0].strip()
+    return request.META.get('REMOTE_ADDR', 'unknown')
+
+
+def _rate_key(scope, value):
+    return 'psl:auth_rate:' + scope + ':' + hashlib.sha256(value.encode('utf-8')).hexdigest()[:32]
+
+
+def _check_rate_limit(scope, value, limit):
+    key = _rate_key(scope, value)
+    if (cache.get(key) or 0) >= limit:
+        raise Problem(429, 'rate_limited', 'Too many attempts. Wait a few minutes and try again.')
+
+
+def _bump_rate_limit(scope, value, window=RATE_WINDOW_SECONDS):
+    key = _rate_key(scope, value)
+    if not cache.add(key, 1, timeout=window):
+        try:
+            cache.incr(key)
+        except ValueError:
+            cache.set(key, 1, timeout=window)
+
+
+def _clear_rate_limit(scope, value):
+    cache.delete(_rate_key(scope, value))
 
 
 def frontend_next(value):
@@ -64,9 +101,17 @@ def session(request):
     response=SESSION, authenticated=False, summary='Sign in with the Django session and rotate the CSRF token')
 @sensitive_variables('body', 'form')
 def sign_in(request, *, body):
+    ip = _client_ip(request)
+    identifier = body['username'].strip().lower()
+    _check_rate_limit('signin_ip', ip, IP_RATE_LIMIT)
+    _check_rate_limit('signin_acct', identifier, ACCOUNT_FAIL_LIMIT)
     form = FactorySignInForm(request, {key: body[key] for key in ('username', 'password', 'remember') if key in body})
     if not form.is_valid():
+        _bump_rate_limit('signin_ip', ip)
+        _bump_rate_limit('signin_acct', identifier)
+        SECURITY_LOG.warning('Failed sign-in attempt for %s from %s', identifier[:64], ip)
         raise Problem(422, 'sign_in_failed', 'Check the sign-in details.')
+    _clear_rate_limit('signin_acct', identifier)
     django_login(request, form.get_user())
     request.session.set_expiry(None if form.cleaned_data['remember'] else 0)
     return session_data(request, frontend_next(body.get('next_url')))
@@ -110,6 +155,9 @@ def password(request, *, body):
 @endpoint(method='POST', request=obj({'email': EMAIL}), response=obj({'requested': BOOLEAN}), status=202,
           authenticated=False, summary='Request password recovery with the same response for all valid addresses')
 def request_recovery(request, *, body):
+    ip = _client_ip(request)
+    _check_rate_limit('recovery_ip', ip, IP_RATE_LIMIT)
+    _bump_rate_limit('recovery_ip', ip)
     account_delivery.queue_recovery(body['email'])
     return {'requested': True}
 
@@ -118,7 +166,12 @@ def request_recovery(request, *, body):
           authenticated=False, summary='Bind a verified recovery link to this session')
 @sensitive_variables('body')
 def redeem(request, *, body):
-    return {'ready': recovery_views.bind_recovery_session(request, body['token'])}
+    ip = _client_ip(request)
+    _check_rate_limit('redeem_ip', ip, IP_RATE_LIMIT)
+    ready = recovery_views.bind_recovery_session(request, body['token'])
+    if not ready:
+        _bump_rate_limit('redeem_ip', ip)
+    return {'ready': ready}
 
 
 @endpoint(response=obj({'ready': BOOLEAN}), authenticated=False,
@@ -147,10 +200,13 @@ def reset_password(request, *, body):
     summary='Preview the exact role and workspace access offered by a current invitation')
 @sensitive_variables('body')
 def preview_invitation(request, *, body):
+    ip = _client_ip(request)
+    _check_rate_limit('invite_ip', ip, IP_RATE_LIMIT)
     try:
         row = staff.pending(body['token'], role_required=True)
         extra = staff.additional_access(row, row.authority)
     except (PermissionDenied, ValidationError) as exc:
+        _bump_rate_limit('invite_ip', ip)
         raise Problem(422, 'invitation_unavailable', 'This invitation is unavailable.') from exc
     workspaces = [{'name': row.case.title, 'access': teams.describe_pin(row.role_scope)}]
     workspaces.extend({'name': case.title, 'access': profile['label']} for case, profile in extra)
@@ -162,11 +218,14 @@ def preview_invitation(request, *, body):
     summary='Set up a staff account under the inviter’s current reviewed authority')
 @sensitive_variables('body')
 def accept_invitation(request, *, body):
+    ip = _client_ip(request)
+    _check_rate_limit('invite_ip', ip, IP_RATE_LIMIT)
     if body['password'] != body['confirm']:
         raise Problem(422, 'invalid_input', 'The passwords differ.')
     try:
         staff.accept(body['token'], body['password'], role_required=True)
     except PermissionDenied as exc:
+        _bump_rate_limit('invite_ip', ip)
         raise Problem(422, 'invitation_unavailable', 'This invitation is unavailable.') from exc
     next_url = FRONTEND_SIGN_IN + ('?next=%2Fsettings%2Falerts' if body.get('review_alerts') else '')
     return {'complete': True, 'next_url': next_url}

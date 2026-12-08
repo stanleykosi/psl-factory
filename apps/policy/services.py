@@ -45,8 +45,13 @@ def validate_envelope(case, envelope, runtime=False, *, budget=None):
         raise ValidationError('Unsupported schema version')
     if envelope['component_schema_ref'] != component['schema_ref']:
         raise ValidationError('Incorrect component schema')
-    start = datetime.fromisoformat(envelope['effective_from'])
-    end = datetime.fromisoformat(envelope['effective_until']) if envelope.get('effective_until') else None
+    try:
+        start = datetime.fromisoformat(envelope['effective_from'])
+        end = datetime.fromisoformat(envelope['effective_until']) if envelope.get('effective_until') else None
+    except (TypeError, ValueError) as exc:
+        raise ValidationError('Effective timestamps must be valid ISO-8601 date-times with a timezone offset') from exc
+    if timezone.is_naive(start) or (end is not None and timezone.is_naive(end)):
+        raise ValidationError('Effective timestamps must include an explicit timezone offset')
     if end and end <= start:
         raise ValidationError('Effective end must follow start')
     refs = envelope['evidence_refs'] + [envelope['human_decision_ref']]
@@ -334,10 +339,12 @@ def _resolve(component, case, at=None, expected_revision=None, *, budget=None):
         if budget is not None and 'envelope' in config.get_deferred_fields():
             budget.load(config, 'envelope')
         validate_envelope(case, config.envelope, runtime=True, budget=budget)
-    except (ValidationError, ValueError, KeyError) as exc:
+        start = datetime.fromisoformat(config.envelope['effective_from'])
+        end = datetime.fromisoformat(config.envelope['effective_until']) if config.envelope.get('effective_until') else None
+        if timezone.is_naive(start) or (end is not None and timezone.is_naive(end)):
+            return Resolution('INVALID', component, reason='Naive effective timestamp')
+    except (ValidationError, ValueError, KeyError, TypeError) as exc:
         return Resolution('INVALID', component, reason=str(exc))
-    start = datetime.fromisoformat(config.envelope['effective_from'])
-    end = datetime.fromisoformat(config.envelope['effective_until']) if config.envelope.get('effective_until') else None
     if at < start:
         return Resolution('MISSING', component, reason='Version is not yet effective')
     if end and at >= end:

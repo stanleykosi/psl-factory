@@ -1,5 +1,6 @@
 """Tola's worker writes client prose. The project owns every source, review and receipt."""
 from datetime import timedelta
+from http.client import HTTPException
 import json
 import os
 
@@ -120,7 +121,7 @@ def worker_once(work_id=None):
         finish(job, sections, generation_id, actual_model)
     except (ValidationError, PermissionDenied):
         failure = 'Project access, the report or its sources changed. Check the current work and request a fresh draft.'
-    except (OSError, ValueError, KeyError, TypeError, IndexError, TimeoutError):
+    except (OSError, HTTPException, ValueError, KeyError, TypeError, IndexError, TimeoutError):
         failure = 'OpenRouter could not complete Tola’s draft. Check the worker connection and try again.'
     else:
         return True

@@ -13,11 +13,12 @@ from adapters.forecast import KEY
 from adapters.project_identity import normalize
 from .engagement_models import EngagementRecord as Record,ProjectIdentifier as Identifier
 
-def scope(a,case_id,purpose):
+def scope(a,case_id,purpose,user_ids=()):
     c=lock_case(a,case_id,'engagement.'+purpose)
     require(a,c,'case.read');require(a,c,'engagement.read')
     if c.kind!='project':raise ValidationError('Project engagement scope required')
-    list(get_user_model().objects.select_for_update().order_by('pk'))
+    ids=sorted({a.pk, *(pk for pk in user_ids if pk)})
+    list(get_user_model().objects.select_for_update().filter(pk__in=ids).order_by('pk'))
     list(Grant.objects.select_for_update().filter(case=c).order_by('pk'))
     a.refresh_from_db();require(a,c,'engagement.'+purpose)
     return c
@@ -168,10 +169,13 @@ def link_delivery(a,case_id,dossier_id,key):
     source=capture_source(a,c.pk,dossier_id,'registration',r.data['namespace']+':'+r.data['value'],e.pk,{},c.revision)
     return record(a,c,'delivery_link',key,{'registration':r.pk,'dossier':dossier_id,'source':source.pk},e)
 
-@transaction.atomic
 def report(a,case_id):
+    from apps.core.models import Case
     from .identity_resolution import report as identity_report
-    c=scope(a,case_id,'read');r=latest(c,'registration');assignment_status='missing';registration_status='missing'
+    c=Case.objects.get(pk=case_id)
+    require(a,c,'case.read');require(a,c,'engagement.read')
+    if c.kind!='project':raise ValidationError('Project engagement scope required')
+    r=latest(c,'registration');assignment_status='missing';registration_status='missing'
     try:current_assignment(c);assignment_status='current'
     except (ValidationError,PermissionDenied,get_user_model().DoesNotExist):assignment_status='held_or_stale'
     try:current_registration(c);registration_status='current'

@@ -45,8 +45,8 @@ def access(actor, case, purpose='read', locked=True):
     control()
     if locked:
         Case.objects.select_for_update().get(pk=case.pk)
-        # Stable ordering across independent human authority checks.
-        list(get_user_model().objects.select_for_update().order_by('pk'))
+        # Lock only the acting user rather than the entire auth_user table.
+        list(get_user_model().objects.select_for_update().filter(pk=actor.pk).order_by('pk'))
         list(Grant.objects.select_for_update().filter(case=case).order_by('pk'))
         actor.refresh_from_db()
     require(actor, case, 'case.read')

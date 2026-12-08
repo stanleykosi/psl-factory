@@ -127,18 +127,21 @@ def run_once(adapter=None,case_id=None,job_id=None,*,lookup_only=False):
         lookup_only=work_id is not None
     if not local_adapter and not job.invoice.case.synthetic:
         finish(pk,fence,'held','Fault adapters are restricted to synthetic cases');return True
+    def _finish(status,error=''):
+        try:finish(pk,fence,status,error)
+        except ValidationError:return
     try:
         # Proven prior effects survive later source/authority changes; reconcile before new dispatch checks.
-        if lookup(job):finish(pk,fence,'confirmed');return True
+        if lookup(job):_finish('confirmed');return True
         if lookup_only:
-            finish(pk,fence,'unknown','Original effect is not confirmed; receipt-only lookup authorises no send')
+            _finish('unknown','Original effect is not confirmed; receipt-only lookup authorises no send')
             return True
-        if job.attempts>job.intent['identity']['max_attempts']:finish(pk,fence,'held','Attempt budget exhausted; operator reconciliation required');return True
+        if job.attempts>job.intent['identity']['max_attempts']:_finish('held','Attempt budget exhausted; operator reconciliation required');return True
         dispatch_context(pk,fence)
         deliver(pk,fence)
-    except (TimeoutError,ConnectionError):finish(pk,fence,'unknown','Outcome unknown; reconcile before retry')
-    except (ValidationError,PermissionDenied,ValueError) as exc:finish(pk,fence,'held',str(exc))
-    else:finish(pk,fence,'confirmed')
+    except (TimeoutError,ConnectionError):_finish('unknown','Outcome unknown; reconcile before retry')
+    except (ValidationError,PermissionDenied,ValueError) as exc:_finish('held',str(exc))
+    else:_finish('confirmed')
     return True
 
 

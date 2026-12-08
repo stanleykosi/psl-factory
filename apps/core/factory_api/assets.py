@@ -211,17 +211,17 @@ def download_attachment(attachment):
 
 @endpoint(media_type='application/pdf', response=ATTACHMENT, summary='Download the currently selected private opening proof PDF')
 def opening_file(request, work_id):
+    from apps.identity.services import require
     work = require_line(request.user, work_id, native.DEFINITION)
-    with transaction.atomic():
-        work.case = ppe.locked(request.user, work.case_id, 'ppe.report')
-        register, _ = native.source(work, request.user)
-        return download_attachment(opening.attachment_for(request.user, work, register))
+    require(request.user, work.case, 'ppe.report')
+    register, _ = native.source(work, request.user)
+    return download_attachment(opening.attachment_for(request.user, work, register))
 
 
 @endpoint(media_type='application/pdf', response=ATTACHMENT, summary='Download the private PDF for the selected exact asset date')
 def date_file(request, work_id, fact_id):
+    from apps.identity.services import require
     work = require_line(request.user, work_id, native.DEFINITION)
-    with transaction.atomic():
-        work.case = ppe.locked(request.user, work.case_id, 'ppe.report')
-        register, _ = native.source(work, request.user)
-        return download_attachment(date_proof.attachments_for(request.user, work, register).get(fact_id))
+    require(request.user, work.case, 'ppe.report')
+    register, _ = native.source(work, request.user)
+    return download_attachment(date_proof.attachments_for(request.user, work, register).get(fact_id))

@@ -13,14 +13,26 @@ const downloads = [
   `/projects/:case(${uuid})/templates/:template(\\d+)/file`,
   `/cases/:case(${uuid})/rfp/intake/:intake(\\d+)/attachment`,
   `/work/:work(\\d+)/invoice-proof/:proof(\\d+)`,
-  `/cases/:case(${uuid})/finance/invoices/:issue(\\d+)/payments/:receipt(\\d+)/proof/:kind`,
-  `/cases/:case(${uuid})/finance/reminders/:issue(\\d+)/drafts/:draft(\\d+)/:file_kind`,
+  `/cases/:case(${uuid})/finance/invoices/:issue(\\d+)/payments/:receipt(\\d+)/proof/:kind([a-z0-9-]+)`,
+  `/cases/:case(${uuid})/finance/reminders/:issue(\\d+)/drafts/:draft(\\d+)/:file_kind([a-z0-9-]+)`,
+];
+
+const securityHeaders = [
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'same-origin' },
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=()' },
+  { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+  { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'" },
 ];
 
 const nextConfig: NextConfig = {
   // `next dev` blocks its dev resources for any host but localhost, so a page opened on
   // 127.0.0.1 never hydrates and stays on "Loading…". Loopback only; no effect on `next build`.
   allowedDevOrigins: ['127.0.0.1'],
+  async headers() {
+    return [{ source: '/:path*', headers: securityHeaders }];
+  },
   async rewrites() {
     const beforeFiles = [{ source: '/api/v1/:path*', destination: `${apiOrigin}/api/v1/:path*` }];
     if (process.env.NEXT_PUBLIC_MOCK_DEMO === '1' && process.env.NODE_ENV !== 'production') {

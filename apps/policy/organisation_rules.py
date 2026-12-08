@@ -74,7 +74,7 @@ def _grant(applier, case):
         if not Grant.objects.filter(case=case, user=applier, action=action, active=True).exists():
             if action not in authority.value['allowed_actions']:
                 raise PermissionDenied(f'The organisation set-up account lacks authority to grant {action}.')
-            Grant.objects.create(case=case, user=applier, action=action)
+            Grant.objects.update_or_create(case=case, user=applier, action=action, defaults={'active': True})
             AccessChange.objects.create(case=case, subject=applier, action=action, enabled=True, authority=authority,
                                         actor=applier, reason='Organisation rules: the set-up account applies them')
 

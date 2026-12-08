@@ -171,7 +171,7 @@ def snapshot(work,value,reader=None):
     state={'case_revision':work.case.revision,'profile':work.policy_id,'sources':[(e.pk,e.sha256) for e in latest.values()],
         'native':native,'checks':checks,'document':v.pk if v else None,'document_issue':issue,
         'review':review.pk if review else None,'review_owners':[u.pk for u in owners(work.case,'PMO Lead','document.review_controlled')],
-        'decision_owners':[u.pk for u in owners(work.case,'Head of PMO','delivery.closure_decide')],
+        'decision_owners':sorted({u.pk for role in ('PMO Lead','Head of PMO') for u in owners(work.case,role,'delivery.closure_decide')}),
         'last_decision':[last_decision.pk,last_decision.data['verdict'],last_decision.data['version_id']] if last_decision else None,
         'approval':approval.pk if approval else None,'operator':finaliser,'closure':closed.pk if closed else None}
     state['hash']=digest(state);state['work_revision']=work.revision
@@ -195,8 +195,8 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
     if state['document_issue']:return [],'Review the current report, source or configured document review requirement'
     if not state['approval']:
         if state['last_decision'] and state['last_decision'][2]==state['document'] and state['last_decision'][1] in ['return','reject']:
-            return [],'The Head of PMO returned or rejected this exact report; record corrected source evidence'
-        return ([], 'Await the Head of PMO decision on this exact report') if state['decision_owners'] else (['ACT10'],'Resolve the current Head of PMO decision owner')
+            return [],'The PMO Lead returned or rejected this exact report; record corrected source evidence'
+        return ([], 'Await the PMO Lead decision on this exact report') if state['decision_owners'] else (['ACT10'],'Resolve the current PMO Lead decision owner')
     if state['operator']['status']=='held':return ['ACT10'],'Resolve the already-authorised PM finaliser'
     return ['ACT11'],'Record native closure after the current prescribed decision'
 
@@ -229,7 +229,7 @@ def act(work,choice,value,latest,missing,tasks,jobs):
         elif v:
             try:closure.current_closure_approval(d,v.pk)
             except (ValidationError,PermissionDenied):
-                if not owners(case,'Head of PMO','delivery.closure_decide'):raise ValidationError('owner_needed: Configure current Head of PMO closure authority')
+                if not (owners(case,'PMO Lead','delivery.closure_decide') or owners(case,'Head of PMO','delivery.closure_decide')):raise ValidationError('owner_needed: Configure current PMO Lead closure authority')
             else:operator(work,value)
         return {'head':work.source_head_id,'current_authority_checked':True}
     if kind=='ACT11':
@@ -348,7 +348,7 @@ def projection(actor,work,*,include_execution=True):
     if last_decision and (not v or last_decision.data['version_id']!=v.pk):last_decision=None
     needs_correction=bool(last_decision and last_decision.data['verdict'] in ('return','reject'))
     reviewer_names=[u.get_full_name() or u.username for u in owners(work.case,'PMO Lead','document.review_controlled')] if pending_review else []
-    decision_names=[u.get_full_name() or u.username for u in owners(work.case,'Head of PMO','delivery.closure_decide')]
+    decision_names=list(dict.fromkeys(u.get_full_name() or u.username for role in ('PMO Lead','Head of PMO') for u in owners(work.case,role,'delivery.closure_decide')))
     can_review=can_correct=can_restart=can_settle=False;verdicts=[];review_verdicts=[]
     live=not work.cancel_requested and not closed and not (work.lease_until and work.lease_until>timezone.now())
     if live:
@@ -367,8 +367,9 @@ def projection(actor,work,*,include_execution=True):
                     validate_review(work.case,v);require(actor,work.case,'delivery.closure_decide')
                     for verdict in ['approve','return','reject']:
                         if needs_correction and verdict=='approve':continue
-                        try:decision_authority(actor,work.case,'Head of PMO',verdict);verdicts.append(verdict)
-                        except (ValidationError,PermissionDenied):pass
+                        for role in ('PMO Lead','Head of PMO'):
+                            try:decision_authority(actor,work.case,role,verdict);verdicts.append(verdict);break
+                            except (ValidationError,PermissionDenied):pass
             except (ValidationError,PermissionDenied) as exc:issue=finding(exc)
     if not (work.lease_until and work.lease_until>timezone.now()):
         try:

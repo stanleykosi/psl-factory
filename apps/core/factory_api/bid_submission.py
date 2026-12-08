@@ -76,10 +76,11 @@ def pdf(request, work_id, version_id):
 @endpoint(response={'type': 'string', 'format': 'binary'}, media_type='application/pdf',
           summary='Download the exact submitted bid PDF from your own inbox receipt')
 def received_pdf(request, receipt_id):
-    receipt = get_object_or_404(PublicationReceipt.objects.select_related('publication__version'),
+    receipt = get_object_or_404(PublicationReceipt.objects.select_related('publication__version__document__case'),
         pk=receipt_id, recipient=request.user, publication__version__audience='client',
         publication__version__rfpdocumentbinding__snapshot__route__method='internal_recipient_inbox')
     version = receipt.publication.version
+    require(request.user, version.document.case, 'document.receive:' + version.audience)
     if receipt.payload_sha256 != version.payload_sha256 or receipt.payload != version.payload:
         raise Http404
     artifact = artifacts.metadata(binding__version=version)

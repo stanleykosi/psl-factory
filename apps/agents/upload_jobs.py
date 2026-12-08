@@ -34,15 +34,23 @@ FOLLOW_UP = {
 }
 
 
-def authorize(actor, upload):
+def authorize(actor, upload, role=None):
     # A saved model instance must not preserve a deactivated account's access.
     from django.contrib.auth import get_user_model
     if not get_user_model().objects.filter(pk=actor.pk, is_active=True).exists():
         raise PermissionDenied('This file review is unavailable for the current account.')
     require(actor, upload.case, 'case.read')
     require(actor, upload.case, 'agent.extract')
-    if not upload.case.synthetic or upload.actor_id != actor.pk:
-        raise PermissionDenied('Only your own files in synthetic cases can be sent to the test provider.')
+    if upload.actor_id != actor.pk:
+        raise PermissionDenied('Only your own uploaded files can be sent for specialist review.')
+    if not upload.case.synthetic:
+        from apps.policy.services import resolve
+        model = os.getenv('OPENROUTER_MODEL', '').strip()
+        resolution = resolve('OPS.specialist_source_reading', upload.case)
+        config = resolution.configuration
+        rule = config.envelope.get('value', {}) if resolution.status == 'ACTIVE' and config else None
+        if not (rule and model and rule.get('model') == model and (role is None or role in rule.get('roles', []))):
+            raise PermissionDenied('Operational file review requires an active OPS.specialist_source_reading policy for the configured model.')
 
 
 @transaction.atomic
@@ -80,7 +88,7 @@ def finish(job, result=None, *, failure=''):
         return False
     if not failure:
         try:
-            authorize(current.actor, current.upload)
+            authorize(current.actor, current.upload, current.role)
         except PermissionDenied:
             failure = 'access_changed'
     current.status = 'held' if failure else 'draft'
@@ -103,14 +111,14 @@ def run_once():
         return False
     stage = 'source'
     try:
-        authorize(job.actor, job.upload)
+        authorize(job.actor, job.upload, job.role)
         source = upload_text.extract(job.upload.name, case_uploads.read(job.upload), text_limit=upload_text.DOCUMENT_LIMIT)
         # Source grants/account can change while private storage is being read.
-        authorize(job.actor, job.upload)
+        authorize(job.actor, job.upload, job.role)
         stage = 'provider'
         result = openrouter.review(model, ROLES[job.role][1], source, job.role)
         stage = 'output'
-        authorize(job.actor, job.upload)
+        authorize(job.actor, job.upload, job.role)
         result = checked_upload(result, source, role=job.role)
         result['model'] = model
         result['source_sha256'] = job.upload.sha256

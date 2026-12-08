@@ -1,5 +1,16 @@
 # Build decisions
 
+## 7 December 2026 · Phase 0 production launch decisions: PMO Lead canonical title, operational document/gate verification, and production DB resilience (D-230)
+**Business decisions (PSL, 7 December 2026):**
+1. **No separate "Head of PMO" role:** PSL's single canonical title is **PMO Lead** ("there is no Head of PMO — what we just have is PMO Lead"). All new commercial/bid costing chains (`RFP_ROLES`), closure workflows, bid negotiation, and UI copy use `PMO Lead`. Legacy `Head of PMO` database records remain readable, authorized on fallback, and subject to separation of duties (`INDEPENDENT_ROLES`).
+2. **Operational (`synthetic=False`) document & gate verification before external connectors:** Actual PSL documents and templates will be used and verified in production before optional external connectors (e.g., Jira) are wired. Delivery source verification (`delivery.verify_source`), release gate verification (`gates.verify_gate`), P02 prerequisite gate export (`approvals.export_gate`), and specialist upload reviews (`upload_jobs.authorize`) are enabled for non-synthetic cases under explicit owner-attested adapters (`owner-attested-operational-v1`, `owner-attested-gate-v1`, `external_adapter_verified=False`) or active `OPS.specialist_source_reading` policy, while continuing to reject synthetic adapters/receipts on operational cases at both Python and PostgreSQL trigger layers.
+3. **Production PostgreSQL resilience:** PITR (daily + weekly), 3-node HA cluster, and PgBouncer in `session` pool mode (required because `rfp_staged_uploads.py` uses session-level `pg_advisory_lock`/`pg_advisory_unlock`) enabled on Railway `production` (`psl-production-postgres`).
+
+**Engineering choices (7 December 2026):**
+- Restored `workflows.0110`'s assigned Finance preparer branch and added Finance Lead BU actions alongside `0113`'s `policy.read` in reversible migration `workflows.0117_phase0_guard_and_pmo_lead_fixes`.
+- Scoped `CONN_MAX_AGE=60` and `CONN_HEALTH_CHECKS=True` to non-`DEBUG` environments so production uses persistent validated connections while Django `TestCase` keeps default transaction semantics.
+- Preserved D13 `PaymentAssessment` validity across midnight by re-evaluating `payments.inputs(..., as_of=recorded_as_of)` while still invalidating on any actual change to invoices, receipts, coverage, or policies.
+
 ## 7 December 2026 · Finance alone approves a costing rule hand edit (D-229)
 **Design engineer decision 7 Dec 2026 (replaces the two-person confirm from #267); PSL to confirm.** A hand-edited costing rule draft needs one approval, from Finance. The PMO Lead no longer confirms.
 - **Rule.** The PMO Lead, Finance or Administration still change the values (a new draft; the version in use keeps applying). Only the person Who does what names as Finance (with the Finance review and capture actions) approves, whether or not they saved the draft. Neither the PMO Lead nor Administration can approve; Administration may put an approved draft in use.

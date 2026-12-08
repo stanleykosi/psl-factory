@@ -34,7 +34,7 @@ import logging
 from datetime import timedelta
 
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -307,7 +307,7 @@ def name_pm(actor, case, person, decision):
     return new
 
 
-SYNC_ERRORS = (ValidationError, PermissionDenied, ObjectDoesNotExist)
+SYNC_ERRORS = (ValidationError, PermissionDenied, ObjectDoesNotExist, OperationalError)
 
 
 def sync_safely(case):
@@ -322,22 +322,26 @@ def sync_safely(case):
     except SYNC_ERRORS as exc:
         message = '; '.join(getattr(exc, 'messages', [str(exc)]))[:1000]
         log.warning('Staff role sync failed for case %s: %s', case.pk, message)
-        from .organisation_rules import current_set
+        if not isinstance(exc, OperationalError):
+            from .organisation_rules import current_set
 
-        rule_set = current_set(case.tenant, case.synthetic)
-        if rule_set is not None:
-            event(rule_set.applier, case, FAILED, reason=message)
+            rule_set = current_set(case.tenant, case.synthetic)
+            if rule_set is not None:
+                event(rule_set.applier, case, FAILED, reason=message)
         return None
 
 
-def sync_tenant(tenant, synthetic):
+def sync_tenant(tenant, synthetic, *, first_case_id=None):
     """Sync every project case of the organisation (and classification). Returns {case id: configuration id or None}."""
     from .organisation_rules import current_set
 
     if current_set(tenant, synthetic) is None:
         return {}
+    cases = list(Case.objects.filter(tenant=tenant, synthetic=synthetic, kind='project').order_by('pk'))
+    if first_case_id is not None:
+        cases.sort(key=lambda item: (0 if item.pk == first_case_id else 1, item.pk))
     results = {}
-    for case in Case.objects.filter(tenant=tenant, synthetic=synthetic, kind='project').order_by('pk'):
+    for case in cases:
         config = sync_safely(case)
         results[case.pk] = config.pk if config else None
     return results
@@ -348,7 +352,7 @@ def membership_saved(sender, instance, **kwargs):
     if kwargs.get('raw'):
         return
     case = Case.objects.only('tenant', 'synthetic').get(pk=instance.case_id)
-    sync_tenant(case.tenant, case.synthetic)
+    sync_tenant(case.tenant, case.synthetic, first_case_id=instance.case_id)
 
 
 def staff_rows(case, values):

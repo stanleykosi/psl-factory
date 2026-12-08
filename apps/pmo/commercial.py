@@ -18,16 +18,20 @@ SOURCE_KINDS = ['requirements', 'engineering_estimate', 'security_estimate', 'pl
 # Finance is the D05 decision role the Finance Lead holds through her staff role. This is the one chain both the project
 # costing line and a bid's commercial check use.
 ROLES = ['PM', 'PMO Lead', 'Finance', 'CEO']
-# A bid names the PMO step "Head of PMO" (the PMO Lead reviews the bid itself, under its own review role, and the bid
-# line's database guard pins the names); otherwise it is the same chain.
-RFP_ROLES = ['Head of PMO' if role == 'PMO Lead' else role for role in ROLES]
+# 7 Dec 2026 (PSL decision): there is no separate Head of PMO title; PMO Lead is the single canonical title for
+# both project and bid commercial chains. Legacy 'Head of PMO' records remain readable and subject to SoD.
+PMO_STEP_ALIASES = ('PMO Lead', 'Head of PMO')
+RFP_ROLES = list(ROLES)
 # Approvals given before Finance joined the chain (see `required_roles`).
-LEGACY_ROLES = {tuple(ROLES): ['PM', 'PMO Lead', 'CEO'], tuple(RFP_ROLES): ['PM', 'Head of PMO', 'CEO']}
+LEGACY_ROLES = {
+    tuple(ROLES): ['PM', 'PMO Lead', 'CEO'],
+    ('PM', 'Head of PMO', 'Finance', 'CEO'): ['PM', 'Head of PMO', 'CEO'],
+}
 # The migration that put the four-approval chain in force on this database; its applied time is the cut-over.
 CUTOVER = ('workflows', '0116_commercial_finance_approval')
 # Separation of duties: the approvals after the PM's need someone who neither prepared the proposal or its costing nor
-# already approved it in another role.
-INDEPENDENT_ROLES = ('PMO Lead', 'Finance', 'CEO')
+# already approved it in another role (including legacy Head of PMO records).
+INDEPENDENT_ROLES = ('PMO Lead', 'Head of PMO', 'Finance', 'CEO')
 
 
 def note_required(note):
@@ -118,7 +122,7 @@ def valid_approvals(revision, roles=ROLES, *, check_authority=True, discount_hol
     stale = stale_roles(revision, ids)
     if stale:
         raise ValidationError('Current commercial approvals missing: ' + stale[0] + ' (given before the client discount)')
-    if discount_hold and set(required_roles(revision)) <= set(roles):
+    if discount_hold and (set(required_roles(revision, ROLES)) <= set(roles) or set(required_roles(revision, ('PM', 'Head of PMO', 'Finance', 'CEO'))) <= set(roles)):
         require_clear(revision)
     return ids
 
@@ -163,12 +167,16 @@ def _valid_approvals(dossier, revision_id, roles, *, check_authority=True, legac
     decisions = latest_decisions(revision)
     if legacy:
         roles = required_roles(revision, roles, decisions)
+    matched = []
     for role in roles:
         d = decisions.get(role)
+        if not d and role in PMO_STEP_ALIASES:
+            d = decisions.get('Head of PMO' if role == 'PMO Lead' else 'PMO Lead')
         if not d or d.verdict != 'approve':
             raise ValidationError('Current commercial approvals missing: ' + role)
         if check_authority:check_decision(d)
-    return [decisions[role].pk for role in roles]
+        matched.append(d.pk)
+    return matched
 
 
 def stale_approval(revision, decision):
@@ -257,19 +265,27 @@ def decide_proposal(actor, case_id, revision_id, role, verdict, note, expected, 
     if rfp:
         from .rfp import reviewed
         reviewed(rfp)
-        if role=='PMO Lead':raise ValidationError('Use the separate RFP response and outward quality reviews')
     note_required(note)
-    if role not in roles or verdict not in ['approve', 'return', 'reject', 'withdraw']:
+    allowed_roles = list(roles) + (['Head of PMO'] if rfp and 'Head of PMO' not in roles else [])
+    if role not in allowed_roles or verdict not in ['approve', 'return', 'reject', 'withdraw']:
         raise ValidationError('Unsupported commercial role or action')
     if terminal(revision) or BaselineAdoption.objects.filter(revision=revision).exists():
         raise ValidationError('A closed proposal requires a new revision')
     if verdict == 'withdraw' and role != 'PM':
         raise ValidationError('Withdrawal is a configured PM action')
-    authority = decision_authority(actor, case, role, verdict, delegated)
+    try:
+        authority = decision_authority(actor, case, role, verdict, delegated)
+    except PermissionDenied:
+        if rfp and role == 'PMO Lead':
+            authority = decision_authority(actor, case, 'Head of PMO', verdict, delegated)
+            role = 'Head of PMO'
+        else:
+            raise
     if verdict == 'approve':
         independence(actor, revision, role)
         # The approvals before this one, in order, on this revision (5 Dec 2026: Finance after PM and PMO Lead, CEO last).
-        valid_approvals(revision, roles[:roles.index(role)], legacy=False)
+        slot = 'PMO Lead' if (rfp and role == 'Head of PMO') else role
+        valid_approvals(revision, roles[:roles.index(slot)], legacy=False)
         last = latest_decisions(revision).get(role)
         if last and last.verdict == verdict and last.authority == authority and not stale_approval(revision, last):
             raise ValidationError('This exact approval is already current')

@@ -83,8 +83,8 @@ def validate_current(s, v=None):
         raise ValidationError('Current declared UI target is incomplete; obtain Product/Design artifact version, hash and evidence')
     if v is not None:
         from apps.core.models import Case
-        if not Case.objects.filter(pk=s.dossier.case_id,synthetic=True).exists():
-            raise ValidationError('Operational UI source currentness needs an accepted authoritative adapter contract')
+        if not Case.objects.filter(pk=s.dossier.case_id,synthetic=True).exists() and (v.adapter.startswith('synthetic-') or str(v.result.get('source_receipt','')).startswith('synthetic:')):
+            raise ValidationError('Operational UI source currentness cannot rely on a retained synthetic receipt; verify with an operational adapter')
         from .delivery import source_result_schema
         validate(source_result_schema(s), v.result)
 

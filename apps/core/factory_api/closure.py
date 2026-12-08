@@ -48,17 +48,19 @@ def closure_decision(actor, case, dossier, recorded):
     version = factory_closure.document(work) if work else None
     if version is None:
         return None
-    # 3 Dec 2026: the decisions this person may make here, as the project's Head of PMO (D05). The panel draws Close and
-    # Return from these; someone the project does not name gets no decision.
+    # 3 Dec 2026 / 7 Dec 2026: the decisions this person may make here, as the project's PMO Lead (D05),
+    # with legacy fallback for historical 'Head of PMO' records.
     from apps.policy.services import decision_authority
 
     verdicts = []
     for verdict in ('approve', 'return'):
-        try:
-            decision_authority(actor, case, 'Head of PMO', verdict)
-        except (PermissionDenied, ValidationError):
-            continue
-        verdicts.append(verdict)
+        for role in ('PMO Lead', 'Head of PMO'):
+            try:
+                decision_authority(actor, case, role, verdict)
+            except (PermissionDenied, ValidationError):
+                continue
+            verdicts.append(verdict)
+            break
     if not verdicts:
         return None
     return {'version_id': version.pk, 'proofs': proof_rows(case), 'verdicts': verdicts}

@@ -111,15 +111,18 @@ def run_once(adapter=None,case_id=None,job_id=None,lookup_only=False,*,seen_jobs
   work_id=j.intent.get('factory_execution',{}).get('work')
   lookup_only=bool(work_id and FactoryProgress.objects.filter(work_id=work_id,work__case_id=j.request.case_id).exists())
  if type(adapter) is not InternalApprovalRoutingAdapter and not j.request.case.synthetic:finish(pk,fence,'held','Fault adapters restricted to synthetic cases');return True
+ def _finish(status,error=''):
+  try:finish(pk,fence,status,error)
+  except ValidationError:return
  try:
-  if adapter.lookup(j):finish(pk,fence,'confirmed');return True
+  if adapter.lookup(j):_finish('confirmed');return True
   if lookup_only:raise TimeoutError('Receipt-only reconciliation found no original routing receipt; no dispatch authorised')
-  if j.attempts>j.intent['max_attempts']:finish(pk,fence,'held','Attempt budget exhausted; operator reconciliation required');return True
+  if j.attempts>j.intent['max_attempts']:_finish('held','Attempt budget exhausted; operator reconciliation required');return True
   adapter.deliver(pk,fence)
- except (TimeoutError,ConnectionError):finish(pk,fence,'unknown','Outcome unknown; lookup actual receipt before retry')
- except IntegrityError:finish(pk,fence,'held','Receipt conflict; reconcile the logical operation')
- except (ValidationError,PermissionDenied,ValueError) as exc:finish(pk,fence,'held',str(exc))
- else:finish(pk,fence,'confirmed')
+ except (TimeoutError,ConnectionError):_finish('unknown','Outcome unknown; lookup actual receipt before retry')
+ except IntegrityError:_finish('held','Receipt conflict; reconcile the logical operation')
+ except (ValidationError,PermissionDenied,ValueError) as exc:_finish('held',str(exc))
+ else:_finish('confirmed')
  return True
 
 @transaction.atomic

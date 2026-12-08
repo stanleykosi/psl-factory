@@ -71,7 +71,7 @@ STATION_KEYS = [key for key, _ in stations.STATIONS]
 STATION = obj({'key': choice(*STATION_KEYS), 'label': TEXT, 'status': choice('done', 'current', 'todo')})
 NEXT_STEP = obj({'text': TEXT, 'for_you': BOOLEAN, 'target': nullable(choice('scope', 'estimates', 'split', 'approvals', 'bid', 'overview')),
                  'button': nullable(TEXT)})
-WHO = {'PM': 'the project’s PM', 'PMO Lead': 'the PMO Lead', 'Head of PMO': 'the Head of PMO', 'Finance': 'Finance', 'CEO': 'the CEO'}
+WHO = {'PM': 'the project’s PM', 'PMO Lead': 'the PMO Lead', 'Head of PMO': 'the PMO Lead', 'Finance': 'Finance', 'CEO': 'the CEO'}
 
 
 def _row(row, **more):
@@ -511,6 +511,7 @@ def change_organisation(request, case_id, *, body):
                                                  'stages': array(obj({'name': TEXT, 'percent': TEXT, 'trigger': TEXT, 'amount': TEXT}))}))}),
           summary="Finance reads the signed SOW's billing split as the source for setting up billing (no invoice is made)")
 def signed_stages(request, case_id):
+    from apps.identity.factory_access import readable_cases
     actor = request.user
-    case = get_object_or_404(visible_cases(actor), pk=case_id, kind='project')
+    case = get_object_or_404(readable_cases(actor), pk=case_id, kind='project')
     return {'stages': native.signed_billing_stages(actor, case)}

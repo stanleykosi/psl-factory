@@ -22,6 +22,21 @@ class SyntheticDeliverySourceAdapter:
         return result
 
 
+class OperationalOwnerSourceAdapter:
+    """Owner-attested operational verification against exact SHA-256 evidence before external connectors are wired."""
+    name='owner-attested-operational-v1'
+    def read(self,source):
+        from apps.pmo.delivery import SOURCE_OWNERS
+        result={'source_id':source.pk,'candidate_ref':source.dossier.candidate.reference,'external_ref':source.external_ref,
+            'owner':SOURCE_OWNERS[source.kind],'evidence_sha256':source.evidence.sha256,'payload_sha256':digest(source.payload),
+            'decision':'accepted','source_receipt':'owner-attested:delivery:'+str(source.pk)}
+        from apps.pmo.delivery_ui import KINDS
+        if source.kind in KINDS:
+            from copy import deepcopy
+            result['ui_binding']=deepcopy(source.payload)
+        return result
+
+
 class LocalDeliveryAdapter:
     @read_observation
     def read_go_live(self,dossier,data=None,template_id=None):

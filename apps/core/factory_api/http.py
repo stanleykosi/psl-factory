@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 from functools import wraps
 from itertools import islice
 
@@ -16,6 +17,17 @@ from .refusal_codes import classify
 
 MAX_JSON_BYTES = 256 * 1024
 FORMATS = FormatChecker()
+
+
+@FORMATS.checks('date-time')
+def _check_datetime(value):
+    if not isinstance(value, str) or ('T' not in value and 't' not in value and ' ' not in value):
+        return False
+    try:
+        parsed = datetime.fromisoformat(value.replace('Z', '+00:00').replace('z', '+00:00'))
+    except ValueError:
+        return False
+    return parsed.tzinfo is not None and parsed.utcoffset() is not None
 STRICT_VALIDATOR = validators.extend(
     Draft202012Validator,
     type_checker=Draft202012Validator.TYPE_CHECKER.redefine('integer', lambda _, value: type(value) is int),

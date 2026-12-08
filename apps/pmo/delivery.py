@@ -138,17 +138,26 @@ def source_result_schema(s):
 
 
 def verify_source(actor,case_id,source_id,expected,adapter=None):
+    import hashlib
     from apps.core.models import Case
-    from adapters.delivery import SyntheticDeliverySourceAdapter
+    from adapters.delivery import OperationalOwnerSourceAdapter,SyntheticDeliverySourceAdapter
     case=Case.objects.get(pk=case_id);require(actor,case,'delivery.verify')
     s=DeliverySource.objects.select_related('dossier__candidate','evidence').filter(pk=source_id,dossier__case=case).first()
     if not s:raise ValidationError('Source is outside this case')
     from adapters.client_uat import KINDS as CLIENT_KINDS
     if s.kind in CLIENT_KINDS:raise ValidationError('Agent or synthetic source checks cannot confirm a human client response')
     if s.kind == delivery_workarounds.KIND:raise ValidationError('Use the current human-reviewed client workaround')
-    if not case.synthetic:raise ValidationError('Operational source capture is available; authoritative verification needs an accepted remote adapter contract')
-    adapter=adapter or SyntheticDeliverySourceAdapter();result=adapter.read(s)
+    if not case.synthetic:
+        if isinstance(adapter,SyntheticDeliverySourceAdapter) or (adapter is not None and getattr(adapter,'name','').startswith('synthetic-')):
+            raise ValidationError('Operational source verification cannot use a synthetic adapter')
+        if hashlib.sha256(s.evidence.body.encode()).hexdigest()!=s.evidence.sha256:
+            raise ValidationError('Source evidence content hash is inconsistent')
+        adapter=adapter or OperationalOwnerSourceAdapter()
+    else:
+        adapter=adapter or SyntheticDeliverySourceAdapter()
+    result=adapter.read(s)
     validate(source_result_schema(s),result)
+    external_verified=adapter.name not in (SyntheticDeliverySourceAdapter.name,OperationalOwnerSourceAdapter.name)
     with transaction.atomic():
         case=lock_case(actor,case_id,'delivery.verify',expected);d=dossier_for(case,s.dossier_id);ensure_open(d)
         if d.sources.filter(kind=s.kind).order_by('-pk').first().pk!=s.pk:raise ValidationError('Source revision changed; verify the current record')
@@ -157,7 +166,7 @@ def verify_source(actor,case_id,source_id,expected,adapter=None):
             validate_current(s)
             if s.kind!='ui_target' and result['decision']=='accepted':match_approval(d,s)
         v=DeliverySourceVerification.objects.create(source=s,adapter=adapter.name,result=result,actor=actor)
-        event(actor,case,'delivery.source_verified',verification=v.pk,source=s.pk,decision=result['decision']);bump(case);return v
+        event(actor,case,'delivery.source_verified',verification=v.pk,source=s.pk,decision=result['decision'],adapter=adapter.name,external_adapter_verified=external_verified);bump(case);return v
 
 
 def verified_source(d,kind):

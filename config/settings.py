@@ -10,19 +10,32 @@ LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
     'handlers': {'console': {'class': 'logging.StreamHandler'}},
-    'loggers': {'django.request': {'handlers': ['console'], 'level': 'ERROR', 'propagate': False}},
+    'loggers': {
+        'django.request': {'handlers': ['console'], 'level': 'ERROR', 'propagate': False},
+        'django.security': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
+        'apps': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
+    },
 }
 SECRET_KEY = os.getenv('PSL_SECRET_KEY', 'local-development-only-do-not-deploy')
 if not DEBUG and SECRET_KEY == 'local-development-only-do-not-deploy':
     raise RuntimeError('PSL_SECRET_KEY is required outside development')
-ALLOWED_HOSTS = os.getenv('PSL_ALLOWED_HOSTS', 'localhost,127.0.0.1,testserver').split(',')
+AUTH_PASSWORD_VALIDATORS = [
+    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 12}},
+    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
+]
+ALLOWED_HOSTS = [host.strip() for host in os.getenv('PSL_ALLOWED_HOSTS', 'localhost,127.0.0.1,testserver').split(',') if host.strip()]
 RAILWAY_DOMAIN = os.getenv('RAILWAY_PUBLIC_DOMAIN')
 if RAILWAY_DOMAIN:
     ALLOWED_HOSTS.extend([RAILWAY_DOMAIN, 'healthcheck.railway.app'])
+if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-    SECURE_SSL_REDIRECT = not DEBUG
+    SECURE_SSL_REDIRECT = True
     SECURE_REDIRECT_EXEMPT = [r'^health/$']
-    SECURE_HSTS_SECONDS = 3600 if not DEBUG else 0
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
 INSTALLED_APPS = ['django.contrib.auth', 'django.contrib.contenttypes', 'django.contrib.sessions',
                   'django.contrib.messages', 'django.contrib.staticfiles'] + [
     f'apps.{name}' for name in ['core', 'identity', 'policy', 'workflows', 'pmo', 'finance', 'baas', 'documents', 'agents']]
@@ -37,9 +50,10 @@ LEGACY_UI_DIR = BASE_DIR / 'legacy_ui'
 TEMPLATES = [{'BACKEND': 'django.template.backends.django.DjangoTemplates', 'DIRS': [LEGACY_UI_DIR / 'templates'],
               'APP_DIRS': True, 'OPTIONS': {'context_processors': ['django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth', 'django.contrib.messages.context_processors.messages','apps.core.context.interface']}}]
-DATABASES = {'default': {'ENGINE': 'django.db.backends.postgresql', 'NAME': os.getenv('PGDATABASE', 'psl'),
+DATABASES = {'default': {'ENGINE': 'django.db.backends.postgresql', 'NAME': os.getenv('PGDATABASE') or os.getenv('POSTGRES_DB') or 'psl',
     'USER': os.getenv('PGUSER', 'psl'), 'PASSWORD': os.getenv('PGPASSWORD', ''),
-    'HOST': os.getenv('PGHOST', '127.0.0.1'), 'PORT': os.getenv('PGPORT', '55432')}}
+    'HOST': os.getenv('PGHOST', '127.0.0.1'), 'PORT': os.getenv('PGPORT', '55432'),
+    'CONN_MAX_AGE': int(os.getenv('PSL_DB_CONN_MAX_AGE', '0' if DEBUG else '60')), 'CONN_HEALTH_CHECKS': not DEBUG}}
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 USE_TZ = True
 TIME_ZONE = 'Africa/Lagos'

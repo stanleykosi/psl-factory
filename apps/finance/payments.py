@@ -34,9 +34,9 @@ def context(d):
     request=latest(d,'glpi_request',False)
     return {'dossier':d.pk,'candidate':d.candidate_id,'baseline':baseline_manifest(d.case),'deployment_request':request.pk if request else None,'external_ref':request.data['external_ref'] if request else None}
 
-def inputs(case,d,cov):
+def inputs(case,d,cov,*,as_of=None):
     if not BillingCoverage.objects.filter(case=case,pk=cov.pk).exists():raise ValidationError('Select exact case billing coverage')
-    source,position=calculate(case,timezone.localdate())
+    source,position=calculate(case,as_of if as_of is not None else timezone.localdate())
     policy={};values={};findings=[]
     for key in [DENOMINATOR,FUNDS]:
         r=resolve(key,case);policy[key]={'status':r.status,'id':r.configuration.pk if r.configuration else None}
@@ -98,8 +98,11 @@ def assessment_for(case,pk):
     return r
 
 def assessment_current(r):
+    from datetime import date
     d=dossier_for(r.case,r.dossier_id)
-    manifest,result=inputs(r.case,d,r.coverage)
+    raw_as_of=(r.manifest.get('source') or {}).get('as_of')
+    as_of=date.fromisoformat(raw_as_of) if isinstance(raw_as_of,str) else None
+    manifest,result=inputs(r.case,d,r.coverage,as_of=as_of)
     if digest({'manifest':manifest,'result':result})!=r.sha256:raise ValidationError('Payment, contract, deployment or assessment policy changed; reassess')
     return r
 

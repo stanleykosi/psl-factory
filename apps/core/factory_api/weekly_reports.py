@@ -328,9 +328,15 @@ def deck(request, work_id, version_id):
     from apps.documents.models import PublicationReceipt
     from apps.pmo.models import MinutesReportBinding
     from apps.pmo.weekly_deck import MIME, render
-    receipt = PublicationReceipt.objects.filter(publication__factory_work_id=work_id, publication__version_id=version_id,
-        publication__factory_work__definition=reporting.DEFINITION, recipient=request.user).first()
-    if not receipt:
+    receipt = (PublicationReceipt.objects.select_related('publication__version__document__case')
+        .filter(publication__factory_work_id=work_id, publication__version_id=version_id,
+                publication__factory_work__definition=reporting.DEFINITION, recipient=request.user).first())
+    if receipt:
+        version = receipt.publication.version
+        require(request.user, version.document.case, 'document.receive:' + version.audience)
+        if receipt.payload_sha256 != version.payload_sha256:
+            raise Http404
+    else:
         work = require_line(request.user, work_id, reporting.DEFINITION)
         require(request.user, work.case,'document.read')
         _, version, _ = reporting.bound_document(work, request.user)

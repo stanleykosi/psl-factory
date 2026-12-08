@@ -17,7 +17,7 @@ from . import rfp, rfp_pricing
 from .services import subject
 
 EVENT = 'rfp.price_negotiation'
-MANAGERS = ('Head of PMO', 'PMO Lead', 'CEO')
+MANAGERS = ('PMO Lead', 'CEO', 'Head of PMO')
 
 
 def latest(work):
@@ -70,15 +70,17 @@ def permissions(actor, work, last):
 
 
 def price_after(original, mode, raw):
+    if mode not in ('percentage', 'amount'):
+        raise ValidationError('Choose either percentage or amount for the discount.')
     amount = decimal(raw, positive=True)
     if mode == 'percentage':
-        if amount > 100:
-            raise ValidationError('A discount cannot exceed 100 percent.')
+        if amount >= 100:
+            raise ValidationError('A discount must be less than 100 percent.')
         with localcontext() as ctx:
             ctx.prec = 64
             amount = (original * amount / 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-    if amount > original or not amount:
-        raise ValidationError('Choose a discount within the quoted price.')
+    if amount >= original or not amount:
+        raise ValidationError('Choose a discount smaller than the quoted price.')
     with localcontext() as ctx:
         ctx.prec = 64
         return format(original - amount, 'f')

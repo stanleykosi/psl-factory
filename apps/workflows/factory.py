@@ -1015,7 +1015,10 @@ def reconcile(actor,work_id,expected):
         return forecast_reconcile(actor,work_id,expected)
     if Work.objects.filter(pk=work_id,definition='pmo-escalation/v1').exists():
         from .factory_escalation import reconcile as escalation_reconcile
-        return escalation_reconcile(actor,work_id,expected,adapter)
+        return escalation_reconcile(actor,work_id,expected)
+    if Work.objects.filter(pk=work_id,definition='finance-accounts/v1').exists():
+        from .factory_accounting import reconcile as accounting_reconcile
+        return accounting_reconcile(actor,work_id,expected)
     if Work.objects.filter(pk=work_id,definition='pmo-emergency/v1').exists():
         from .factory_emergency import reconcile as emergency_reconcile
         return emergency_reconcile(actor,work_id,expected)

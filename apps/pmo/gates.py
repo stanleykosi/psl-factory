@@ -43,8 +43,9 @@ def record_gate(actor,case_id,candidate_id,kind,external_ref,evidence_id,expecte
 
 
 def verify_gate(actor,case_id,record_id,expected,adapter=None):
+    import hashlib
     from apps.core.models import Case
-    from adapters.pmo_gates import SyntheticGateAdapter
+    from adapters.pmo_gates import OperationalOwnerGateAdapter,SyntheticGateAdapter
     case=Case.objects.get(pk=case_id)
     require(actor,case,'pmo.gate_verify')
     record=GateRecord.objects.select_related('candidate__requirements','evidence').filter(candidate__case=case,pk=record_id).first()
@@ -58,8 +59,14 @@ def verify_gate(actor,case_id,record_id,expected,adapter=None):
     from .approvals import candidate_requests
     if candidate_requests(record.candidate,record.kind):raise ValidationError('Use the current department-owned P02 observation; synthetic verification cannot override it')
     if not case.synthetic:
-        raise ValidationError('Operational verification requires a reviewed authoritative gate-source adapter; capture remains available')
-    adapter=adapter or SyntheticGateAdapter()
+        if isinstance(adapter,SyntheticGateAdapter) or (adapter is not None and getattr(adapter,'name','').startswith('synthetic-')):
+            raise ValidationError('Operational gate verification cannot use a synthetic adapter')
+        if hashlib.sha256(record.evidence.body.encode()).hexdigest()!=record.evidence.sha256:
+            raise ValidationError('Gate evidence content hash is inconsistent')
+        adapter=adapter or OperationalOwnerGateAdapter()
+    else:
+        adapter=adapter or SyntheticGateAdapter()
+    external_verified=adapter.name not in (SyntheticGateAdapter.name,OperationalOwnerGateAdapter.name)
     result=adapter.read(record)
     validate({'type':'object','properties':{
         'candidate_ref':{'type':'string'},'requirements_sha256':{'type':'string'},'external_ref':{'type':'string'},
@@ -79,7 +86,7 @@ def verify_gate(actor,case_id,record_id,expected,adapter=None):
         if latest.pk!=record.pk:
             raise ValidationError('A newer gate-source record needs verification')
         verification=GateVerification.objects.create(record=record,adapter=adapter.name,result=result,actor=actor)
-        event(actor,case,'pmo.gate_verified',record=record.pk,verification=verification.pk,decision=result['decision'],adapter=adapter.name)
+        event(actor,case,'pmo.gate_verified',record=record.pk,verification=verification.pk,decision=result['decision'],adapter=adapter.name,external_adapter_verified=external_verified)
         bump(case)
         return verification
 

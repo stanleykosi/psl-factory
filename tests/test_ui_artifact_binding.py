@@ -144,10 +144,15 @@ class UIArtifactBindingTests(UIArtifactFixture, TestCase):
         self.assertIn(payload['artifact_evidence']['id'],result['source_evidence_ids'])
         self.case.synthetic=False;self.case.save(update_fields=['synthetic'])
         # Cached dossier relations must not promote retained synthetic receipts into operational readiness.
-        with self.assertRaisesMessage(ValidationError,'accepted authoritative adapter contract'):
+        with self.assertRaisesMessage(ValidationError,'retained synthetic receipt'):
             delivery.planning_inputs(self.d)
-        with self.assertRaisesMessage(ValidationError,'accepted remote adapter contract'):
-            delivery.verify_source(self.actor,self.case.pk,source.pk,rev(self.case))
+        with self.assertRaisesMessage(ValidationError,'cannot use a synthetic adapter'):
+            delivery.verify_source(self.actor,self.case.pk,source.pk,rev(self.case),SyntheticDeliverySourceAdapter())
+        # Owner-attested operational verification succeeds once both target and approval are operationally verified.
+        op_target=delivery.verify_source(self.actor,self.case.pk,target.pk,rev(self.case))
+        self.assertEqual(op_target.adapter,'owner-attested-operational-v1')
+        op_v=delivery.verify_source(self.actor,self.case.pk,source.pk,rev(self.case))
+        self.assertEqual(op_v.adapter,'owner-attested-operational-v1')
 
     def test_legacy_empty_approvals_are_not_silently_promoted(self):
         self.inputs();target,payload=self.target()

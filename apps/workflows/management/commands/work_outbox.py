@@ -9,8 +9,9 @@ class Command(BaseCommand):
         parser.add_argument('--case',dest='case_id',type=UUID)
     def handle(self, *args, **options):
         count = 0
+        seen_jobs = set()
         for _ in range(min(max(options['limit'], 0), 1000)):
-            if not run_once(case_id=options['case_id']):
+            if not run_once(case_id=options['case_id'], seen_jobs=seen_jobs):
                 break
             count += 1
         self.stdout.write(f'Processed {count} handoff(s)')
