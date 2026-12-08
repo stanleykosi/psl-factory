@@ -4,7 +4,7 @@
 // Options are only ever those returned for this line, field and parent; an option with a disabled_reason shows
 // the reason and can't be chosen. Search waits 250 ms. D-157: no paging footer; the search finds a record, and the next page
 // appends when the end of the list scrolls into view or the keyboard reaches the last option, while next_cursor is present.
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { Button, DEFAULT_PAGE_SIZE, Loading, SearchField, type PageSize } from '@/components';
 
@@ -33,7 +33,7 @@ type Props = {
   /** Replaces E-LINE-OPTIONS as the data source; the list UI is the same. */
   source?: OptionSource;
   /** The empty list's line, where "Nothing to choose from." is not the line's words. */
-  emptyText?: string;
+  emptyText?: ReactNode;
 };
 
 type ListState =

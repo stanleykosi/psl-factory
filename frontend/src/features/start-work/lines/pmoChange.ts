@@ -6,7 +6,7 @@ export const pmoChange = engineForm({
   drawerTitle: 'Start a change',
   startLabel: 'Start change',
   labels: {
-    version_id: { label: 'Change version' },
+    version_id: { label: 'Change version', emptyLink: { text: 'No changes logged on this project yet.', label: 'Log a change', path: '/registers?register=changes' } },
     'inputs.authorization_id': { label: 'Authorisation' },
     'inputs.template_id': { label: 'Template' },
   },
