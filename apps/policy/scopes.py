@@ -49,8 +49,11 @@ def descriptor(config, kind, ref):
 
 
 def values(config, *, budget=None):
+    from .registry import PROJECT_USE_COMPONENTS
     from .services import reference_values
-    return [config.envelope['value']] if config.component == 'D04.iana_timezone' else reference_values(config, budget=budget)
+    if config.component == 'D04.iana_timezone' or config.component in PROJECT_USE_COMPONENTS:
+        return [config.envelope['value']]
+    return reference_values(config, budget=budget)
 
 
 def source_health(source, at=None, *, budget=None):

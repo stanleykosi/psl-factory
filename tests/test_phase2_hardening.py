@@ -74,6 +74,47 @@ class Phase2DatabaseIndexTests(TestCase):
             with self.assertRaisesMessage(ValidationError, 'No exact uncertain factory publication to reconcile'):
                 factory_commercial.reconcile(SimpleNamespace(pk=1), 999, 1)
 
+    def test_activate_specialist_reading_applies_org_wide_and_copies_to_new_projects(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from apps.agents import specialist_coordination
+        from apps.core.models import Case
+        from apps.policy import organisation_rules
+        from apps.policy.services import resolve
+
+        call_command(
+            'start_organisation',
+            tenant='p2spec',
+            home='Phase2 Specialist Org',
+            admin_username='p2spec-admin',
+            admin_name='Admin One',
+            admin_email='admin@p2spec.test',
+            stdout=StringIO(),
+        )
+        home = organisation_rules.current_set('p2spec', False).home
+        model = 'deepseek/deepseek-v4.1-flash-1017'
+        out = StringIO()
+        call_command('activate_specialist_reading', tenant='p2spec', model=model, apply=True, stdout=out)
+        self.assertIn('Activated OPS.specialist_source_reading', out.getvalue())
+
+        home_res = resolve('OPS.specialist_source_reading', home)
+        self.assertEqual(home_res.status, 'ACTIVE')
+        self.assertEqual(home_res.configuration.envelope['value']['model'], model)
+        self.assertTrue(home_res.configuration.envelope['value']['coordinate_specialists'])
+
+        project = Case.objects.create(tenant='p2spec', title='Live Client Project', kind='project', synthetic=False)
+        applied, needing = organisation_rules.apply_to_new_project(project)
+        self.assertIn('OPS.specialist_source_reading', applied)
+        self.assertEqual(needing, [])
+        self.assertEqual(resolve('OPS.specialist_source_reading', project).status, 'ACTIVE')
+        self.assertTrue(specialist_coordination.source_authorised(SimpleNamespace(case=project)))
+
+        # Second run is idempotent.
+        out2 = StringIO()
+        call_command('activate_specialist_reading', tenant='p2spec', model=model, stdout=out2)
+        self.assertIn('home=ACTIVE (matches=True)', out2.getvalue())
+        self.assertIn('org_scope=ACTIVE (matches=True)', out2.getvalue())
+
 
 class Phase2CachingAndPoolingTests(SimpleTestCase):
     def setUp(self):

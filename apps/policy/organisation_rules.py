@@ -117,7 +117,8 @@ def copy(applier, source, case, decision):
         return config
     envelope = dict(original.envelope, subject_scope={'kind': 'project', 'ref': str(case.pk)},
                     evidence_refs=[f'evidence:{decision.pk}'], human_decision_ref=f'evidence:{decision.pk}')
-    if original.component != 'D04.iana_timezone':
+    from .registry import PROJECT_USE_COMPONENTS
+    if original.component != 'D04.iana_timezone' and original.component not in PROJECT_USE_COMPONENTS:
         value = original.envelope['value']
         refs = [value] if isinstance(value, (dict, str)) else value
         local = []
