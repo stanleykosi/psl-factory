@@ -19,6 +19,8 @@ export type EngineField = {
   maxLength?: number;
   /** A date text (`format: date`): drawn and sent as YYYY-MM-DD. */
   date?: boolean;
+  /** A text the config draws as a multi-line box. */
+  multiline?: boolean;
   valueLabels?: Record<string, string>;
   /** What a record control says when its source has no rows. */
   empty?: string;
@@ -45,7 +47,7 @@ function fieldOf(config: EngineConfig, leaf: Exclude<Leaf, { kind: 'const' }>): 
   const name = nameOf(config, leaf.path);
   const words = config.labels[name];
   if (!words) return null;
-  const base = { name, path: leaf.path, label: words.label, help: words.help, nullable: leaf.nullable, omit: leaf.optional, parent: config.parents?.[name], mode: leaf.when, valueLabels: words.valueLabels, empty: words.empty, emptyLink: words.emptyLink };
+  const base = { name, path: leaf.path, label: words.label, help: words.help, nullable: leaf.nullable, omit: leaf.optional, parent: config.parents?.[name], mode: leaf.when, valueLabels: words.valueLabels, multiline: words.multiline, empty: words.empty, emptyLink: words.emptyLink };
   const required = !leaf.nullable && !leaf.optional;
   if (leaf.kind === 'integer') {
     const source = config.sources[name];

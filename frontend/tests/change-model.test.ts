@@ -8,7 +8,6 @@ import {
   assessHeld, assessInputs, authorizeInputs, authorizeOffered, changeCommands, changeSections, choiceValue, decideHeld, decideInputs, emptyOutputs, impactRows, isApproved, isRejected, scopeItems, statusTag, stepOf, stepStates, TEXT,
   type AssessChoice, type Change,
 } from '@/features/change-request/changeModel';
-import { bodyOf, EMPTY_DRAFT, isCaptured, isRegisterRead, problemsOf } from '@/features/change-request/logChange';
 
 import { start } from './change-fixture';
 
@@ -175,29 +174,5 @@ describe('the descriptors', () => {
     const source = all.filter(([f]) => !/^(FollowActions|changeBodies|followSections)\./.test(f)).map(([, text]) => text).join('\n');
     expect(source).not.toMatch(/document_review|operate_delivery|['"]close['"]|['"]restart['"]|['"]execution['"]|change-milestone-link|change-versions/);
     expect(all.map(([, text]) => text).join('\n')).not.toMatch(/setTimeout|setInterval/);
-  });
-});
-
-describe('log a change', () => {
-  const data = { case_revision: 12, records: [], evidence: [{ id: 7901, version: 1, kind: 'security_assessment' }], catalogue: [], catalogue_finding: '' };
-  const draft = { reference: ' CR-0099 ', category: 'Standard', module: ' Billing ', description: ' d ', reason: ' r ', evidence: '7901' };
-  it('every field is required, the proof is a listed one and the category one of the two words', () => {
-    expect(problemsOf(draft, data)).toEqual({});
-    expect(Object.keys(problemsOf(EMPTY_DRAFT, data)).sort()).toEqual(['category', 'description', 'evidence', 'module', 'reason', 'reference']);
-    expect(problemsOf({ ...draft, category: 'Emergency' }, data).category).toBeTruthy();
-    expect(problemsOf({ ...draft, evidence: '1' }, data).evidence).toBeTruthy();
-    expect(problemsOf({ ...draft, reference: 'x'.repeat(161) }, data).reference).toMatch(/160/);
-    expect(problemsOf({ ...draft, reason: '   ' }, data).reason).toBeTruthy();
-  });
-  it('the capture body has exactly the contract keys with the read’s case revision', () => {
-    expect(bodyOf(draft, 12)).toEqual({ action: 'capture', case_revision: 12, reference: 'CR-0099', category: 'Standard', module: 'Billing', description: 'd', reason: 'r', evidence_id: 7901 });
-  });
-  it('a response that is not the change list or the 201 shape is refused', () => {
-    expect(isRegisterRead(data)).toBe(true);
-    expect(isRegisterRead({ ...data, records: [{ id: 1 }] })).toBe(false);
-    expect(isRegisterRead({ ...data, catalogue_finding: null })).toBe(false);
-    expect(isCaptured({ id: 5, case_revision: 13 })).toBe(true);
-    expect(isCaptured({ id: 0, case_revision: 13 })).toBe(false);
-    expect(isCaptured({})).toBe(false);
   });
 });

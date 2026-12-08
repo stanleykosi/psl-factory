@@ -520,20 +520,21 @@
       "api_url": "/api/v1/projects/00000000-0000-4000-8000-000000000102/change-versions",
       "items": [
         {
-          "title": "CHG-0090",
-          "state": "Version 1",
+          "title": "CR-001",
+          "state": "Assess impact",
           "state_code": "recorded",
-          "detail": "Biometric login",
-          "at": null,
+          "detail": "Add a module: Biometric login",
+          "at": "2026-12-05T09:00:00Z",
           "due": null,
           "severity": null,
-          "owner": null,
-          "django_url": "/projects/00000000-0000-4000-8000-000000000102/change-versions/#90",
-          "record_id": 90,
-          "api_url": "/api/v1/projects/00000000-0000-4000-8000-000000000102/change-versions/90",
+          "owner": "Client",
+          "django_url": "/projects/00000000-0000-4000-8000-000000000102/change-versions/#1",
+          "record_id": 1,
+          "api_url": "/api/v1/projects/00000000-0000-4000-8000-000000000102/change-versions/1",
           "reference": null,
           "age_days": null,
-          "origin_meeting": null
+          "origin_meeting": null,
+          "work_id": 4804
         }
       ]
     },

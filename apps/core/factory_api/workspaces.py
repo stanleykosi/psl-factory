@@ -152,9 +152,9 @@ def project(request, case_id):
 SECTION_ITEM = obj({
     'title': TEXT, 'state': TEXT, 'state_code': TEXT, 'detail': nullable(TEXT), 'at': nullable(DATETIME), 'due': nullable(DATETIME),
     'severity': nullable(TEXT), 'owner': nullable(TEXT), 'django_url': TEXT, 'record_id': ID, 'api_url': nullable(TEXT),
-    'reference': nullable(TEXT), 'age_days': nullable(COUNTS),
+    'reference': nullable(TEXT), 'age_days': nullable(COUNTS), 'work_id': nullable(ID),
     'origin_meeting': nullable(obj({'id': ID, 'reference': TEXT, 'at': DATETIME})),
-})
+}, optional=('work_id',))
 SECTION = obj({'key': TEXT, 'title': TEXT, 'items': array(SECTION_ITEM, limit=25), 'page': ID, 'has_more': BOOLEAN, 'django_url': TEXT,
                'api_url': nullable(TEXT), 'total': COUNTS,
                'counts': nullable(obj({'overdue': COUNTS, 'unassigned': COUNTS, 'total': COUNTS}))})
@@ -216,7 +216,7 @@ def project_tab(request, case_id, tab):
          'has_more': section['page'].has_next(), 'items': [
              {'title': item['title'], 'state': item['state'], 'state_code': item['state_code'], 'detail': item.get('detail') or None,
               'at': item.get('at'), 'due': item.get('due'), 'severity': item.get('severity') or None,
-              'reference': item.get('reference'), 'age_days': item.get('age_days'), 'origin_meeting': item.get('origin_meeting'),
+              'reference': item.get('reference'), 'age_days': item.get('age_days'), 'work_id': item.get('work_id'), 'origin_meeting': item.get('origin_meeting'),
               'owner': item.get('owner') or None, 'django_url': item.get('url', section['url']),
               'record_id': item['record_id'], 'api_url': item_url(section, item)}
              for item in section['items']

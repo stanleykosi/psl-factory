@@ -163,6 +163,7 @@ ROUTES = (
     ('work/<int:work_id>/forecast/lifecycle', forecasting.lifecycle),
     ('work/<int:work_id>/change', changes.detail, changes.command),
     ('projects/<uuid:case_id>/ordinary-changes', changes.register, changes.intake),
+    ('projects/<uuid:case_id>/modules', changes.modules),
     ('projects/<uuid:case_id>/change-versions/<int:version_id>', changes.version),
     ('projects/<uuid:case_id>/issues', issues.register, issues.capture),
     ('projects/<uuid:case_id>/issues/template', issues.template),
@@ -446,7 +447,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.81.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.82.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

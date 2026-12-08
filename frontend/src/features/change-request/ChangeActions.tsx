@@ -136,6 +136,7 @@ export function ChangeActions({ readback, ctx, commands, reload, onAccessLost }:
       {authorize && authorizeOffered(c) && (
         <section className="wr-block" aria-label="Record the authorisation">
           <h3 className="wr-head">Record the authorisation</h3>
+          {c.repricing_note && <Callout kind="warning">{c.repricing_note}</Callout>}
           {choices.length > 0 && <Select label="Linked commercial item" optional placeholder="None" options={choices} value={commercial} onChange={setCommercial} />}
           <div className="wr-buttons">
             {(() => {
