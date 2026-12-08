@@ -823,6 +823,37 @@ class PslLineTests(TestCase):
         rows, current, step = self.read_stations(f)
         self.assertIsNone(current)
 
+    def later(self, days=400):
+        """The commercial line's clock, moved past its evidence age limit (history is append-only, so the records keep their times)."""
+        from apps.workflows import factory_commercial
+        future = timezone.now() + timedelta(days=days)
+        return mock.patch.object(factory_commercial, 'timezone', mock.Mock(now=lambda: future))
+
+    def test_evidence_older_than_the_age_limit_stops_the_costing_but_not_an_approved_sows_send_and_answer(self):
+        # 8 Dec 2026: the age limit guards the costing and the proposal; after the approvals the approved inputs stand
+        f = self.make(sending=False)
+        revision, v1 = self.reviewed_sow(f)
+        w = f['work']
+        self.assertEqual((w.status, w.finding), ('waiting', self.WAIT))
+        sent = self.record_send(f, v1)
+        with self.later():  # every source record is now older than the line's age limit
+            self.run_line(f)
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'verified', w.finding)
+        _, response = self.answer(f, revision, sent)
+        self.assertEqual(response.kind, 'signed')
+        rows, current, step = self.read_stations(f)
+        self.assertIsNone(current)
+
+    def test_evidence_older_than_the_age_limit_still_stops_the_line_before_its_approvals(self):
+        from apps.workflows import factory_commercial
+        f = self.make(sending=False)
+        self.assertFalse(factory_commercial.approved_inputs(f['work']))
+        with self.later():
+            self.run_line(f)
+        f['work'].refresh_from_db()
+        self.assertTrue(f['work'].finding.startswith('Required source evidence is stale: '), f['work'].finding)
+
     def test_a_send_recorded_for_the_old_version_does_not_unlock_the_new_one_after_asked_for_changes(self):
         from apps.pmo import sow_sent
         f = self.make(sending=False)
