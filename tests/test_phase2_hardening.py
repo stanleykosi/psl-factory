@@ -48,6 +48,32 @@ class Phase2DatabaseIndexTests(TestCase):
         self.assertIn('varchar_pattern_ops', found['core_audit_action_pat_idx'])
         self.assertIn('varchar_pattern_ops', found['wf_htask_fkey_pat_idx'])
 
+    def test_commercial_reconcile_allows_operational_non_synthetic_cases(self):
+        from django.core.exceptions import ValidationError
+        from apps.workflows import factory_commercial
+
+        fake_work = SimpleNamespace(
+            pk=999,
+            case_id=uuid.uuid4(),
+            case=SimpleNamespace(synthetic=False),
+            revision=1,
+            lease_until=None,
+        )
+        fake_qs = SimpleNamespace(
+            select_for_update=lambda: SimpleNamespace(
+                select_related=lambda *a: SimpleNamespace(get=lambda **kw: fake_work),
+            ),
+        )
+        fake_pub_qs = SimpleNamespace(
+            filter=lambda **kw: SimpleNamespace(order_by=lambda *a: SimpleNamespace(first=lambda: None)),
+        )
+        with patch.object(factory_commercial.Work, 'objects', fake_qs), \
+             patch('apps.workflows.factory.access'), \
+             patch('apps.workflows.factory_execution.require_control'), \
+             patch.object(factory_commercial.PublicationJob, 'objects', fake_pub_qs):
+            with self.assertRaisesMessage(ValidationError, 'No exact uncertain factory publication to reconcile'):
+                factory_commercial.reconcile(SimpleNamespace(pk=1), 999, 1)
+
 
 class Phase2CachingAndPoolingTests(SimpleTestCase):
     def setUp(self):

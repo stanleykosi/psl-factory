@@ -328,7 +328,6 @@ def reconcile(actor,work_id,expected):
         access(actor,work.case,'factory.execute',DEFINITION)
         from .factory_execution import require_control
         require_control(actor,work)
-        if not work.case.synthetic:raise ValidationError('Only synthetic factory publication is currently enabled')
         if work.revision!=expected or work.lease_until and work.lease_until>timezone.now():raise ValidationError('STALE_VERSION: refresh after the current worker stops')
         job=PublicationJob.objects.filter(publication__factory_work=work,status='unknown').order_by('pk').first()
         if not job:raise ValidationError('No exact uncertain factory publication to reconcile')
