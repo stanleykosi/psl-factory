@@ -16,7 +16,7 @@ Updated 8 Dec 2026. Final PM meeting: Wed 9 Dec.
 | 1 | Log a received bid | Pre-sale: start | ✅ Tested | — | You tested it. |
 | 2 | RFP response and project handoff | Pre-sale | ⏳ Not checked yet | — | The bid went straight to Costing; this line hasn't been run on its own. |
 | 3 | Costing and commercial submission | Pre-sale → SOW signed | ✅ Tested | — | Work 4 verified 8 Dec. Fixes: #280–#283. |
-| 4 | Engagement identity and planning handoff | After SOW signed | 🔨 Building | Engagement builder | Costing win counts; no typed Reference; clear refusal reasons. |
+| 4 | Engagement identity and planning handoff | After SOW signed | 🔨 Building | Engagement builder (round 2) | #285 live: starting works from the Costing win. A dry run on a copy of live found stops: missing setup (who confirms the PM, who registers the project ID), the register form asks for details one at a time, and the final check fails. Being fixed. |
 | 5 | Planning and delivery handoff | After Engagement | ⛔ Blocked | — | Needs Engagement first. |
 | 6 | Log an issue (was "Issue investigation and owner follow-up") | Delivery | 🔨 Building | References and issues builder | One action records and starts the follow-up; workbook link/upload syncs. |
 | 7 | Request a change (was "Controlled change and signed closure") | Delivery | 🔨 Building | Change builder | Add or change a module; updates the project's modules when closed. |
@@ -41,4 +41,5 @@ Updated 8 Dec 2026. Final PM meeting: Wed 9 Dec.
 | 26 | Restricted payroll and BU staff-cost receipt | HR / Finance | ⏳ Not checked yet | — | |
 
 ## Change log
+- 8 Dec (late): #285 merged and live (Engagement starts from the Costing win, no Reference). A dry run on a copy of live stops before verified; sent back for round 2.
 - 8 Dec: Table created. Costing and Log a received bid tested. Engagement, Log an issue and Request a change are building; each builder must now prove a full factory run before handing back.
