@@ -298,3 +298,7 @@ OVERNIGHT PLAN (lines 1–10), at most 3 builders at once:
 - Queue, in order, as lanes free: 2 RFP response, 8 Minutes, 10 Weekly client report, 9 Escalation, 5 Planning (after 4 merges).
 - Each builder follows the playbook: review first (written into LINE-REVIEWS.md), fix, test, dry run on a copy of live to verified, PR. I review screenshots against the boards, merge on green CI, back up, deploy, set the row to 🟢 Ready to test.
 - Held for the morning: any money, approver or client-terms value; anything beyond the agreed patterns.
+
+108. 9 Dec 00:00 — #286 (playbook, shared line table) merged (4176acfd). Engagement round 2 merged: #287 (ebb7035e; CI backend + checks + GitGuardian pass on d12982a2; API 1.81.0; D-236). It adds a company-wide role rule (PMO Lead assigns, PM does the rest), records the PM automatically from the project's single PM appointment, and uses one form for details and the project ID. It also fixes the final-check guard (migrations pmo 0099, workflows 0121/0122). The builder's replay on a copy of live reached verified plus the Planning hand-off. Backed up (psl_fresh-2026-12-09-pre-287.dump), deployed, migrated, backend and worker restarted. Line 4 is ready to test (the row is updated in line 2's PR).
+    Note for the morning: the Engagement builder left its own test runner (/tmp/runall.sh, PID 48224, idle) running. Its attempt to stop it was refused by the auto-mode check, so I left it rather than override that.
+109. 9 Dec 00:05 — Line 2 (RFP response) builder started (branch fix/line-02-rfp-response). Lanes: 2, 6, 7.
