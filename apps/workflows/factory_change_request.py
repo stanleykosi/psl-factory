@@ -94,6 +94,10 @@ def start(actor, case_id, key, expected, mode, reason, requested_by, module_type
                 mode, fields['module'], fields['description'], reason):
             raise ValidationError('IDEMPOTENCY_CONFLICT: changed change request')
         return old
+    from apps.documents.controlled import baseline_manifest
+    if not {'plan_id', 'costing_id'} <= {k for k, v in baseline_manifest(case).items() if v}:
+        raise ValidationError('This project has no agreed plan and cost baseline yet, so a change cannot be assessed against it. '
+                              'Finish Costing and Planning for the project first. PSL to confirm how a signed SOW becomes the baseline.')
     supporting = subject(case, evidence_id) if evidence_id else None
     reference = next_reference(case)
     fields['module_key'] = fields.get('module_key') or f'added:{reference}'

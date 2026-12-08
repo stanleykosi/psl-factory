@@ -43,5 +43,11 @@ Each line gets a section written with [LINE-REVIEW-PLAYBOOK.md](LINE-REVIEW-PLAY
   - The project's module list updates only when the change is closed with signatures, and history is kept.
   - The Changes tab is a list only.
   - **PSL to confirm:** how a change with a price or timeline impact is re-priced.
+- **Dry run on a copy of live (AMG, 9 Dec), as the real staff users:**
+  - Start (chealsea, PM) works. A project won on the Costing line has **no baseline** (`pmo_baseline` has 0 rows on live), so the change could not be assessed. Start now says so in plain words and records nothing. Costing's own record says the signed baseline is not adopted, so I did not invent one. **PSL to confirm** how a signed SOW becomes the baseline.
+  - Assess impact works for the PM.
+  - Decide: the project has **no Product or Engineering decider** in Who does what, no one besides the PM holds the change decision permission (the CEO, CTO and PMO Lead cannot decide), and one person holding two roles needs an owner eligibility window. **PSL to confirm** who decides.
+  - Change notice: the project has **no notice layout** (project artifact template) and no document recipients or storage and retention rule. These are shared document setup, not specific to this line. After setup, the PMO Lead reviews the notice and the PM presses Continue.
+  - Execution evidence (PM), Go-live note (PMO Lead reviews), Close with signatures (PM) and Verify closure all ran, and the module list then showed "Added by CR-001".
 
 <!-- Lines 2, 5, 8, 9, 10 (design engineer) and 11–18 (backend engineer): add a section when you start the line. -->

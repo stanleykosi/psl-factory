@@ -227,3 +227,14 @@ class RequestAChangeTests(TestCase):
                 'timeline_impact': False, 'client_facing': False, 'evidence': self.source.pk, 'note': 'Impact.', 'proof_upload': None,
                 'effort_person_days': None, **native_tests.impact_fixture(team)}, content_type='application/json')
         self.assertIn('PSL to confirm how this is re-priced', self.client.get(url).json()['repricing_note'])
+
+    def test_a_project_without_an_agreed_plan_and_cost_baseline_is_refused_in_plain_words_and_nothing_is_recorded(self):
+        # Found on a copy of live data: a project won on the Costing line has no baseline row, so the change could never be assessed.
+        from unittest import mock
+        self.prepare()
+        before = (ChangeRequest.objects.count(), FactoryWork.objects.count())
+        with mock.patch('apps.documents.controlled.baseline_manifest', return_value={}):
+            response = self.start_api(self.ask_add(), key='NO-BASELINE')
+        self.assertEqual(response.status_code, 422, response.content)
+        self.assertIn('no agreed plan and cost baseline yet', response.json()['message'])
+        self.assertEqual((ChangeRequest.objects.count(), FactoryWork.objects.count()), before)
