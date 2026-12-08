@@ -835,8 +835,12 @@ class PslLineTests(TestCase):
         revision, v1 = self.reviewed_sow(f)
         w = f['work']
         self.assertEqual((w.status, w.finding), ('waiting', self.WAIT))
+        with self.later():  # every source record is now older than the line's age limit: the PM's send is still a wait, not a stop
+            self.run_line(f)
+        w.refresh_from_db()
+        self.assertEqual((w.status, w.finding), ('waiting', self.WAIT))
         sent = self.record_send(f, v1)
-        with self.later():  # every source record is now older than the line's age limit
+        with self.later():
             self.run_line(f)
         w.refresh_from_db()
         self.assertEqual(w.status, 'verified', w.finding)
