@@ -123,7 +123,7 @@ const LINES = [
   line('pmo-issues/v1', 'Chase an open issue', 'Issue investigation and owner follow-up', true, 'pmo-issues', true),
   line('pmo-escalation/v1', 'Escalate an issue', 'Move an issue to the next level', true, 'pmo-escalation', true),
   line('pmo-emergency/v1', 'Record an emergency', 'Emergency change with its authorisation', true, 'pmo-emergency', true),
-  line('pmo-change/v1', 'Request a change', 'Add a module to the project’s agreed scope, or change one that is already there', true, 'pmo-change', true),
+  line('pmo-change/v1', 'Request a change', 'Add or change a module', true, 'pmo-change', true),
   line('finance-ppe/v1', 'Fixed asset schedule', 'Depreciation schedule from a register', true, 'finance-ppe', true),
   line('pmo-finance/v1', 'Prepare an invoice', 'Continue an exact Finance preparation or PMO completion through review, issuance and delivery.', true, 'pmo-finance', true),
   line('pmo-leadership-report/v1', 'Leadership report', 'Monthly report for leadership', true, 'pmo-leadership-report', true),

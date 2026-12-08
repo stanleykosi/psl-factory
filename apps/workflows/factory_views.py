@@ -56,7 +56,7 @@ INTAKES=(
     ('pmo-escalation/v1',DEFINITIONS['pmo-escalation/v1']['title'],'When an issue needs escalating',('factory.start','issue.read','evidence.add')),
     ('pmo-weekly-report/v1',DEFINITIONS['pmo-weekly-report/v1']['title'],'Friday report for a client',('factory.start','report.read','evidence.add')),
     ('pmo-leadership-report/v1',DEFINITIONS['pmo-leadership-report/v1']['title'],'Tuesday or monthly leadership update',('factory.start','report.read','evidence.add')),
-    ('pmo-change/v1',DEFINITIONS['pmo-change/v1']['title'],'Add a module to the project’s agreed scope, or change one that is already there',('factory.start','change.read','evidence.add')),
+    ('pmo-change/v1',DEFINITIONS['pmo-change/v1']['title'],'Add or change a module',('factory.start','change.read','evidence.add')),
     ('pmo-emergency/v1',DEFINITIONS['pmo-emergency/v1']['title'],'Urgent fix in production',('factory.start','emergency.read','evidence.add')),
     ('delivery-release/v1',DEFINITIONS['delivery-release/v1']['title'],'Before a release goes out',('factory.start','delivery.read','evidence.add')),
     ('delivery-hypercare/v1',DEFINITIONS['delivery-hypercare/v1']['title'],'Watch a release after launch',('factory.start','delivery.read','evidence.add')),
