@@ -15,10 +15,10 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 | # | Line (as it shows in Start work) | Owner | Comes in at | Status | Notes |
 |---|---|---|---|---|---|
 | 1 | Log a received bid | Design engineer | Pre-sale: start | ✅ Tested | |
-| 2 | RFP response and project handoff | Design engineer | Pre-sale | ⏳ Not checked yet | The bid went straight to Costing; this line hasn't been run on its own. |
+| 2 | RFP response and project handoff | Design engineer | Pre-sale | ⛔ Your decision | Review: it repeats Costing's price chain, scope and client decision, and its inputs can't be filled by any screen. Proposal (PR #289, held): show it as "This happens on the Costing line" in Start work. PSL: do they want a Tola-written bid response document as its own step? |
 | 3 | Costing and commercial submission | Design engineer | Pre-sale → SOW signed | ✅ Tested | Work 4 verified 8 Dec. #280–#283. |
-| 4 | Engagement identity and planning handoff | Design engineer | After SOW signed | 🔨 Building | #285 live: starts from the Costing win, no Reference. Round 2: one company-wide role rule, no second PM confirmation, one details form, final-check fix. |
-| 5 | Planning and delivery handoff | Design engineer | After Engagement | ⛔ Blocked | Needs Engagement first. |
+| 4 | Engagement identity and planning handoff | Design engineer | After SOW signed | 🟢 Ready to test | #285 + #287 live: starts from the Costing win; the PM is recorded from the project's appointment (no PMO Lead step when one PM is named); one form for details and the project ID; company-wide role rule (D-236). Dry run on a copy of live reached verified + Planning hand-off. |
+| 5 | Planning and delivery handoff | Design engineer | After Engagement | ⏳ Not checked yet | Engagement now hands off; next in the queue. |
 | 6 | Log an issue (was "Issue investigation and owner follow-up") | Design engineer | Delivery | 🔨 Building | One action records the issue and starts the follow-up; the workbook link or upload syncs. |
 | 7 | Request a change (was "Controlled change and signed closure") | Design engineer | Delivery | 🔨 Building | Add or change a module; the project's modules update when the change is closed. |
 | 8 | Formal minutes and action handoff | Design engineer | Delivery | ⏳ Not checked yet | Client-facing: check the sending step. |
@@ -42,6 +42,7 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 | 26 | Restricted payroll and BU staff-cost receipt | — | HR / Finance | 💤 Deferred | |
 
 ## Change log
+- 9 Dec (01:00): Engagement ready to test (#287). RFP response reviewed; the proposal to fold it into Costing is held for the design engineer (PR #289).
 - 8 Dec (night): Split agreed. Design engineer: lines 1–10. Backend engineer: lines 11–18. Finance and HR (19–26) deferred until after the demo. Playbook written.
 - 8 Dec (late): #285 merged and live (Engagement starts from the Costing win). A dry run on a copy of live stopped before verified; sent back for round 2.
 - 8 Dec: Table created. Costing and Log a received bid tested.
