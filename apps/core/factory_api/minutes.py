@@ -4,9 +4,12 @@ from django.core.paginator import Paginator
 
 from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
-from apps.documents.models import PublicationJob
+from apps.core.models import Audit
+from apps.documents.models import ControlledReview, PublicationJob, Version
 from apps.identity.services import active_case_grants
-from apps.pmo.models import ActionItem, MeetingActionLink
+from apps.policy.services import decision_authority
+from apps.pmo import meetings
+from apps.pmo.models import ActionItem, Meeting, MeetingActionLink
 from apps.workflows import factory_minutes
 from apps.workflows.factory_minutes_forms import suggestion_rows
 from apps.workflows.models import HumanTask
@@ -16,6 +19,56 @@ from .http import BOOLEAN, DATETIME, ID, TEXT, array, choice, endpoint, nullable
 from .project_operations import ACTION, action_payload
 from .reviews import VERSIONS
 from .work import PAGE, WORK_RESULT, page_number, result
+
+
+def name(person):
+    return person.get_full_name() or person.username
+
+
+def context(work, actor, grants, confirmation, data, binding):
+    """Where the minutes stand, who reviews, what was sent, the actions and what a returned draft changes (9 Dec 2026)."""
+    meeting = Meeting.objects.filter(case=work.case, reference=work.request['reference']).select_related('current').first()
+    review = {'can_review': False, 'verdicts': [], 'reviewers': [], 'history': []}
+    sending = {'mode': 'none', 'can_record_sent': False, 'record_reason': None, 'sent': None, 'can_record_answer': False, 'answers': []}
+    if 'document.read' in grants:
+        task = HumanTask.objects.filter(case=work.case, version=binding.version, status='open').first() if binding else None
+        if task is not None and work.status != 'verified' and not work.cancel_requested:
+            review['reviewers'] = [task.required_role]
+            for verdict in ('approve', 'return'):
+                try:
+                    decision_authority(actor, work.case, task.required_role, verdict)
+                except (ValidationError, PermissionDenied):
+                    continue
+                review['verdicts'].append(verdict)
+            review['can_review'] = bool(review['verdicts'])
+        if binding:
+            rows = ControlledReview.objects.filter(version__document_id=binding.version.document_id).select_related('actor', 'version').order_by('pk')
+            review['history'] = [{'id': r.pk, 'version_id': r.version_id, 'verdict': r.verdict, 'note': r.note, 'by': name(r.actor),
+                                  'at': r.created_at} for r in rows]
+        if data['publish']:
+            record = factory_minutes.sent_record(work, binding)
+            reason = factory_minutes.why_not_record(actor, work, data, binding)
+            by_record = factory_minutes.by_record(work.case)
+            sending.update(mode='record' if by_record else 'factory', can_record_sent=reason is None, record_reason=reason,
+                           answers=factory_minutes.client_answers(work, binding),
+                           can_record_answer=bool(record) and 'document.publish' in grants and work.status != 'cancelled')
+            if record:
+                sending['sent'] = {'to': record.sent_to, 'how': record.get_how_display(), 'where': record.where or None,
+                                   'sent_on': record.sent_on.isoformat(), 'by': name(record.actor), 'recorded_at': record.created_at}
+    actions = [{'id': a.pk, 'reference': a.reference, 'description': a.current.description,
+                'owner': name(a.current.owner) if a.current.owner_id else None, 'due_at': a.current.due_at, 'status': a.current.status}
+               for a in (meetings.meeting_actions(meeting).select_related('current__owner') if meeting else [])]
+    returned = Audit.objects.filter(case=work.case, action='factory.minutes_returned', data__work=work.pk).select_related('actor').order_by('-pk').first()
+    earlier = None
+    last = Audit.objects.filter(case=work.case, action='factory.minutes_confirmed', data__work=work.pk).order_by('-pk').first()
+    if meeting and meeting.current_id and not confirmation and last:
+        v = meeting.current
+        earlier = {'kind': v.kind, 'occurred_at': v.occurred_at, 'purpose': v.purpose, 'summary': v.summary,
+                   'participant_ids': list(v.participant_ids), 'decisions': [row['text'] for row in v.decisions]}
+    stage = ('complete' if work.status == 'verified' else 'confirmation' if not confirmation else 'draft' if binding is None else 'publication')
+    return {'stage': stage, 'next_step': work.finding, 'reference': work.request['reference'], 'audience': data['audience'],
+            'review': review, 'sending': sending, 'actions': actions, 'earlier': earlier,
+            'returned': {'by': name(returned.actor), 'note': returned.data['note'], 'at': returned.created_at} if returned and not confirmation else None}
 
 
 @endpoint(response=obj({
@@ -29,6 +82,18 @@ from .work import PAGE, WORK_RESULT, page_number, result
     'delivery': nullable(obj({'job_id': ID, 'state': TEXT, 'recipients': array(obj({
         'name': TEXT, 'status': TEXT, 'receipt_id': nullable(ID), 'recorded_at': nullable(DATETIME),
     }))})),
+    'stage': TEXT, 'next_step': TEXT, 'reference': TEXT, 'audience': choice('internal', 'client'),
+    'review': obj({'can_review': BOOLEAN, 'verdicts': array(TEXT), 'reviewers': array(TEXT), 'history': array(obj({
+        'id': ID, 'version_id': ID, 'verdict': TEXT, 'note': TEXT, 'by': TEXT, 'at': DATETIME}))}),
+    'sending': obj({'mode': choice('none', 'factory', 'record'), 'can_record_sent': BOOLEAN, 'record_reason': nullable(TEXT),
+        'sent': nullable(obj({'to': TEXT, 'how': TEXT, 'where': nullable(TEXT), 'sent_on': TEXT, 'by': TEXT, 'recorded_at': DATETIME})),
+        'can_record_answer': BOOLEAN,
+        'answers': array(obj({'id': ID, 'text': TEXT, 'answered_on': TEXT, 'by': TEXT, 'recorded_at': DATETIME}))}),
+    'actions': array(obj({'id': ID, 'reference': TEXT, 'description': TEXT, 'owner': nullable(TEXT), 'due_at': nullable(DATETIME),
+                          'status': TEXT})),
+    'returned': nullable(obj({'by': TEXT, 'note': TEXT, 'at': DATETIME})),
+    'earlier': nullable(obj({'kind': TEXT, 'occurred_at': DATETIME, 'purpose': TEXT, 'summary': TEXT, 'participant_ids': array(ID),
+                             'decisions': array(TEXT)})),
 }), summary='Read current minutes citations, confirmation, exact document and original recipient receipts')
 def detail(request, work_id):
     actor = request.user
@@ -48,11 +113,14 @@ def detail(request, work_id):
                                    'proposed_title': row['quote'], 'proposed_owner_id': None, 'proposed_due_at': None,
                                    'evidence_id': notes.pk} for row in suggestion_rows(extraction, notes.pk)],
                   'document': None, 'delivery': None}
-        if 'document.read' not in grants:
-            return answer
-        try:
-            binding = factory_minutes.current_document(work, actor)
-        except (PermissionDenied, ValidationError):
+        binding = None
+        if 'document.read' in grants:
+            try:
+                binding = factory_minutes.current_document(work, actor)
+            except (PermissionDenied, ValidationError):
+                binding = None
+        answer.update(context(work, actor, grants, confirmation, data, binding))
+        if binding is None:
             return answer
         version = binding.version
         answer['document'] = {'version_id': version.pk, 'audience': version.audience,

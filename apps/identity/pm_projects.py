@@ -27,7 +27,7 @@ PM_PROJECT_ACTIONS = frozenset({
     'issue.read', 'issue.manage', 'issue.own', 'issue.work', 'issue.escalate', 'issue.close_log', 'issue.reopen',
     'issue.reference.observe', 'issue.reference.risk.read', 'issue.reference.incident.read',
     'issue.reference.change.read', 'issue.message.read', 'issue.message.prepare', 'issue.message.review',
-    'issue.message.release', 'issue.message.recover', 'action.own', 'action.work', 'meeting.read', 'meeting.record',
+    'issue.message.release', 'issue.message.recover', 'action.own', 'action.work', 'action.manage', 'meeting.read', 'meeting.record',
     'meeting.participate', 'minutes.draft', 'report.read', 'report.draft', 'document.read', 'document.draft',
     'document.request_review', 'document.publish', 'document.operate', 'document.receive:client',
     'document.receive:internal', 'change.read', 'change.manage',
@@ -120,3 +120,29 @@ def _named(actor):
         if state == 'active' and refs & naming[case_id] and current(envelope):
             named.append(case_id)
     return named
+
+
+def store_missing_grants(case, actor):
+    """A project's current PM holds the PM project grants on it (9 Dec 2026, company-wide rule).
+
+    The role assignment names the PM; the stored grants the checks read follow from it. A project whose PM was named before
+    a grant joined `PM_PROJECT_ACTIONS` (for example `action.manage`, which confirming minutes needs) gets it on the PM's
+    next start of PMO work there. Nothing is stored for a person who is not the project's PM.
+    """
+    from .models import Grant
+
+    if case.pk not in managed_cases(actor):
+        return []
+    held = dict(Grant.objects.filter(case=case, user=actor, action__in=PM_PROJECT_ACTIONS).values_list('action', 'active'))
+    missing = sorted(PM_PROJECT_ACTIONS - set(held))
+    revive = sorted(action for action, on in held.items() if not on)
+    if missing:
+        Grant.objects.bulk_create([Grant(case=case, user=actor, action=action) for action in missing])
+    if revive:
+        Grant.objects.filter(case=case, user=actor, action__in=revive).update(active=True)
+    if missing or revive:
+        from apps.core.services import event
+        event(actor, case, 'identity.pm_access_completed', actions=[*missing, *revive],
+              reason='The project’s current role assignment names this person as project manager.')
+        actor.__dict__.pop('_pm_projects', None)
+    return [*missing, *revive]
