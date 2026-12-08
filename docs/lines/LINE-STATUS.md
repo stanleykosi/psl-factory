@@ -21,7 +21,7 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 | 5 | Planning and delivery handoff | Design engineer | After Engagement | ⛔ Blocked | Needs Engagement first. |
 | 6 | Log an issue (was "Issue investigation and owner follow-up") | Design engineer | Delivery | 🔨 Building | One action records the issue and starts the follow-up; the workbook link or upload syncs. |
 | 7 | Request a change (was "Controlled change and signed closure") | Design engineer | Delivery | 🔨 Building | Add or change a module; the project's modules update when the change is closed. |
-| 8 | Formal minutes and action handoff | Design engineer | Delivery | ⏳ Not checked yet | Client-facing: check the sending step. |
+| 8 | Formal minutes and action handoff | Design engineer | Delivery | 🔨 Building | Reviewed 9 Dec on a copy of live: starts and reaches "confirm decisions and actions", then stops. Stops found: no minutes template on live; typed reference; the PM lacks action.manage so confirming is refused (403); the confirm screen does not exist in the app; client send has no setup (needs the PM-records-send pattern). See LINE-REVIEWS section 8. |
 | 9 | Escalation decisions and verified communication | Design engineer | Delivery | ⏳ Not checked yet | Client-facing: check the sending step. |
 | 10 | Reviewed weekly client report | Design engineer | Delivery (weekly) | ⏳ Not checked yet | Client-facing: check the sending step. |
 | 11 | Internal Tuesday and monthly leadership report | Backend engineer | Delivery (weekly/monthly) | ⏳ Not checked yet | Internal only. |
@@ -42,6 +42,7 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 | 26 | Restricted payroll and BU staff-cost receipt | — | HR / Finance | 💤 Deferred | |
 
 ## Change log
+- 9 Dec: Line 8 reviewed on a copy of live; stops listed in the row. Not yet ready to test.
 - 8 Dec (night): Split agreed. Design engineer: lines 1–10. Backend engineer: lines 11–18. Finance and HR (19–26) deferred until after the demo. Playbook written.
 - 8 Dec (late): #285 merged and live (Engagement starts from the Costing win). A dry run on a copy of live stopped before verified; sent back for round 2.
 - 8 Dec: Table created. Costing and Log a received bid tested.
