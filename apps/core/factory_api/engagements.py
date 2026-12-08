@@ -12,6 +12,8 @@ from apps.identity.services import active_case_grants, require
 from apps.pmo import engagement, engagement_details
 from apps.pmo.engagement_forms import PROOFS
 from apps.policy.document_validators import ROLES
+from apps.policy.engagement_validators import REGISTER
+from apps.policy.services import active_component, reference_values
 from apps.workflows import factory_engagement as workflow
 
 from .commands import require_line
@@ -29,16 +31,32 @@ ROLE = choice(*ROLES)
 DATE = {'type': 'string', 'format': 'date'}
 CAPTURE = obj({'id': ID, 'route': ROUTE, 'reference': TEXT, 'evidence_id': ID, 'rfp_disposition_id': nullable(ID)})
 SHARED = {'key': KEY, 'evidence_id': ID}
+# One form for the PM (8 Dec 2026, D-236): the project details may travel with the registration.
+DETAILS_INPUT = obj({'capture_id': ID, 'reference': REFERENCE, 'plan_id': ID, 'evidence_id': ID, 'checked': {'const': True},
+                     'planned_start': nullable(DATE), 'contact_id': nullable(ID), 'brief': {'type': 'string', 'maxLength': 2000}},
+                    optional=('brief',))
 COMMANDS = {
     'assign': {**SHARED, 'role': ROLE, 'pm_id': ID},
     'details': {**SHARED, 'capture_id': ID, 'reference': REFERENCE, 'plan_id': ID, 'checked': {'const': True},
                 'planned_start': nullable(DATE), 'contact_id': nullable(ID), 'brief': {'type': 'string', 'maxLength': 2000}},
-    'register': {**SHARED, 'role': ROLE, 'value': REFERENCE, 'plan_id': ID, 'details_id': nullable(ID)},
+    'register': {**SHARED, 'role': ROLE, 'value': REFERENCE, 'plan_id': ID, 'details_id': nullable(ID), 'details': DETAILS_INPUT},
     'reassess': {'capture_id': nullable(ID), 'reason': {**NOTE, 'maxLength': 2000}},
 }
 DETAILS = obj({'id': ID, 'reference': TEXT, 'plan_id': ID, 'evidence_id': ID, 'planned_start': nullable(DATE),
                'contact_id': nullable(ID), 'brief': {'type': 'string'}})
 LINK = obj({'label': TEXT, 'url': TEXT})
+
+
+def registration_needs(case):
+    """What registering this project needs, said before anyone submits: a live project needs all three (PMO standard of
+    2 Dec 2026); otherwise the project-identifiers rule's own required details."""
+    if not case.synthetic:
+        return {'planned_start': True, 'brief': True, 'client_contact': True}
+    try:
+        required = reference_values(active_component(REGISTER, case))[0].get('required_details') or {}
+    except (PermissionDenied, ValidationError):
+        required = {}
+    return {'planned_start': bool(required.get('planned_start')), 'brief': False, 'client_contact': bool(required.get('client_contact'))}
 
 
 def capture_projection(case, pk=None):
@@ -77,12 +95,13 @@ def options(request, case_id):
 @endpoint(response=obj({**VERSIONS, 'capture': nullable(CAPTURE), 'assignment_id': nullable(ID),
     'registration_id': nullable(ID), 'planning_work_id': nullable(ID), 'planning_receipt_id': nullable(ID),
     'planning_packet_id': nullable(ID), 'finding': {'type': 'string'}, 'actions': array(choice(*COMMANDS)),
-    'assignment_roles': array(ROLE), 'registration_roles': array(ROLE),
+    'assignment_automatic': BOOLEAN, 'assignment_roles': array(ROLE), 'registration_roles': array(ROLE),
     'managers': array(obj({'id': ID, 'name': TEXT}), limit=30), 'source_proofs': array(PROOF, limit=35),
     'project': LINK, 'planning': nullable(LINK),
     'packet_sources': array(obj({'key': choice('scope', 'price', 'plan'), 'label': TEXT,
                                  'evidence_id': nullable(ID), 'url': nullable(TEXT)}), limit=3),
-    'details': nullable(DETAILS), 'project_contact_id': nullable(ID), 'request_source_id': nullable(ID)}, optional=('request_source_id',)),
+    'details': nullable(DETAILS), 'project_contact_id': nullable(ID), 'request_source_id': nullable(ID),
+    'registration_needs': obj({'planned_start': BOOLEAN, 'brief': BOOLEAN, 'client_contact': BOOLEAN})}, optional=('request_source_id',)),
     summary='Read the exact engagement assignment, registration inputs and Planning handoff')
 def detail(request, work_id):
     actor = request.user
@@ -95,7 +114,10 @@ def detail(request, work_id):
         prefix = f'/api/v1/projects/{case.pk}'
         link_to_planning = {'label': 'Project planning', 'url': f'{prefix}/planning'} if 'planning.read' in grants else None
         live = not (work.cancel_requested or work.status in ('verified', 'cancelled', 'followup_needed'))
-        assign = workflow.human_roles(actor, case, 'assign') if live and capture else []
+        latest_assignment = engagement.latest(case, 'assignment') if native['assignment'] else None
+        automatic = bool(latest_assignment and latest_assignment.pk == native['assignment'] and latest_assignment.data.get('automatic'))
+        # A PM recorded from the project's one current appointment needs no PMO Lead step.
+        assign = workflow.human_roles(actor, case, 'assign') if live and capture and not automatic else []
         register = workflow.human_roles(actor, case, 'register') if live and capture else []
         manage = live and capture and 'engagement.capture' in grants
         actions = [name for name, allowed in [('assign', assign), ('details', manage), ('register', register),
@@ -136,13 +158,14 @@ def detail(request, work_id):
     return {'expected_revision': work.revision, 'case_revision': case.revision, 'capture': capture,
             'assignment_id': native['assignment'], 'registration_id': native['registration'], 'planning_work_id': native['planning_work'],
             'planning_receipt_id': native.get('receipt'), 'planning_packet_id': native.get('planning_packet'), 'finding': native['finding'],
-            'actions': actions, 'assignment_roles': assign, 'registration_roles': register, 'managers': managers,
+            'actions': actions, 'assignment_automatic': automatic, 'assignment_roles': assign, 'registration_roles': register, 'managers': managers,
             'project': {'label': workspace_name(case), 'url': prefix}, 'planning': link_to_planning, 'packet_sources': packet,
             'source_proofs': proof_rows(choices), 'details': saved, 'project_contact_id': contact_id,
-            'request_source_id': capture['evidence_id'] if capture and manage and not case.synthetic else None}
+            'request_source_id': capture['evidence_id'] if capture and manage and not case.synthetic else None,
+            'registration_needs': registration_needs(case)}
 
 
-@endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, **fields}, optional=('brief',))
+@endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, **fields}, optional=('brief', 'details'))
     for action, fields in COMMANDS.items()]}, response=obj({**WORK_RESULT['properties'], 'record_id': ID}), status=201,
     summary='Assign the PM, attest planning details or register the exact source-owned project identity')
 def command(request, work_id, *, body):

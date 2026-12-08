@@ -27,7 +27,7 @@ from .services import bump, event, lock_case
 
 READ = {'project': 'engagement.read', 'billing': 'finance.read'}
 WRITE = {'project': 'engagement.capture', 'billing': 'finance.billing.register'}
-PROOFS = {'project': ('engagement_source', 'policy_decision'), 'billing': ('billing_coverage', 'policy_decision')}
+PROOFS = {'project': ('engagement_source', 'rfp_outcome', 'policy_decision'), 'billing': ('billing_coverage', 'policy_decision')}
 
 
 def customers(case):

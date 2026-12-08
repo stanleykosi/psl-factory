@@ -125,9 +125,35 @@ def assign(a,case_id,pm_id,role,evidence_id,key):
     pm=get_user_model().objects.get(pk=pm_id,is_active=True);require(pm,c,'engagement.read');pm_role=decision_authority(pm,c,'PM')
     return record(a,c,'assignment',key,{'capture':capture.pk,'pm_id':pm.pk,'policy':cfg.pk,'role':role,'authority':owner,'pm_authority':pm_role},e)
 
+def sole_pm(case):
+    """The one person Who does what currently appoints as PM here, or None (none named, or several to choose from)."""
+    people=list(pm_candidates(case)[:2])
+    return people[0] if len(people)==1 else None
+
+@transaction.atomic
+def auto_assign(a,case):
+    """Record the project's one current PM as the engagement's PM, from that appointment alone (8 Dec 2026, D-236).
+
+    No second confirmation: the authority is the existing D05 appointment, which stays checked at every use (a changed
+    appointment makes the record stale). `a` is only the work's actor and is kept on the record for the audit trail.
+    Several PMs, or none, leave the choice to the PMO Lead."""
+    c=lock_case(a,case.pk,'factory.execute');capture=current_capture(c)
+    pm=sole_pm(c)
+    if pm is None:return None
+    appointment=decision_authority(pm,c,'PM')
+    from apps.documents.contracts import digest
+    key='auto-assign-'+digest([capture.pk,pm.pk,appointment])
+    return record(a,c,'assignment',key,{'capture':capture.pk,'pm_id':pm.pk,'policy':None,'role':'PM','authority':appointment,
+        'pm_authority':appointment,'automatic':True},proof(c,capture.evidence_id))
+
 def current_assignment(c):
     r=latest(c,'assignment');capture=current_capture(c)
     if not r or r.data['capture']!=capture.pk:raise ValidationError('Current engagement PM assignment required')
+    if r.data.get('automatic'):
+        pm=get_user_model().objects.get(pk=r.data['pm_id'],is_active=True);require(pm,c,'engagement.read')
+        if r.data['authority']!=r.data['pm_authority'] or decision_authority(pm,c,'PM')!=r.data['pm_authority']:
+            raise ValidationError('The PM appointment changed; the assignment is recorded again from the current one')
+        return r
     require(r.actor,c,'engagement.assign');cfg,v,owner=authority(r.actor,c,ASSIGN,r.data['role'],'assignment')
     pm=get_user_model().objects.get(pk=r.data['pm_id'],is_active=True);require(pm,c,'engagement.read')
     if cfg.pk!=r.data['policy'] or owner!=r.data['authority'] or decision_authority(pm,c,'PM')!=r.data['pm_authority']:raise ValidationError('Assignment authority changed; record fresh source evidence')

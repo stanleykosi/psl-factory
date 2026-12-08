@@ -127,9 +127,30 @@ def multipart_body(request, schema):
         raise Problem(422, 'invalid_input', 'Check the multipart fields.', fields=fields)
 
 
+# 8 Dec 2026: a rule the step needs that Setup has not got yet, said in business words (never "D11.x: MISSING ...").
+SETUP_WORDS = {
+    'D11.engagement_assignment': 'who confirms the project manager for a new engagement',
+    'D11.project_identifiers': 'who registers a new engagement and how its project reference is formed',
+    'D11.engagement_identity_resolution': 'who settles two projects that may be the same engagement',
+    'D11.shared_project_view': 'what the shared project view shows',
+    'D11.planning_alignment': 'how the departments’ planning inputs are lined up',
+}
+
+
+def setup_missing(message):
+    """The plain sentence for a policy hold on one of the engagement rules, or None."""
+    component, _, rest = message.partition(': ')
+    if component in SETUP_WORDS:
+        return f'Setup is missing {SETUP_WORDS[component]}. Ask the PMO Lead to set it in Setup.'
+    return None
+
+
 def validation_parts(exc):
     """Return (status, code, sentence) for a native refusal."""
     message = exc.messages[0]
+    plain = setup_missing(message)
+    if plain:
+        return 422, 'setup_required', plain
     prefix, _, reason = message.partition(':')
     known = classify(message)
     if known:

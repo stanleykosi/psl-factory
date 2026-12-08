@@ -5,7 +5,7 @@
 // own lists. Sending, locking and error words are useWorkCommand's, and the result is told from the re-read, never the 201.
 import { useState } from 'react';
 
-import { Button, Callout, Checkbox, Select, TextArea, TextField, useToastWhen, type SelectOption } from '@/components';
+import { Button, Callout, Checkbox, DateField, Link, Select, TextArea, TextField, useToastWhen, type SelectOption } from '@/components';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
@@ -37,6 +37,8 @@ export function EngagementActions({ readback, ctx, commands, reload, onAccessLos
   const proofs: SelectOption[] = e.source_proofs.map((p) => ({ value: String(p.id), label: proofLabel(p) }));
   const plans = e.source_proofs.filter((p) => p.kind === 'plan').map((p) => ({ value: String(p.id), label: proofLabel(p) }));
   const managers: SelectOption[] = e.managers.map((m) => ({ value: String(m.id), label: m.name }));
+  const needs = e.registration_needs;
+  const caseId = /^\/api\/v1\/projects\/([0-9a-f-]{36})$/.exec(e.project.url)?.[1] ?? null;
   const locked = commands.some((c) => send.lockedReason(c.id) !== null);
 
   const press = async (command: CommandDescriptor, inputs: Record<string, unknown>) => {
@@ -70,12 +72,16 @@ export function EngagementActions({ readback, ctx, commands, reload, onAccessLos
   const d = open(details, 'details');
   const r = open(register, 'register');
   const x = open(reassess, 'reassess');
+  // One form for the PM (8 Dec 2026): when both are open, the details and the project identifier are recorded together.
+  const one = d !== null && r !== null && e.details === null;
+  const proofDefault = String(e.capture?.evidence_id ?? '');
+  const proofValue = field('details_proof', proofs.some((p) => p.value === proofDefault) ? proofDefault : '');
 
   return (
     <div className="wr-actions">
       {a && (
-        <section className="wr-block" aria-label="Confirm the project manager">
-          <h3 className="wr-head">Confirm the project manager</h3>
+        <section className="wr-block" aria-label="Assign the PM">
+          <h3 className="wr-head">Assign the PM</h3>
           <Select label="Project manager" placeholder="Choose a person" options={managers} value={field('pm') || undefined} onChange={set('pm')} error={shown('assign', field('pm') ? null : 'Choose the project manager.')} />
           <Select label="Role" placeholder="Choose a role" options={options(e.assignment_roles)} value={field('assign_role') || undefined} onChange={set('assign_role')} error={shown('assign', field('assign_role') ? null : 'Choose the role.')} />
           <Select label="Source for this choice" placeholder="Choose a source" options={proofs} value={field('assign_proof') || undefined} onChange={set('assign_proof')} error={shown('assign', field('assign_proof') ? null : 'Choose a source.')} />
@@ -88,27 +94,70 @@ export function EngagementActions({ readback, ctx, commands, reload, onAccessLos
           </div>
         </section>
       )}
-      {d && (
+      {one && d && r && (
+        <section className="wr-block" aria-label="Register the project">
+          <h3 className="wr-head">Register the project</h3>
+          <p className="wr-line">Everything needed to register this project is on this form: {[needs.planned_start && 'a planned start date', needs.brief && 'a short description of the client request', needs.client_contact && 'the primary client contact'].filter(Boolean).join(', ') || 'the project identifier'}.</p>
+          <TextField label="Project identifier" value={field('reference', e.capture?.reference ?? '')} maxLength={VALUE_LIMIT} onChange={(ev) => set('reference')(ev.target.value)} error={shown('register', field('reference', e.capture?.reference ?? '').trim() ? null : 'Add the project identifier.')} />
+          <DateField label={needs.planned_start ? 'Planned start (required)' : 'Planned start'} hint="Tentative until the team confirms the plan." value={field('start', '')} onChange={set('start')} error={shown('register', needs.planned_start && !field('start') ? 'Choose the planned start date.' : null)} />
+          <TextArea label={needs.brief ? 'Project description (required)' : 'Project description'} limit={2000} value={field('brief', '')} onChange={(ev) => set('brief')(ev.target.value)} error={shown('register', needs.brief && !field('brief').trim() ? 'Describe the client request in a sentence or two.' : null)} />
+          <p className="wr-line">
+            {e.project_contact_id ? (
+              'The primary client contact on the project record is used.'
+            ) : (
+              <>
+                {needs.client_contact ? 'The primary client contact is required to register this project. ' : 'Add the primary client contact when you have it. '}
+                {caseId && <Link href={`/clients/${caseId}`}>Add it in the client record</Link>}
+              </>
+            )}
+          </p>
+          <Select label="Source you checked" placeholder="Choose a source" options={proofs} value={proofValue || undefined} onChange={set('details_proof')} error={shown('register', proofValue ? null : 'Choose the source you checked.')} />
+          {e.registration_roles.length > 1 && <Select label="Role" placeholder="Choose a role" options={options(e.registration_roles)} value={field('reg_role') || undefined} onChange={set('reg_role')} error={shown('register', field('reg_role') ? null : 'Choose the role.')} />}
+          <Checkbox label="I checked the captured details and the source" checked={checked} onChange={(ev) => setChecked(ev.target.checked)} error={shown('register', checked ? null : 'Tick to confirm you checked them.')} />
+          <div className="wr-buttons">
+            {button(r, 'Register the project', () => {
+              setTried('register');
+              const reference = field('reference', e.capture?.reference ?? '').trim();
+              const role = e.registration_roles.length > 1 ? field('reg_role') : (e.registration_roles[0] ?? '');
+              if (!reference || !proofValue || !role || !checked || !e.capture || !e.request_source_id) return;
+              if ((needs.planned_start && !field('start')) || (needs.brief && !field('brief').trim()) || (needs.client_contact && !e.project_contact_id)) return;
+              void press(r, { role, value: reference, plan_id: e.request_source_id, details_id: null, evidence_id: Number(proofValue), details: { capture_id: e.capture.id, reference, plan_id: e.request_source_id, evidence_id: Number(proofValue), checked: true, planned_start: field('start') || null, contact_id: e.project_contact_id, brief: field('brief').trim() } });
+            }, missing(['There is no captured request to attach the details to.', e.capture !== null && e.request_source_id !== null], ['Add the primary client contact in the client record first.', !needs.client_contact || e.project_contact_id !== null]))}
+          </div>
+        </section>
+      )}
+      {d && !one && (
         <section className="wr-block" aria-label="Record the details">
           <h3 className="wr-head">Record the project details</h3>
           <TextField label="Reference" value={field('reference', e.capture?.reference ?? '')} maxLength={VALUE_LIMIT} onChange={(ev) => set('reference')(ev.target.value)} error={shown('details', field('reference', e.capture?.reference ?? '').trim() ? null : 'Add the reference.')} />
           <Select label="Source you checked" placeholder="Choose a source" options={proofs} value={field('details_proof') || undefined} onChange={set('details_proof')} error={shown('details', field('details_proof') ? null : 'Choose the source you checked.')} />
-          <TextArea label="Project description" limit={2000} value={field('brief', e.details?.brief ?? '')} onChange={(ev) => set('brief')(ev.target.value)} />
+          <p className="wr-line">To register this project you need: {[needs.planned_start && 'a planned start date', needs.brief && 'a short description of the client request', needs.client_contact && 'the primary client contact'].filter(Boolean).join(', ') || 'nothing more than the reference'}.</p>
+          <TextArea label={needs.brief ? 'Project description (required)' : 'Project description'} limit={2000} value={field('brief', e.details?.brief ?? '')} onChange={(ev) => set('brief')(ev.target.value)} error={shown('details', needs.brief && !field('brief', e.details?.brief ?? '').trim() ? 'Describe the client request in a sentence or two.' : null)} />
           {e.request_source_id ? <p className="wr-line">The original client request is on file. You can register before planning finishes.</p> : <Select label="Plan" placeholder="Choose the plan" options={plans} value={field('plan') || undefined} onChange={set('plan')} error={shown('details', field('plan') ? null : 'Choose the plan.')} />}
-          <TextField label="Planned start" hint="Tentative until the team confirms the plan." type="date" value={field('start', e.details?.planned_start ?? '')} onChange={(ev) => set('start')(ev.target.value)} />
-          <p className="wr-line">{e.project_contact_id ? 'These details use the current primary contact from the project.' : 'Add the primary contact in the client record before registering this project.'}</p>
+          <DateField label={needs.planned_start ? 'Planned start (required)' : 'Planned start'} hint="Tentative until the team confirms the plan." value={field('start', e.details?.planned_start ?? '')} onChange={set('start')} error={shown('details', needs.planned_start && !field('start', e.details?.planned_start ?? '') ? 'Choose the planned start date.' : null)} />
+          <p className="wr-line">
+            {e.project_contact_id ? (
+              'These details use the current primary contact from the project.'
+            ) : (
+              <>
+                {needs.client_contact ? 'The primary client contact is required to register this project. ' : 'Add the primary client contact when you have it. '}
+                {caseId && <Link href={`/clients/${caseId}`}>Add it in the client record</Link>}
+              </>
+            )}
+          </p>
           <Checkbox label="I checked the captured details and the source" checked={checked} onChange={(ev) => setChecked(ev.target.checked)} error={shown('details', checked ? null : 'Tick to confirm you checked them.')} />
           <div className="wr-buttons">
             {button(d, d.label, () => {
               setTried('details');
               const reference = field('reference', e.capture?.reference ?? '').trim();
               if (!reference || !field('details_proof') || !(e.request_source_id || field('plan')) || !checked || !e.capture) return;
+              if ((needs.planned_start && !field('start', e.details?.planned_start ?? '')) || (needs.brief && !field('brief', e.details?.brief ?? '').trim())) return;
               void press(d, { capture_id: e.capture.id, reference, brief: field('brief', e.details?.brief ?? '').trim(), plan_id: e.request_source_id ?? Number(field('plan')), checked: true, planned_start: field('start', e.details?.planned_start ?? '') || null, contact_id: e.project_contact_id, evidence_id: Number(field('details_proof')) });
             }, missing(['There is no captured request to attach the details to.', e.capture !== null]))}
           </div>
         </section>
       )}
-      {r && (
+      {r && !one && (
         <section className="wr-block" aria-label="Register the engagement">
           <h3 className="wr-head">Register the engagement</h3>
           <p className="wr-line">Project identifier: {e.details?.reference}</p>

@@ -115,6 +115,11 @@ DRAFTERS = {key: (definition[1], function) for definitions, function in (
 DRAFTERS[ACCEPTANCE] = ({'anyOf': [EVIDENCE_RULES[ACCEPTANCE][1], PRIVATE_VALUE, NATIVE_VALUE]}, draft_validation_policy)
 for key, (_, successor) in SUCCESSOR_SCHEMAS.items():
     DRAFTERS[key] = ({'anyOf': [PAYROLL_RULES[key][1], successor]}, draft_payroll_policy)
+from apps.policy.engagement_validators import ASSIGN as ENGAGEMENT_ASSIGN, REGISTER as ENGAGEMENT_REGISTER, REGISTER_VALUE_V2, SCHEMAS as ENGAGEMENT_SCHEMAS
+from apps.policy.operator_drafts import draft_operator_policy
+# 8 Dec 2026: who confirms the PM for a new engagement, and who registers it and how its reference is formed.
+DRAFTERS[ENGAGEMENT_ASSIGN] = (ENGAGEMENT_SCHEMAS[ENGAGEMENT_ASSIGN][1], draft_operator_policy)
+DRAFTERS[ENGAGEMENT_REGISTER] = (REGISTER_VALUE_V2, draft_operator_policy)
 POLICY_DRAFT = {'oneOf': [obj({'component': {'const': key}, 'case_revision': REVISION, 'evidence_id': ID,
                               'effective_from': DATETIME, 'value': fields})
                           for key, (fields, _) in DRAFTERS.items()]}

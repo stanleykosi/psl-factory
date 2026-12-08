@@ -25524,6 +25524,7 @@ export interface operations {
                         planning_packet_id: number | null;
                         finding: string;
                         actions: ("assign" | "details" | "register" | "reassess")[];
+                        assignment_automatic: boolean;
                         assignment_roles: ("HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team")[];
                         registration_roles: ("HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team")[];
                         managers: {
@@ -25561,6 +25562,11 @@ export interface operations {
                         } | null;
                         project_contact_id: number | null;
                         request_source_id?: number | null;
+                        registration_needs: {
+                            planned_start: boolean;
+                            brief: boolean;
+                            client_contact: boolean;
+                        };
                     };
                 };
             };
@@ -25634,6 +25640,17 @@ export interface operations {
                     value: string;
                     plan_id: number;
                     details_id: number | null;
+                    details?: {
+                        capture_id: number;
+                        reference: string;
+                        plan_id: number;
+                        evidence_id: number;
+                        /** @constant */
+                        checked: true;
+                        planned_start: string | null;
+                        contact_id: number | null;
+                        brief?: string;
+                    };
                 } | {
                     /** @constant */
                     action: "reassess";
@@ -37821,6 +37838,37 @@ export interface operations {
                             employment_contract_id: number;
                             settlement_contract_id: number;
                             proof_max_age_seconds: number;
+                        };
+                    };
+                } | {
+                    /** @constant */
+                    component: "D11.engagement_assignment";
+                    case_revision: number;
+                    evidence_id: number;
+                    /** Format: date-time */
+                    effective_from: string;
+                    value: {
+                        assignment_roles: ("HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team")[];
+                        allow_synthetic: boolean;
+                    };
+                } | {
+                    /** @constant */
+                    component: "D11.project_identifiers";
+                    case_revision: number;
+                    evidence_id: number;
+                    /** Format: date-time */
+                    effective_from: string;
+                    value: {
+                        registration_roles: ("HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team")[];
+                        namespace: string;
+                        /** @enum {unknown} */
+                        format: "ascii_token" | "bounded_text";
+                        max_length: number;
+                        case_sensitive: boolean;
+                        allow_synthetic: boolean;
+                        required_details: {
+                            planned_start: boolean | null;
+                            client_contact: boolean | null;
                         };
                     };
                 };

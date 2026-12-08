@@ -115,12 +115,12 @@ describe('engagement reads (SCR-41)', () => {
     await open(4653);
     expect(screen.getByText('Route A · converted from a won bid')).toBeTruthy();
     expect(screen.getAllByText('PSL-DEMO-KORA').length).toBeGreaterThan(0);
-    expect(stepWord('Register the engagement')).toContain('Done');
+    expect(stepWord('Register the project')).toContain('Done');
     expect(screen.getByRole('link', { name: 'Kora Logistics · fleet tracker' }).getAttribute('href')).toBe('/projects/00000000-0000-4000-8000-000000004653');
     expect(screen.getByRole('link', { name: 'Project planning' }).getAttribute('href')).toBe('/work/4655');
     expect(screen.getByText('Receipt recorded')).toBeTruthy();
     expect(screen.getByText('Not on file')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Confirm the project manager|Record the details|Register the engagement|Check again/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Assign the PM|Record the details|Register the project|Check again/ })).toBeNull();
     expect(posts()).toHaveLength(0);
   });
 
@@ -133,9 +133,32 @@ describe('engagement reads (SCR-41)', () => {
 });
 
 describe('engagement writes (SCR-41)', () => {
+  it('the PM registers in one form: planned start, description, contact and identifier together, with the details sent in the same command', async () => {
+    await open(4658);
+    expect(screen.queryByRole('button', { name: 'Record the details' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Assign the PM' })).toBeNull();
+    expect(stepWord('Project manager (from the current appointment)')).toContain('Done');
+    expect(screen.getByText(/Everything needed to register this project is on this form/)).toBeTruthy();
+    const press = screen.getByRole('button', { name: 'Register the project' });
+    fireEvent.click(press);
+    expect(posts()).toHaveLength(0);
+    expect(screen.getByText('Choose the planned start date.')).toBeTruthy();
+    expect(screen.getByText('Describe the client request in a sentence or two.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Project description/), { target: { value: 'Track the fleet' } });
+    fireEvent.change(screen.getByLabelText(/Planned start/), { target: { value: '1 Dec 2026' } });
+    fireEvent.blur(screen.getByLabelText(/Planned start/));
+    choose('Source you checked', 'Product input');
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(press);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const [register] = await sent();
+    expect(register.body).toMatchObject({ action: 'register', role: 'PM', value: 'PSL-DEMO-KORA', plan_id: 50, details_id: null, evidence_id: 47,
+      details: { capture_id: 1, reference: 'PSL-DEMO-KORA', plan_id: 50, evidence_id: 47, checked: true, planned_start: '2026-12-01', contact_id: 12, brief: 'Track the fleet' } });
+  });
+
   it('confirm the PM, record the details, register: each body is the contract’s, and each result is told from the re-read', async () => {
     await open(4650);
-    const press = screen.getByRole('button', { name: 'Confirm the project manager' });
+    const press = screen.getByRole('button', { name: 'Assign the PM' });
     fireEvent.click(press);
     expect(await sent()).toEqual([]);
     expect(screen.getByText('Choose the project manager.')).toBeTruthy();
@@ -149,7 +172,7 @@ describe('engagement writes (SCR-41)', () => {
     expect(assign.body).toMatchObject({ action: 'assign', expected_revision: 5, case_revision: 89, evidence_id: 50, role: 'PMO Lead', pm_id: 32 });
     expect(assign.body.key).toMatch(/^[0-9a-f-]{36}$/);
     expect(Object.keys(assign.body).sort()).toEqual(['action', 'case_revision', 'evidence_id', 'expected_revision', 'key', 'pm_id', 'role']);
-    expect(stepWord('Confirm the project manager')).toContain('Done');
+    expect(stepWord('Assign the PM')).toContain('Done');
 
     // details: the box must be ticked first
     fireEvent.click(screen.getByRole('button', { name: 'Record the details' }));
@@ -157,22 +180,23 @@ describe('engagement writes (SCR-41)', () => {
     choose('Source you checked', 'Product input');
     choose('Plan', 'Plan, version 1');
     fireEvent.change(screen.getByLabelText(/Project description/), { target: { value: 'Track the fleet' } });
-    fireEvent.change(screen.getByLabelText(/Planned start/), { target: { value: '2026-12-01' } });
+    fireEvent.change(screen.getByLabelText(/Planned start/), { target: { value: '1 Dec 2026' } });
+    fireEvent.blur(screen.getByLabelText(/Planned start/));
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'Record the details' }));
-    await screen.findByRole('button', { name: 'Register the engagement' });
+    await screen.findByRole('button', { name: 'Register the project' });
     const details = (await sent())[1].body;
     expect(details).toMatchObject({ action: 'details', expected_revision: 6, case_revision: 90, capture_id: 1, reference: 'PSL-DEMO-KORA', brief: 'Track the fleet', plan_id: 44, evidence_id: 47, checked: true, planned_start: '2026-12-01', contact_id: 12 });
-    expect(screen.getByText('2026-12-01')).toBeTruthy();
+    expect(screen.getAllByText('2026-12-01').length).toBeGreaterThan(0);
 
     choose('Role', 'Head of PMO');
-    fireEvent.click(screen.getByRole('button', { name: 'Register the engagement' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Register the project' }));
     await waitFor(() => expect(screen.getByText('Receipt recorded')).toBeTruthy());
     const register = (await sent())[2].body;
     expect(register).toMatchObject({ action: 'register', expected_revision: 7, case_revision: 91, role: 'Head of PMO', value: 'PSL-DEMO-KORA', plan_id: 44, details_id: 9, evidence_id: 47 });
-    expect(stepWord('Register the engagement')).toContain('Done');
+    expect(stepWord('Register the project')).toContain('Done');
     expect(screen.getByRole('link', { name: 'Project planning' }).getAttribute('href')).toBe('/work/4655');
-    expect(screen.queryByRole('button', { name: 'Register the engagement' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Register the project' })).toBeNull();
   });
 
   it('check again sends its reason and the capture, with no key and no checked box', async () => {
@@ -189,7 +213,7 @@ describe('engagement writes (SCR-41)', () => {
   it('register is held with its reason until the details are recorded', async () => {
     resetEngagementLive();
     await open(4652);
-    expect(screen.getByRole('button', { name: 'Register the engagement' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Register the project' })).toBeTruthy();
     expect(screen.queryByText('Record the details first.')).toBeNull();
   });
 
@@ -199,7 +223,7 @@ describe('engagement writes (SCR-41)', () => {
     choose('Project manager', 'Tunde Bello');
     choose('Role', 'PMO Lead');
     choose('Source for this choice', 'Product input');
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm the project manager' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Assign the PM' }));
     await screen.findByText(/This changed while you were working\. Showing the latest version\./);
     expect(posts()).toHaveLength(1);
     expect(screen.queryByText(/The project manager is recorded/)).toBeNull();
@@ -211,10 +235,10 @@ describe('engagement writes (SCR-41)', () => {
     choose('Project manager', 'Tunde Bello');
     choose('Role', 'PMO Lead');
     choose('Source for this choice', 'Product input');
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm the project manager' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Assign the PM' }));
     await screen.findByText(/The request was not accepted\./);
     expect(screen.getByText(/Choose a current source\./)).toBeTruthy();
-    expect(stepWord('Confirm the project manager')).not.toContain('Done');
+    expect(stepWord('Assign the PM')).not.toContain('Done');
   });
 });
 
