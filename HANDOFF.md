@@ -1,3 +1,8 @@
+## 9 December 2026 · Line review 2: RFP response is a note in Start work (D-237)
+
+- Start work lists RFP response and project handoff as a card that says "This happens on the Costing line" and cannot be chosen. Frontend only; no API change, no migration. Process IDs, the definition and existing work are unchanged.
+- Next for the design engineer: PSL to confirm whether a separate Tola-composed bid response is wanted (needs a response template, submission route, publisher and Engineering Lead reviewer). Next line in the queue: Planning (row 5).
+
 ## 8 December 2026 · Engagement runs end to end on live (D-236, API 1.81.0)
 
 - Migrations: pmo 0099 (award letter proves the contact), workflows 0121 (guard accepts the PMO Lead role for a human assignment), workflows 0122 (guards accept an automatic assignment from the PM's appointment). All reversible; applied on a fresh copy of the live database.

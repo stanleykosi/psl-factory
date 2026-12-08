@@ -4,6 +4,12 @@
 /** The chooser's line for a line this screen cannot start, and its link (LC-Q3 option 1). */
 export const UNAVAILABLE_NOTE = 'Not available here yet. Open it in the full form.';
 export const UNAVAILABLE_LINK = 'Open in the full form';
+/** Lines that are no longer started from Start work because the work happens on another line (line review 2, 9 Dec 2026).
+ *  The card stays in the list, says where the work happens, and cannot be chosen. The process IDs and any work already started are untouched. */
+export const MOVED_LINES: Record<string, string> = {
+  'rfp-response/v1':
+    'This happens on the Costing line. Once the PMO Lead assigns the project manager, Costing starts by itself: the price is approved there and the client’s decision on the bid is recorded there.',
+};
 /** A 409: nothing was started; the project moved on. */
 export const CHANGED_SINCE_OPENED = 'This project changed since you opened it.';
 export const RECORD_UNAVAILABLE = 'This record is unavailable.';

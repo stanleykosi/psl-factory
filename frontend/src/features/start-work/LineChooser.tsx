@@ -12,7 +12,7 @@ import { safeHref } from '@/features/work-item/live/model';
 import { SignedOutState } from '@/shell/FrameStates';
 
 import { DrawerFrame, useWide } from './DrawerFrame';
-import { UNAVAILABLE_LINK, UNAVAILABLE_NOTE } from './labels';
+import { MOVED_LINES, UNAVAILABLE_LINK, UNAVAILABLE_NOTE } from './labels';
 import { lineFormFor, ownLineFor } from './lines';
 import type { Line } from './types';
 import type { LinesState } from './useStartWork';
@@ -48,6 +48,7 @@ function LoadingLines() {
 
 /** Startable: the contract lets the API start it and a form is registered for it, or the line owns its own submit (F-88). */
 export const isStartable = (line: Line) => {
+  if (MOVED_LINES[line.key]) return false;
   if (ownLineFor(line.key) !== undefined) return true;
   const form = lineFormFor(line.key);
   // F-92: an engine form says whether the served schema is one it can fully build.
@@ -55,6 +56,17 @@ export const isStartable = (line: Line) => {
 };
 
 function Unavailable({ line, wide }: { line: Line; wide: boolean }) {
+  const moved = MOVED_LINES[line.key];
+  if (moved) {
+    return (
+      <div className="psl-choice sw-unavailable" data-line={line.key}>
+        <span>
+          <strong>{line.title}</strong>
+          <small className="sw-unavailable__note">{moved}</small>
+        </span>
+      </div>
+    );
+  }
   const candidate = safeHref(line.django_url);
   const href = candidate && !/^\/factory\//.test(candidate) ? candidate : null;
   return (
