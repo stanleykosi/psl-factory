@@ -72,3 +72,14 @@ jobs:
           tests.test_upload_text
           tests.test_organisation_templates
           tests.test_preparation_handoff
+          tests.test_issue_workbook_template
+          tests.test_contract_support
+          tests.test_pmo_meeting_trackers
+
+      - name: backend · legacy issue register suites (PostgreSQL 16)
+        env:
+          PSL_DJANGO_UI: '1'
+        run: >-
+          python manage.py test --noinput -v 1
+          tests.test_issues
+          tests.test_project_issue_register

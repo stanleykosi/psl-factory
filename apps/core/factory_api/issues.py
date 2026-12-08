@@ -1,21 +1,28 @@
 """Project issue register and exact owner follow-up controls."""
 
 from datetime import datetime
+from io import BytesIO
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 
+from adapters import case_uploads
+from adapters.pmo_issue_workbook import MAX_XLSX_BYTES, build_blank_template, detect_image
+from apps.agents.upload_views import upload_file
 from apps.core.evidence_access import public_evidence
 from apps.core.services import bump, event, lock_case
 from apps.core.views import accessible_case
 from apps.finance import project_money
 from apps.identity.services import require
 from apps.pmo import issue_teams, issues as native
+from apps.pmo.activity_feeds import resolve_jira_ticket, visible_jira_tickets
 from apps.pmo.issue_access import public_current_issues, public_states
+from apps.pmo.issue_workbook_import import import_issue_workbook
 from apps.pmo.models import Milestone
 from apps.policy.document_validators import ROLES
 from apps.policy.issue_team_validators import CHANNELS
@@ -25,7 +32,7 @@ from apps.workflows.factory_issue_views import presentation
 
 from .commands import require_line
 from .delivery import NOTE, PROOF, proof_rows
-from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, array, choice, endpoint, nullable, obj
+from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 from .reviews import VERSIONS
 from .work import WORK_RESULT, result
 
@@ -36,11 +43,29 @@ SEVERITY = nullable(choice(*native.SEVERITIES))
 ACTION = choice('acknowledge', 'start', 'progress', 'resolve', 'manage')
 OWNER = obj({'id': ID, 'name': TEXT})
 ROLE = choice(*ROLES)
+DATE = {'type': 'string', 'format': 'date'}
+JIRA_LINK = obj({'key': TEXT, 'url': nullable(TEXT)})
 STATE = obj({'id': ID, 'state_id': ID, 'reference': TEXT, 'title': TEXT, 'kind': TEXT,
+             'module': {'type': 'string'}, 'description': {'type': 'string'},
+             'assigned_engineer': {'type': 'string'},
+             'date_opened': nullable(DATE), 'date_opened_text': {'type': 'string'},
+             'date_closed': nullable(DATE), 'date_closed_text': {'type': 'string'},
+             'jira_ticket': {'type': 'string'}, 'jira': nullable(JIRA_LINK),
+             'screenshot_url': nullable(TEXT),
              'status': choice('Open', 'In Progress', 'Resolved', 'Closed'),
              'severity': SEVERITY, 'owner_id': ID, 'next_action': TEXT,
              'opened_at': nullable(DATETIME), 'age_days': nullable({'type': 'integer', 'minimum': 0}),
-             'acknowledged_at': nullable(DATETIME), 'resolved_at': nullable(DATETIME)})
+             'acknowledged_at': nullable(DATETIME), 'resolved_at': nullable(DATETIME)},
+            optional=('module', 'description', 'assigned_engineer', 'date_opened', 'date_opened_text',
+                      'date_closed', 'date_closed_text', 'jira_ticket', 'jira', 'screenshot_url'))
+SCREENSHOT_FILE = obj({'id': ID, 'name': TEXT, 'size': ID, 'sha256': TEXT})
+IMPORT_SHEET = obj({'sheet': TEXT, 'rows': {'type': 'integer', 'minimum': 0}})
+IMPORT_RESULT = obj({
+    'case_revision': REVISION, 'filename': TEXT, 'evidence_id': ID,
+    'created': {'type': 'integer', 'minimum': 0}, 'updated': {'type': 'integer', 'minimum': 0},
+    'skipped': {'type': 'integer', 'minimum': 0}, 'screenshots_imported': {'type': 'integer', 'minimum': 0},
+    'sheets': array(IMPORT_SHEET, limit=30), 'issue_ids': array(ID, limit=1000),
+})
 RECORD = obj({'issue_id': ID, 'state_id': ID, 'case_revision': REVISION})
 MILESTONE = obj({'id': ID, 'name': TEXT, 'url': TEXT})
 PLANNED_STAGE = choice('uat', 'completion')
@@ -60,10 +85,21 @@ def record(case, state):
     return {'issue_id': state.issue_id, 'state_id': state.pk, 'case_revision': case.revision}
 
 
-def state(issue):
+def state(issue, *, jira_tickets=None):
     row = issue.current
     opened_at = getattr(issue, 'opened_at', None)
+    jira = resolve_jira_ticket(row.jira_ticket, jira_tickets or {}) if row.jira_ticket else None
+    screenshot_url = (
+        f'/api/v1/projects/{issue.case_id}/issues/{issue.pk}/screenshot'
+        if row.screenshot_id else None
+    )
     return {'id': issue.pk, 'state_id': row.pk, 'reference': issue.reference, 'title': row.title, 'kind': row.kind,
+            'module': row.module, 'description': row.description, 'assigned_engineer': row.assigned_engineer,
+            'date_opened': row.date_opened.isoformat() if row.date_opened else None,
+            'date_opened_text': row.date_opened_text,
+            'date_closed': row.date_closed.isoformat() if row.date_closed else None,
+            'date_closed_text': row.date_closed_text,
+            'jira_ticket': row.jira_ticket, 'jira': jira, 'screenshot_url': screenshot_url,
             'status': row.status, 'severity': row.severity or None, 'owner_id': row.owner_id, 'next_action': row.next_action,
             'opened_at': opened_at, 'age_days': max((timezone.now() - opened_at).days, 0) if opened_at else None,
             'acknowledged_at': row.acknowledged_at, 'resolved_at': row.resolved_at}
@@ -130,22 +166,115 @@ def register(request, case_id):
     owners = get_user_model().objects.filter(is_active=True, grant__case=case, grant__action='issue.own',
                                              grant__active=True).distinct().order_by('pk')[:100]
     evidence = public_evidence(case.evidence.all()).only('id', 'kind', 'version').order_by('-pk')[:40]
-    return {'case_revision': case.revision, 'issues': [state(issue) for issue in rows[:50]],
+    jira_tickets = visible_jira_tickets(request.user, case)
+    return {'case_revision': case.revision, 'issues': [state(issue, jira_tickets=jira_tickets) for issue in rows[:50]],
             'next_before': rows[49].pk if len(rows) > 50 else None, 'proofs': proof_rows(evidence),
             'owners': [{'id': owner.pk, 'name': owner.get_full_name() or owner.username} for owner in owners]}
 
 
 @endpoint(method='POST', request=obj({'case_revision': REVISION, 'reference': {**TEXT, 'maxLength': 160},
     'title': {**TEXT, 'maxLength': 240}, 'kind': {**TEXT, 'maxLength': 100}, 'owner_id': ID, 'next_action': NEXT,
-    'evidence_id': ID, 'note': NOTE, 'severity': SEVERITY, 'external_links': array(LINK, limit=20)}),
+    'evidence_id': ID, 'note': NOTE, 'severity': SEVERITY, 'external_links': array(LINK, limit=20),
+    'module': {'type': 'string', 'maxLength': 120}, 'description': {'type': 'string', 'maxLength': 4000},
+    'assigned_engineer': {'type': 'string', 'maxLength': 240}, 'date_opened': nullable(DATE),
+    'jira_ticket': {'type': 'string', 'maxLength': 240}, 'screenshot_id': nullable(ID)},
+    optional=('module', 'description', 'assigned_engineer', 'date_opened', 'jira_ticket', 'screenshot_id')),
     response=RECORD, status=201, summary='Record an authoritative project issue and responsible owner')
 def capture(request, case_id, *, body):
     actor = request.user
     case = project(actor, case_id)
     row = native.log_issue(actor, case.pk, body['reference'], body['title'], body['kind'], body['owner_id'],
                            body['next_action'], body['evidence_id'], body['note'], body['case_revision'],
-                           body['severity'], body['external_links'])
+                           body['severity'], body['external_links'],
+                           module=body.get('module', ''), description=body.get('description', ''),
+                           assigned_engineer=body.get('assigned_engineer', ''),
+                           date_opened=body.get('date_opened'),
+                           jira_ticket=body.get('jira_ticket', ''),
+                           screenshot_id=body.get('screenshot_id'))
     return record(case, row)
+
+
+@endpoint(response={'type': 'string', 'format': 'binary'},
+          media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          summary='Download a blank PSL Issue & Incident Tracker Excel template')
+def template(request, case_id):
+    project(request.user, case_id)
+    body = build_blank_template()
+    response = FileResponse(
+        BytesIO(body),
+        as_attachment=True,
+        filename='PSL-Issue-Incident-Tracker-Template.xlsx',
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Cache-Control'] = 'no-store'
+    return response
+
+
+@endpoint(method='POST', request=obj({'case_revision': REVISION, 'file': {'type': 'string', 'format': 'binary'}}),
+          response=SCREENSHOT_FILE, status=201, multipart=True,
+          summary='Upload a private screenshot image to attach to a project issue')
+@transaction.atomic
+def upload_screenshot(request, case_id):
+    actor = request.user
+    case = project(actor, case_id)
+    require(actor, case, 'issue.manage')
+    try:
+        expected = int(request.POST['case_revision'])
+    except (KeyError, ValueError, TypeError):
+        raise Problem(422, 'invalid_input', 'Use the current project revision.') from None
+    file = request.FILES.get('file')
+    if file is None:
+        raise Problem(422, 'invalid_input', 'Choose a PNG, JPEG, WEBP, or GIF screenshot.')
+    head = file.read(16)
+    file.seek(0)
+    if detect_image(head) is None:
+        raise Problem(422, 'invalid_input', 'Upload a valid PNG, JPEG, WEBP, or GIF image.')
+    lock_case(actor, case.pk, 'issue.manage', expected)
+    uploaded = upload_file(actor, case, file)
+    return {'id': uploaded.pk, 'name': uploaded.name, 'size': uploaded.size, 'sha256': uploaded.sha256}
+
+
+@endpoint(response={'type': 'string', 'format': 'binary'}, media_type='application/octet-stream',
+          summary='Download the private screenshot attached to this project issue')
+def screenshot(request, case_id, issue_id):
+    case = project(request.user, case_id)
+    issue = get_object_or_404(public_current_issues(case).select_related('current__screenshot'), pk=issue_id)
+    upload = issue.current.screenshot if issue.current_id else None
+    if upload is None or upload.case_id != case.pk:
+        raise Http404
+    try:
+        data = case_uploads.read(upload)
+    except OSError:
+        raise Problem(503, 'source_unavailable', 'The screenshot is temporarily unavailable.') from None
+    response = FileResponse(BytesIO(data), as_attachment=True, filename=upload.name, content_type='application/octet-stream')
+    response['Cache-Control'] = 'no-store'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+@endpoint(method='POST', request=obj({
+    'case_revision': REVISION, 'owner_id': ID,
+    'project_reference': {'type': 'string', 'maxLength': 160},
+    'file': {'type': 'string', 'format': 'binary'},
+}, optional=('project_reference',)),
+    response=IMPORT_RESULT, status=201, multipart=True,
+    summary='Import a PSL Issue & Incident Tracker .xlsx workbook into this project register')
+def import_workbook(request, case_id):
+    actor = request.user
+    case = project(actor, case_id)
+    require(actor, case, 'issue.manage')
+    require(actor, case, 'evidence.add')
+    try:
+        expected = int(request.POST['case_revision'])
+        owner_id = int(request.POST['owner_id'])
+    except (KeyError, ValueError, TypeError):
+        raise Problem(422, 'invalid_input', 'Provide the current project revision and default responsible owner.') from None
+    file = request.FILES.get('file')
+    if file is None or not 0 < file.size <= MAX_XLSX_BYTES:
+        raise Problem(422, 'invalid_input', 'Choose a .xlsx issue tracker workbook up to 25 MiB.')
+    data = file.read()
+    project_ref = (request.POST.get('project_reference') or '').strip() or None
+    return import_issue_workbook(actor, case.pk, data, file.name, owner_id, expected, project_reference=project_ref)
 
 
 TEAM = obj({'mode': choice('team', 'internal'), 'status': TEXT, 'assignment_id': nullable(ID), 'label': TEXT,
@@ -183,7 +312,8 @@ def detail(request, case_id, issue_id):
     except PermissionDenied:
         pass
     timeline.sort(key=lambda row: row['at'], reverse=True)
-    return {'case_revision': case.revision, 'issue': state(issue), 'team': team_projection(request.user, issue),
+    jira_tickets = visible_jira_tickets(request.user, case)
+    return {'case_revision': case.revision, 'issue': state(issue, jira_tickets=jira_tickets), 'team': team_projection(request.user, issue),
             'blocked_milestone': milestone_block(case, issue),
             'blocked_planned_milestone': planned_block(request.user, case, issue),
             'history': history, 'timeline': timeline,
@@ -328,7 +458,8 @@ def work_detail(request, work_id):
     task = next((task for task in row['tasks'] if task.status == 'open'), None) if panel['can_respond'] else None
     issue = panel['issue']
     issue.opened_at = public_states(work.case).filter(issue=issue, number=1).values_list('created_at', flat=True).first()
-    return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'issue': state(issue),
+    jira_tickets = visible_jira_tickets(request.user, work.case)
+    return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'issue': state(issue, jira_tickets=jira_tickets),
             'blocked_milestone': milestone_block(work.case, issue),
             'blocked_planned_milestone': planned_block(request.user, work.case, issue),
             'team': team_projection(request.user, panel['issue']), 'source_id': work.source_head_id,

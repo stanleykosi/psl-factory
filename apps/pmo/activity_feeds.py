@@ -46,24 +46,48 @@ def review_sources(actor, case):
     return _sources(actor, case, KINDS)
 
 
-def support_sources(actor, case):
+def visible_jira_tickets(actor, case):
+    """Map Jira issue key -> verified Jira Cloud site for current visible tickets on this project."""
     from .jira_projects import connection_for, status
     connection = connection_for(case)
     tickets = {}
-    if connection:
-        try:
-            require(actor, case, 'delivery.progress.read')
-        except PermissionDenied:
-            pass
-        else:
-            site = connection['site']
-            feeds = ProjectActivityFeed.objects.filter(case=case, kind='jira', enabled=True,
-                                                      project__site=site).select_related('current')
-            for feed in feeds:
-                if feed.current_id and feed.current.feed_id == feed.pk and status(feed) == 'current':
-                    for row in feed.current.rows:
-                        tickets[row['reference']] = site
-    return _sources(actor, case, ('workbook',), tickets=tickets)
+    if not connection:
+        return tickets
+    try:
+        require(actor, case, 'delivery.progress.read')
+    except PermissionDenied:
+        return tickets
+    site = connection['site']
+    feeds = ProjectActivityFeed.objects.filter(case=case, kind='jira', enabled=True,
+                                              project__site=site).select_related('current')
+    for feed in feeds:
+        if feed.current_id and feed.current.feed_id == feed.pk and status(feed) == 'current':
+            for row in feed.current.rows:
+                tickets[row['reference']] = site
+    return tickets
+
+
+def resolve_jira_ticket(ticket_or_raw, tickets):
+    """Return {'key', 'url'} where url is populated only when verified in this project's synced Jira feed."""
+    if not ticket_or_raw:
+        return None
+    if isinstance(ticket_or_raw, str):
+        from adapters.pmo_trackers import workbook_ticket
+        parsed = workbook_ticket(ticket_or_raw)
+        if not parsed:
+            cleaned = ticket_or_raw.strip()
+            return {'key': cleaned[:160], 'url': None} if cleaned else None
+        ticket = parsed
+    else:
+        ticket = ticket_or_raw
+    key = ticket['key']
+    site = tickets.get(key)
+    confirmed = site and (ticket.get('site') is None or ticket.get('site') == site)
+    return {'key': key, 'url': f'https://{site}.atlassian.net/browse/{key}' if confirmed else None}
+
+
+def support_sources(actor, case):
+    return _sources(actor, case, ('workbook',), tickets=visible_jira_tickets(actor, case))
 
 
 def _sources(actor, case, kinds, *, tickets=None):
@@ -94,6 +118,11 @@ def _sources(actor, case, kinds, *, tickets=None):
         items = []
         for row in rows[:25]:
             item = {key: row[key] for key in ('reference', 'description', 'status')}
+            if tickets is not None:
+                for extra in ('title', 'module', 'issue_type', 'engineer_assigned',
+                              'date_opened', 'date_opened_text', 'date_closed', 'date_closed_text', 'has_screenshot'):
+                    if row.get(extra) not in (None, ''):
+                        item[extra] = row[extra]
             if tickets is not None and row.get('jira'):
                 ticket = row['jira']
                 key = ticket['key']

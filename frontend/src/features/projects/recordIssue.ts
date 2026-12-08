@@ -9,12 +9,54 @@ export type RegisterIssue = IssuesRead['issues'][number];
 export type RecordBody = NonNullable<operations['issues_capture']['requestBody']>['content']['application/json'];
 
 /** The contract's limits (maxLength), shown as counts and checked before sending. */
-export const LIMITS = { reference: 160, title: 240, kind: 100, next_action: 1000, note: 4000 } as const;
+export const LIMITS = {
+  reference: 160,
+  title: 240,
+  kind: 100,
+  module: 120,
+  description: 4000,
+  assigned_engineer: 240,
+  jira_ticket: 240,
+  next_action: 1000,
+  note: 4000,
+} as const;
+/** Standard PSL issue tracker types (Bug, Enhancement, Feedback); custom kinds remain accepted. */
+export const PSL_ISSUE_TYPES = ['Bug', 'Enhancement', 'Feedback'] as const;
 /** The contract's severity enum, in its order; severity may also be left unset (null). */
 export const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'] as const;
 
-export type Draft = { reference: string; title: string; kind: string; owner: string | undefined; next_action: string; evidence: string | undefined; note: string; severity: string | undefined };
-export const EMPTY_DRAFT: Draft = { reference: '', title: '', kind: '', owner: undefined, next_action: '', evidence: undefined, note: '', severity: undefined };
+export type Draft = {
+  reference: string;
+  title: string;
+  kind: string;
+  module?: string;
+  description?: string;
+  assigned_engineer?: string;
+  date_opened?: string;
+  jira_ticket?: string;
+  screenshot_id?: number | null;
+  owner: string | undefined;
+  next_action: string;
+  evidence: string | undefined;
+  note: string;
+  severity: string | undefined;
+};
+export const EMPTY_DRAFT: Draft = {
+  reference: '',
+  title: '',
+  kind: '',
+  module: '',
+  description: '',
+  assigned_engineer: '',
+  date_opened: '',
+  jira_ticket: '',
+  screenshot_id: null,
+  owner: undefined,
+  next_action: '',
+  evidence: undefined,
+  note: '',
+  severity: undefined,
+};
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isId = (value: unknown) => Number.isInteger(value) && (value as number) >= 1;
@@ -39,12 +81,19 @@ export const isCaptured = (body: unknown): body is { issue_id: number; state_id:
 /** The proof as the person reads it: its kind as served and its version. */
 export const proofLabel = (proof: { id: number; version: number; kind: string }) => `${proof.kind.replace(/_/g, ' ')} · version ${proof.version} · no. ${proof.id}`;
 
-const TEXT: { name: keyof typeof LIMITS; label: string }[] = [
+const TEXT: { name: 'reference' | 'title' | 'kind' | 'next_action' | 'note'; label: string }[] = [
   { name: 'reference', label: 'a reference' },
   { name: 'title', label: 'a title' },
   { name: 'kind', label: 'a kind' },
   { name: 'next_action', label: 'the next action' },
   { name: 'note', label: 'a note' },
+];
+
+const OPTIONAL_TEXT: { name: 'module' | 'description' | 'assigned_engineer' | 'jira_ticket' }[] = [
+  { name: 'module' },
+  { name: 'description' },
+  { name: 'assigned_engineer' },
+  { name: 'jira_ticket' },
 ];
 
 /** What is missing or too long, by control name, in the order drawn. */
@@ -55,14 +104,18 @@ export function problemsOf(draft: Draft): Record<string, string> {
     if (!value) out[name] = `Add ${label} to continue.`;
     else if (value.length > LIMITS[name]) out[name] = `Use ${LIMITS[name]} characters or fewer.`;
   }
+  for (const { name } of OPTIONAL_TEXT) {
+    const value = (draft[name] ?? '').trim();
+    if (value.length > LIMITS[name]) out[name] = `Use ${LIMITS[name]} characters or fewer.`;
+  }
   if (!draft.owner) out.owner = 'Choose the responsible owner to continue.';
   if (!draft.evidence) out.evidence = 'Choose the evidence to continue.';
   return out;
 }
 
-/** The POST body; the owner and proof ids are the chosen served ones. `external_links` is required by the contract and is sent empty. */
+/** The POST body; the owner and proof ids are the chosen served ones. Optional PSL template fields are sent when filled. */
 export function bodyOf(draft: Draft, caseRevision: number): RecordBody {
-  return {
+  const base: RecordBody = {
     case_revision: caseRevision,
     reference: draft.reference.trim(),
     title: draft.title.trim(),
@@ -74,7 +127,34 @@ export function bodyOf(draft: Draft, caseRevision: number): RecordBody {
     severity: (SEVERITIES as readonly string[]).includes(draft.severity ?? '') ? (draft.severity as (typeof SEVERITIES)[number]) : null,
     external_links: [],
   };
+  const moduleName = (draft.module ?? '').trim();
+  const description = (draft.description ?? '').trim();
+  const assignedEngineer = (draft.assigned_engineer ?? '').trim();
+  const dateOpened = (draft.date_opened ?? '').trim();
+  const jiraTicket = (draft.jira_ticket ?? '').trim();
+  if (moduleName) base.module = moduleName;
+  if (description) base.description = description;
+  if (assignedEngineer) base.assigned_engineer = assignedEngineer;
+  if (dateOpened) base.date_opened = dateOpened;
+  if (jiraTicket) base.jira_ticket = jiraTicket;
+  if (draft.screenshot_id) base.screenshot_id = draft.screenshot_id;
+  return base;
 }
 
 /** The server's field names to the controls that draw them. */
-export const CONTROL: Record<string, string> = { reference: 'reference', title: 'title', kind: 'kind', owner_id: 'owner', next_action: 'next_action', evidence_id: 'evidence', note: 'note', severity: 'severity' };
+export const CONTROL: Record<string, string> = {
+  reference: 'reference',
+  title: 'title',
+  kind: 'kind',
+  module: 'module',
+  description: 'description',
+  assigned_engineer: 'assigned_engineer',
+  date_opened: 'date_opened',
+  jira_ticket: 'jira_ticket',
+  screenshot_id: 'screenshot',
+  owner_id: 'owner',
+  next_action: 'next_action',
+  evidence_id: 'evidence',
+  note: 'note',
+  severity: 'severity',
+};

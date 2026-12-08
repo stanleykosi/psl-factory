@@ -99,9 +99,80 @@ def workbook_ticket(value):
         return {'site': match[1], 'key': match[2]}
 
 
+OPTIONAL_TABLE_COLUMNS = (
+    'jira_issue',
+    'title',
+    'module',
+    'issue_type',
+    'engineer_assigned',
+    'date_opened',
+    'date_closed',
+    'screenshot',
+)
+
+
+def _workbook_project_sheets(config, get):
+    """Read a project-dedicated multi-tab Excel workbook (no Project column or Excel Table required)."""
+    from adapters import pmo_issue_workbook as template
+
+    drive, item = (quote(text(config[key], 200), safe='') for key in ('drive', 'item'))
+    sheets = config.get('sheets')
+    if sheets is None:
+        listing = get(f'https://graph.microsoft.com/v1.0/drives/{drive}/items/{item}/workbook/worksheets', config['auth_env'])
+        values = listing.get('value')
+        if not isinstance(values, list) or not values:
+            raise ValidationError('The support workbook has no readable worksheets.')
+        sheets = [entry['name'] for entry in values if isinstance(entry, dict) and isinstance(entry.get('name'), str) and entry['name'].strip()]
+    if not isinstance(sheets, list) or not sheets or len(sheets) > template.MAX_SHEETS:
+        raise ValidationError('Select between 1 and 30 worksheets for the project workbook.')
+
+    rows, seen, matched_sheets = [], set(), 0
+    for sheet_name in sheets:
+        name = text(sheet_name, 120)
+        sheet_ref = quote(name, safe='')
+        url = f"https://graph.microsoft.com/v1.0/drives/{drive}/items/{item}/workbook/worksheets/{sheet_ref}/usedRange(valuesOnly=true)"
+        grid = get(url, config['auth_env']).get('values')
+        if not isinstance(grid, list) or not grid or not isinstance(grid[0], list):
+            continue
+        header_map = template.map_headers(grid[0])
+        if ('title' not in header_map and 'description' not in header_map) or 'status' not in header_map:
+            if config.get('sheets') is not None:
+                raise ValidationError(f'Worksheet "{name}" headers do not match the PSL issue tracker template.')
+            continue
+        matched_sheets += 1
+        for parsed in template.parse_sheet_values(name, grid):
+            if parsed['reference'] in seen:
+                raise ValidationError(f'The workbook repeats issue reference "{parsed["reference"]}".')
+            seen.add(parsed['reference'])
+            issue = {
+                'reference': parsed['reference'],
+                'title': parsed['title'],
+                'description': parsed['description'][:1000],
+                'status': parsed['status'],
+                'module': parsed['module'],
+                'issue_type': parsed['issue_type'],
+                'engineer_assigned': parsed['engineer_assigned'],
+                'date_opened': parsed['date_opened'],
+                'date_opened_text': parsed['date_opened_text'],
+                'date_closed': parsed['date_closed'],
+                'date_closed_text': parsed['date_closed_text'],
+                'has_screenshot': parsed['has_screenshot'],
+            }
+            if parsed.get('jira'):
+                issue['jira'] = parsed['jira']
+            rows.append(issue)
+    if matched_sheets == 0:
+        raise ValidationError('No worksheet matched the PSL issue tracker headers.')
+    return rows
+
+
 def workbook(config, get=None):
     get = get or read_json
-    # Mapping the project column is compulsory even when the workbook serves only one client.
+    if config.get('mode') == 'project_workbook':
+        return _workbook_project_sheets(config, get)
+    from adapters import pmo_issue_workbook as template
+
+    # Mapping the project column is compulsory when reading a shared multi-project Excel table.
     drive, item, table = (quote(text(config[key], 200), safe='') for key in ('drive', 'item', 'table'))
     url = f'https://graph.microsoft.com/v1.0/drives/{drive}/items/{item}/workbook/tables/{table}/range'
     values = get(url, config['auth_env']).get('values')
@@ -109,14 +180,15 @@ def workbook(config, get=None):
         raise ValidationError('The support table has no readable header.')
     columns = config['columns']
     keys = ('project', 'reference', 'description', 'status')
-    if (set(columns) not in (set(keys), {*keys, 'jira_issue'})
+    allowed = set(keys) | set(OPTIONAL_TABLE_COLUMNS)
+    if (not set(keys).issubset(columns) or not set(columns).issubset(allowed)
             or len(set(columns.values())) != len(columns)):
-        raise ValidationError('Select distinct project, issue reference, description and status columns, and optionally a Jira ticket column.')
+        raise ValidationError('Select distinct project, issue reference, description and status columns, and optionally PSL template or Jira columns.')
     headers = values[0]
     if any(headers.count(header) != 1 for header in columns.values()):
         raise ValidationError('The support tracker headers changed.')
     indices = [headers.index(columns[key]) for key in keys]
-    ticket_column = headers.index(columns['jira_issue']) if 'jira_issue' in columns else None
+    optional_idx = {key: headers.index(columns[key]) for key in OPTIONAL_TABLE_COLUMNS if key in columns}
     expected = text(config['project_reference'], 160)
     rows = []
     for row in values[1:]:
@@ -124,11 +196,38 @@ def workbook(config, get=None):
             raise ValidationError('The support tracker has an incomplete row.')
         project, ref, description, status = (row[i] for i in indices)
         if str(project).strip() == expected:
+            clean_status = template.normalize_status(text(status, 120))
             issue = {'reference': text(str(ref) if type(ref) is int else ref, 160),
-                     'description': text(description, 1000), 'status': text(status, 120)}
-            if ticket_column is not None and ticket_column < len(row):
-                ticket = workbook_ticket(row[ticket_column])
+                     'description': text(description, 1000), 'status': clean_status}
+            if 'jira_issue' in optional_idx and optional_idx['jira_issue'] < len(row):
+                ticket = workbook_ticket(row[optional_idx['jira_issue']])
                 if ticket:
                     issue['jira'] = ticket
+            if 'title' in optional_idx and optional_idx['title'] < len(row) and str(row[optional_idx['title']] or '').strip():
+                issue['title'] = str(row[optional_idx['title']]).strip()[:240]
+            if 'module' in optional_idx and optional_idx['module'] < len(row) and str(row[optional_idx['module']] or '').strip():
+                issue['module'] = str(row[optional_idx['module']]).strip()[:120]
+            if 'issue_type' in optional_idx and optional_idx['issue_type'] < len(row):
+                norm_type = template.normalize_type(row[optional_idx['issue_type']])
+                if norm_type:
+                    issue['issue_type'] = norm_type
+            if 'engineer_assigned' in optional_idx and optional_idx['engineer_assigned'] < len(row):
+                eng_text, _ = template.parse_engineers(row[optional_idx['engineer_assigned']])
+                if eng_text:
+                    issue['engineer_assigned'] = eng_text
+            if 'date_opened' in optional_idx and optional_idx['date_opened'] < len(row):
+                iso, raw_text = template.parse_date_cell(row[optional_idx['date_opened']])
+                if iso:
+                    issue['date_opened'] = iso
+                if raw_text:
+                    issue['date_opened_text'] = raw_text
+            if 'date_closed' in optional_idx and optional_idx['date_closed'] < len(row):
+                iso, raw_text = template.parse_date_cell(row[optional_idx['date_closed']])
+                if iso:
+                    issue['date_closed'] = iso
+                if raw_text:
+                    issue['date_closed_text'] = raw_text
+            if 'screenshot' in optional_idx and optional_idx['screenshot'] < len(row):
+                issue['has_screenshot'] = not template.is_no_screenshot_text(row[optional_idx['screenshot']])
             rows.append(issue)
     return rows

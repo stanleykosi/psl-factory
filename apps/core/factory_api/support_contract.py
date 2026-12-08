@@ -18,8 +18,14 @@ DATE = {'type': 'string', 'format': 'date'}
 WORDS = {'type': 'string', 'maxLength': 1000}
 CONTRACT = {'sow_id': ID, 'signed_id': ID}
 RULE = {'required': BOOLEAN, 'timing': WORDS, 'duration': WORDS, 'starts_on': nullable(DATE)}
-ISSUE = obj({'reference': TEXT, 'description': {'type':'string'}, 'status': {'type':'string'},
-             'jira': obj({'key': TEXT, 'url': nullable(TEXT)})}, optional=('jira',))
+ISSUE = obj({'reference': TEXT, 'description': {'type': 'string'}, 'status': {'type': 'string'},
+             'title': {'type': 'string'}, 'module': {'type': 'string'}, 'issue_type': {'type': 'string'},
+             'engineer_assigned': {'type': 'string'}, 'date_opened': nullable(DATE),
+             'date_opened_text': {'type': 'string'}, 'date_closed': nullable(DATE),
+             'date_closed_text': {'type': 'string'}, 'has_screenshot': BOOLEAN,
+             'jira': obj({'key': TEXT, 'url': nullable(TEXT)})},
+            optional=('title', 'module', 'issue_type', 'engineer_assigned', 'date_opened',
+                      'date_opened_text', 'date_closed', 'date_closed_text', 'has_screenshot', 'jira'))
 FORM = obj({'case_id': UUID, 'dossier_id': ID, 'revision': REVISION,
             'state': choice('historical', 'undecided', 'review_contract', 'direct', 'awaiting_receipt', 'received'),
             'can_edit': BOOLEAN, 'can_confirm': BOOLEAN, 'hold': nullable(TEXT), 'contract': nullable(obj(CONTRACT)),

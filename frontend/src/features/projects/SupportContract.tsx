@@ -87,7 +87,21 @@ function ContractForm({ data, onSave }: { data: Data; onSave: (data: Data) => vo
         {t.items.length > 0 && <details><summary>View tracker issues</summary>
           <ul>{t.items.map(item => {
             const link = safeHref(item.jira?.url);
-            return <li key={item.reference}><strong>{item.reference}</strong> · {item.description}{item.status && ' · '+item.status}
+            const opened = item.date_opened || item.date_opened_text;
+            const closed = item.date_closed || item.date_closed_text;
+            const meta = [
+              item.module,
+              item.issue_type,
+              item.engineer_assigned,
+              opened ? `Opened ${opened}` : null,
+              closed ? `Closed ${closed}` : null,
+              item.has_screenshot ? 'Screenshot' : null,
+            ].filter(Boolean);
+            return <li key={item.reference}><strong>{item.reference}</strong>
+              {item.title ? <> · <strong>{item.title}</strong></> : null}
+              {item.description && item.description !== item.title ? <> · {item.description}</> : null}
+              {item.status && ' · '+item.status}
+              {meta.length > 0 && <> ({meta.join(' · ')})</>}
               {item.jira && <> · {link
                 ? <a href={link} target="_blank" rel="noreferrer">Engineering ticket {item.jira.key}</a>
                 : <>Workbook ticket {item.jira.key} (link unavailable)</>}</>}

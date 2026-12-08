@@ -165,7 +165,11 @@ ROUTES = (
     ('projects/<uuid:case_id>/ordinary-changes', changes.register, changes.intake),
     ('projects/<uuid:case_id>/change-versions/<int:version_id>', changes.version),
     ('projects/<uuid:case_id>/issues', issues.register, issues.capture),
+    ('projects/<uuid:case_id>/issues/template', issues.template),
+    ('projects/<uuid:case_id>/issues/import', issues.import_workbook),
+    ('projects/<uuid:case_id>/issues/screenshots', issues.upload_screenshot),
     ('projects/<uuid:case_id>/issues/<int:issue_id>', issues.detail, issues.command),
+    ('projects/<uuid:case_id>/issues/<int:issue_id>/screenshot', issues.screenshot),
     ('projects/<uuid:case_id>/issues/<int:issue_id>/blocked-milestone', issues.milestone_options, issues.link_milestone),
     ('projects/<uuid:case_id>/issues/<int:issue_id>/assignment', issues.assign),
     ('projects/<uuid:case_id>/issues/<int:issue_id>/team-replies', issues.team_reply),
@@ -442,7 +446,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.78.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.79.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

@@ -1,3 +1,15 @@
+## 8 December 2026 · Unified PSL Issue & Incident Tracker template, .xlsx import, live sync & Jira linking (D-234, API 1.79.0)
+
+- **Implemented & CI-verified (`backend-checks` `48089239565` & `frontend-checks` `48091718316` both green):**
+  1. **Blank PSL `.xlsx` template (`GET /api/v1/projects/{case_id}/issues/template`):** Clean 2-tab workbook (`General`, `Module 2`) with 10 headers (`ISSUE ID`, `SCREENSHOT`, `ISSUE/ INCIDENT`, `DETAILED DESCRIPTION`, `TYPE`, `STATUS`, `Engineer ASSIGNED`, `DATE OPENED`, `DATE CLOSED`, `JIRA TICKET`), fixed Excel dropdowns (`Bug, Enhancement, Feedback` & `Open, In Progress, Resolved, Closed`), and zero sample rows.
+  2. **Direct Factory recording + private screenshot upload (`POST /issues`, `POST /issues/screenshots`, `GET /issues/{issue_id}/screenshot`):** `RecordIssueDrawer` now supports optional `Module / Stream`, `Detailed description`, `Engineer assigned`, `Date opened`, `Jira ticket`, and private image upload via shared `FileUpload`.
+  3. **Manual `.xlsx` workbook import (`POST /issues/import`, `ImportIssueWorkbookDrawer`):** Imports multi-tab PSL workbooks (up to 25 MiB), extracts Excel 365 Place-in-Cell and drawing screenshots into private `CaseUpload` storage, normalises dropdown typos/spaces, parses dates safely without guessing missing years, supports idempotent re-uploads and shared-workbook `project_reference` filtering, and prevents cross-project ID collisions.
+  4. **Dual-mode live M365 Excel sync + hand-in-hand Jira (`adapters/pmo_trackers.py`, `sync_pmo_trackers.py`, `activity_feeds.py`, `SupportContract.tsx`):** Supports both shared multi-project Excel tables (`table` + compulsory `project` column) and dedicated multi-tab project workbooks (`mode: "project_workbook"`, plain worksheets, enforced single-project ownership). Optional Jira tickets display as plain text now and automatically become clickable verified Jira Cloud links once `PSL_JIRA_CONNECTIONS` is configured.
+- **Database migration:** Reversible `pmo.0098_issue_tracker_template_fields` (9 additive columns on `pmo_issuestate`; auto-applies via `Dockerfile` CMD `manage.py migrate --noinput`).
+- **Next steps:**
+  1. Deploy to Railway `design-acceptance` and promote to `production` (confirming `pmo.0098` applies cleanly and `/health/` + API `1.79.0` are green).
+  2. Whenever PSL provides Microsoft 365 workbook credentials (`PSL_PMO_TRACKERS` + `PSL_PMO_FEED_AUTH_*`) and Jira Cloud credentials (`PSL_JIRA_CONNECTIONS`), wire them in Railway variables — both native Factory issues and synced workbook rows will auto-link to Jira immediately with zero code changes.
+
 ## 8 December 2026 · Phase 2 scale, indexes, caching, CI & hygiene complete & verified (D-232)
 
 - **Deployed baseline:** GitHub `origin/main`, local `main`, Railway `design-acceptance`, and Railway `production` are synced at `8b6aaa97` (API `1.77.0` + Phase 0 + Phase 1 hardening).

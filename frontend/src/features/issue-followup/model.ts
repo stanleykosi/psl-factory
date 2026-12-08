@@ -85,10 +85,16 @@ export function sections(r: Readback): Section[] {
   if (r.workState === 'verified' && f.finding) out.push(note('verified', f.finding));
 
   const facts: Item[] = [{ id: 'reference', label: 'Reference', value: issue.reference }];
+  if (issue.module) facts.push({ id: 'module', label: 'Module', value: issue.module });
   if (issue.severity) facts.push({ id: 'severity', label: 'Severity', tag: { label: issue.severity, tone: 'neutral' } });
   facts.push({ id: 'status', label: 'Status', tag: { label: issue.status, tone: STATUS_TONE[issue.status] } });
   // the contract gives an unassigned team a label too; with no assignment there is no owner to name
   if (team.label && team.assignment_id !== null) facts.push({ id: 'owner', label: 'Owner', value: team.label });
+  if (issue.assigned_engineer) facts.push({ id: 'engineer', label: 'Engineer assigned', value: issue.assigned_engineer });
+  if (issue.jira?.key) facts.push({ id: 'jira', label: 'Jira ticket', value: issue.jira.key });
+  if (issue.date_opened || issue.date_opened_text) facts.push({ id: 'date-opened', label: 'Date opened', value: issue.date_opened || issue.date_opened_text || '' });
+  if (issue.date_closed || issue.date_closed_text) facts.push({ id: 'date-closed', label: 'Date closed', value: issue.date_closed || issue.date_closed_text || '' });
+  if (issue.description) facts.push({ id: 'description', label: 'Detailed description', value: issue.description });
   facts.push({ id: 'raised', label: 'Raised', value: when(issue.opened_at) }, { id: 'age', label: 'Age', value: ageText(issue.age_days) });
   const planned = f.blocked_milestone ? null : f.blocked_planned_milestone;
   // The shared facts list draws text only, so the milestone is named here and not linked (a link needs lane C's Section).

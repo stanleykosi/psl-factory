@@ -22,19 +22,32 @@ def bindings(raw):
     result, used = [], set()
     for config in configs:
         kind = config['kind']
-        keys = {'workbook': {'drive', 'item', 'table', 'project_reference', 'columns'}}
-        if kind not in keys or set(config) != keys[kind] | {'kind', 'case', 'auth_env'}:
+        if kind != 'workbook':
             raise ValueError('Invalid project source configuration.')
+        if config.get('mode') == 'project_workbook':
+            allowed = {'kind', 'case', 'auth_env', 'mode', 'drive', 'item', 'sheets'}
+            required = {'kind', 'case', 'auth_env', 'mode', 'drive', 'item'}
+            if not required.issubset(config) or not set(config).issubset(allowed):
+                raise ValueError('Invalid project workbook source configuration.')
+            identity = {'mode': 'project_workbook', 'drive': config['drive'], 'item': config['item']}
+            # A dedicated project workbook may only belong to one PSL project.
+            source = digest(identity)
+            feed_identity = {**identity, 'sheets': config.get('sheets')}
+        else:
+            required = {'drive', 'item', 'table', 'project_reference', 'columns'}
+            if set(config) != required | {'kind', 'case', 'auth_env'}:
+                raise ValueError('Invalid project source configuration.')
+            identity = {key: config[key] for key in required}
+            # Prevent the same upstream project from being accidentally exposed in two PSL workspaces.
+            source = digest({key: value for key, value in identity.items() if key != 'columns'})
+            feed_identity = identity
         if not isinstance(config['auth_env'], str) or not re.fullmatch(r'PSL_PMO_FEED_AUTH_[A-Z0-9_]+', config['auth_env']):
             raise ValueError('Select a configured tracker credential reference.')
-        identity = {key: config[key] for key in keys[kind]}
-        # Prevent the same upstream project from being accidentally exposed in two PSL workspaces.
-        source = digest({key: value for key, value in identity.items() if key != 'columns'})
         if (kind, source) in used:
             raise ValueError('A tracker project is assigned more than once.')
         used.add((kind, source))
         case = Case.objects.get(pk=UUID(config['case']), kind='project')
-        result.append((case, kind, digest(identity), config))
+        result.append((case, kind, digest(feed_identity), config))
     return result
 
 

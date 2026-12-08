@@ -35,6 +35,30 @@ async function readIssues(caseId: string): Promise<IssuesRead> {
   return data;
 }
 
+export async function uploadIssueScreenshot(caseId: string, caseRevision: number, file: File) {
+  const form = new FormData();
+  form.append('case_revision', String(caseRevision));
+  form.append('file', file);
+  return call(liveApi.POST('/api/v1/projects/{case_id}/issues/screenshots', {
+    params: { path: { case_id: caseId }, ...csrfHeader },
+    body: { case_revision: caseRevision, file: '' },
+    bodySerializer: () => form,
+  }));
+}
+
+export async function importIssueWorkbook(caseId: string, caseRevision: number, ownerId: number, file: File, projectReference?: string) {
+  const form = new FormData();
+  form.append('case_revision', String(caseRevision));
+  form.append('owner_id', String(ownerId));
+  if (projectReference?.trim()) form.append('project_reference', projectReference.trim());
+  form.append('file', file);
+  return call(liveApi.POST('/api/v1/projects/{case_id}/issues/import', {
+    params: { path: { case_id: caseId }, ...csrfHeader },
+    body: { case_revision: caseRevision, owner_id: ownerId, file: '' },
+    bodySerializer: () => form,
+  }));
+}
+
 export function useRecordIssue(caseId: string, reloadList: () => Promise<void>) {
   const [view, setView] = useState<RecordView>({ kind: 'loading' });
   const [notice, setNotice] = useState<RecordNotice | null>(null);

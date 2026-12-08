@@ -1,5 +1,19 @@
 # Actual test execution ledger
 
+## 8 December 2026 · Unified PSL Issue & Incident Tracker template, .xlsx import, live sync & Jira linking (GitHub Actions CI — PostgreSQL 16 & Node 24)
+- **Backend CI (`backend-checks` run `48089239565`, PostgreSQL 16, Python 3.13):** **PASS** (10m 21s, exit 0):
+  - `python manage.py makemigrations --check --dry-run` → **No changes detected** (includes `pmo.0098_issue_tracker_template_fields`).
+  - `PSL_ENV=production DJANGO_DEBUG=0 python manage.py check --deploy` → **0 issues (0 silenced)**.
+  - Contract, workbook, tracker & hardening suites (`PSL_DJANGO_UI=0`): `tests.test_factory_api.ContractTests` (exact OpenAPI `1.79.0` parity), `tests.test_phase0_hardening`, `tests.test_phase1_hardening`, `tests.test_phase2_hardening`, `tests.test_railway_worker`, `tests.test_upload_text`, `tests.test_organisation_templates`, `tests.test_preparation_handoff`, `tests.test_issue_workbook_template` (blank `.xlsx` template download with fixed dropdowns & zero rows; direct issue entry with private screenshot upload/download & cross-project access denial; multi-tab `.xlsx` import with Excel 365 Place-in-Cell PNG extraction, typo/space normalization, safe partial date handling, idempotent re-import, cross-project reference isolation, and shared-workbook `project_reference` filtering; dual-mode live M365 workbook sync + single-project binding guard; hand-in-hand Jira ticket plain-text fallback -> verified clickable link once synced & permission-gated), `tests.test_contract_support`, `tests.test_pmo_meeting_trackers` → **ALL PASS**.
+  - Legacy Django issue register suites (`PSL_DJANGO_UI=1`): `tests.test_issues`, `tests.test_project_issue_register` → **ALL PASS**.
+- **Frontend CI (`frontend-checks` run `48091718316`, Node 24, Next.js 16.4.6):** **PASS** (7m 36s, exit 0):
+  - `python manage.py check` → **OK**.
+  - `npm run lint` (`eslint . --max-warnings 0`) → **0 errors, 0 warnings**.
+  - `npm run typecheck` (`tsc --noEmit`) → **0 errors**.
+  - `npm test` (Vitest) → **272/272 test files passed** (including `tests/api-live-schema-drift.test.ts` byte-for-byte parity with `openapi-typescript`, `tests/issue-workbook-template.test.tsx`, `tests/record-issue.test.tsx`, and `tests/support-issues.test.tsx`).
+  - `npm run build` (`next build`) → **PASS**.
+- **Read-only local structural smoke check:** Verified `adapters/pmo_issue_workbook.parse_xlsx()` against PSL's example workbook structure (never imported into any DB) — parsed both sheets (`General`, `Joint Account`), 31 data rows, 26/26 embedded Place-in-Cell images, and normalized types/statuses/dates cleanly.
+
 ## 8 December 2026 · Support issues after contractual handover on Railway design
 
 Eight backend checks passed in 180.179 seconds on isolated PostgreSQL. The worker imported sample Excel and Jira responses. A PM confirmed handover after go-live and archive, and Delivery returned five of six workbook rows for the project. A confirmed ticket opened, a Support-only row needed no ticket, and restricted tickets, links to another Jira site and malformed links produced no clickable target. A reader with issue access could see the workbook without report access. Revoking issue access hid the rows. The suite also covered direct handover, Jira access loss, recovery and unlinking. The runner recorded exit zero and dropped its test database. [Railway backend run](https://railway.com/project/f957481b-c6f7-43af-bc66-449a330a9d53/service/9959671c-482b-4384-9164-13b532b6dc83?id=8e0a9b74-99e9-4b64-8f11-86d03e0b2118)

@@ -9,6 +9,7 @@ import { Button, ListToolbar, PriorityTag, Table, Tabs, Tag, useIsPhone, type Co
 
 import { LogChangeDrawer } from '@/features/change-request/LogChangeDrawer';
 
+import { ImportIssueWorkbookDrawer } from './ImportIssueWorkbookDrawer';
 import { MoreFooter } from './MoreFooter';
 import { PANEL_ID } from './ProjectTabs';
 import { RecordIssueDrawer } from './RecordIssueDrawer';
@@ -90,6 +91,12 @@ export function RegistersTab({ caseId, base }: { caseId: string; base: string })
     setRecording(false);
     requestAnimationFrame(() => recordRef.current?.focus());
   }, []);
+  const [importing, setImporting] = useState(false);
+  const importRef = useRef<HTMLButtonElement>(null);
+  const closeImport = useCallback(() => {
+    setImporting(false);
+    requestAnimationFrame(() => importRef.current?.focus());
+  }, []);
   // F-112: "Log a change" opens its drawer on the Changes register; focus returns to the button when it closes.
   const [logging, setLogging] = useState(false);
   const logRef = useRef<HTMLButtonElement>(null);
@@ -158,6 +165,12 @@ export function RegistersTab({ caseId, base }: { caseId: string; base: string })
           <Button ref={recordRef} kind="secondary" size={phone ? 'lg' : 'sm'} icon="plus" onClick={() => setRecording(true)}>
             Record an issue
           </Button>
+          <Button ref={importRef} kind="secondary" size={phone ? 'lg' : 'sm'} onClick={() => setImporting(true)}>
+            Import Excel tracker
+          </Button>
+          <a href={`/api/v1/projects/${encodeURIComponent(caseId)}/issues/template`} download>
+            Download template (.xlsx)
+          </a>
         </div>
       )}
       {selected?.id === 'changes' && (
@@ -169,6 +182,7 @@ export function RegistersTab({ caseId, base }: { caseId: string; base: string })
       )}
       {logging && <LogChangeDrawer caseId={caseId} reloadList={retry} onClose={closeLog} pathname={`${path}${sectionSearch(view)}`} />}
       {recording && <RecordIssueDrawer caseId={caseId} reloadList={retry} onClose={closeRecord} pathname={`${path}${sectionSearch(view)}`} />}
+      {importing && <ImportIssueWorkbookDrawer caseId={caseId} reloadList={retry} onClose={closeImport} pathname={`${path}${sectionSearch(view)}`} />}
       <div role="search">
         <ListToolbar
           className="ptabs__toolbar"

@@ -5,11 +5,11 @@
 // four words or none. "Recorded" is said only from the register read again (useRecordIssue); a lost connection locks the form.
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { Button, Callout, Drawer, ErrorState, Loading, Select, TextArea, TextField, useIsPhone, ValidationSummary } from '@/components';
+import { Button, Callout, Drawer, ErrorState, FileUpload, Loading, Select, TextArea, TextField, useIsPhone, ValidationSummary, type FileState } from '@/components';
 import { SignedOutState } from '@/shell/FrameStates';
 
-import { EMPTY_DRAFT, LIMITS, problemsOf, proofLabel, SEVERITIES, type Draft } from './recordIssue';
-import { RECORD_TEXT, useRecordIssue } from './useRecordIssue';
+import { EMPTY_DRAFT, LIMITS, problemsOf, proofLabel, PSL_ISSUE_TYPES, SEVERITIES, type Draft } from './recordIssue';
+import { RECORD_TEXT, uploadIssueScreenshot, useRecordIssue } from './useRecordIssue';
 
 import '@/features/response/response.css';
 import '@/features/start-work/start-work.css';
@@ -28,6 +28,12 @@ export const RECORD_ISSUE_TEXT = {
   note: 'Note',
   severity: 'Severity',
   chooseSeverity: 'Not set',
+  module: 'Module / Stream',
+  description: 'Detailed description',
+  assignedEngineer: 'Engineer assigned',
+  dateOpened: 'Date opened',
+  jiraTicket: 'Jira ticket',
+  screenshot: 'Screenshot',
   loadFailed: 'We couldn’t load the choices for this project. Nothing was changed.',
   noOwners: 'No one can be chosen as owner yet.',
   noProofs: 'No evidence is recorded for this project, so an issue can’t be recorded yet.',
@@ -37,7 +43,22 @@ export const RECORD_ISSUE_TEXT = {
 } as const;
 
 const FORM_ID = 'record-issue-form';
-const ids = { reference: 'ri-reference', title: 'ri-title', kind: 'ri-kind', owner: 'ri-owner', next_action: 'ri-next', evidence: 'ri-evidence', note: 'ri-note', severity: 'ri-severity' } as const;
+const ids = {
+  reference: 'ri-reference',
+  title: 'ri-title',
+  kind: 'ri-kind',
+  module: 'ri-module',
+  description: 'ri-description',
+  assigned_engineer: 'ri-engineer',
+  date_opened: 'ri-date-opened',
+  jira_ticket: 'ri-jira',
+  screenshot: 'ri-screenshot',
+  owner: 'ri-owner',
+  next_action: 'ri-next',
+  evidence: 'ri-evidence',
+  note: 'ri-note',
+  severity: 'ri-severity',
+} as const;
 const without = (messages: Record<string, string>, control: string) => Object.fromEntries(Object.entries(messages).filter(([name]) => name !== control));
 
 type Props = { caseId: string; reloadList: () => Promise<void>; onClose: () => void; pathname: string };
@@ -49,6 +70,7 @@ export function RecordIssueDrawer({ caseId, reloadList, onClose, pathname }: Pro
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [local, setLocal] = useState<Record<string, string>>({});
   const [attempt, setAttempt] = useState(0);
+  const [shotState, setShotState] = useState<FileState>({ status: 'empty' });
   const alertRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const shown = useMemo(() => ({ ...local, ...errors }), [local, errors]);
@@ -156,7 +178,39 @@ export function RecordIssueDrawer({ caseId, reloadList, onClose, pathname }: Pro
           </div>
           <TextField id={ids.reference} label={RECORD_ISSUE_TEXT.reference} phone={phone} value={draft.reference} readOnly={locked} error={shown.reference} onChange={(e) => set({ reference: e.target.value }, 'reference')} hint={`${draft.reference.length} / ${LIMITS.reference}`} />
           <TextField id={ids.title} label={RECORD_ISSUE_TEXT.titleLabel} phone={phone} value={draft.title} readOnly={locked} error={shown.title} hint={`${draft.title.length} / ${LIMITS.title}`} onChange={(e) => set({ title: e.target.value }, 'title')} />
-          <TextField id={ids.kind} label={RECORD_ISSUE_TEXT.kind} phone={phone} value={draft.kind} readOnly={locked} error={shown.kind} onChange={(e) => set({ kind: e.target.value }, 'kind')} hint={`${draft.kind.length} / ${LIMITS.kind}`} />
+          <TextField id={ids.kind} label={RECORD_ISSUE_TEXT.kind} phone={phone} value={draft.kind} readOnly={locked} error={shown.kind} onChange={(e) => set({ kind: e.target.value }, 'kind')} hint={`${draft.kind.length} / ${LIMITS.kind} · Standard: ${PSL_ISSUE_TYPES.join(', ')}`} />
+          <TextField id={ids.module} label={RECORD_ISSUE_TEXT.module} optional phone={phone} value={draft.module ?? ''} readOnly={locked} error={shown.module} onChange={(e) => set({ module: e.target.value }, 'module')} hint="e.g. General or feature tab name" />
+          <TextArea id={ids.description} label={RECORD_ISSUE_TEXT.description} optional limit={LIMITS.description} value={draft.description ?? ''} readOnly={locked} error={shown.description} onChange={(e) => set({ description: e.target.value }, 'description')} />
+          <TextField id={ids.assigned_engineer} label={RECORD_ISSUE_TEXT.assignedEngineer} optional phone={phone} value={draft.assigned_engineer ?? ''} readOnly={locked} error={shown.assigned_engineer} onChange={(e) => set({ assigned_engineer: e.target.value }, 'assigned_engineer')} hint="Use / to list multiple engineers" />
+          <TextField id={ids.date_opened} label={RECORD_ISSUE_TEXT.dateOpened} optional type="date" phone={phone} value={draft.date_opened ?? ''} readOnly={locked} error={shown.date_opened} onChange={(e) => set({ date_opened: e.target.value }, 'date_opened')} />
+          <TextField id={ids.jira_ticket} label={RECORD_ISSUE_TEXT.jiraTicket} optional phone={phone} value={draft.jira_ticket ?? ''} readOnly={locked} error={shown.jira_ticket} onChange={(e) => set({ jira_ticket: e.target.value }, 'jira_ticket')} hint="Key (ENG-123) or Jira URL — links automatically once Jira is connected" />
+          <FileUpload
+            label={`${RECORD_ISSUE_TEXT.screenshot} (optional)`}
+            accept={['.png', '.jpg', '.jpeg', '.webp', '.gif']}
+            maxBytes={5 * 1024 * 1024}
+            state={shotState}
+            pending={shotState.status === 'uploading'}
+            disabledReason={locked ? 'Form is locked while submitting.' : undefined}
+            error={shown.screenshot}
+            onFile={(file) => {
+              setShotState({ status: 'uploading', name: file.name });
+              setLocal((e) => without(e, 'screenshot'));
+              void uploadIssueScreenshot(caseId, data.case_revision, file)
+                .then((uploaded) => {
+                  set({ screenshot_id: uploaded.id }, 'screenshot');
+                  setShotState({ status: 'uploaded', name: uploaded.name, size: uploaded.size });
+                })
+                .catch((err) => {
+                  const message = err instanceof Error ? err.message : 'Could not upload screenshot.';
+                  setShotState({ status: 'error', name: file.name, message, remove: true });
+                  setLocal((e) => ({ ...e, screenshot: message }));
+                });
+            }}
+            onRemove={() => {
+              set({ screenshot_id: null }, 'screenshot');
+              setShotState({ status: 'empty' });
+            }}
+          />
           <Select
             id={ids.owner}
             label={RECORD_ISSUE_TEXT.owner}

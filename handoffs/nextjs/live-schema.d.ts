@@ -2358,6 +2358,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{case_id}/issues/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a blank PSL Issue & Incident Tracker Excel template */
+        get: operations["issues_template"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/issues/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import a PSL Issue & Incident Tracker .xlsx workbook into this project register */
+        post: operations["issues_import_workbook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/issues/screenshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a private screenshot image to attach to a project issue */
+        post: operations["issues_upload_screenshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{case_id}/issues/{issue_id}": {
         parameters: {
             query?: never;
@@ -2370,6 +2421,23 @@ export interface paths {
         put?: never;
         /** Record the exact issue update, closure log or authorised reopening */
         post: operations["issues_command"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/issues/{issue_id}/screenshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the private screenshot attached to this project issue */
+        get: operations["issues_screenshot"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -20599,6 +20667,19 @@ export interface operations {
                             reference: string;
                             title: string;
                             kind: string;
+                            module?: string;
+                            description?: string;
+                            assigned_engineer?: string;
+                            date_opened?: string | null;
+                            date_opened_text?: string;
+                            date_closed?: string | null;
+                            date_closed_text?: string;
+                            jira_ticket?: string;
+                            jira?: {
+                                key: string;
+                                url: string | null;
+                            } | null;
+                            screenshot_url?: string | null;
                             /** @enum {string} */
                             status: "Open" | "In Progress" | "Resolved" | "Closed";
                             severity: ("Critical" | "High" | "Medium" | "Low") | null;
@@ -20671,6 +20752,12 @@ export interface operations {
                         source_ref: string;
                         evidence_id: number;
                     }[];
+                    module?: string;
+                    description?: string;
+                    assigned_engineer?: string;
+                    date_opened?: string | null;
+                    jira_ticket?: string;
+                    screenshot_id?: number | null;
                 };
             };
         };
@@ -20685,6 +20772,172 @@ export interface operations {
                         issue_id: number;
                         state_id: number;
                         case_revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    issues_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    issues_import_workbook: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    case_revision: number;
+                    owner_id: number;
+                    project_reference?: string;
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        case_revision: number;
+                        filename: string;
+                        evidence_id: number;
+                        created: number;
+                        updated: number;
+                        skipped: number;
+                        screenshots_imported: number;
+                        sheets: {
+                            sheet: string;
+                            rows: number;
+                        }[];
+                        issue_ids: number[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    issues_upload_screenshot: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    case_revision: number;
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        name: string;
+                        size: number;
+                        sha256: string;
                     };
                 };
             };
@@ -20737,6 +20990,19 @@ export interface operations {
                             reference: string;
                             title: string;
                             kind: string;
+                            module?: string;
+                            description?: string;
+                            assigned_engineer?: string;
+                            date_opened?: string | null;
+                            date_opened_text?: string;
+                            date_closed?: string | null;
+                            date_closed_text?: string;
+                            jira_ticket?: string;
+                            jira?: {
+                                key: string;
+                                url: string | null;
+                            } | null;
+                            screenshot_url?: string | null;
                             /** @enum {string} */
                             status: "Open" | "In Progress" | "Resolved" | "Closed";
                             severity: ("Critical" | "High" | "Medium" | "Low") | null;
@@ -20886,6 +21152,47 @@ export interface operations {
             415: components["responses"]["Http415"];
             422: components["responses"]["Http422"];
             429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    issues_screenshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                issue_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */
@@ -21400,6 +21707,19 @@ export interface operations {
                             reference: string;
                             title: string;
                             kind: string;
+                            module?: string;
+                            description?: string;
+                            assigned_engineer?: string;
+                            date_opened?: string | null;
+                            date_opened_text?: string;
+                            date_closed?: string | null;
+                            date_closed_text?: string;
+                            jira_ticket?: string;
+                            jira?: {
+                                key: string;
+                                url: string | null;
+                            } | null;
+                            screenshot_url?: string | null;
                             /** @enum {string} */
                             status: "Open" | "In Progress" | "Resolved" | "Closed";
                             severity: ("Critical" | "High" | "Medium" | "Low") | null;
@@ -33648,6 +33968,7 @@ export interface operations {
                             /** Format: date-time */
                             at: string;
                         } | null;
+                        support_issues_active: boolean;
                         trackers: {
                             state: string;
                             count: number | null;
@@ -33656,6 +33977,19 @@ export interface operations {
                                 reference: string;
                                 description: string;
                                 status: string;
+                                title?: string;
+                                module?: string;
+                                issue_type?: string;
+                                engineer_assigned?: string;
+                                date_opened?: string | null;
+                                date_opened_text?: string;
+                                date_closed?: string | null;
+                                date_closed_text?: string;
+                                has_screenshot?: boolean;
+                                jira?: {
+                                    key: string;
+                                    url: string | null;
+                                };
                             }[];
                         }[];
                     };
@@ -33746,6 +34080,7 @@ export interface operations {
                             /** Format: date-time */
                             at: string;
                         } | null;
+                        support_issues_active: boolean;
                         trackers: {
                             state: string;
                             count: number | null;
@@ -33754,6 +34089,19 @@ export interface operations {
                                 reference: string;
                                 description: string;
                                 status: string;
+                                title?: string;
+                                module?: string;
+                                issue_type?: string;
+                                engineer_assigned?: string;
+                                date_opened?: string | null;
+                                date_opened_text?: string;
+                                date_closed?: string | null;
+                                date_closed_text?: string;
+                                has_screenshot?: boolean;
+                                jira?: {
+                                    key: string;
+                                    url: string | null;
+                                };
                             }[];
                         }[];
                     };
