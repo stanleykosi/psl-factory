@@ -54,9 +54,9 @@ export function engagementSections({ engagement: e, intake }: Readback): Section
     kind: 'checklist',
     title: 'Engagement steps',
     items: [
-      { id: 'assign', label: 'Confirm the project manager', status: open('assign', e.assignment_id !== null) },
-      { id: 'details', label: 'Record the plan and contact details', status: open('details', e.details !== null) },
-      { id: 'register', label: 'Register the engagement', status: open('register', e.registration_id !== null) },
+      { id: 'assign', label: e.assignment_automatic ? 'Project manager (from the current appointment)' : 'Assign the PM', status: open('assign', e.assignment_id !== null) },
+      { id: 'details', label: 'Project details', status: open('details', e.details !== null) },
+      { id: 'register', label: 'Register the project', status: open('register', e.registration_id !== null) },
     ],
   });
 
@@ -147,5 +147,5 @@ export function engagementCommands(e: Engagement, ctx: { workId: number }): Comm
       ...(!e.actions.includes(action) ? { disabledReason: 'This step isn’t open now.' } : missing ? { disabledReason: NO_TOKEN } : {}),
       successStatuses: [201],
     });
-  return [listed('assign', 'Confirm the project manager', true), listed('details', 'Record the details', true), listed('register', 'Register the engagement', true), listed('reassess', 'Check again', false)];
+  return [listed('assign', 'Assign the PM', true), listed('details', 'Record the details', true), listed('register', 'Register the project', true), listed('reassess', 'Check again', false)];
 }

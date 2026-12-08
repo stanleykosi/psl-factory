@@ -31,7 +31,10 @@ COST_READ = ('costing.read', 'costing.source.read')
 FINANCE_READ = ('finance.read',)
 SHORT_PAYMENT_READ = (*FINANCE_READ, 'finance.short_payment.read')
 DELIVERY_READ = ('delivery.read',)
-READ_ACTIONS = frozenset({*RFP_READ, *DOCUMENT_READ, *COST_READ, *SHORT_PAYMENT_READ, *DELIVERY_READ})
+ENGAGEMENT_READ = ('engagement.read',)
+ENGAGEMENT_ASSIGNMENT = 'D11.engagement_assignment'
+PROJECT_IDENTIFIERS = 'D11.project_identifiers'
+READ_ACTIONS = frozenset({*RFP_READ, *DOCUMENT_READ, *COST_READ, *SHORT_PAYMENT_READ, *DELIVERY_READ, *ENGAGEMENT_READ})
 
 
 def permissions_for(actor, case):
@@ -176,6 +179,10 @@ def rows(actor, case, permissions, at):
         archive_value = f'Internal versioned archive for {archive.values[0]["retention_days"]} days' if archive.values else None
         payment_terms, due_dates = _payment_terms(case, read(AGREEMENT, FINANCE_READ), read(PAYMENT_TERMS, FINANCE_READ))
         adjustments, limits = _cost_limits(case, calculation, read(BID_ADJUSTMENTS, COST_READ))
+        confirmers = read(ENGAGEMENT_ASSIGNMENT, ENGAGEMENT_READ)
+        confirm_roles = confirmers.values[0].get('assignment_roles', ()) if confirmers.values else ()
+        identifiers = read(PROJECT_IDENTIFIERS, ENGAGEMENT_READ)
+        register_roles = identifiers.values[0].get('registration_roles', ()) if identifiers.values else ()
 
     return [
         _row('Who may assign a bid to a project manager', 'Pre-sale', matrix, MATRIX, roles=bid_roles.get('assignment_roles', ()), route='rfp', case=case),
@@ -194,4 +201,7 @@ def rows(actor, case, permissions, at):
              value='Assigned project manager' if limits else None, route='costing', case=case),
         _row('Costing adjustment limit', 'Pre-sale', adjustments, BID_ADJUSTMENTS, value='Maximum resulting value for each configured input' if limits else None,
              details=limits, route='costing', case=case),
+        _row('Who confirms the project manager for a new engagement', 'Pre-sale', confirmers, ENGAGEMENT_ASSIGNMENT, roles=confirm_roles, case=case),
+        _row('Who registers a new engagement, and how its reference is formed', 'Pre-sale', identifiers, PROJECT_IDENTIFIERS,
+             roles=register_roles, case=case),
     ]

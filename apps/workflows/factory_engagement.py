@@ -82,6 +82,9 @@ def start(actor,case_id,key,capture_id,reference,expected):
     head=write_pointer(actor,case,source)
     work=Work.objects.create(case=case,actor=actor,key=key,definition=DEFINITION,business_key=business_key,request=payload,request_hash=digest(payload),source_head=head)
     event(actor,case,'factory.started',work=work.pk,definition=DEFINITION)
+    # 8 Dec 2026 (D-236): a project without its own engagement roles takes the company-wide ones (who confirms the PM, who registers).
+    from apps.policy.engagement_roles import ensure
+    ensure(case)
     return work
 
 
@@ -164,12 +167,20 @@ def eligible(work,value,observed,latest,missing,stale,tasks,jobs):
     if missing or stale:return [],'Correct the configured engagement source requirements: '+', '.join(missing+stale)
     if n['identity_conflicts']:return [],'Resolve the recorded identity conflict through the native PMO identity controls'
     if not n['planning_packet']:return ['ACT07'],'Prepare native planning inputs with unknown values preserved'
-    if not n['assignment']:return [],'Current source-owned PM assignment is needed; investigation and planning inputs remain available'
+    if not n['assignment']:
+        if engagement.sole_pm(work.case):return ['ACT07'],'Record the project\'s current PM as the engagement\'s PM from the existing appointment'
+        return [],'Current source-owned PM assignment is needed; investigation and planning inputs remain available'
     if not n['planning_work']:return ['ACT11'],'Hand the same engagement to native planning work'
     if n['planning_status'] in ['cancelled','followup_needed'] or Work.objects.filter(pk=n['planning_work'],cancel_requested=True).exists():return [],'Native planning work was stopped; review its original intent rather than creating another'
     if not n['registration']:return [],'Register the supplied incumbent project identifier during Planning using actual plan evidence'
     if n['planning_source']!=n['planning_packet']:return [],'Continue native planning so it adopts the current same-engagement packet'
     return ['ACT13'],'Verify current human assignment, registration and the exact native planning handoff'
+
+
+def _stale(case):
+    try:engagement.current_assignment(case)
+    except (ValidationError,PermissionDenied,get_user_model().DoesNotExist):return True
+    return False
 
 
 def empty_planning_payload():
@@ -196,7 +207,10 @@ def act(work,choice,value,latest,missing,tasks,jobs):
             else:
                 packet=engagement_won.adopt(actor,case.pk) if engagement_won.read(actor,case) else planning.capture(actor,case.pk,empty_planning_payload())
         else:packet=planning.capture(actor,case.pk,empty_planning_payload())
-        return {'planning_packet':packet.pk,'unknowns_preserved':True,'plan_evidence_created':False}
+        # 8 Dec 2026 (D-236): a project with one current PM needs no second confirmation of that PM.
+        automatic=None if engagement.latest(case,'assignment') and not _stale(case) else engagement.auto_assign(actor,case)
+        return {'planning_packet':packet.pk,'unknowns_preserved':True,'plan_evidence_created':False,
+                'assignment':automatic.pk if automatic else None,'assignment_automatic':bool(automatic)}
     if kind=='ACT11':
         assignment=engagement.current_assignment(case)
         if identity_conflicts(actor,case):raise ValidationError('Recorded identity conflict requires human reconciliation')
@@ -281,10 +295,17 @@ def human(actor,work_id,expected,case_revision,operation,data):
     if work.lease_until and work.lease_until>timezone.now():raise ValidationError('CONFLICT: wait for current worker observation')
     capture_current(case,pointer(case,work.source_head).pk)
     if operation not in ['assign','register','details']:raise ValidationError('Choose a current project decision or details command')
-    if operation=='details':
-        from apps.pmo.engagement_details import save
-        result=save(actor,case.pk,**data)
-    else:result=getattr(engagement,operation)(actor,case.pk,**data)
+    from apps.pmo.engagement_details import save
+    from apps.policy.engagement_roles import ensure
+    ensure(case)
+    if operation=='details':result=save(actor,case.pk,**data)
+    else:
+        data=dict(data);details=data.pop('details',None)
+        if operation=='register' and details:
+            # One form (8 Dec 2026): the details and the identifier are recorded together; either failing records neither.
+            saved=save(actor,case.pk,**{'key':digest([data['key'],'details']),**details})
+            data['details_id']=saved.pk
+        result=getattr(engagement,operation)(actor,case.pk,**data)
     if work.status=='waiting':work.status='ready';work.finding=''
     work.revision+=1;work.save()
     event(actor,case,'factory.engagement_human_recorded',work=work.pk,record=result.pk,kind=operation)

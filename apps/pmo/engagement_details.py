@@ -24,7 +24,7 @@ def contact_current(case,contact_id):
     if not contact or ClientContactRevision.objects.filter(case=case,purpose='project',customer='',number__gt=contact.number).exists():
         raise ValidationError('Choose the current project contact from this project.')
     for action in ['case.read','engagement.read','engagement.capture']:require(contact.actor,case,action)
-    if not public_evidence(case.evidence.filter(pk=contact.evidence_id,kind__in=['engagement_source','policy_decision'])).exists():
+    if not public_evidence(case.evidence.filter(pk=contact.evidence_id,kind__in=['engagement_source','rfp_outcome','policy_decision'])).exists():
         raise ValidationError('Current project-contact evidence required.')
     return contact
 
