@@ -53,7 +53,11 @@ EXTENSION_NOTE = 'Timeline extensions from delays or added scope may accrue supp
 PRICE_NOTE = 'All-in cost for the design and development deliverables outlined in this scope. Net of taxes and expenses, in {currency}.'
 CURRENCY_NAMES = {'NGN': 'Naira', 'USD': 'US dollars', 'GBP': 'Pounds sterling', 'EUR': 'Euro'}
 CURRENCY_SIGNS = {'NGN': '₦', 'USD': '$', 'GBP': '£', 'EUR': '€'}
-RUNNING_NAMES = {'infrastructure': 'Infrastructure and hosting', 'qa_operations': 'Quality assurance operations', 'ai': 'AI services'}
+RUNNING_NAMES = {
+    'infrastructure': 'Infrastructure and hosting', 'qa_operations': 'Quality assurance operations', 'ai': 'AI services',
+    'third_party_apis': 'Third-party APIs and software', 'security_testing': 'Security testing',
+    'maintenance': 'Post-launch maintenance',
+}
 
 # Records PSL carries forward from the bid into the SOW (PSL's SOW process note), by evidence kind, in plain words.
 CARRIED = [('requirements', 'Requirements'), ('prd', 'Approved proposal / PRD'), ('sow', 'Scope, deliverables, assumptions and exclusions'),
@@ -116,11 +120,13 @@ def _number(value):
 
 
 def money(currency, amount):
-    """'₦20,790,000' or '₦20,790,000.50': the sign (or code) and the amount with separators, no rounding."""
+    """'₦20,790,000' or '₦20,790,000.50': the sign (or code) and the amount with separators."""
     sign = CURRENCY_SIGNS.get(currency or '', (currency or '') + ' ')
-    whole, _, cents = format(amount, 'f').partition('.')
+    negative = amount < 0
+    rounded = abs(amount).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    whole, _, cents = format(rounded, 'f').partition('.')
     cents = cents.rstrip('0')
-    text = format(int(whole), ',') + ('.' + (cents + '0')[:2] if cents else '')
+    text = ('-' if negative else '') + format(int(whole), ',') + ('.' + cents.ljust(2, '0') if cents else '')
     return sign + text
 
 
@@ -213,7 +219,7 @@ def blockers(case, revision):
     r = records(revision)
     if r['scope'] is None:
         found.append('Confirm the scope (deliverables, modules, out of scope) on the Costing line.')
-    if r['estimates'] is None or (r['scope'] is not None and r['estimates'].scope_id != r['scope'].pk):
+    if r['estimates'] is None or (r['scope'] is not None and r['estimates'].scope_id != r['scope'].pk) or not r['estimates'].payload.get('milestones'):
         found.append('Record the estimates and milestones for the current scope.')
     if r['split'] is None:
         found.append('Propose the billing split on the commercial proposal.')
@@ -366,8 +372,16 @@ def signed_billing_stages(actor, case):
         return None
     pricing = document.payload['pricing']
     total = Decimal(pricing['total'])
-    rows = [{**row, 'amount': format((total * Decimal(row['percent']) / 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP), 'f')}
-            for row in pricing['billing_stages']]
+    stages = list(pricing['billing_stages'])
+    rows = []
+    allocated = Decimal('0.00')
+    for idx, row in enumerate(stages):
+        if idx == len(stages) - 1:
+            amount = (total - allocated).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        else:
+            amount = (total * Decimal(row['percent']) / 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+            allocated += amount
+        rows.append({**row, 'amount': format(amount, 'f')})
     return {'currency': pricing['currency'], 'total': pricing['total'], 'stages': rows, 'version_id': binding.version_id,
             'proposal_number': adoption.revision.number}
 

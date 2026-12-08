@@ -23,7 +23,8 @@ from apps.finance import payroll as native, payroll_working
 from apps.finance.hrfinance_models import HRHandoffRecord
 from apps.finance.payroll_forms import commands
 from apps.finance.payroll_models import PayrollInput, PayrollPublication, PayrollReportReceipt, PayrollRequest, PayrollRun
-from apps.identity.services import active_case_grants, require, visible_cases
+from apps.identity.factory_access import readable_cases
+from apps.identity.services import can, require
 from apps.policy.services import active_component, decision_authority
 from apps.workflows import factory_payroll
 from apps.workflows.factory_definitions import definition
@@ -41,9 +42,9 @@ from .work import PAGE, page_number
 def workspace(request, case_id):
     from apps.identity.factory_access import payroll_reader_cases
 
-    # An HR staff member the project's payroll access rule names reaches it without a raw case grant.
+    # An HR staff member the project's payroll access rule names or a 6-role Finance Lead reaches it without a raw case grant.
     case = get_object_or_404(Case.objects.filter(
-        Q(pk__in=visible_cases(request.user).values('pk')) |
+        Q(pk__in=readable_cases(request.user).values('pk')) |
         Q(pk__in=payroll_reader_cases(request.user, ['payroll.read']).values('pk'))), pk=case_id)
     require(request.user, case, 'payroll.read')
     return case
@@ -395,7 +396,7 @@ def work_options(request, work_id):
             recorded_id = HRHandoffRecord.objects.filter(snapshot_id=snapshot_id, actor=matcher,
                 contract__need__case=work.case, kind='receipt').values_list('pk', flat=True).first()
             can_acknowledge = bool(not recorded_id and not work.cancel_requested and actor.pk == matcher.pk
-                and (work.case_id, 'hrfinance.receive') in active_case_grants(actor, [work.case_id]))
+                and can(actor, work.case, 'hrfinance.receive'))
             proofs = public_evidence(work.case.evidence.filter(kind='hr_disclosure_decision')).only('kind', 'version')
             hr_receipt = {'snapshot_id': snapshot_id, 'receipt_id': recorded_id, 'can_acknowledge': can_acknowledge,
                           'proofs': proof_rows(proofs.order_by('-pk')[:50]) if can_acknowledge else []}
@@ -472,7 +473,7 @@ AGGREGATE = obj({'id': ID, 'version': REVISION, 'period': TEXT, 'entity': TEXT, 
 @transaction.atomic
 def report(request, case_id, publication_id):
     actor = request.user
-    case = accessible_case(actor, case_id)
+    case = get_object_or_404(readable_cases(actor), pk=case_id)
     publication = get_object_or_404(PayrollPublication.objects.defer('payload'), request__case=case, pk=publication_id)
     data = native.observe_publication(actor, publication.pk)
     receipt_id = PayrollReportReceipt.objects.filter(publication=publication, actor=actor).values_list('pk', flat=True).first()
@@ -490,7 +491,7 @@ def report(request, case_id, publication_id):
 @endpoint(method='POST', request=obj({'revision': REVISION}), response=obj({'receipt_id': ID, 'revision': REVISION}),
           summary='Acknowledge an exact current aggregate report as its named recipient')
 def receive_report(request, case_id, publication_id, *, body):
-    case = accessible_case(request.user, case_id)
+    case = get_object_or_404(readable_cases(request.user), pk=case_id)
     receipt = native.receive_report(request.user, case.pk, publication_id, body['revision'])
     case.refresh_from_db(fields=['revision'])
     return {'receipt_id': receipt.pk, 'revision': case.revision}

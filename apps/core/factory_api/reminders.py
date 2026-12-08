@@ -81,7 +81,10 @@ def draft_rule(request, case_id, *, body):
 
 
 def exact(actor, case_id, issue_id):
-    case = accessible_case(actor, case_id)
+    from django.shortcuts import get_object_or_404
+    from apps.identity.factory_access import readable_cases
+
+    case = get_object_or_404(readable_cases(actor), pk=case_id)
     try:
         return case, reminders.exact(actor, case, issue_id)
     except ValidationError as exc:
@@ -113,7 +116,7 @@ def draft_payload(case, issue, row):
 
 
 def proof_choices(case):
-    return public_evidence(case.evidence.filter(kind='payment_reminder_receipt')).only('kind', 'version')
+    return case.evidence.filter(kind='payment_reminder_receipt').only('kind', 'version')
 
 
 @endpoint(response=obj({
@@ -131,7 +134,8 @@ def proof_choices(case):
 def detail(http, case_id, issue_id):
     actor = http.user
     case, issue = exact(actor, case_id, issue_id)
-    rights = {action for _, action in active_case_grants(actor, [case.pk], actions=RIGHTS)}
+    from apps.identity.services import can
+    rights = {action for action in RIGHTS if can(actor, case, action)}
     history = list(issue.reminder_drafts.select_related('dispatch__receipt', 'set_aside').order_by('-number')[:20])
     current = history[0] if history else None
     contact, balance = reminders.contact(issue), reminders.facts(issue)

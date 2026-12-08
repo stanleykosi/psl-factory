@@ -265,12 +265,17 @@ def projection(actor,work):
         if row:result['costing_report']=costing.report(actor,work.case_id,row.pk)
         rule=costing.rule_for_use(actor,work.case,data['rule_id']) if data['rule_id'] else None
         oracle=costing.oracle_for(rule,data['oracle_id']) if rule and data['oracle_id'] else None
+        kept=False
+        if rule and rule.case_id!=work.case_id:
+            from apps.pmo.costing_studio import kept as kept_by,pinned
+            pin=pinned(work.case)
+            kept=bool(pin and kept_by(work.case,pin.pk))
         for target in ([None]+([oracle] if oracle else [])) if rule else []:
             try:
                 costing.authority(actor,rule,target)
-                try:costing.confirmed(rule,target);continue
+                try:costing.confirmed(rule,target,kept=kept);continue
                 except (ValidationError,PermissionDenied):pass
-                if target:costing.confirmed(rule)
+                if target:costing.confirmed(rule,kept=kept)
                 if current:result['owner_reviews'].append({'rule':rule,'oracle':target,'kind':'Independent example set' if target else 'Calculator rule'})
             except (ValidationError,PermissionDenied):pass
     except (ValidationError,PermissionDenied):pass

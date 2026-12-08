@@ -12,6 +12,10 @@ export function rememberRfpFrame(kept: Kept) {
   last = kept;
 }
 
+export function clearRfpFrameMemory() {
+  last = undefined;
+}
+
 /** The remembered frame for work item `id` when it is one of that RFP's Requirements or Submission tabs. */
 export function rememberedRfpFrame(id: string): (Kept & { current: RfpTab['key'] }) | undefined {
   const tab = last?.rfp.tabs?.find((t) => t.work_id === id && (t.key === 'requirements' || t.key === 'submission'));

@@ -110,8 +110,19 @@ export const STATUS_TONE: Record<InvoiceRow['status'], string> = {
   unknown: 'neutral',
 };
 
-/** A returned link when it is a path on this site; otherwise the action is not offered. */
-export const linkOf = (url: string | null | undefined): string | undefined => (typeof url === 'string' && /^\/(?![/\\])/.test(url) ? url : undefined);
+const RETIRED_DJANGO_PATH = /^\/(?:cases\/[^/]+\/(?:settlement|payments)(?:\/|$)|factory\/)/;
+
+/** A returned link when it is a live path on this site (never a retired Django page); otherwise the action is not offered. */
+export const linkOf = (url: string | null | undefined): string | undefined =>
+  typeof url === 'string' && /^\/(?![/\\])/.test(url) && !RETIRED_DJANGO_PATH.test(url) ? url : undefined;
+
+/** The invoice's project/records link: keeps live paths and maps retired Django settlement links to the Next.js project workspace. */
+export function recordsLink(row: Pick<InvoiceRow, 'records_url' | 'case_id'>): string | undefined {
+  if (typeof row.records_url === 'string' && /^\/cases\/[^/]+\/settlement(?:\/|$)/.test(row.records_url) && typeof row.case_id === 'string' && row.case_id !== '') {
+    return `/projects/${row.case_id}`;
+  }
+  return linkOf(row.records_url);
+}
 
 /** The reminder page for a row (F-100). Built from the row's ids, never by parsing `reminder_url`; a row the API gives no reminder for has none. */
 export function reminderLink(row: Pick<InvoiceRow, 'reminder_url' | 'case_id' | 'issue_id'>): string | undefined {

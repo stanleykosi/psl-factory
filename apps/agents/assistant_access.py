@@ -30,6 +30,19 @@ def payroll_disclosure(case):
     return None
 
 
+def payroll_disclosure_fields(case):
+    from apps.policy.registry import components
+
+    rule = components()[TOTALS]
+    resolution = resolve(TOTALS, case)
+    if resolution.status == 'ACTIVE':
+        return tuple(resolution.configuration.envelope['value']['fields'])
+    if resolution.status == 'MISSING' and not Configuration.objects.filter(
+            case=case, component=TOTALS, states__state__in=('active', 'revoked', 'superseded')).exists():
+        return tuple(rule['current_value']['fields'])
+    return ()
+
+
 def model_rule(case, persona):
     config = permission(case, CHAT)
     if config:
@@ -47,10 +60,10 @@ def admitted(cases, persona):
 
 
 def project_sources(conversation, sources):
-    from apps.identity.factory_access import PERSONA_ROLES, department_cases, role_managed
+    from apps.identity.factory_access import assistant_cases, role_managed
 
     if role_managed(conversation.actor):
-        if not department_cases(conversation.actor, PERSONA_ROLES[conversation.persona]).filter(pk=conversation.case_id).exists():
+        if not assistant_cases(conversation.actor, conversation.persona).filter(pk=conversation.case_id).exists():
             raise PermissionDenied('This project is outside your department access.')
         return sources
     if conversation.case.synthetic:

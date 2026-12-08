@@ -7,6 +7,7 @@ import logging
 import os
 import re
 from datetime import timedelta
+from decimal import Decimal, localcontext
 from pathlib import PurePath
 from uuid import uuid4
 
@@ -139,21 +140,27 @@ def full_amount(raw, unit):
     factors = review_rule()['units']
     if unit not in factors:
         raise ValidationError('Confirm the units for each figure against the original.')
-    raw = raw.strip()
+    if not isinstance(raw, str):
+        raise ValidationError('Enter a signed amount as printed, such as 1,250.50 or (250).')
+    raw = raw.strip().replace('−', '-')
     if raw.startswith('(') and raw.endswith(')') and not raw[1:-1].startswith(('+', '-')):
         raw = '-' + raw[1:-1]
     if not re.fullmatch(r'[+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]{1,8})?', raw):
         raise ValidationError('Enter a signed amount as printed, such as 1,250.50 or (250).')
-    value = decimal(raw.replace(',', '')) * factors[unit]
-    if abs(value) >= 10 ** 18:
-        raise ValidationError('A converted figure exceeds the accounting import limit.')
-    return number(value)
+    with localcontext() as ctx:
+        ctx.prec = 512
+        value = decimal(raw.replace(',', '')) * factors[unit]
+        if abs(value) >= 10 ** 18:
+            raise ValidationError('A converted figure exceeds the accounting import limit.')
+        return number(value)
 
 
 @transaction.atomic
 def approve(actor, case, pk, attempt, values, rows):
     authorize(actor, case)
     doc = FinanceDocument.objects.select_for_update().get(case=case, pk=pk)
+    if actor.pk == doc.uploader_id:
+        raise PermissionDenied('Someone other than the person who uploaded the file must approve these figures.')
     if str(doc.attempt) != attempt or doc.status not in ['review', 'approved']:
         raise ValidationError('Open the current reading before approving it.')
     header = ReviewForm(values)
@@ -169,10 +176,15 @@ def approve(actor, case, pk, attempt, values, rows):
     if doc.draft.get('control_citation') and not values['note']:
         corrected_unit = values['unit'] if values['control_unit'] == 'file' else values['control_unit']
         printed_unit = doc.draft.get('control_unit', 'file')
-        printed_unit = doc.draft['unit'] if printed_unit == 'file' else printed_unit
-        if (printed_unit in finance_documents.UNITS and decimal(full_amount(values['control_total'],corrected_unit))
-                != decimal(full_amount(doc.draft['control_total'],printed_unit))):
-            raise ValidationError('Explain the correction to the printed control total against its cited source.')
+        printed_unit = doc.draft.get('unit') if printed_unit == 'file' else printed_unit
+        printed_total = doc.draft.get('control_total')
+        if printed_unit in finance_documents.UNITS and isinstance(printed_total, str) and printed_total.strip():
+            try:
+                draft_amount = decimal(full_amount(printed_total, printed_unit))
+            except ValidationError:
+                draft_amount = None
+            if draft_amount is None or decimal(full_amount(values['control_total'], corrected_unit)) != draft_amount:
+                raise ValidationError('Explain the correction to the printed control total against its cited source.')
     confirmed = []
     for item in rows:
         form = FigureForm(item)
@@ -185,8 +197,11 @@ def approve(actor, case, pk, attempt, values, rows):
     if values['control_total']:
         unit = values['unit'] if values['control_unit'] == 'file' else values['control_unit']
         expected = full_amount(values['control_total'], unit)
-        if sum(decimal(r['full_amount']) for r in confirmed) != decimal(expected):
-            raise ValidationError('The rows do not add up to the printed check total. Recheck the amounts, signs and units.')
+        with localcontext() as ctx:
+            ctx.prec = 512
+            total_sum = sum((decimal(r['full_amount']) for r in confirmed), Decimal(0))
+            if total_sum != decimal(expected):
+                raise ValidationError('The rows do not add up to the printed check total. Recheck the amounts, signs and units.')
         approved['full_control_total'] = expected
     if doc.status == 'approved':
         saved = {'decision_version': approved['decision_version'], 'no_total': not bool(doc.approved.get('control_total')),

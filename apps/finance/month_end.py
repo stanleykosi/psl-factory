@@ -204,11 +204,12 @@ def captured_receivables(actor, case, cutoff):
 
 
 def workspace_close(actor, case, month):
+    from apps.identity.services import can
+
     today = timezone.localdate()
     cutoff = receivable_cutoff(month, today)
-    grants = {action for _, action in active_case_grants(actor, [case.pk], actions={
-        'finance.receivables', *(action for _, _, actions in CLOSE_STATIONS for action in actions),
-    })}
+    needed = {'finance.receivables', *(action for _, _, actions in CLOSE_STATIONS for action in actions)}
+    grants = {action for action in needed if can(actor, case, action)}
     sections = {'case': case, 'periods': reviewed_periods(actor, case, month), 'cash': [],
                 'stations': [(reverse(route, args=[case.pk]), label) for route, label, actions in CLOSE_STATIONS
                              if grants.issuperset(actions)]}
@@ -247,7 +248,9 @@ def authorized_work_read(actor, item, actions):
             service, private, receipt_reader = factory_bu, 'bu.private.read', factory_bu.native.read_report
         else:
             service, private, receipt_reader = factory_payroll, 'payroll.private.read', factory_payroll.native.read_publication
-        if private in actions:
+        from apps.identity.services import can
+
+        if can(actor, item.case, private):
             try:
                 service.source(item, actor, False)
                 return
@@ -261,9 +264,6 @@ def authorized_work_read(actor, item, actions):
 
 def work_in_month(actor, entries, start, as_of):
     ids = {entry['case'].pk for entry in entries}
-    grants = {case_id: set() for case_id in ids}
-    for case_id, action in active_case_grants(actor, ids):
-        grants[case_id].add(action)
     common = {'case.read', 'factory.read', 'finance.read'}
     scope = Q(pk__in=[])
     for definition in FINANCE_WORK:
@@ -285,7 +285,7 @@ def work_in_month(actor, entries, start, as_of):
         with limit_queries(180):
             for item in candidates:
                 try:
-                    authorized_work_read(actor, item, grants[item.case_id])
+                    authorized_work_read(actor, item, ())
                 except (PermissionDenied, ValidationError):
                     continue
                 state, label = WORK_STATES.get(item.status, ('waiting', 'Check current work'))

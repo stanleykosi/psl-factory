@@ -217,7 +217,7 @@ def scoped_person(actor, case, person_id):
           summary='Review removal from this one workspace, including every open action handover')
 def workspace_departure(request, case_id, person_id):
     actor = request.user
-    case = accessible_case(actor, case_id)
+    case = admin_case(actor, case_id)
     user = scoped_person(actor, case, person_id)
     items = list(staff.open_actions(case, person_id)[:101])
     if len(items) > 100:
@@ -236,7 +236,7 @@ def workspace_departure(request, case_id, person_id):
     summary='Remove one workspace grant after reassigning each open action to a current successor')
 def remove_workspace_access(request, case_id, person_id, *, body):
     actor = request.user
-    case = accessible_case(actor, case_id)
+    case = admin_case(actor, case_id)
     scoped_person(actor, case, person_id)
     replacements = {row['action_id']: row['successor_id'] for row in body['actions']}
     if len(replacements) != len(body['actions']):

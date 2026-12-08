@@ -182,11 +182,11 @@ def project(request, case_id, tab='journey'):
                else project_journey.finance_facts(request.user, case, milestones_only=True) if 'milestone.complete' in actions else None)
     engagement = project_journey.engagement_facts(request.user, case) if 'engagement.read' in actions else None
     from apps.agents.assistant import cases_for
-    from apps.identity.factory_access import PERSONA_ROLES, department_cases
+    from apps.identity.factory_access import assistant_cases
     can_ask = cases_for(request.user, 'tola').filter(pk=case.pk).exists()
     department_links = [(persona, assistant_name) for persona, assistant_name in (
         ('tola', 'PMO records'), ('chidi', 'Finance records'), ('zainab', 'HR records'))
-        if department_cases(request.user, PERSONA_ROLES[persona]).filter(pk=case.pk).exists()]
+        if assistant_cases(request.user, persona).filter(pk=case.pk).exists()]
     return render(request, 'design/project.html', {'case': case, 'actions': actions, 'journey': journey, 'finance': finance,
                                                    'engagement': engagement, 'tab': tab, 'tabs': navigation,
                                                    'department_links': department_links, 'can_ask_tola': can_ask})

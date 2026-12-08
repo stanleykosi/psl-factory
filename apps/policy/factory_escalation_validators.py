@@ -21,5 +21,7 @@ def validate_reference(component,target,case,runtime=False):
             pk=value[name]
             if pk is None:continue
             actions=['case.read','issue.read','factory.execute']+(['issue.escalate','document.draft'] if name=='preparer_id' else ['document.publish'])
-            if not get_user_model().objects.filter(pk=pk,is_active=True).exists() or any(not Grant.objects.filter(case=case,user_id=pk,action=action,active=True).exists() for action in actions):raise ValidationError('Configured Escalation principal needs current exact project permissions; no role is appointed')
+            from apps.identity.services import can
+            person=get_user_model().objects.filter(pk=pk,is_active=True).first()
+            if not person or any(not can(person,case,action) for action in actions):raise ValidationError('Configured Escalation principal needs current exact project permissions; no role is appointed')
     return value

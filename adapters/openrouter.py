@@ -5,11 +5,21 @@ from time import monotonic, sleep
 from contextlib import contextmanager
 from contextvars import ContextVar
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 URL = 'https://openrouter.ai/api/v1/chat/completions'
 REPLY_TOKENS = 5_000
+MAX_RESPONSE_BYTES = 1024 * 1024
 _RECEIPT = ContextVar('openrouter_receipt', default=None)
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise HTTPError(req.full_url, code, 'Redirects are disabled for OpenRouter requests', headers, fp)
+
+
+_OPENER = build_opener(ProxyHandler({}), _NoRedirect())
+urlopen = _OPENER.open
 
 
 @contextmanager
@@ -46,7 +56,8 @@ def review(model, task, source, role=None, *, with_receipt=False):
     options = {'temperature':0}
     if citable and len(lines) <= 100:
         options = reply_options('upload_source_finding', citable)
-    if role and len(citable) == len(lines):
+    nonempty = sum(1 for line in lines.values() if line.strip())
+    if role and nonempty and len(citable) == nonempty:
         options['on_truncation'] = lambda: conflict_from_source(role, lines)
     return completion(model, instruction, content, with_receipt=with_receipt, **options)
 
@@ -89,6 +100,22 @@ def answer(model, department, question, sources, allowed_next, history, *, image
     return completion(model, instructions, data)
 
 
+def _retry_delay(headers):
+    raw = (headers or {}).get('Retry-After', '1')
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        seconds = float(text)
+    except ValueError:
+        return None
+    if 0 <= seconds <= 5:
+        return seconds
+    return None
+
+
 def open_completion(request, timeout):
     """Retry one explicit refusal before generation, within the original time allowance."""
     deadline = monotonic() + timeout
@@ -97,11 +124,11 @@ def open_completion(request, timeout):
     except HTTPError as exc:
         if exc.code not in (404, 429, 503):
             raise
-        wait = (exc.headers or {}).get('Retry-After', '1').strip()
-        if wait not in ('0','1','2','3','4','5') or deadline - monotonic() <= int(wait) + 1:
+        wait = _retry_delay(exc.headers)
+        if wait is None or deadline - monotonic() <= wait + 1:
             raise
         exc.close()
-    sleep(int(wait))
+    sleep(wait)
     return urlopen(request, timeout=max(1, deadline - monotonic()))
 
 
@@ -134,24 +161,34 @@ def completion(model, instructions, data, *, max_tokens=REPLY_TOKENS, timeout=15
     })
     started = monotonic()
     with open_completion(request, timeout) as response:
-        payload = json.loads(response.read(1024 * 1024))
+        raw_body = response.read(MAX_RESPONSE_BYTES + 1)
+    if len(raw_body) > MAX_RESPONSE_BYTES:
+        raise ValueError('OpenRouter response exceeded maximum size')
+    payload = json.loads(raw_body)
+    if not isinstance(payload, dict) or payload.get('error'):
+        raise ValueError('OpenRouter returned an error payload')
+    choices = payload.get('choices')
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise ValueError('OpenRouter returned no completion choices')
+    choice = choices[0]
     usage = payload.get('usage') or {}
     details = _RECEIPT.get()
     if details is not None:
         details.clear()
         details.update(generation=payload.get('id'), model=payload.get('model'), provider=payload.get('provider'),
-                       finish_reason=payload['choices'][0].get('finish_reason'), total_tokens=usage.get('total_tokens'),
+                       finish_reason=choice.get('finish_reason'), total_tokens=usage.get('total_tokens'),
                        completion_tokens=usage.get('completion_tokens'), cost=usage.get('cost'),
                        seconds=round(monotonic()-started,2))
         if response_schema:
             details['response_type'] = response_schema['name']
     logging.getLogger(__name__).info('OpenRouter generation=%s model=%s tokens=%s cost=%s seconds=%.2f',
         payload.get('id'), payload.get('model'), usage.get('total_tokens'), usage.get('cost'), monotonic()-started)
-    if payload['choices'][0].get('finish_reason') == 'length':
+    message = choice.get('message') or {}
+    content = message.get('content')
+    if choice.get('finish_reason') == 'length':
         from jsonschema import Draft202012Validator
         result = None
         source = 'complete_structured_reply_at_token_limit'
-        content = (payload['choices'][0].get('message') or {}).get('content')
         if response_schema and isinstance(content, str):
             try:
                 parsed = json.loads(content)
@@ -167,7 +204,9 @@ def completion(model, instructions, data, *, max_tokens=REPLY_TOKENS, timeout=15
         if details is not None:
             details['finding_source'] = source
     else:
-        result = json.loads(payload['choices'][0]['message']['content'])
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError('OpenRouter returned empty message content')
+        result = json.loads(content)
     if with_receipt:
         generation, actual_model = payload.get('id'), payload.get('model')
         if not isinstance(generation, str) or not 1 <= len(generation) <= 240 or not isinstance(actual_model, str) or not 1 <= len(actual_model) <= 240:

@@ -349,7 +349,10 @@ def verify(draft, lines, *, spreadsheet=False, rows_bound=False, paginated=False
                 issue = 'Confirm the source column for the reporting period before approving comparative figures.'
                 if issue not in draft['issues']:
                     draft['issues'].append(issue)
-        explicit = set(re.findall(r'\b(?:millions|thousands|units)\b',text.lower()))
+        lower = text.lower()
+        explicit = set(re.findall(r'\b(?:millions|thousands)\b', lower))
+        if re.search(r'(?:\b(?:in|expressed in|amounts in|figures in|stated in|scale[:\s]+)\s+units\b|\(\s*units\s*\)|(?:[₦$£€]|\b(?:ngn|usd|gbp|eur)\b)\s*units\b)', lower):
+            explicit.add('units')
         if len(explicit)==1:
             row['unit'] = explicit.pop()
         elif not explicit and len(headings)==1 and row['unit']=='unknown':
@@ -382,7 +385,11 @@ def verify(draft, lines, *, spreadsheet=False, rows_bound=False, paginated=False
             selected = MONEY.fullmatch(cell)
             period_controls[number] = selected.group() if selected else None
         if len(amounts) == 1:
-            unit = next((s for s in FACTORS if re.search(r'\b'+s+r'\b', tail, re.I)), draft['unit'])
+            tail_lower = tail.lower()
+            unit = next((s for s in ('millions', 'thousands') if re.search(r'\b' + s + r'\b', tail_lower)), None)
+            if unit is None and re.search(r'(?:\bin\s+units\b|\(\s*units\s*\)|(?:[₦$£€]|\b(?:ngn|usd|gbp|eur)\b)\s*units\b)', tail_lower):
+                unit = 'units'
+            unit = unit or draft['unit']
             controls.append((number, amounts[0].group(), unit))
     if len(controls) == 1 and not comparable_totals:
         line, printed, unit = controls[0]

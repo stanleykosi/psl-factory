@@ -15,7 +15,7 @@ from apps.documents.models import PublicationJob, PublicationReceipt, Template, 
 from apps.documents.template_access import visible_templates
 from apps.documents.template_lists import LIST_PAGE, LIST_QUERY_LIMIT, template_page
 from apps.identity.factory_access import readable_cases
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import can, require
 from apps.workflows.models import HumanTask
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 
@@ -42,7 +42,7 @@ def preview(request, case_id, version_id):
     task = HumanTask.objects.filter(version=version, status='open').first()
     current = version.document.current_id == version.pk
     decisions = []
-    if current and task and (case.pk, 'document.review_controlled') in active_case_grants(actor, [case.pk]) and not controlled.preflight(version):
+    if current and task and can(actor, case, 'document.review_controlled') and not controlled.preflight(version):
         decisions = [key for key, _ in design_review.possible_verdicts(actor, case, task)]
     return {'title': version.document.title, 'version': version.number, 'revision': case.revision,
             'current': current, 'audience': version.audience, 'decisions': decisions,
@@ -127,15 +127,14 @@ def report_controls(http, case_id, version_id):
     case, version = report(actor, case_id, version_id)
     current = version.document.current_id == version.pk
     task = HumanTask.objects.filter(version=version).first()
-    grants = {action for _, action in active_case_grants(actor, [case.pk])}
     job = PublicationJob.objects.filter(publication__version=version).first()
     findings = controlled.preflight(version)
     editable = []
-    if current and 'document.draft' in grants and not job and (not task or task.status in {'returned', 'rejected', 'withdrawn'}):
+    if current and can(actor, case, 'document.draft') and not job and (not task or task.status in {'returned', 'rejected', 'withdrawn'}):
         permitted = version.template.definition['audience_fields'].get(version.audience, [])
         editable = [{'key': key, 'text': section['text']} for key, section in version.fields.items() if key in permitted]
     packet = None
-    if current and not job and not findings and 'document.publish' in grants:
+    if current and not job and not findings and can(actor, case, 'document.publish'):
         try:
             _, pins, _ = controlled.guard_reserve_publication(actor, case, version.pk)
         except (ValidationError, PermissionDenied):
@@ -149,7 +148,7 @@ def report_controls(http, case_id, version_id):
         receipts = list(PublicationReceipt.objects.filter(publication_id=job.publication_id)
                         .only('created_at').order_by('pk')[:51])
         actions = []
-        if not receipts and 'document.operate' in grants and job.status in {'held', 'pending'}:
+        if not receipts and can(actor, case, 'document.operate') and job.status in {'held', 'pending'}:
             actions.append('cancel')
             if current and job.status == 'held':
                 actions.append('retry')
@@ -157,7 +156,7 @@ def report_controls(http, case_id, version_id):
                     'receipts': [{'id': row.pk, 'recorded_at': row.created_at} for row in receipts[:50]],
                     'has_more_receipts': len(receipts) > 50}
     return {'revision': case.revision, 'version_id': version.pk, 'current': current, 'findings': findings,
-            'can_request_review': current and not task and not findings and 'document.request_review' in grants,
+            'can_request_review': current and not task and not findings and can(actor, case, 'document.request_review'),
             'review_status': task.status if task else None, 'editable': editable, 'publication': packet,
             'delivery': delivery}
 
@@ -265,8 +264,7 @@ def catalogue(request, case_id):
             action='document.template_registered', data__template__in=ids).values_list('data', 'created_at')}
         attached = set(TemplateFile.objects.filter(case=case, template_id__in=ids)
                        .values_list('template_id', flat=True))
-        grants = {action for _, action in active_case_grants(actor, [case.pk], actions=UPLOAD_GRANTS)}
-        can_upload = grants.issuperset(UPLOAD_GRANTS)
+        can_upload = all(can(actor, case, action) for action in UPLOAD_GRANTS)
         proofs = ([{'id': row.pk, 'kind': row.kind, 'version': row.version}
                    for row in template_catalog.recent_proofs(case)] if can_upload else [])
     return {'revision': case.revision, 'can_upload': can_upload,

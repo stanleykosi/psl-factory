@@ -117,7 +117,6 @@ class OrganisationTemplatesTests(TestCase):
                     result = self.client.get(download)
                     self.assertEqual(result.status_code, 200)
                     self.assertEqual(b''.join(result.streaming_content), PDF)
-                    result.close()
             self.client.force_login(stranger)
             self.assertEqual(self.client.get(download).status_code, 404)
             self.client.logout()

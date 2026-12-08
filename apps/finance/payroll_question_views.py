@@ -56,7 +56,8 @@ class ActionForm(forms.Form):
 @require_http_methods(['GET','HEAD','POST'])
 @transaction.atomic
 def desk(request,case_id):
-    case=accessible_case(request.user,case_id);create_form=None;held=None
+    from apps.identity.factory_access import readable_cases
+    case=get_object_or_404(readable_cases(request.user),pk=case_id);create_form=None;held=None
     if request.method=='POST':
         form=QuestionForm(request.POST) if request.POST.get('action')=='record' else ActionForm(request.POST)
         if form.is_valid() and not (set(request.POST)-set(form.fields)-{'csrfmiddlewaretoken','action'}):
@@ -131,7 +132,8 @@ class RouteForm(forms.Form):
 @login_required
 @require_http_methods(['GET','HEAD','POST'])
 def routing(request,case_id):
-    case=accessible_case(request.user,case_id)
+    from apps.identity.factory_access import readable_cases
+    case=get_object_or_404(readable_cases(request.user),pk=case_id)
     for action in ['policy.read','policy.configure']:require(request.user,case,action)
     latest=Configuration.objects.filter(case=case,component=QUESTION_ROUTE).order_by('-revision').first()
     initial={'revision':case.revision,'head':latest.pk if latest else 0,'owner_id':None}

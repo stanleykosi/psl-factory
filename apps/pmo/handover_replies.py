@@ -141,11 +141,16 @@ def available_roles(actor, case):
 
 def decorate_receipts(case, receipts):
     """Load source visibility once and keep copied reply text behind that boundary."""
+    from apps.identity.services import can
+
     source_ids = [item['ack'].evidence_id for item in receipts if item['ack']]
-    owner = Grant.objects.filter(case=case, user_id=OuterRef('created_by_id'),
-        user__is_active=True, action='evidence.add', active=True)
-    source_access = dict(public_evidence(case.evidence.filter(pk__in=source_ids)).annotate(
-        owner_current=Exists(owner)).values_list('pk', 'owner_current'))
+    checked = {}
+    source_access = {}
+    for ev in public_evidence(case.evidence.filter(pk__in=source_ids)).select_related('created_by').only('pk', 'created_by'):
+        uid = ev.created_by_id
+        if uid not in checked:
+            checked[uid] = can(ev.created_by, case, 'evidence.add')
+        source_access[ev.pk] = checked[uid]
     for item in receipts:
         ack = item['ack']
         attestation = ack.data.get('attestation') if ack else None

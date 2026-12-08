@@ -92,6 +92,31 @@ function FramedShell({ pathname, children }: { pathname: string; children: React
     void load();
   }, [load]);
 
+  // Silently re-check /me when returning to a background tab so another tab's sign-out or account switch updates the shell.
+  useEffect(() => {
+    let active = true;
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      void call(liveApi.GET('/api/v1/me'))
+        .then((fresh) => {
+          if (!active) return;
+          setCsrfToken(fresh.csrf_token);
+          setState({ status: 'ready', me: fresh });
+        })
+        .catch((error: unknown) => {
+          if (!active) return;
+          if (error instanceof ApiError && error.kind === 'unauthenticated') {
+            setState({ status: 'error', error });
+          }
+        });
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
   const roleWords = useRoleWords();
   const me = state.status === 'ready' ? state.me : null;
   const destinations = me ? visibleDestinations(me.destinations) : [];

@@ -123,8 +123,8 @@ def correlation_current(row,actor=None):
     if approved_plan(d).pk!=row.planning_id or row.snapshot['baseline']!=d.baseline:raise ValidationError('Planning approval/baseline changed; explicit correlation required')
     state=row.issue_state;issue=current_issue(case,state.issue_id,state.pk)
     if not state_public(state):raise PermissionDenied('Current authoritative issue source is private')
-    from apps.identity.models import Grant
-    if not state.actor.is_active or not Grant.objects.filter(user=state.actor,case=case,action__in=['issue.manage','issue.work'],active=True).exists():raise PermissionDenied('Current issue source authority required')
+    from apps.identity.services import can
+    if not state.actor.is_active or not (can(state.actor,case,'issue.manage') or can(state.actor,case,'issue.work')):raise PermissionDenied('Current issue source authority required')
     owned(case,state.owner_id)
     issue_subject(case,row.evidence_id)
     if row.profile_id:

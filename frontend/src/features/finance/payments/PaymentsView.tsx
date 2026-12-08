@@ -43,6 +43,7 @@ import {
   parseQuery,
   PAYMENTS_PATH,
   querySearch,
+  recordsLink,
   reminderLink,
   receivedValues,
   STATES,
@@ -91,7 +92,7 @@ function Overdue({ row }: { row: InvoiceRow }) {
 
 /** The reference: a link to the returned records address when it is a path, else plain text. It takes focus after Show more. */
 function Reference({ row }: { row: InvoiceRow }) {
-  const href = linkOf(row.records_url);
+  const href = recordsLink(row);
   if (href) {
     return (
       <a href={href} className="psl-mono" data-invoice-row="">

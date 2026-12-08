@@ -41,8 +41,12 @@ def validate_reference(component,target,case,runtime=False):
                 raise ValidationError('Select the exact current statement contract in this workspace')
         if value['template_id'] is not None and not Template.objects.filter(case=case,pk=value['template_id'],definition__document_type='finance_report').exists():
             raise ValidationError('Select this workspace native Finance report template')
+        from django.contrib.auth import get_user_model
+        from apps.identity.services import can
         for field,actions in [('executor_id',['case.read','finance.read','document.publish','finance.publish','factory.execute']),
             ('information_resolver_id',['case.read','finance.read','factory.information'])]:
-            if value[field] is not None and any(not Grant.objects.filter(case=case,user_id=value[field],user__is_active=True,action=a,active=True).exists() for a in actions):
-                raise ValidationError('Accounting nominees need current same-workspace native permissions; nomination grants no authority')
+            if value[field] is not None:
+                person=get_user_model().objects.filter(pk=value[field],is_active=True).first()
+                if not person or any(not can(person,case,a) for a in actions):
+                    raise ValidationError('Accounting nominees need current same-workspace native permissions; nomination grants no authority')
     return value

@@ -40,6 +40,17 @@ def require(actor, case, action):
     return observed_check(('require', actor.pk, case.pk, action, scope), lambda: _require(actor, case, action))
 
 
+def can(actor, case, action):
+    """Boolean wrapper around require() with identical 6-role, legacy-grant, PM and preparer semantics."""
+    if actor is None or case is None or not getattr(actor, 'is_authenticated', False) or not getattr(actor, 'is_active', False):
+        return False
+    try:
+        require(actor, case, action)
+        return True
+    except PermissionDenied:
+        return False
+
+
 def _require(actor, case, action):
     if not actor.is_authenticated or not actor.is_active:
         raise PermissionDenied('This record/action has no active grant')

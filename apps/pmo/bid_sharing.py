@@ -12,7 +12,7 @@ from django.urls import reverse
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Case, Evidence
 from apps.core.workbench import granted
-from apps.identity.factory_access import department_cases, role_managed
+from apps.identity.factory_access import assistant_cases, department_cases, role_managed
 from .models import BidConversationNote, BidSharingDecision, RFPCase, RFPOutcome, RFPSubmission
 from .rfp_message_models import RFPFollowupReceipt
 from .rfp_outcomes import assert_public_submission_sources, historical_submission
@@ -125,7 +125,7 @@ def record_entries(bid):
 def visible_attachment(actor, bid):
     from .rfp_intake_upload import attachment_for, bound_attachment
 
-    if bid.is_public or owns(actor, bid) or department_cases(actor, 'pmo-lead').filter(pk=bid.case_id).exists():
+    if bid.is_public or owns(actor, bid) or assistant_cases(actor, 'tola').filter(pk=bid.case_id).exists():
         return bound_attachment(bid.case, bid.current_intake, check_uploader=False)
     try:
         return attachment_for(actor, bid.case, bid.current_intake)

@@ -45,7 +45,22 @@ def quote(work):
     return rfp_pricing.read(terms, rfp_pricing.QUOTE)
 
 
+def _below_floor(work, after):
+    """Return True when the bid has a bound rate-card floor price and the offered price sits below it."""
+    response = factory.response_for(work)
+    if not response or not getattr(response, 'commercial_id', None):
+        return False
+    from .proposal_discount import level_price
+    floor = level_price(response.commercial, 'floor')
+    if floor is None:
+        return False
+    return Decimal(str(after)) < floor
+
+
 def permissions(actor, work, last):
+    from .commercial_stations import uses_psl_line
+    if uses_psl_line(work.case):
+        return []
     root = factory.subject(work)
     try:
         pm = rfp.current_assignment(root).pm_id == actor.pk
@@ -59,7 +74,8 @@ def permissions(actor, work, last):
         return ['apply', 'return'] if pm else []
     if last.data['requester'] == actor.pk:
         return []
-    for role in MANAGERS:
+    roles = ('CEO',) if _below_floor(work, last.data.get('after', '0')) else MANAGERS
+    for role in roles:
         try:
             require(actor, work.case, 'commercial.decide')
             decision_authority(actor, work.case, role)
@@ -100,6 +116,9 @@ def change(actor, work_id, data):
     work.case = case
     if work.revision != data['expected_revision'] or not available(work):
         raise ValidationError('Refresh this bid. A sent or reserved bid needs a separate follow-up.')
+    from .commercial_stations import uses_psl_line
+    if uses_psl_line(case):
+        raise ValidationError('This bid uses the Costing line. Record client discounts on the Costing line and update the bid price from there.')
     last = latest(work)
     if data['previous'] != (last.pk if last else None):
         raise ValidationError('The price discussion changed. Read the latest offer.')
@@ -108,8 +127,9 @@ def change(actor, work_id, data):
     if step == 'set_quote' and not quote(work) and 'request' in options:
         rfp.note(data['reason'])
         selected = factory.inputs(work)
+        currency = str(data.get('currency') or 'NGN').strip().upper()
         payload = {'schema':rfp_pricing.QUOTE, 'amount':format(decimal(data['value'], positive=True),'f'),
-                   'currency':'NGN','basis':data['basis'],'terms':data['terms']}
+                   'currency':currency,'basis':data['basis'],'terms':data['terms']}
         evidence = add_evidence(actor, case.pk, 'rfp_commercial_terms', json.dumps(payload, sort_keys=True),
                                 f'psl:bid-opening-quotation:{work.pk}', case.revision)
         rfp_pricing.read(evidence, rfp_pricing.QUOTE)
@@ -121,8 +141,8 @@ def change(actor, work_id, data):
         raise PermissionDenied('This price decision belongs to the assigned PM or an independent management reviewer.')
     rfp.note(data['reason'])
     current = quote(work)
-    if not current or current['currency'] != 'NGN':
-        raise ValidationError('Choose an outward quotation with a stated naira amount and price basis first.')
+    if not current or not current.get('currency'):
+        raise ValidationError('Choose an outward quotation with a stated amount, currency and price basis first.')
     facts = dict(last.data) if last else {}
     if step == 'request':
         response = factory.response_for(work)
@@ -136,6 +156,12 @@ def change(actor, work_id, data):
                  'basis': current['basis'], 'response': response.pk}
     if step in ('request', 'counter'):
         facts.update(mode=data['mode'], value=data['value'], after=price_after(current['amount'], data['mode'], data['value']))
+    if step == 'counter' and _below_floor(work, facts['after']):
+        try:
+            require(actor, case, 'commercial.decide')
+            decision_authority(actor, case, 'CEO')
+        except (PermissionDenied, ValidationError):
+            raise PermissionDenied('A bid counteroffer below the costing floor requires CEO approval.') from None
     if step in ('counter', 'accept'):
         facts['manager'] = actor.pk
     if step == 'apply':

@@ -51,11 +51,15 @@ def totals_reply(conversation, publication_id=None):
         raise ValidationError('An approved disclosure and a current received payroll report are required.')
     publication = sources[0]['record']['pk']
     report = observe_publication(conversation.actor, publication)
+    fields = assistant_access.payroll_disclosure_fields(conversation.case)
     def amount(value):
         return f"{report['currency']} {value}" if value is not None else 'Unknown'
-    parts = [f"Reviewed staff costs for {report['period']}", f"Total staff cost: {amount(report['eligible_total'])}",
-             "By business unit"]
-    parts.extend(f"{unit}: {amount(value)}" for unit, value in sorted(report['by_bu'].items()))
+    parts = [f"Reviewed staff costs for {report['period']}"]
+    if 'eligible_total' in fields:
+        parts.append(f"Total staff cost: {amount(report['eligible_total'])}")
+    if 'by_bu' in fields:
+        parts.append("By business unit")
+        parts.extend(f"{unit}: {amount(value)}" for unit, value in sorted(report['by_bu'].items()))
     answer = '\n'.join(parts)
     return answer, [dict(sources[0], disclosure=list(disclosure), figures_digest=digest(answer))]
 
@@ -403,30 +407,71 @@ def cached_tool_context(conversation, *, question=''):
 
     from apps.identity.models import Grant, StaffMembership
 
-    # Access is part of the key: any grant or staff membership the reader gains or loses (even a bulk update) changes
-    # these lists, so a withdrawn source disappears on the very next read.
-    access = [list(Grant.objects.filter(user_id=conversation.actor_id, active=True).order_by('pk').values_list('pk', flat=True)),
-              list(StaffMembership.objects.filter(user_id=conversation.actor_id, active=True).order_by('pk')
-                   .values_list('pk', 'mode', 'role'))]
+    # Access and domain freshness are part of the key: any grant, staff membership, policy state, bid sharing decision,
+    # or domain record update invalidates the readback cache immediately.
+    from django.db.models import Max
+    from apps.core.models import Evidence
+    from apps.policy.models import PolicyState, ScopeState
+    from apps.workflows.models import FactoryWork
+
+    tenant = conversation.case.tenant
+    synthetic = conversation.case.synthetic
+    access = [
+        list(Grant.objects.filter(user_id=conversation.actor_id, active=True).order_by('pk').values_list('pk', flat=True)),
+        list(StaffMembership.objects.filter(user_id=conversation.actor_id, active=True).order_by('pk')
+             .values_list('pk', 'mode', 'role')),
+        ScopeState.objects.filter(
+            source__kind='organization', source__ref=tenant, source__configuration__case__synthetic=synthetic,
+        ).aggregate(latest=Max('pk'))['latest'],
+        PolicyState.objects.filter(
+            configuration__case__tenant=tenant, configuration__case__synthetic=synthetic,
+        ).aggregate(latest=Max('pk'))['latest'],
+        Evidence.objects.filter(
+            case__tenant=tenant, case__synthetic=synthetic,
+        ).aggregate(latest=Max('pk'))['latest'],
+        FactoryWork.objects.filter(
+            case__tenant=tenant, case__synthetic=synthetic,
+        ).aggregate(latest_pk=Max('pk'), latest_upd=Max('updated_at')),
+    ]
     if conversation.persona == 'tola':
         from apps.pmo.activity_feed_models import ProjectActivityFeed
+        from apps.pmo.models import BidConversationNote, BidSharingDecision
         from apps.identity.factory_access import assistant_cases
         feeds = ProjectActivityFeed.objects.filter(kind='jira', enabled=True, case__in=assistant_cases(conversation.actor, 'tola'),
-                                                  case__tenant=conversation.case.tenant, case__synthetic=conversation.case.synthetic)
+                                                  case__tenant=tenant, case__synthetic=synthetic)
         if conversation.scope == 'project':
             feeds = feeds.filter(case_id=conversation.case_id)
-        from apps.policy.costing_validators import COMPONENT
-        from apps.policy.models import ScopeState
-
-        access.append(list(ScopeState.objects.filter(
-            source__kind='organization', source__ref=conversation.case.tenant,
-            source__configuration__case__synthetic=conversation.case.synthetic,
-            source__configuration__component=COMPONENT,
-        ).order_by('-pk').values_list('pk', flat=True)[:1]))
+        access.append(BidSharingDecision.objects.filter(
+            bid__case__tenant=tenant, bid__case__synthetic=synthetic,
+        ).aggregate(latest=Max('pk'))['latest'])
+        access.append(BidConversationNote.objects.filter(
+            bid__case__tenant=tenant, bid__case__synthetic=synthetic,
+        ).aggregate(latest=Max('pk'))['latest'])
         access.append('jira-project-links/v1')
         if feeds.exists():
             # Project and issue visibility can change at the source between two polls of this chat.
             return tool_context(conversation, question=question)
+    elif conversation.persona == 'chidi':
+        from apps.finance.document_models import FinanceDocument, ReviewedFinanceFigure
+        from apps.finance.models import Invoice
+        access.append(FinanceDocument.objects.filter(
+            case__tenant=tenant, case__synthetic=synthetic,
+        ).aggregate(latest_pk=Max('pk'), latest_upd=Max('updated_at')))
+        access.append(ReviewedFinanceFigure.objects.filter(
+            document__case__tenant=tenant, document__case__synthetic=synthetic,
+        ).aggregate(latest=Max('pk'))['latest'])
+        access.append(Invoice.objects.filter(
+            case__tenant=tenant, case__synthetic=synthetic,
+        ).aggregate(latest=Max('pk'))['latest'])
+    elif conversation.persona == 'zainab':
+        from apps.finance.bu_models import BUReceipt
+        from apps.finance.payroll_models import PayrollReportReceipt
+        access.append(PayrollReportReceipt.objects.filter(
+            publication__request__case__tenant=tenant, publication__request__case__synthetic=synthetic,
+        ).aggregate(latest=Max('pk'))['latest'])
+        access.append(BUReceipt.objects.filter(
+            report__work__case__tenant=tenant, report__work__case__synthetic=synthetic,
+        ).aggregate(latest=Max('pk'))['latest'])
     # The latest turn is part of the key: a context remembered while an answer was running is never used to judge the
     # finished answer, so a just-answered question is checked against what the records say now (4 Dec 2026).
     latest = conversation.turns.order_by('-created_at', '-pk').values_list('pk', 'status', 'finished_at').first()

@@ -66,13 +66,13 @@ def structural_source(case,kind,pk):
 def target_snapshot(case,kind,pk):
     source,people=structural_source(case,kind,pk)
     config,rule=recovery_policy(case,kind)
-    from apps.identity.models import Grant
+    from apps.identity.services import can
     states=[]
     for actor,action,role in people:
         try:authority=decision_authority(actor,case,role) if role else None;finding=None
         except (ValidationError,PermissionDenied) as exc:authority=None;finding=str(exc)
         states.append({'user_id':actor.pk,'action':action,'role':role,'active':actor.is_active,
-            'granted':Grant.objects.filter(case=case,user=actor,action=action,active=True).exists(),
+            'granted':can(actor,case,action),
             'authority':authority,'finding':finding})
     policies={}
     for component in ['D05.role_principal_assignments','D05.delegation_rules','D05.decision_action_matrix']:

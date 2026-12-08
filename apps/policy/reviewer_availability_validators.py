@@ -13,15 +13,18 @@ VALUE=obj({'purpose':{'const':'finance.invoice.review'},'records':{'type':'array
 
 def validate_value(case,value,runtime=False):
     if list(Draft202012Validator(VALUE).iter_errors(value)):raise ValidationError('Closed typed reviewer availability records required')
-    from apps.identity.models import Grant
+    from django.contrib.auth import get_user_model
+    from apps.identity.services import can
     periods={}
     for record in value['records']:
         pk=record['principal_id']
         if type(pk) is not int:raise ValidationError('Exact integer reviewer identity required')
         left,right=instant(record['valid_from']),instant(record['valid_until'])
         if left>=right:raise ValidationError('Availability needs a finite increasing timezone-aware window')
-        if not runtime and not Grant.objects.filter(case=case,user_id=pk,active=True,action='case.read').exists():
-            raise ValidationError('Availability records require current same-workspace membership')
+        if not runtime:
+            person=get_user_model().objects.filter(pk=pk,is_active=True).first()
+            if not person or not can(person,case,'case.read'):
+                raise ValidationError('Availability records require current same-workspace membership')
         if any(max(left,a)<min(right,b) for a,b in periods.get(pk,[])):
             raise ValidationError('Overlapping availability windows require explicit owner correction')
         periods.setdefault(pk,[]).append((left,right))

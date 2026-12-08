@@ -43,8 +43,10 @@ def selected(actor, case):
     query={'report': ID, 'page': PAGE}, summary='Read the aggregate questions in which you participate and allowed replies')
 @transaction.atomic
 def options(request, case_id):
+    from apps.identity.factory_access import readable_cases
+
     actor = request.user
-    case = accessible_case(actor, case_id)
+    case = get_object_or_404(readable_cases(actor), pk=case_id)
     report_param = request.GET.get('report')
     if report_param is not None and (not report_param.isascii() or not report_param.isdecimal()
             or len(report_param) > 19 or not 1 <= int(report_param) <= ID['maximum']):
@@ -88,7 +90,9 @@ def options(request, case_id):
     response=obj({'question_id': ID, 'revision': REVISION}), status=201,
     summary='Prepare a closed-topic HR question for an exact authorised aggregate report')
 def ask(request, case_id, *, body):
-    case = accessible_case(request.user, case_id)
+    from apps.identity.factory_access import readable_cases
+
+    case = get_object_or_404(readable_cases(request.user), pk=case_id)
     question = domain.record(request.user, case.pk, body['report_id'], body['topic'],
                              parse_uuid(body['operation_key']), body['revision'])
     case.refresh_from_db(fields=['revision'])
@@ -99,8 +103,10 @@ def ask(request, case_id, *, body):
     summary='Read one exact aggregate payroll question and current HR reply')
 @transaction.atomic
 def detail(request, case_id, question_id):
+    from apps.identity.factory_access import readable_cases
+
     actor = request.user
-    case = accessible_case(actor, case_id)
+    case = get_object_or_404(readable_cases(actor), pk=case_id)
     question = get_object_or_404(selected(actor, case), pk=question_id)
     with limit_queries(QUESTION_QUERIES, deadline=monotonic() + QUESTION_SECONDS):
         reader = domain.Reader(actor, case)
@@ -115,7 +121,9 @@ def detail(request, case_id, question_id):
 ]}, response=obj({'revision': REVISION, 'head': ID, 'state': ACTION}),
     summary='Dispatch, answer, acknowledge or cancel the exact private payroll question')
 def act(request, case_id, question_id, *, body):
-    case = accessible_case(request.user, case_id)
+    from apps.identity.factory_access import readable_cases
+
+    case = get_object_or_404(readable_cases(request.user), pk=case_id)
     get_object_or_404(selected(request.user, case), pk=question_id)
     try:
         event = domain.advance(request.user, case.pk, question_id, body['action'], body['head'],

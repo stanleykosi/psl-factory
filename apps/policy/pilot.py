@@ -18,9 +18,10 @@ from .services import resolve
 
 
 def context(actor,case_id,action='pilot.read'):
-    if not get_user_model().objects.filter(pk=actor.pk,is_active=True).exists() or not Grant.objects.filter(user=actor,case_id=case_id,action='case.read',active=True).exists():
+    from apps.identity.services import can
+    case=Case.objects.filter(pk=case_id).first()
+    if case is None or not can(actor,case,'case.read'):
         raise PermissionDenied('Current case access required before pilot lookup')
-    case=Case.objects.get(pk=case_id)
     require(actor,case,'policy.read');require(actor,case,'pilot.read');require(actor,case,action)
     return case
 

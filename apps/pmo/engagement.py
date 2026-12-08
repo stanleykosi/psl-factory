@@ -68,8 +68,10 @@ def pm_candidates(case):
         return get_user_model().objects.none()
     nominated={value['user_id'] for value in values if value['role']=='PM'}
     current=[pk for pk in nominated if eligibility(case,values,pk)['eligible_role_bundle']]
-    return get_user_model().objects.filter(pk__in=current,is_active=True,
-        grant__case=case,grant__action='engagement.read',grant__active=True).distinct().order_by('username','pk')
+    from apps.identity.services import can
+    users=get_user_model().objects.filter(pk__in=current,is_active=True)
+    allowed=[u.pk for u in users if can(u,case,'engagement.read')]
+    return get_user_model().objects.filter(pk__in=allowed).order_by('username','pk')
 
 
 def won_rfp_manager(actor,case):

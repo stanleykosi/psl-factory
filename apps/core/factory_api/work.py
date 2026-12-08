@@ -342,16 +342,15 @@ FINANCE_QUEUES = {
     obj({'key': choice(*FINANCE_QUEUES), 'url': TEXT}), limit=5)}), limit=25), 'next_page': nullable(PAGE)}),
     query={'page': PAGE}, summary='List authorised Finance source queues by workspace')
 def finance_sources(request):
+    from apps.identity.services import can
+
     actor = request.user
-    choices = [granted(actor, actions, include_roles=False) for actions in FINANCE_QUEUES.values()]
+    choices = [granted(actor, actions) for actions in FINANCE_QUEUES.values()]
     cases = choices[0].union(*choices[1:]).order_by('title', 'pk')
     page = Paginator(cases, 25).get_page(page_number(request))
-    scoped = {}
-    for case_id, action in active_case_grants(actor, [case.pk for case in page]):
-        scoped.setdefault(case_id, set()).add(action)
     return {'items': [{'case_id': case.pk, 'title': workspace_name(case), 'sources': [
         {'key': key, 'url': f'/api/v1/projects/{case.pk}/{key}'} for key, actions in FINANCE_QUEUES.items()
-        if set(actions) <= scoped.get(case.pk, set())]} for case in page],
+        if all(can(actor, case, action) for action in actions)]} for case in page],
         'next_page': page.next_page_number() if page.has_next() and page.number < PAGE['maximum'] else None}
 
 

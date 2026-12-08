@@ -44,11 +44,13 @@ RECORDED = obj({'revision': REVISION, 'record_id': ID})
 }, optional=('can_attach_plan','agreed_plan_id')), summary='Read the current Planning packet, received department input, readiness and exact Delivery handoff')
 @read_observation
 def detail(request, case_id):
+    from apps.identity.factory_access import readable_cases
+    from apps.identity.services import can
+
     actor = request.user
-    case = get_object_or_404(visible_cases(actor), pk=case_id, kind='project')
+    case = get_object_or_404(readable_cases(actor), pk=case_id, kind='project')
     domain.readable(actor, case)
     with limit_queries(1400, deadline=monotonic() + 10):
-        grants = {action for _, action in active_case_grants(actor, [case.pk])}
         head = domain.latest(case, 'packet')
         packet_value = None
         collection = {}
@@ -67,7 +69,7 @@ def detail(request, case_id):
         visible_facts = {row['department']: {**{key: row[key] for key in FACT['properties'] if key != 'source_id'},
                          'source_id': row['source']} for row in records if row['source'] in visible_ids}
         review_roles = []
-        if collection.get('changed') and {'planning.coordinate', 'commercial.read', 'costing.read', 'costing.source.read'} <= grants:
+        if collection.get('changed') and all(can(actor, case, a) for a in ('planning.coordinate', 'commercial.read', 'costing.read', 'costing.source.read')):
             try:
                 _, criteria = domain.criteria(case)
             except (ValidationError, PermissionDenied):
@@ -79,7 +81,7 @@ def detail(request, case_id):
                     continue
                 review_roles.append(role)
         readiness = None
-        if packet_value is not None and 'delivery.read' in grants:
+        if packet_value is not None and can(actor, case, 'delivery.read'):
             ready = domain.latest(case, 'ready')
             if ready:
                 try:
@@ -98,7 +100,7 @@ def detail(request, case_id):
             'agreed_plan_id': agreed.pk if agreed else None,
             'revision': case.revision, 'packet_id': head.pk if head else None, 'packet': packet_value,
             'finding': finding or collection.get('finding') or '', 'review_roles': review_roles,
-            'can_record_input': bool(collection) and 'planning.coordinate' in grants,
+            'can_record_input': bool(collection) and can(actor, case, 'planning.coordinate'),
             'effort_reviewed': collection.get('effort_reviewed', False),
             'departments': [{'department': row['department'], 'input': visible_facts.get(row['department'])}
                             for row in collection.get('rows', [])], 'readiness': readiness}
@@ -199,12 +201,14 @@ COST = obj({'disposition': TEXT, 'proposal': REVISION, 'previous': REVISION}, op
     summary='Read exact Planning source gaps, owner responses and current reviewed costing')
 @read_observation
 def sources(request, case_id):
+    from apps.identity.factory_access import readable_cases
+    from apps.identity.services import can
+
     actor = request.user
-    case = get_object_or_404(visible_cases(actor), pk=case_id, kind='project')
+    case = get_object_or_404(readable_cases(actor), pk=case_id, kind='project')
     domain.readable(actor, case)
     with limit_queries(1450, deadline=monotonic() + 12):
         facts = domain.report(actor, case.pk)
-        grants = {action for _, action in active_case_grants(actor, [case.pk])}
         findings = facts.get('source_correlation', {}).get('findings', [])
         ids = {pk for finding in findings for pk in finding['source_ids']}
         readable = set(public_evidence(case.evidence.filter(pk__in=ids)).values_list('pk', flat=True))
@@ -214,7 +218,7 @@ def sources(request, case_id):
             'findings': [{**{key: finding[key] for key in ('key', 'code', 'detail')},
                           'source_ids': [pk for pk in finding['source_ids'] if pk in readable]} for finding in findings],
             'clarifications': facts.get('source_clarifications', []), 'reviewed_costing': costing,
-            'can_assign': {'planning.coordinate', 'action.manage'} <= grants}
+            'can_assign': can(actor, case, 'planning.coordinate') and can(actor, case, 'action.manage')}
 
 
 CLARIFICATION_ACTION = {'oneOf': [

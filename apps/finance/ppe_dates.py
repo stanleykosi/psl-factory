@@ -73,12 +73,13 @@ def checked_sources(case, assets, *, check_values=False):
     metadata = {pk: (author, fingerprint) for pk, author, fingerprint in sources.values_list('pk', 'created_by_id', 'sha256')}
     if set(metadata) != ids:
         raise ValidationError('Select the exact recorded date evidence for each asset.')
+    from django.contrib.auth import get_user_model
+    from apps.identity.services import can
+
     author_ids = {author for author, _ in metadata.values()}
-    grants = defaultdict(set)
-    for author, action in Grant.objects.filter(case=case, user_id__in=author_ids, user__is_active=True, active=True,
-                                               action__in=FACT_ACTIONS).values_list('user_id', 'action'):
-        grants[author].add(action)
-    if any(grants[author] != FACT_ACTIONS for author in author_ids):
+    authors = get_user_model().objects.filter(pk__in=author_ids, is_active=True).in_bulk()
+    if len(authors) != len(author_ids) or any(
+            not all(can(authors[author], case, action) for action in FACT_ACTIONS) for author in author_ids):
         raise PermissionDenied('The original asset date source holder needs current access.')
     if check_values:
         bodies = dict(sources.values_list('pk', 'body'))

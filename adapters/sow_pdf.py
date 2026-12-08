@@ -118,6 +118,9 @@ class Deck:
 
     def cards(self, rows, top, columns, *, numbered=True, bottom=60, dark=False):
         """Numbered cards in a grid: a number, a bold title and a description each."""
+        if not rows:
+            return
+        columns = max(1, columns)
         gap = 22
         width = (WIDTH - 2 * MARGIN - gap * (columns - 1)) / columns
         lines = max(1, -(-len(rows) // columns))
@@ -168,7 +171,7 @@ class Deck:
     def contents(self, pages):
         self.start()
         top = self.heading('Index', 'Table of Contents', 'Seven sections covering the engagement end-to-end, from project objective through to sign-off.')
-        row_h = min(40, (top - 60) / len(self.d['contents']))
+        row_h = min(40, (top - 60) / max(1, len(self.d['contents'])))
         for i, row in enumerate(self.d['contents']):
             y = top - i * row_h
             self.fill(RULE)
@@ -192,7 +195,7 @@ class Deck:
     def objectives(self):
         self.start()
         top = self.heading('Section 02', 'Project Objective')
-        self.cards(self.d['objectives'], top, min(3, len(self.d['objectives'])))
+        self.cards(self.d['objectives'], top, min(3, max(1, len(self.d['objectives']))))
 
     def deliverables(self, rows, title, subtitle, first):
         self.start()
@@ -219,16 +222,18 @@ class Deck:
         self.c.drawString(MARGIN, top - 22, self.d['summary']['duration'].title())
         top -= 50
         weeks, rows = t['weeks'], t['milestones']
+        if not rows or not weeks or weeks <= 0:
+            return
         label_w = 270
         grid_x, grid_w = MARGIN + label_w, WIDTH - 2 * MARGIN - label_w
-        col = grid_w / weeks
+        col = grid_w / max(1, weeks)
         self.fill(FAINT)
         self.c.setFont(SANS, 9)
         self.c.drawString(MARGIN, top, 'MILESTONE')
         for w in range(weeks):
             self.c.drawCentredString(grid_x + col * w + col / 2, top, f'W{w + 1}' if weeks <= 26 or w % 2 == 0 else '')
         top -= 12
-        row_h = min(30, (top - 50) / len(rows))
+        row_h = min(30, (top - 50) / max(1, len(rows)))
         for i, row in enumerate(rows):
             y = top - (i + 1) * row_h
             self.fill('#2A2A2A')

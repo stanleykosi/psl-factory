@@ -44,7 +44,8 @@ def aggregate_panel(actor,request_record):
 @login_required
 @require_http_methods(['GET','HEAD','POST'])
 def workbench(request,case_id,focus=None):
- case=accessible_case(request.user,case_id);require(request.user,case,'payroll.read')
+ from apps.identity.factory_access import readable_cases
+ case=get_object_or_404(readable_cases(request.user),pk=case_id);require(request.user,case,'payroll.read')
  forms=commands(request.user,case,request.POST if request.method=='POST' else None, request.FILES)
  title='Restricted payroll run'
  if focus:
@@ -119,7 +120,8 @@ def workbench(request,case_id,focus=None):
                    currency=selected_run.request.metadata['currency'],period=selected_run.request.metadata['period'])
    except (PermissionDenied,ValidationError):pass
  recipient_report=aggregate_panel(request.user,selected_run.request) if focus=='matching' and selected_run and not selected_run.can_read_private else None
- actions=set(Grant.objects.filter(case=case,user=request.user,active=True).values_list('action',flat=True))
+ from apps.identity.services import can
+ actions={a for a in ('policy.read','policy.configure','hrfinance.read','finance.read','bu.read') if can(request.user,case,a)}
  response=render(request,'finance/payroll.html',{'case':case,'title':title,'focus':focus,'navigation':navigation,
   'requests':PayrollRequest.objects.filter(case=case).order_by('-pk')[:30],'inputs':inputs,'runs':runs,
   'publications':PayrollPublication.objects.defer('payload').filter(request__case=case).order_by('-pk')[:30] if not focus else [],
@@ -133,7 +135,8 @@ def workbench(request,case_id,focus=None):
 
 @login_required
 def data(request,case_id,kind,pk):
- case=get_object_or_404(domain.recipient_workspaces(request.user),pk=case_id) if kind=='report' else accessible_case(request.user,case_id)
+ from apps.identity.factory_access import readable_cases
+ case=get_object_or_404(domain.recipient_workspaces(request.user),pk=case_id) if kind=='report' else get_object_or_404(readable_cases(request.user),pk=case_id)
  model={'input':PayrollInput,'run':PayrollRun,'report':PayrollPublication}.get(kind)
  if not model:return JsonResponse({'status':'unknown record type'},status=404)
  q=model.objects.defer('result' if model==PayrollRun else 'payload');get_object_or_404(q,request__case=case,pk=pk)
@@ -148,7 +151,8 @@ def inspect(request,case_id,kind,pk):
  if response.status_code!=200:return response
  import json
  value=json.loads(response.content)['data'];working=None
- case=get_object_or_404(domain.recipient_workspaces(request.user),pk=case_id) if kind=='report' else accessible_case(request.user,case_id)
+ from apps.identity.factory_access import readable_cases
+ case=get_object_or_404(domain.recipient_workspaces(request.user),pk=case_id) if kind=='report' else get_object_or_404(readable_cases(request.user),pk=case_id)
  if kind!='report':
   from .payroll_working import rows
   model=PayrollInput if kind=='input' else PayrollRun

@@ -189,12 +189,26 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       node.style.setProperty('--toast-lift', `${window.innerHeight - top}px`);
     };
     lift();
-    // A bar can arrive after the toast does (the next page of an action that navigates), so the phone measures again while one shows.
-    const timer = items.length > 0 && window.innerWidth < 720 ? setInterval(lift, 400) : undefined;
-    window.addEventListener('resize', lift);
+    // Re-measure when the viewport resizes or DOM structure changes (e.g. a bottom bar mounts after navigation),
+    // coalesced to one animation frame instead of polling the entire DOM every 400ms.
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        lift();
+      });
+    };
+    const observer =
+      items.length > 0 && window.innerWidth < 720 && typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(schedule)
+        : null;
+    observer?.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('resize', schedule);
     return () => {
-      clearInterval(timer);
-      window.removeEventListener('resize', lift);
+      if (frame) window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('resize', schedule);
     };
   }, [items]);
 

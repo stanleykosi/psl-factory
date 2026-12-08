@@ -20,6 +20,7 @@ from apps.policy.reminder_validators import COMPONENT
 from apps.policy.services import active_component, reference_values
 
 from . import corrections
+from .fixed_charge import preparation_access
 from .models import InvoiceIssue
 from .reminder_models import (PaymentReminderDraft, PaymentReminderDispatch, PaymentReminderMailboxMessage,
                               PaymentReminderReceipt, PaymentReminderSetAside)
@@ -29,10 +30,11 @@ from .rules import number
 def exact(actor, case, issue_id):
     require(actor, case, 'finance.reminder.read')
     authorize(actor, case, 'billing')
-    issue = InvoiceIssue.objects.select_related('invoice__preparation__coverage').filter(
+    issue = InvoiceIssue.objects.select_related('invoice__preparation__coverage', 'invoice__preparation__fixed_charge').filter(
         pk=issue_id, invoice__case=case).first()
     if issue is None:
         raise ValidationError('Choose an issued invoice from this workspace.')
+    preparation_access(actor, issue.invoice.preparation)
     return issue
 
 

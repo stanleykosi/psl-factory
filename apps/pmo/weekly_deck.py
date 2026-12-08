@@ -9,14 +9,23 @@ MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentatio
 
 
 def render(version, report):
-    fields = {s['heading']:s['text'] for s in version.payload['sections']}
+    fields = {s['heading']: s['text'] for s in version.payload['sections']}
+    def field(key, fallback='Not recorded for this period.'):
+        text = (fields.get(key) or '').strip()
+        return text if text else fallback
+
+    summary_parts = [part for part in (
+        (fields.get('executive_summary') or '').strip(),
+        (fields.get('next_steps') or '').strip(),
+    ) if part]
+    summary = '\n\n'.join(summary_parts) if summary_parts else field('status')
     pages = [
         ('Weekly status report', f"{report.start_at:%d %B %Y} to {report.end_at:%d %B %Y} (cutoff)"),
         ('Contents', 'Project overview\nProject objective\nTimeline\nScope and deliverables\nDependencies\nRisks and mitigations\nNext week’s focus\nSummary'),
-        ('Project overview', fields['executive_summary']), ('Project objective', fields['scope']),
-        ('Timeline and milestones', fields['timeline']), ('Scope and deliverables', fields['status']),
-        ('Dependencies and client decisions', fields['dependencies']), ('Risks and mitigations', fields['risks']),
-        ('Next week’s focus', fields['next_steps']), ('Summary', fields['status']),
+        ('Project overview', field('executive_summary')), ('Project objective', field('scope')),
+        ('Timeline and milestones', field('timeline')), ('Scope and deliverables', field('status')),
+        ('Dependencies and client decisions', field('dependencies')), ('Risks and mitigations', field('risks')),
+        ('Next week’s focus', field('next_steps')), ('Summary', summary),
         ('Weekly status report', f"Report version {version.number}"),
     ]
     deck = Presentation()

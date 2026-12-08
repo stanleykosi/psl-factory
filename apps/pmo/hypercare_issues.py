@@ -34,11 +34,16 @@ def issue_proof_ids(state):
 
 
 def issue_source_grants(case, actor_ids):
+    from django.contrib.auth import get_user_model
+    from apps.identity.services import can
+
     grants = defaultdict(set)
-    rows = Grant.objects.filter(case=case, user_id__in=actor_ids, user__is_active=True, active=True,
-        action__in=('case.read', 'issue.read', 'evidence.add')).values_list('user_id', 'action')
-    for actor_id, action in rows:
-        grants[actor_id].add(action)
+    if not actor_ids:
+        return grants
+    for user in get_user_model().objects.filter(pk__in=actor_ids, is_active=True):
+        for action in ('case.read', 'issue.read', 'evidence.add'):
+            if can(user, case, action):
+                grants[user.pk].add(action)
     return grants
 
 

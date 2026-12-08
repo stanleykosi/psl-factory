@@ -225,8 +225,8 @@ def history(actor, work):
 
 
 def can_configure(actor, work):
-    grants = active_case_grants(actor, [work.case_id], actions=['ops.read', 'policy.configure', 'costing.source.read'])
-    return all((work.case_id, action) in grants for action in ('ops.read', 'policy.configure', 'costing.source.read'))
+    from apps.identity.services import can
+    return all(can(actor, work.case, action) for action in ('ops.read', 'policy.configure', 'costing.source.read'))
 
 
 @transaction.atomic

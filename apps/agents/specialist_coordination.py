@@ -5,6 +5,7 @@ import os
 from collections import defaultdict
 from datetime import timedelta
 from http.client import HTTPException
+from urllib.error import HTTPError
 from uuid import uuid4
 
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
@@ -294,6 +295,13 @@ def run_once():
         settle(job, "held", finding=reasons.get(stage, "The coordinator result or evidence could not be verified."))
     except json.JSONDecodeError:
         settle(job, "held", finding="OpenRouter returned a response that could not be read as complete JSON.")
+    except HTTPError as exc:
+        code = exc.code
+        exc.close()
+        if code in (400, 401, 402, 403, 404, 429, 503):
+            settle(job, "held", finding=f"OpenRouter refused the coordinator request (HTTP {code}).")
+        else:
+            settle(job, "uncertain", finding="The original coordinator response could not be confirmed.")
     except (OSError, HTTPException, ValueError, KeyError, TypeError, IndexError):
         settle(job, "uncertain", finding="The original coordinator response could not be confirmed.")
     return True

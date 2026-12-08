@@ -208,10 +208,10 @@ def indicative_weeks(payload, working_days):
 
 
 def checked_estimates(case, value, actor):
-    from .rate_card import RUNNING_COSTS
+    from .rate_card import running_lines
     if not isinstance(value, dict):
         raise ValidationError('Enter the estimates.')
-    roles, _, _ = card(case, actor)
+    roles, rate_card, rule = card(case, actor)
     names = dict(roles)
     rows, seen = [], set()
     for index, row in enumerate(_list(value, 'roles', 'roles with people and days'), 1):
@@ -238,13 +238,19 @@ def checked_estimates(case, value, actor):
     given = value.get('running_costs') or {}
     if not isinstance(given, dict):
         raise ValidationError('Enter the running costs.')
-    for key, label in RUNNING_COSTS:
+    active_running = running_lines(rate_card, rule=rule.payload)
+    active_keys = {key for key, _ in active_running}
+    for key, label in active_running:
         amount = given.get(key)
         if not isinstance(amount, str) or not amount.strip():
             raise ValidationError(f'{label}: enter 0 if there is none.')    # unknown is never zero
         if not MONEY.fullmatch(amount.strip()):
             raise ValidationError(f'{label}: enter an amount such as 0 or 250000.')
         running[key] = _number_text(Decimal(amount.strip()))
+    for extra_key, extra_val in given.items():
+        if extra_key not in active_keys and isinstance(extra_val, str) and extra_val.strip():
+            if MONEY.fullmatch(extra_val.strip()) and Decimal(extra_val.strip()) > 0:
+                raise ValidationError(f'The active costing rule does not include running cost "{extra_key}". Update the costing rule first.')
     return {'roles': rows, 'running_costs': running,
             'milestones': checked_milestones(_list(value, 'milestones', 'milestones')),
             'milestones_drafted_by_agent': value.get('milestones_drafted_by_agent') is True}

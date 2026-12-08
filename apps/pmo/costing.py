@@ -289,5 +289,6 @@ def report(a,case_id,run_id):
     try:current_run(row)
     except (ValidationError,PermissionDenied) as exc:holds.append(str(exc))
     value={'run':row.pk,'recorded_status':row.result['status'],'current_usable':not holds,'holds':holds,'native_workbook_verified':False,'cost_approved':False,'invoice_created':False}
-    if Grant.objects.filter(case=c,user=a,action='costing.source.read',active=True).exists():value.update(result=row.result,snapshot=row.snapshot,inputs=row.inputs)
+    from apps.identity.services import can
+    if can(a,c,'costing.source.read'):value.update(result=row.result,snapshot=row.snapshot,inputs=row.inputs)
     return value

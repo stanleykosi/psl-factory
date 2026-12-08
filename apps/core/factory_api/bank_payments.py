@@ -21,7 +21,10 @@ ITEM = obj({'id': ID, 'facts': FACTS})
 
 
 def scope(actor, case_id, issue_id):
-    case = accessible_case(actor, case_id)
+    from django.shortcuts import get_object_or_404
+    from apps.identity.factory_access import readable_cases
+
+    case = get_object_or_404(readable_cases(actor), pk=case_id)
     return case, domain.issue_for(actor, case, issue_id)
 
 

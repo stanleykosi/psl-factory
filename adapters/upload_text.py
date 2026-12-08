@@ -3,7 +3,8 @@ from io import BytesIO
 from pathlib import PurePath
 import posixpath
 import re
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
+import zlib
 from xml.etree import ElementTree
 
 from django.core.exceptions import ValidationError
@@ -11,18 +12,38 @@ from django.core.exceptions import ValidationError
 TEXT_LIMIT = 16000
 DOCUMENT_LIMIT = 180000
 XML_LIMIT = 2 * 1024 * 1024
+_CHUNK = 65536
+
+
+def _read_bounded(stream, remaining):
+    chunks, total = [], 0
+    while True:
+        chunk = stream.read(min(_CHUNK, remaining - total + 1))
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > remaining:
+            raise ValidationError('The document has too much embedded content.')
+        chunks.append(chunk)
+    return b''.join(chunks)
 
 
 def xml_parts(data, select):
-    with ZipFile(BytesIO(data)) as archive:
-        parts = [part for part in archive.infolist() if select(part.filename)]
-        if len(parts) > 32 or sum(part.file_size for part in parts) > XML_LIMIT:
-            raise ValidationError('The document has too much embedded content.')
-        for part in parts:
-            payload = archive.read(part)
-            if b'\x00' in payload or b'<!DOCTYPE' in payload.upper() or b'<!ENTITY' in payload.upper():
-                raise ValidationError('Unsupported document markup.')
-            yield part.filename, ElementTree.fromstring(payload)
+    try:
+        with ZipFile(BytesIO(data)) as archive:
+            parts = [part for part in archive.infolist() if select(part.filename)]
+            if len(parts) > 32 or sum(part.file_size for part in parts) > XML_LIMIT:
+                raise ValidationError('The document has too much embedded content.')
+            remaining = XML_LIMIT
+            for part in parts:
+                with archive.open(part) as stream:
+                    payload = _read_bounded(stream, remaining)
+                remaining -= len(payload)
+                if b'\x00' in payload or b'<!DOCTYPE' in payload.upper() or b'<!ENTITY' in payload.upper():
+                    raise ValidationError('Unsupported document markup.')
+                yield part.filename, ElementTree.fromstring(payload)
+    except (BadZipFile, zlib.error, ElementTree.ParseError, RuntimeError, OSError) as exc:
+        raise ValidationError('The document could not be read. Upload a valid file.') from exc
 
 
 def word(data):
@@ -51,10 +72,13 @@ def excel_value(cell, strings):
     ns = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
     value = cell.findtext(ns + 'v', '')
     if cell.get('t') == 's' and value:
-        index = int(value)
-        if index < 0:
-            raise ValueError('Invalid Excel string reference.')
-        value = strings[index]
+        try:
+            index = int(value)
+            if index < 0 or index >= len(strings):
+                raise ValueError('Invalid Excel string reference.')
+            value = strings[index]
+        except (IndexError, ValueError) as exc:
+            raise ValidationError('The spreadsheet contains an invalid shared text reference.') from exc
     elif cell.get('t') == 'inlineStr':
         value = ''.join(t.text or '' for t in cell.iter(ns + 't'))
     return value
@@ -88,21 +112,34 @@ def slides(data):
 
 def pdf(data):
     from pypdf import PdfReader
+    from pypdf.errors import PdfReadError
 
-    reader = PdfReader(BytesIO(data))
-    if reader.is_encrypted or len(reader.pages) > 20:
-        raise ValidationError('Choose an unencrypted PDF with up to 20 pages.')
-    for number, page in enumerate(reader.pages, 1):
-        text = page.extract_text()
-        if text and text.strip():
-            yield f'Page {number}\n{text}'
+    try:
+        reader = PdfReader(BytesIO(data))
+        if reader.is_encrypted or len(reader.pages) > 20:
+            raise ValidationError('Choose an unencrypted PDF with up to 20 pages.')
+        for number, page in enumerate(reader.pages, 1):
+            text = page.extract_text()
+            if text and text.strip():
+                yield f'Page {number}\n{text}'
+    except (PdfReadError, ValueError, KeyError, OSError) as exc:
+        raise ValidationError('The PDF could not be read. Upload a valid file.') from exc
+
+
+def _decode_text(data):
+    for encoding in ('utf-8-sig', 'cp1252', 'latin-1'):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    raise ValidationError('The text file could not be decoded.')
 
 
 def extract(name, data, *, text_limit=TEXT_LIMIT):
     suffix = PurePath(name).suffix.lower()
     readers = {'.docx': word, '.xlsx': excel, '.pdf': pdf, '.pptx': slides}
     if suffix in ('.txt', '.csv'):
-        lines = [data.decode('utf-8-sig')]
+        lines = [_decode_text(data)]
     elif suffix in readers:
         lines = readers[suffix](data)
     else:

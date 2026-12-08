@@ -6,6 +6,7 @@ from apps.identity.models import Grant
 from apps.policy.services import active_component,reference_values,decision_authority
 from apps.pmo.services import subject
 from .analysis import review_authority,note
+from .fixed_charge import preparation_access
 from .models import InvoiceCorrection,CashSuccessor,FinancialCorrectionReview
 
 
@@ -37,6 +38,7 @@ def snapshot(request):
 @transaction.atomic
 def review(actor,case_id,kind,request_id,role,verdict,evidence_id,reason,expected):
     case=lock_case(actor,case_id,'finance.correction.review',expected);r=request_for(case,kind,request_id);note(reason)
+    if isinstance(r,InvoiceCorrection):preparation_access(actor,r.issue.invoice.preparation)
     if verdict not in ['approve','return','reject']:raise ValidationError('Choose a configured review action')
     value=snapshot(r);purpose='invoice_correction' if kind=='invoice' else 'cash_successor'
     auth=review_authority(actor,case,purpose,role,verdict,r.actor_id)

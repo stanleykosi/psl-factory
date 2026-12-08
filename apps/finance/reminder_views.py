@@ -13,6 +13,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from adapters.reminders import ATTACHMENT_LIMIT, invoice_pdf, verify_message
 from apps.agents.models import CaseUpload
+from apps.core.evidence_access import public_evidence
 from apps.core.models import Evidence
 from apps.core.views import accessible_case
 from apps.identity.models import Grant
@@ -63,7 +64,10 @@ class RuleForm(forms.Form):
 @require_http_methods(['GET', 'HEAD', 'POST'])
 @never_cache
 def work(request, case_id, issue_id):
-    actor, case = request.user, accessible_case(request.user, case_id)
+    from apps.identity.factory_access import readable_cases
+    from apps.identity.services import can
+
+    actor, case = request.user, get_object_or_404(readable_cases(request.user), pk=case_id)
     try:
         issue = reminders.exact(actor, case, issue_id)
     except ValidationError as exc:
@@ -72,7 +76,7 @@ def work(request, case_id, issue_id):
     destination = reminders.contact(issue)
     balance = reminders.facts(issue)
     activity = list(issue.reminder_drafts.select_related('contact', 'attachment', 'dispatch__receipt', 'set_aside').order_by('-number')[:20])
-    actions = set(Grant.objects.filter(case=case, user=actor, active=True).values_list('action', flat=True))
+    actions = {a for a in ('finance.reminder.send', 'finance.reminder.prepare', 'finance.reminder.confirm', 'policy.configure') if can(actor, case, a)}
     title, body = reminders.suggested(issue, balance)
     if current:
         title, body = current.subject, current.body
@@ -81,7 +85,7 @@ def work(request, case_id, issue_id):
                          initial={'subject': title, 'body': body, 'attachment': current.attachment_id if current else None})
     schedule = ScheduleForm(request.POST if command == 'schedule' else None)
     rule = RuleForm(request.POST if command == 'policy' else None)
-    rule.fields['evidence'].queryset = case.evidence.filter(kind='policy_decision').defer('body')
+    rule.fields['evidence'].queryset = public_evidence(case.evidence.filter(kind='policy_decision')).defer('body')
     outcome = OutcomeForm(request.POST if command == 'confirm' else None)
     outcome.fields['evidence'].queryset = case.evidence.filter(kind='payment_reminder_receipt').defer('body')
     if command:
@@ -146,16 +150,22 @@ def work(request, case_id, issue_id):
 @require_safe
 @never_cache
 def download(request, case_id, issue_id, draft_id, file_kind):
-    case = accessible_case(request.user, case_id)
+    from apps.identity.factory_access import readable_cases
+
+    case = get_object_or_404(readable_cases(request.user), pk=case_id)
     try:
         issue = reminders.exact(request.user, case, issue_id)
     except ValidationError as exc:
         raise Http404 from exc
-    draft = get_object_or_404(issue.reminder_drafts.select_related('attachment'), pk=draft_id)
+    draft = get_object_or_404(issue.reminder_drafts.select_related('attachment', 'dispatch'), pk=draft_id)
     try:
         if file_kind == 'pdf' and draft.attachment_id:
+            if not getattr(draft, 'dispatch', None) and draft.attachment.actor_id != request.user.pk:
+                from apps.identity.services import can
+                if not (can(request.user, case, 'finance.reminder.send') or can(request.user, case, 'finance.reminder.confirm')):
+                    raise PermissionDenied('Only the uploader or a Finance reminder releaser can download an unsent attachment.')
             data = invoice_pdf(draft.attachment)
-            filename, content_type = f'invoice-{issue.pk}.pdf', 'application/pdf'
+            filename, content_type = f'invoice-{issue.pk}.pdf', 'application/octet-stream'
         elif file_kind == 'email' and case.synthetic:
             row = get_object_or_404(reminders.PaymentReminderMailboxMessage.objects.select_related(
                 'dispatch__draft__contact', 'dispatch__draft__attachment'), dispatch__draft=draft,
@@ -167,4 +177,6 @@ def download(request, case_id, issue_id, draft_id, file_kind):
             raise Http404
     except (OSError, ValidationError) as exc:
         raise Http404('The checked file is currently unavailable.') from exc
-    return FileResponse(BytesIO(data), as_attachment=True, filename=filename, content_type=content_type)
+    response = FileResponse(BytesIO(data), as_attachment=True, filename=filename, content_type=content_type)
+    response['Cache-Control'] = 'no-store'
+    return response

@@ -80,7 +80,9 @@ def _row(row, **more):
 
 def _estimates(row, scope, working_days, weeks=True):
     """The saved estimates as people x days each (an older estimate of days only reads as one person), with who confirmed and when."""
-    payload = dict(row.payload, roles=stations.role_rows(row.payload))
+    raw_running = row.payload.get('running_costs') or {}
+    running = {key: raw_running.get(key, '0') for key, _ in RUNNING_COSTS}
+    payload = dict(row.payload, roles=stations.role_rows(row.payload), running_costs=running)
     return _row(row, **{**payload, 'for_current_scope': bool(scope and row.scope_id == scope.pk),
                         'confirmed_by': payload.get('confirmed_by') or person(row.actor),
                         'confirmed_at': payload.get('confirmed_at') or row.created_at,
@@ -287,12 +289,14 @@ def detail(request, work_id):
     blocker = record_blocker(actor, case)
     data = intake_data(actor, work)
     scope, estimates = stations.current_scope(case), stations.current_estimates(case)
+    from apps.pmo.rate_card import running_lines
     try:
-        roles, problem = [{'key': k, 'name': n} for k, n in stations.card(case, actor)[0]], None
+        card_roles, rate_card, card_rule = stations.card(case, actor)
+        roles, problem = [{'key': k, 'name': n} for k, n in card_roles], None
+        working_days = rate_card.get('working_days')
+        active_running = running_lines(rate_card, rule=card_rule.payload)
     except ValidationError as exc:
-        roles, problem = [], exc.messages[0]
-    # 7 Dec 2026: a card of daily rates has no working days a month; its indicative weeks assume a 5-day week
-    working_days = stations.card(case, actor)[1].get('working_days') if not problem else None
+        roles, problem, working_days, active_running = [], exc.messages[0], None, RUNNING_COSTS
     total = None
     if revision is not None and allowed(require, actor, case, 'commercial.prepare'):
         price = native.price(revision)
@@ -312,7 +316,7 @@ def detail(request, work_id):
         'estimates': _estimates(estimates, scope, working_days, weeks=not problem) if estimates else None,
         'working_days': working_days,
         'roles': roles, 'roles_problem': problem,
-        'running_cost_labels': [{'key': k, 'label': v} for k, v in RUNNING_COSTS],
+        'running_cost_labels': [{'key': k, 'label': v} for k, v in active_running],
         'proposal_id': revision.pk if revision else None, 'proposal_number': revision.number if revision else None,
         'total': total, 'proposal_reason': proposal_blocker(revision),
         'split': _row(stations.current_split(revision), price_level=discount_native.price_level(revision)) if revision else None,
@@ -438,6 +442,8 @@ DRAFTS = {'anyOf': [obj(SCOPE), obj(ESTIMATE_DRAFT), obj({'milestones': array(MI
 def draft(request, work_id, *, body):
     actor = request.user
     work = require_line(actor, work_id, factory_commercial.DEFINITION)
+    if body['expected_revision'] != work.revision or body['case_revision'] != work.case.revision:
+        raise ValidationError('STALE_VERSION: refresh this work before asking Tola to draft.')
     blocker = record_blocker(actor, work.case)
     if blocker:
         raise PermissionDenied(blocker)

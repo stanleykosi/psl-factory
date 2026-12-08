@@ -110,9 +110,9 @@ def save(actor, case_id, data):
         raise ValidationError('The workspace changed. Refresh before saving a new draft.')
     if data['source_configuration'] != (source.pk if source else None):
         raise ValidationError('Delegations changed. Review the current table before saving.')
+    from apps.identity.services import can
     ids = {data['principal'].pk, data['delegate'].pk}
-    if len(ids) != 2 or Grant.objects.filter(case=case, user_id__in=ids, user__is_active=True,
-                                            action='case.read', active=True).count() != 2:
+    if len(ids) != 2 or not (can(data['principal'], case, 'case.read') and can(data['delegate'], case, 'case.read')):
         raise ValidationError('Choose two distinct active people with access to this project.')
     members = assignments(actor, case)
     assert_assigned(data['principal'], case, members, data['role'])
@@ -154,9 +154,10 @@ def workspace(request, case_id):
                                                  pk=saved_id).first()
         if candidate:
             saved = configuration(request.user, case.pk, candidate.pk)
+    from apps.identity.services import can
     ids = {entry[key] for entry in records for key in ('principal_id', 'delegate_id')}
-    people = get_user_model().objects.filter(pk__in=ids, grant__case=case, grant__active=True,
-                                             grant__action='case.read').in_bulk()
+    people = {user.pk: user for user in get_user_model().objects.filter(pk__in=ids, is_active=True)
+              if can(user, case, 'case.read')}
 
     def label(pk):
         user = people.get(pk)
@@ -166,7 +167,7 @@ def workspace(request, case_id):
     rows = [{'principal': label(entry['principal_id']), 'delegate': label(entry['delegate_id']),
              'role': entry['role'], 'starts': instant(entry['valid_from']), 'ends': instant(entry['valid_until']),
              'scope': 'Invoice review' if entry.get('decision_scope') else 'Role delegation'} for entry in records]
-    can_edit = not problem and Grant.objects.filter(case=case, user=request.user, active=True, action='policy.configure').exists()
+    can_edit = not problem and can(request.user, case, 'policy.configure')
     if request.method == 'POST' and not can_edit:
         raise PermissionDenied
     members = assignments(request.user, case) if can_edit else []

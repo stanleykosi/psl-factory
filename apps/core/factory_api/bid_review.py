@@ -40,7 +40,7 @@ def detail(request, work_id):
     saved_pack = pack.get('submission_pack')
     last = prices.latest(work)
     quoted = prices.quote(work)
-    actions = prices.permissions(actor, work, last) if row and quoted and quoted['currency'] == 'NGN' and prices.available(work) else []
+    actions = prices.permissions(actor, work, last) if row and quoted and quoted.get('currency') and prices.available(work) else []
     if not quoted and prices.available(work) and 'request' in prices.permissions(actor, work, last):
         actions = ['set_quote']
     proofs = public_evidence(work.case.evidence.all()).order_by('-pk').values('id','kind')[:50]
@@ -54,7 +54,7 @@ def detail(request, work_id):
             'document_preview':[{'heading':s['heading'],'text':s['text']} for s in document.payload['sections']]
                 if document and any(d['kind']=='document' for d in decisions) else [],
             'proofs': list(proofs) if 'request' in actions else [],
-            'original': format(quoted['amount'],'f') if quoted and quoted['currency']=='NGN' else None,
+            'original': format(quoted['amount'],'f') if quoted and quoted.get('currency') else None,
             'terms': quoted['terms'] if quoted else '', 'price_actions': actions,
             'last': {'id': last.pk, **{k:last.data[k] for k in ('step','after','reason')}} if last else None}
 

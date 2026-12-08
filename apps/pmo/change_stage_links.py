@@ -10,7 +10,7 @@ from apps.core.read_budget import ReadLimit, limit_queries
 from apps.core.services import bump, event, lock_case
 from apps.finance.models import BillingCoverage
 from apps.finance.project_money import expected_milestone, terms
-from apps.identity.services import active_case_grants
+from apps.identity.services import can
 
 from .change_execution import validate_authorization
 from .change_impacts import deviation_hold
@@ -23,8 +23,7 @@ MAX_ROWS = 12
 
 
 def require_access(actor, case, required):
-    actions = {action for _, action in active_case_grants(actor, [case.pk], actions=required)}
-    if case.kind != 'project' or not required.issubset(actions):
+    if case.kind != 'project' or not all(can(actor, case, action) for action in required):
         raise PermissionDenied('This action requires access to the project, its changes and its signed terms.')
 
 

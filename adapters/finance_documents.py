@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-from . import finance_source, openrouter, upload_text
+from . import amount_evidence, finance_source, openrouter, upload_text
 
 EXTENSIONS = {'.pdf', '.csv', '.xlsx', '.docx', '.txt'}
 UNITS = {'units', 'thousands', 'millions'}
@@ -60,22 +60,34 @@ Keep the signed figure in amount, including when a parenthesised deduction sits 
 def read(model, name, data, *, before_request=None):
     suffix = PurePath(name).suffix.lower()
     plugins = None
+    pdf_image_notice = False
     if suffix == '.pdf':
         try:
             pdf = PdfReader(BytesIO(data))
             if pdf.is_encrypted or not 1 <= len(pdf.pages) <= 20:
                 raise ValidationError('Use an unencrypted PDF of up to 20 pages.')
             pages = []
+            has_images = False
             for page in pdf.pages:
                 try:
                     text = page.extract_text(extraction_mode='layout') if page.get('/Contents') else ''
                 except (PdfReadError, KeyError, ValueError):
                     text = ''
                 pages.append(text.strip())
-            has_images = any(len(page.images) for page in pdf.pages)
-        except (PdfReadError, ValueError, OSError) as exc:
+                if not has_images:
+                    try:
+                        has_images = bool(len(page.images))
+                    except (PdfReadError, KeyError, ValueError, OSError):
+                        has_images = True
+        except (PdfReadError, ValueError, KeyError, OSError) as exc:
             raise ValidationError('The PDF could not be opened. Upload a readable copy.') from exc
-        if all(pages) and not has_images and sum(map(len, pages)) <= upload_text.DOCUMENT_LIMIT:
+        digital_figures = (
+            all(pages)
+            and sum(map(len, pages)) <= upload_text.DOCUMENT_LIMIT
+            and (not has_images or (all(len(page) >= 20 for page in pages) and any(amount_evidence.MONEY.search(page) for page in pages)))
+        )
+        if digital_figures:
+            pdf_image_notice = has_images
             source = '\n\n'.join(f'Page {n}\n{page}' for n, page in enumerate(pages, 1))
         else:
             content = [{'type': 'text', 'text': 'Extract the Finance figures from this original PDF. '
@@ -127,6 +139,8 @@ def read(model, name, data, *, before_request=None):
         merged['rows'].extend(part['rows'])
     if not merged or not 1 <= len(merged['rows']) <= MAX_ROWS:
         raise ValidationError('The file needs between one and 1,000 identifiable detail rows for review.')
+    if pdf_image_notice:
+        merged['issues'].append('This PDF contains embedded images (such as a logo or stamp). Confirm no additional figures appear inside images.')
     merged['issues'] = list(dict.fromkeys(merged['issues']))
     return finance_source.verify(merged, lines, spreadsheet=suffix == '.xlsx', rows_bound=True,
                                  paginated=suffix == '.pdf')

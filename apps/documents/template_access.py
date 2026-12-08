@@ -1,8 +1,7 @@
 """Claim metadata inherits existing document-domain restrictions, never case-only access."""
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Q
-from apps.identity.services import require
-from apps.identity.models import Grant
+from apps.identity.services import can, require
 from .models import Template, Version, TemplateClaim, TemplateScope
 
 
@@ -11,7 +10,7 @@ def visible_templates(actor, case, *, candidate_ids=None, budget=None, held_fina
     templates = Template.objects.filter(case=case).exclude(definition__document_type='accepted_finance_metadata')
     if candidate_ids is not None:
         templates = templates.filter(pk__in=candidate_ids)
-    if not Grant.objects.filter(case=case, user=actor, action='finance.read', active=True).exists():
+    if not can(actor, case, 'finance.read'):
         templates = templates.exclude(definition__document_type__in=['finance_report', 'finance_group_report'])
         templates = templates.exclude(pk__in=Version.objects.filter(document__case=case, forecastbinding__isnull=False).values('template_id'))
     if budget is not None:
@@ -65,7 +64,7 @@ def visible_scopes(actor, case, *, scopes=None, budget=None, held_finance_runs=(
         scopes = scopes.filter(case=case)
         candidates = TemplateClaim.objects.filter(scope__in=scopes).values('template_id')
         templates = visible_templates(actor, case, candidate_ids=candidates, budget=budget, held_finance_runs=held_finance_runs)
-    if not Grant.objects.filter(case=case, user=actor, action='finance.read', active=True).exists():
+    if not can(actor, case, 'finance.read'):
         scopes = scopes.exclude(document_type__in=['finance_report', 'finance_group_report'])
     return scopes.exclude(claims__template__in=Template.objects.filter(case=case).exclude(pk__in=templates)).distinct()
 

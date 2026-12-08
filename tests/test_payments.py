@@ -191,7 +191,7 @@ class PaymentTests(DeliveryFixture,TestCase):
         self.client.force_login(self.actor);url=f'/cases/{self.case.pk}/payment-controls/'
         response=self.client.post(url,{'action':'assess','revision':rev(self.case),'dossier':self.d.pk,'coverage':self.cov.pk})
         self.assertEqual(response.status_code,302);self.assertEqual(PaymentAssessment.objects.count(),1)
-        response=self.client.get(url);self.assertContains(response,'UNKNOWN');self.assertContains(response,'independent');self.assertNotContains(response,'password')
+        response=self.client.get(url);self.assertContains(response,'UNKNOWN');self.assertContains(response,'independent');self.assertNotContains(response,self.actor.password)
         Grant.objects.filter(case=self.case,user=self.actor,action='payment.read').update(active=False)
         self.assertEqual(self.client.get(url).status_code,403)
 

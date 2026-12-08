@@ -5,11 +5,12 @@
 // return. Which verdicts and whether correcting is offered is the server's answer (commands are described by the adapter from
 // `review_verdicts` and `can_correct`); the client has no rule about who may review. Sending, locking and error words are
 // useWorkCommand's. The result is told from the re-read, never from the 200/201.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { LiveWeeklyReport } from '@/api/types';
 import { Button, Callout, Select, TextArea, TextField, useToastWhen } from '@/components';
 
+import { safeHref } from '@/features/work-item/live/model';
 import { makeCommand, type CommandDescriptor, type LineActionsProps } from './adapter';
 import { useWorkCommand } from './useWorkCommand';
 
@@ -100,10 +101,27 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
   const awaitingDelivery = !!report.deck_url && (ctx.state === 'waiting' || ctx.state === 'ready' || ctx.state === 'processing')
     && (!report.recipients.length || report.recipients.some(recipient => recipient.receipt_id === null));
   const awaitingReview = pendingWriting || awaitingDelivery || (writing?.state === 'ready' && !report.document_version_id) || report.source_checks?.token === null;
+  const pollingRef = useRef(false);
   useEffect(() => {
     if (!awaitingReview) return;
-    const timer = window.setInterval(() => { void reload(); }, 8000);
-    return () => window.clearInterval(timer);
+    let active = true;
+    const tick = () => {
+      if (!active || pollingRef.current || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
+      pollingRef.current = true;
+      void Promise.resolve(reload()).finally(() => {
+        pollingRef.current = false;
+      });
+    };
+    const timer = window.setInterval(tick, 8000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [awaitingReview, reload]);
   const editable = report.editable_parts;
   const canEdit = !!correct && !correct.disabledReason && !!editable;
@@ -178,7 +196,7 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
         {check.generation && <details><summary>OpenRouter receipt</summary>{check.generation}</details>}
       </section>)}
       {report.citations?.length ? <details><summary>Sources used for this report</summary><ul>{report.citations.map(c=><li key={c}>{c}</li>)}</ul></details> : null}
-      {report.deck_url && <a className="psl-link" href={report.deck_url}>Download approved PowerPoint</a>}
+      {safeHref(report.deck_url) && <a className="psl-link" href={safeHref(report.deck_url)!}>Download approved PowerPoint</a>}
       {report.activity_sources?.map((feed) => (
         <details key={feed.id} className="wr-block">
           <summary>{feed.label} · {feed.state} · {feed.count ?? 'Unknown'} items</summary>

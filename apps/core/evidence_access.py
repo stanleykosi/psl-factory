@@ -66,7 +66,7 @@ def public_agent_runs(queryset):
  return queryset.filter(Exists(sources)).exclude(provider='deterministic-finance-lineage-v1',result__has_key='statement_inputs',result__statement_inputs__contains=[{'source_type':'ppe_schedule'}]).exclude(provider='deterministic-finance-lineage-v1',result__has_key='run',result__run__in=RawSQL('SELECT to_jsonb(statement_id) FROM finance_financestatementppeinput',[]))
 
 def public_timeline(case):
- private_ids=list(case.evidence.filter(ppe_statement_private_query()|forecast_private_query()|Q(source__in=PRIVATE_SOURCES)|Q(source__startswith=CASH_BANK_SOURCE_PREFIX)|Q(kind__startswith='agent_private_')|Q(kind__startswith='coverage_')|Q(kind__startswith='usage_intake_')|Q(kind__in=['qbo_native_intent','qbo_native_observation','ledger_source','quickbooks_verification','ledger_resolution','ledger_resolution_review',INVOICE_MILESTONE_PROOF,CLIENT_WORKSPACE_LINK_PROOF]+PLANNING_PRIVATE)).values_list('pk',flat=True))
+ private_ids=list(case.evidence.filter(ppe_statement_private_query()|forecast_private_query()|other_private_query()).values_list('pk',flat=True))
  from apps.workflows.readiness_models import IntegrationContract,IntegrationObservation,IntegrationReview,IntegrationSelection
  private_contracts=IntegrationContract.objects.filter(case=case).filter(Q(payload__family__in=['supportresponse','supportchannel','ledgerdata'])|Q(finance_publication_readiness__isnull=False)|Q(private_protection_readiness__isnull=False)|Q(private_file_readiness__isnull=False))
  private_ids+=list(private_contracts.values_list('evidence_id',flat=True))
@@ -75,4 +75,16 @@ def public_timeline(case):
  private_ids+=list(IntegrationSelection.objects.filter(contract__in=private_contracts).values_list('evidence_id',flat=True))
  private_ids=[pk for pk in private_ids if pk is not None]
  # JSON missing keys must retain unrelated public activity; NOT(NULL) alone would drop it.
- return case.audit.exclude(action__startswith='ledger.qbo.').exclude(action__startswith='delivery.progress.').exclude(action__startswith='document.template_current.').exclude(action__startswith='coverage.').exclude(action__startswith='usage_intake.').exclude(action__startswith='agent.coverage').exclude(action__startswith='agent.contract_coverage').exclude(action__startswith='forecast.').exclude(action__startswith='agent.forecast_').exclude(action__startswith='agent.data.').exclude(action__startswith='planning.').exclude(action__startswith='factory.').exclude(action__startswith='issue.message.').exclude(action__startswith='finance.short_payment.').exclude(action='client.workspace_link_reviewed').exclude(Q(data__has_key='evidence')&Q(data__evidence__in=private_ids))
+ return (case.audit.exclude(action__startswith='ledger.qbo.').exclude(action__startswith='delivery.progress.')
+         .exclude(action__startswith='document.template_current.').exclude(action__startswith='coverage.')
+         .exclude(action__startswith='usage_intake.').exclude(action__startswith='agent.coverage')
+         .exclude(action__startswith='agent.contract_coverage').exclude(action__startswith='forecast.')
+         .exclude(action__startswith='agent.forecast_').exclude(action__startswith='agent.data.')
+         .exclude(action__startswith='planning.').exclude(action__startswith='factory.')
+         .exclude(action__startswith='issue.message.').exclude(action__startswith='finance.short_payment.')
+         .exclude(action__startswith='approval.').exclude(action__startswith='migration.')
+         .exclude(action__startswith='d03.').exclude(action__startswith='reminder.')
+         .exclude(action__startswith='finance.document_').exclude(action__startswith='hrfinance.')
+         .exclude(action__startswith='hr_scope.').exclude(action__startswith='payroll.')
+         .exclude(action__startswith='bu.').exclude(action='client.workspace_link_reviewed')
+         .exclude(Q(data__has_key='evidence')&Q(data__evidence__in=private_ids)))

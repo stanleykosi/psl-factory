@@ -41,6 +41,10 @@ def facts(actor, case, inputs, snapshot, objective='', dependencies=''):
             continue
         snap = activity_feeds.ActivitySnapshot.objects.filter(feed_id=feed['id'], captured_at__gte=start,
             captured_at__lt=end, pk__lte=feed['snapshot_id']).order_by('-captured_at').first()
+        if not snap and feed.get('last_success') and feed['last_success'] >= start:
+            snap = activity_feeds.ActivitySnapshot.objects.filter(
+                feed_id=feed['id'], captured_at__lt=end, pk__lte=feed['snapshot_id'],
+            ).order_by('-captured_at').first()
         if not snap:
             continue
         pins['trackers'].append({'feed': feed['id'], 'snapshot': snap.pk, 'at': snap.captured_at.isoformat(),

@@ -15,11 +15,13 @@ def validate_reference(component,target,case,runtime=False):
     if value['tokens_per_call']>value['max_tokens']:raise ValidationError('Call reservation exceeds aggregate allowance')
     if any(k not in ['forecast_input','forecast_opening','document'] for k in value['required_evidence_kinds']):raise ValidationError('Select native scenario evidence requirements')
     if not runtime:
+        from apps.identity.services import can
         for name in ['preparer_id','executor_id']:
             uid=value[name]
             if uid is None:continue
-            if not get_user_model().objects.filter(pk=uid,is_active=True).exists():raise ValidationError('Select an active native principal')
+            person=get_user_model().objects.filter(pk=uid,is_active=True).first()
+            if not person:raise ValidationError('Select an active native principal')
             actions=['case.read','finance.read','factory.execute']+(['finance.forecast.calculate','finance.publish','document.draft'] if name=='preparer_id' else ['document.publish'])
             for action in actions:
-                if not Grant.objects.filter(case=case,user_id=uid,action=action,active=True).exists():raise ValidationError('Forecast principal lacks current native permissions')
+                if not can(person,case,action):raise ValidationError('Forecast principal lacks current native permissions')
     return value

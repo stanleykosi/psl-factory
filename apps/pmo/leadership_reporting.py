@@ -299,7 +299,7 @@ def _source_facts(references):
     }
 
 
-def _check_source_facts(case, ids, confirmed, facts, grants):
+def _check_source_facts(case, ids, confirmed, facts, has_action):
     for pk in ids:
         fact = facts.get((case.pk, pk))
         if fact is None:
@@ -307,23 +307,30 @@ def _check_source_facts(case, ids, confirmed, facts, grants):
         source, forecast, private, actions = fact
         if forecast or (private and not (pk in confirmed and source == CONFIRMED_CHANGE_SOURCE)):
             return False
-        if any((case.pk, action) not in grants for action in actions):
+        if any(not has_action(case, action) for action in actions):
             return False
     return True
 
 
 def denied_binding_templates(actor, bindings, budget):
     """Batch current grant and citation facts while retaining exact incident checks."""
+    from apps.identity.services import can
     from .incident_access_batch import IncidentAccess, LegacyHistory
     from .incident_reporting import legacy_pins, narrative_citations, selected_access
 
-    grants = active_case_grants(actor, {binding.report.case_id for binding in bindings})
-    admitted = [binding for binding in bindings if (binding.report.case_id, 'report.read') in grants]
-    denied = {binding.version.template_id for binding in bindings if (binding.report.case_id, 'report.read') not in grants}
+    checked = {}
+    def has_action(case, action):
+        key = (case.pk, action)
+        if key not in checked:
+            checked[key] = can(actor, case, action)
+        return checked[key]
+
+    admitted = [binding for binding in bindings if has_action(binding.report.case, 'report.read')]
+    denied = {binding.version.template_id for binding in bindings if not has_action(binding.report.case, 'report.read')}
     budget.load_many(admitted, 'manifest')
 
     def require_action(actor, case, action):
-        if (case.pk, action) not in grants:
+        if not has_action(case, action):
             raise PermissionDenied('This record/action has no active grant')
 
     groups = defaultdict(list)
@@ -377,7 +384,7 @@ def denied_binding_templates(actor, bindings, budget):
         resolved.append((binding, templates, pins))
     incidents = IncidentAccess(actor, (
         (binding.report.case_id, pin) for binding, _, pins in resolved
-        if (binding.report.case_id, 'issue.read') in grants
+        if has_action(binding.report.case, 'issue.read')
         for pin in binding.manifest.get('incident_claims', pins)
     ), budget)
 
@@ -405,7 +412,7 @@ def denied_binding_templates(actor, bindings, budget):
 
     facts = _source_facts(references)
     for case, ids, confirmed, templates in source_checks:
-        if not _check_source_facts(case, ids, confirmed, facts, grants):
+        if not _check_source_facts(case, ids, confirmed, facts, has_action):
             denied.update(templates)
     return denied
 

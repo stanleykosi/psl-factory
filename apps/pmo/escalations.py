@@ -113,6 +113,9 @@ def decide_escalation(actor,case_id,request_id,role,verdict,note,expected,delega
     note_required(note)
     if r.target!='Client' or role not in ['PMO Lead','Head of PMO'] or verdict not in ['approve','return','reject']:
         raise ValidationError('Client escalation/de-escalation needs PMO Lead or Head of PMO decision')
+    from apps.identity.factory_access import role_managed
+    if role_managed(actor) and actor.pk == r.actor_id:
+        raise PermissionDenied('Client escalation decisions require someone other than the requester.')
     last=r.decisions.order_by('-pk').first()
     if last and last.verdict in ['return','reject']:raise ValidationError('Returned/rejected requests require new source facts and a new request')
     authority=decision_authority(actor,case,role,verdict,delegated)
@@ -188,19 +191,36 @@ def scan_profile(actor,case_id,profile_id,as_of=None):
     return created
 
 
-@transaction.atomic
+def _scan_actor(profile):
+    from django.contrib.auth import get_user_model
+    from apps.identity.models import Grant
+    from apps.identity.services import can
+
+    case = profile.state.issue.case
+    if profile.actor and profile.actor.is_active and can(profile.actor, case, 'issue.escalate'):
+        return profile.actor
+    candidate_ids = list(Grant.objects.filter(
+        case=case, action='issue.escalate', active=True, user__is_active=True,
+    ).order_by('user_id').values_list('user_id', flat=True).distinct()[:20])
+    for user in get_user_model().objects.filter(pk__in=candidate_ids, is_active=True).order_by('pk'):
+        if can(user, case, 'issue.escalate'):
+            return user
+    return profile.actor
+
+
 def scan_due(limit=100):
     # Persist urgency only. There is no decision, request, publication or external dispatch tool here.
     if type(limit) is not int or not 1<=limit<=1000:raise ValidationError('Scan limit must be 1 to 1000')
-    cursor,_=EscalationScanCursor.objects.get_or_create(name='issue-urgency-v1')
-    cursor=EscalationScanCursor.objects.select_for_update().get(pk=cursor.pk)
-    profiles=EscalationProfile.objects.select_related('actor','state__issue').order_by('state__issue_id','-pk').distinct('state__issue_id')
-    batch=list(profiles.filter(state__issue_id__gt=cursor.after_issue_id)[:limit])
-    if not batch:batch=list(profiles[:limit])
+    with transaction.atomic():
+        cursor,_=EscalationScanCursor.objects.get_or_create(name='issue-urgency-v1')
+        cursor=EscalationScanCursor.objects.select_for_update().get(pk=cursor.pk)
+        profiles=EscalationProfile.objects.select_related('actor','state__issue__case').order_by('state__issue_id','-pk').distinct('state__issue_id')
+        batch=list(profiles.filter(state__issue_id__gt=cursor.after_issue_id)[:limit])
+        if not batch:batch=list(profiles[:limit])
+        if batch:
+            cursor.after_issue_id=batch[-1].state.issue_id;cursor.save(update_fields=['after_issue_id'])
     count=0
     for p in batch:
-        try:count+=len(scan_profile(p.actor,p.state.issue.case_id,p.pk))
+        try:count+=len(scan_profile(_scan_actor(p),p.state.issue.case_id,p.pk))
         except (ValidationError,PermissionDenied):continue
-    if batch:
-        cursor.after_issue_id=batch[-1].state.issue_id;cursor.save(update_fields=['after_issue_id'])
     return count

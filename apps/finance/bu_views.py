@@ -17,7 +17,8 @@ from .bu_models import BUWork,BUReport
 from . import bu as domain
 @login_required
 def workbench(request,case_id):
- c=accessible_case(request.user,case_id,source_action='bu.read');require(request.user,c,'bu.read');forms=commands(request.user,c,request.POST if request.method=='POST' else None)
+ from apps.identity.factory_access import readable_cases
+ c=get_object_or_404(readable_cases(request.user),pk=case_id);require(request.user,c,'bu.read');forms=commands(request.user,c,request.POST if request.method=='POST' else None)
  if request.method=='POST':
   try:
    f=next((x['form'] for x in forms if x['action']==request.POST.get('action')),None)
@@ -48,7 +49,8 @@ def workbench(request,case_id):
  response=render(request,'finance/bu.html',{'case':c,'works':rows,'reports':BUReport.objects.defer('payload').filter(work__case=c).order_by('-pk')[:30],'commands':forms,'policies':[resolve(k,c) for k in SCHEMAS],'schemas':SCHEMAS,'weight_coverage_schema':COVERAGE,'rule_schema':domain.RULE,'agents':AgentRun.objects.filter(case=c,provider='deterministic-bu-v1').order_by('-pk')[:5]});response['Cache-Control']='no-store';return response
 @login_required
 def inspect(request,case_id,kind,pk):
- c=accessible_case(request.user,case_id)
+ from apps.identity.factory_access import readable_cases
+ c=get_object_or_404(readable_cases(request.user),pk=case_id)
  if kind=='work':get_object_or_404(BUWork.objects.defer('payload'),case=c,pk=pk)
  elif kind=='report':get_object_or_404(BUReport.objects.defer('payload'),work__case=c,pk=pk)
  else:return JsonResponse({'status':'unknown type'},status=404)

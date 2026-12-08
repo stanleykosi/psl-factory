@@ -26,10 +26,10 @@ def validate_reference(target, case, *, runtime=False):
     if bool(value['reviewer_id']) != bool(value['treatments']):
         raise ValidationError('Set the Finance reviewer and permitted treatments together.')
     if not runtime and value['reviewer_id'] is not None:
-        from apps.identity.models import Grant
-        needed = {'case.read', 'finance.read', 'finance.short_payment.read', 'finance.short_payment.decide'}
-        grants = Grant.objects.filter(case=case, user_id=value['reviewer_id'], active=True, user__is_active=True,
-                                      action__in=needed).values_list('action', flat=True)
-        if set(grants) != needed:
+        from django.contrib.auth import get_user_model
+        from apps.identity.services import can
+        needed = ('case.read', 'finance.read', 'finance.short_payment.read', 'finance.short_payment.decide')
+        person = get_user_model().objects.filter(pk=value['reviewer_id'], is_active=True).first()
+        if not person or not all(can(person, case, action) for action in needed):
             raise ValidationError('Choose a reviewer with current access to this workspace and decision.')
     return value

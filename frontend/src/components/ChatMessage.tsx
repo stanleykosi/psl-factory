@@ -9,6 +9,17 @@ import type { ReactNode } from 'react';
 import { AGENTS, AgentAvatar, type AgentKey } from './Avatar';
 import { cx, usePhone } from './internal';
 
+function safeUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (/^\/(?![/\\])/.test(url)) return url;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'blob:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 export type ChatMessageProps =
   | { from: 'person'; children: ReactNode; /** Thumbnails of the images sent with it (an `ImageList`-style list of links). */ images?: { id: string; name: string; src: string; href: string }[]; /** The @/# marks the person added, shown under the words. */ chips?: string[]; /** A muted line under it ("Sending…"). */ note?: ReactNode; className?: string }
   | {
@@ -46,14 +57,24 @@ export function ChatMessage(props: ChatMessageProps) {
         )}
         {props.images && props.images.length > 0 && (
           <ul className="cmp-chat__images" aria-label="Images">
-            {props.images.map((image) => (
-              <li key={image.id}>
-                <a href={image.href} target="_blank" rel="noopener noreferrer" aria-label={`Open ${image.name}`}>
-                  {/* eslint-disable-next-line @next/next/no-img-element -- the person's own upload; its size is not known here */}
-                  <img src={image.src} alt={image.name} />
-                </a>
-              </li>
-            ))}
+            {props.images.map((image) => {
+              const href = safeUrl(image.href);
+              const src = safeUrl(image.src);
+              if (!src) return null;
+              return (
+                <li key={image.id}>
+                  {href ? (
+                    <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`Open ${image.name}`}>
+                      {/* eslint-disable-next-line @next/next/no-img-element -- the person's own upload; its size is not known here */}
+                      <img src={src} alt={image.name} />
+                    </a>
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element -- the person's own upload; its size is not known here
+                    <img src={src} alt={image.name} />
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
         {props.note && <p className="cmp-chat__note">{props.note}</p>}

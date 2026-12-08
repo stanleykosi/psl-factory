@@ -7,7 +7,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Evidence
-from apps.identity.services import require, visible_cases
+from apps.identity.factory_access import project_cases, readable_cases
+from apps.identity.services import require
 from .registry import components
 from .services import save_draft
 
@@ -23,7 +24,7 @@ TITLES = {
 
 @login_required
 def settings(request, case_id):
-    case = get_object_or_404(visible_cases(request.user), pk=case_id, kind='project')
+    case = get_object_or_404(readable_cases(request.user), pk=case_id, kind='project')
     require(request.user, case, 'policy.configure')
     component = request.GET.get('rule', '')
     if component and component not in TITLES:
@@ -63,7 +64,7 @@ class ProjectUseForm(forms.Form):
                 (f'{outcome.pk}/{row["key"]}', f'{outcome.submission.response.rfp.reference} · {row["key"]} · Award {outcome.pk}')
                 for outcome in outcomes for row in outcome.submission.response.matrix if row['disposition'] == 'addressed'])
             self.fields['destination'] = forms.ChoiceField(label='Receiving project', choices=[
-                (str(pk), title) for pk, title in visible_cases(actor).filter(kind='project', tenant=case.tenant,
+                (str(pk), title) for pk, title in project_cases(actor).filter(tenant=case.tenant,
                     synthetic=case.synthetic).exclude(pk=case.pk).order_by('title').values_list('pk', 'title')])
         else:
             for key, spec in schema['properties'].items():

@@ -142,7 +142,8 @@ def view(actor, case, *, search='', page=1, per_page=50):
             'attention': {'date': today, 'overdue': overdue, 'unassigned_open': unassigned_open,
                           'by_type': [{'name': name, 'count': n} for name, n in issue_types.most_common()]} if observed else None,
             'people': sorted(people.values(), key=lambda person: (person['name'] or '').casefold()),
-            'matching': len(results), 'items': results if per_page is None else results[(page-1)*per_page:page*per_page], 'more': len(results) > page*50}
+            'matching': len(results), 'items': results if per_page is None else results[(page-1)*per_page:page*per_page],
+            'more': False if per_page is None else len(results) > page * per_page}
 
 
 def assistant_sources(actor, cases, question):

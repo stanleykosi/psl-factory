@@ -209,6 +209,10 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, onFa
   const [attempt, setAttempt] = useState(0);
   const { workId, caseId, revision, caseRevision, state: itemState } = ctx;
   const commands = useMemo(() => (adapter && ready ? (adapter.commands?.(ready.readback, ctx) ?? []) : []), [adapter, ready, ctx]);
+  const reloadPanel = useCallback(() => {
+    setAttempt((n) => n + 1);
+    return reloadItem();
+  }, [reloadItem]);
 
   useEffect(() => {
     if (!adapter) return;
@@ -261,10 +265,7 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, onFa
         ctx={ctx}
         commands={commands}
         onAccessLost={onAccessLost}
-        reload={() => {
-          setAttempt((n) => n + 1);
-          return reloadItem();
-        }}
+        reload={reloadPanel}
       />
     </PanelBoundary>
   );

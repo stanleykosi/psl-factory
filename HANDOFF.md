@@ -1,3 +1,15 @@
+## 8 December 2026 · Phase 1 remediation complete & verified (D-231)
+
+- **Deployed baseline:** GitHub `origin/main`, local `main`, Railway `design-acceptance`, and Railway `production` are synced at `813cef42` (API `1.77.0` + Phase 0 hardening + production Postgres HA/PITR/PgBouncer).
+- **Local `main` working tree (ready to commit & deploy):** All four Phase 1 remediation workstreams implemented and verified against real Railway PostgreSQL + Next.js production build (zero migrations required; OpenAPI `1.77.0` exact parity verified):
+  1. AI, file & Finance security hardening (`upload_text.py`, `finance_documents.py`, `amount_evidence.py`, `finance_source.py`, `openrouter.py`, `specialist_coordination.py`, `assistant.py`, `assistant_access.py`, `sow_writer.py`, `document_review.py`, `reminders.py`, `reminder_views.py`, `bank_receipt_views.py`, `evidence_access.py`, `corrections.py`, `financial_reviews.py`, `cash.py`, `department_context.py`).
+  2. Six-role authorization unification via canonical `apps/identity/services.can()` across `factory_api`, `pmo`, `finance`, `documents/template_access.py`, all 4 PM Assistant call sites, and `policy` views/validators.
+  3. PMO math, SOW & edge-case polish (`bid_negotiation.py`, `sow_document.py`, `sow_pdf.py`, `commercial_stations.py`, `rate_card.py`, `weekly_deck.py`, `escalations.py`, `weekly_client_sources.py`, `jira_projects.py`, `factory_commercial.py`) + both pre-existing test quirks (`test_payments.py:194`, `test_organisation_templates.py:120`) resolved.
+  4. Next.js live 404s, 7 missing `STATION_PANELS` readbacks, `<a href>` sanitization, sign-out state cleanup (`releaseMark` + `frameMemory`), `'/verified'` allowlist, tab-visibility `/me` refresh, root `error.tsx`/`global-error.tsx`, `WeeklyReportActions` polling, and `Toast.tsx` mobile layout fix.
+- **Next steps:**
+  1. Commit and push Phase 1 changes to `origin/main`, deploy to `design-acceptance` with live smoke checks, then promote to `production` (no DB migrations needed).
+  2. Proceed to **Phase 2** (composite/queue/pattern PostgreSQL indexes, materialized queue counts & PDF/PPTX caching, migration squashing to keep fresh deploys <300s, backend CI tests, and repo hygiene pruning) or wire optional external connectors (Jira, QuickBooks, email/WhatsApp) when credentials are ready.
+
 ## 7 December 2026 · Phase 0 production-readiness hardening & production Postgres resilience (D-230)
 
 - **Production database (`production`):** PITR (daily + weekly), 3-node HA cluster, and PgBouncer (`session` pool mode) are live on `psl-production-postgres`; `psl-production-api` (`/health/` -> `ok HTTP:200`) and `psl-production-worker` are wired with `PGDATABASE=${{PgBouncer.POSTGRES_DB}}`.

@@ -67,17 +67,15 @@ def impact_rows(actor, case, version):
     from .changes import CONTRIBUTORS
     from .release_proofs import accessible_pdfs
 
+    from apps.identity.services import can
+
     rows = list(latest_assessments(version).filter(contributor__in=CONTRIBUTORS)
-                .select_related('evidence').defer('note', 'evidence__body'))
-    authorities = set(Grant.objects.filter(case=case, active=True, user__is_active=True,
-        user_id__in={row.actor_id for row in rows}, action__in={f'change.assess:{name}' for name in CONTRIBUTORS})
-        .values_list('user_id', 'action'))
+                .select_related('evidence', 'actor').defer('note', 'evidence__body'))
     recorded = {row.contributor: row for row in rows}
     available = {row.contributor: row for row in rows if row.evidence.case_id == case.pk and not restricted(row.evidence)
-                 and (row.actor_id, f'change.assess:{row.contributor}') in authorities}
-    readers = Grant.objects.filter(case=case, active=True, user__is_active=True, user=actor, action='evidence.add')
+                 and can(row.actor, case, f'change.assess:{row.contributor}')}
     files = accessible_pdfs(case, actor, {row.pk: row.impact_details.get('private_proof')
-                            for row in available.values() if row.actor_id == actor.pk}) if readers.exists() else {}
+                            for row in available.values() if row.actor_id == actor.pk}) if can(actor, case, 'evidence.add') else {}
     result = []
     for name in CONTRIBUTORS:
         row = available.get(name)

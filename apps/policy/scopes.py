@@ -213,12 +213,11 @@ def application_health(config, at=None, *, budget=None):
 
 
 def report(actor, case_id):
-    from apps.identity.models import Grant
+    from apps.core.workbench import granted
     case = Case.objects.get(pk=case_id)
     authorized(actor, case, 'policy.read')
     sources = []
-    readable = Case.objects.filter(grant__user=actor, grant__active=True, grant__action='case.read').filter(
-        pk__in=Grant.objects.filter(user=actor, active=True, action='policy.read').values('case_id'))
+    readable = granted(actor, ['case.read', 'policy.read'])
     for source in ScopeVersion.objects.filter(configuration__case=case).select_related('configuration__case').order_by('-pk')[:100]:
         sources.append({'id':source.pk, 'kind':source.kind, 'ref':source.ref, 'revision':source.revision,
             'component':source.configuration.component, 'state':state(source), 'health':source_health(source),

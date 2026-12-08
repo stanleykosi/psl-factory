@@ -129,31 +129,31 @@ def validate_reference(component,target,case,runtime=False):
         raise ValidationError('Restricted evidence requires its native domain provider interface')
     if component==LEDGER_COMPONENT and any(k not in ['agent_private_ledger_intake','ledger_source'] for k in value['required_evidence_kinds']):raise ValidationError('Selected private ledger intake only')
     from django.contrib.auth import get_user_model
-    from apps.identity.models import Grant
+    from apps.identity.services import can
     for name in ['information_resolver_id','executor_id']+(['preparer_id'] if go_live else []):
         if not runtime and value[name] is not None:
             action='factory.information' if name=='information_resolver_id' else 'factory.execute'
             person = get_user_model().objects.filter(pk=value[name], is_active=True).first()
-            granted = Grant.objects.filter(case=case,user_id=value[name],action=action,active=True).exists()
+            granted = bool(person and can(person, case, action))
             if person and component == STATION_COMPONENT and name == 'information_resolver_id' and not granted:
                 from apps.identity.factory_access import department_cases
                 granted = any(department_cases(person, role).filter(pk=case.pk).exists()
                               for role in ('pmo-lead', 'finance-lead'))
             if not person or not granted:raise ValidationError('Configured principal requires current authority in this project')
-            if planning and not Grant.objects.filter(case=case,user_id=value[name],action='planning.read',active=True).exists():raise ValidationError('Planning principals require current same-case planning access')
-            if commercial and name=='executor_id' and not Grant.objects.filter(case=case,user_id=value[name],action='document.publish',active=True).exists():raise ValidationError('Commercial publisher requires current same-case document publication access')
+            if planning and not can(person, case, 'planning.read'):raise ValidationError('Planning principals require current same-case planning access')
+            if commercial and name=='executor_id' and not can(person, case, 'document.publish'):raise ValidationError('Commercial publisher requires current same-case document publication access')
             if archive and name=='executor_id':
                 for required in ['case.read','delivery.read','delivery.manage']:
-                    if not Grant.objects.filter(case=case,user_id=value[name],action=required,active=True).exists():raise ValidationError('Archive operator requires current same-case delivery and archive permissions')
+                    if not can(person, case, required):raise ValidationError('Archive operator requires current same-case delivery and archive permissions')
             if handover and name=='executor_id':
                 for required in ['case.read','delivery.read','document.publish']:
-                    if not Grant.objects.filter(case=case,user_id=value[name],action=required,active=True).exists():raise ValidationError('Handover publisher requires current same-case document publication and delivery access')
+                    if not can(person, case, required):raise ValidationError('Handover publisher requires current same-case document publication and delivery access')
             if closure and name=='executor_id':
                 for required in ['case.read','delivery.read','delivery.manage']:
-                    if not Grant.objects.filter(case=case,user_id=value[name],action=required,active=True).exists():raise ValidationError('Closure finaliser requires current same-case delivery permissions; PM business authority is rechecked at runtime')
+                    if not can(person, case, required):raise ValidationError('Closure finaliser requires current same-case delivery permissions; PM business authority is rechecked at runtime')
             if go_live:
                 required_actions=['case.read','change.read' if change else 'delivery.read']+(['document.publish'] if name=='executor_id' else
                     ['change.manage' if change else 'delivery.manage','document.draft','document.request_review'] if name=='preparer_id' else [])
                 for required in required_actions:
-                    if not Grant.objects.filter(case=case,user_id=value[name],action=required,active=True).exists():raise ValidationError('Go-live principal requires current same-project permissions; selection does not appoint a PM')
+                    if not can(person, case, required):raise ValidationError('Go-live principal requires current same-project permissions; selection does not appoint a PM')
     return value

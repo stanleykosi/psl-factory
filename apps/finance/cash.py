@@ -8,6 +8,7 @@ from apps.pmo.services import subject
 from adapters.cash_statements import parse
 from .analysis import note
 from .billing import exact
+from .fixed_charge import preparation_access
 from .rules import decimal
 from .models import BillingCoverage,InvoiceIssue,CashReceipt,CashVerification,CashAssignment,CashAllocation,CashReversal
 
@@ -140,15 +141,18 @@ def reverse(actor,case_id,target,subject_id,role,evidence_id,reason,expected):
     case=lock_case(actor,case_id,'finance.cash.reverse',expected);note(reason)
     if target=='lot':lot=lot_for(case,subject_id);allocation=None
     elif target=='allocation':
-        allocation=CashAllocation.objects.filter(pk=subject_id,lot__receipt__case=case).first()
+        allocation=CashAllocation.objects.select_related('issue__invoice__preparation__fixed_charge').filter(pk=subject_id,lot__receipt__case=case).first()
         if not allocation:raise ValidationError('Select exact case allocation')
+        preparation_access(actor,allocation.issue.invoice.preparation)
         lot=allocation.lot
     else:raise ValidationError('Only full cash-lot or allocation reversals are implemented')
     auth=correction_authority(actor,case,target,role,lot);e=subject(case,evidence_id,'cash_correction')
     if CashReversal.objects.filter(**{target:lot if target=='lot' else allocation}).exists():raise ValidationError('Exact cash subject already fully reversed')
     if target=='allocation' and CashReversal.objects.filter(lot=lot).exists():raise ValidationError('Cash lot was already reversed atomically')
     if target=='lot':
-        for a in allocations(lot=lot):CashReversal.objects.create(allocation=a,evidence=e,authority=auth,reason=reason,actor=actor)
+        for a in allocations(lot=lot).select_related('issue__invoice__preparation__fixed_charge'):
+            preparation_access(actor,a.issue.invoice.preparation)
+            CashReversal.objects.create(allocation=a,evidence=e,authority=auth,reason=reason,actor=actor)
     r=CashReversal.objects.create(lot=lot if target=='lot' else None,allocation=allocation,evidence=e,authority=auth,reason=reason,actor=actor)
     event(actor,case,'cash.full_reversal',target=target,subject=subject_id,reversal=r.pk);bump(case);return r
 
@@ -163,7 +167,9 @@ def assign(actor,case_id,receipt_id,coverage_id,role,evidence_id,reason,expected
     if prior and not rule['allow_reassignment']:raise ValidationError('Configured allocation policy does not allow reassignment')
     if prior and lot and allocations(lot=lot).exists():
         reversal_auth=correction_authority(actor,case,'allocation',role,lot)
-        for a in allocations(lot=lot):CashReversal.objects.create(allocation=a,evidence=subject(case,evidence_id,'cash_correction'),authority=reversal_auth,reason=reason,actor=actor)
+        for a in allocations(lot=lot).select_related('issue__invoice__preparation__fixed_charge'):
+            preparation_access(actor,a.issue.invoice.preparation)
+            CashReversal.objects.create(allocation=a,evidence=subject(case,evidence_id,'cash_correction'),authority=reversal_auth,reason=reason,actor=actor)
     e=subject(case,evidence_id,'cash_correction')
     a=CashAssignment.objects.create(receipt=r,coverage=cov,evidence=e,authority=auth,reason=reason,actor=actor)
     event(actor,case,'cash.assigned',receipt=r.pk,coverage=cov.pk if cov else None,assignment=a.pk);bump(case);return a
@@ -179,8 +185,9 @@ def allocate(actor,case_id,lot_id,issue_id,amount,operation_key,role,evidence_id
 
 def guard_allocate(actor,case,lot_id,issue_id,amount,operation_key,role,evidence_id,*,lock=False):
     require(actor,case,'finance.cash.allocate');lot=lot_for(case,lot_id)
-    issue=InvoiceIssue.objects.filter(pk=issue_id,invoice__case=case).select_related('invoice__preparation__coverage').first()
+    issue=InvoiceIssue.objects.filter(pk=issue_id,invoice__case=case).select_related('invoice__preparation__coverage','invoice__preparation__fixed_charge').first()
     if not issue:raise ValidationError('Allocation requires exact case proven invoice issuance')
+    preparation_access(actor,issue.invoice.preparation)
     from adapters.billing_usage import KEY
     if not KEY.fullmatch(operation_key):raise ValidationError('Explicit bounded allocation operation key required')
     n=decimal(amount,positive=True)

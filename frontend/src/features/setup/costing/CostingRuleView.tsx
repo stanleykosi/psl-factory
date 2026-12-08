@@ -11,6 +11,7 @@ import { Suspense, useEffect, useId, useRef, useState, type KeyboardEvent, type 
 
 import { Button, Callout, Drawer, formatDayTime, MenuButton, PageGate, Tabs, Tag, TextField, useIsPhone, useToast, VisuallyHidden } from '@/components';
 import { useMoneyInput } from '@/features/costing/moneyInput';
+import { safeHref } from '@/features/work-item/live/model';
 import { SampleLabel } from '@/shell/SampleLabel';
 import { useMe } from '@/shell/AppShell';
 
@@ -307,7 +308,7 @@ function InUseLine({ workbook }: { workbook: NonNullable<CostingRuleRead['workbo
       </span>
       <span className="crule-inuse__side">
         {changes && <span>{n} {n === 1 ? 'rate' : 'rates'} changed · {changes.assumptions_same ? 'margins and contingency the same' : 'margins or contingency changed too'}</span>}
-        <a href={workbook.download_url}>Download file</a>
+        {safeHref(workbook.download_url) && <a href={safeHref(workbook.download_url)!}>Download file</a>}
       </span>
     </div>
   );

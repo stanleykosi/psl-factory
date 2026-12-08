@@ -42,8 +42,8 @@ describe('proxy rewrites', () => {
       { source: `/projects/:case(${U})/templates/:template(\\d+)/file`, destination: `${API}/projects/:case/templates/:template/file/` },
       { source: `/cases/:case(${U})/rfp/intake/:intake(\\d+)/attachment`, destination: `${API}/cases/:case/rfp/intake/:intake/attachment/` },
       { source: '/work/:work(\\d+)/invoice-proof/:proof(\\d+)', destination: `${API}/work/:work/invoice-proof/:proof/` },
-      { source: `/cases/:case(${U})/finance/invoices/:issue(\\d+)/payments/:receipt(\\d+)/proof/:kind`, destination: `${API}/cases/:case/finance/invoices/:issue/payments/:receipt/proof/:kind/` },
-      { source: `/cases/:case(${U})/finance/reminders/:issue(\\d+)/drafts/:draft(\\d+)/:file_kind`, destination: `${API}/cases/:case/finance/reminders/:issue/drafts/:draft/:file_kind/` },
+      { source: `/cases/:case(${U})/finance/invoices/:issue(\\d+)/payments/:receipt(\\d+)/proof/:kind([a-z0-9-]+)`, destination: `${API}/cases/:case/finance/invoices/:issue/payments/:receipt/proof/:kind/` },
+      { source: `/cases/:case(${U})/finance/reminders/:issue(\\d+)/drafts/:draft(\\d+)/:file_kind([a-z0-9-]+)`, destination: `${API}/cases/:case/finance/reminders/:issue/drafts/:draft/:file_kind/` },
     ]);
   });
 

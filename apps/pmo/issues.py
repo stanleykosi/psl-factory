@@ -4,7 +4,7 @@ from django.db import transaction
 from django.utils import timezone
 from apps.core.services import lock_case, event, bump
 from apps.identity.models import Grant
-from apps.identity.services import require
+from apps.identity.services import can, require
 from apps.policy.services import decision_authority
 from apps.documents.contracts import validate
 from .models import Issue, IssueState, IssueClosureEntry
@@ -16,7 +16,7 @@ SEVERITIES=['Critical','High','Medium','Low']
 
 def owned(case,pk):
     user=get_user_model().objects.filter(pk=pk,is_active=True).first()
-    if not user or not Grant.objects.filter(case=case,user=user,action='issue.own',active=True).exists():
+    if not user or not can(user,case,'issue.own'):
         raise ValidationError('Every issue requires an active case-scoped responsible owner')
     return user
 

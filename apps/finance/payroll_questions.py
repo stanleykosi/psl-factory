@@ -204,11 +204,12 @@ def inbox(actor,limit=25,*,queue=None,search=''):
     """Bounded current participant waits for the shared operator queue."""
     from django.db.models import OuterRef,Subquery,Q
     from apps.core.models import Case
-    from apps.core.workbench import granted,active
+    from apps.core.workbench import active
+    from apps.identity.factory_access import readable_cases
     active(actor)
     if type(limit) is not int or not 1<=limit<=50:raise ValidationError('Choose a bounded question queue')
     latest=PayrollReportQuestionEvent.objects.filter(question_id=OuterRef('pk')).order_by('-pk')
-    query=PayrollReportQuestion.objects.filter(case_id__in=granted(actor,[]).values('pk')).filter(
+    query=PayrollReportQuestion.objects.filter(case_id__in=readable_cases(actor).values('pk')).filter(
         Q(actor=actor)|Q(events__kind='dispatched',events__data__owner_id=actor.pk)).distinct().annotate(
         last_kind=Subquery(latest.values('kind')[:1]))
     if queue=='verified':query=query.filter(last_kind='received')

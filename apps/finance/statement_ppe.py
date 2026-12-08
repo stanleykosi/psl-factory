@@ -52,11 +52,14 @@ def recipient_access(run,recipients,*,budget=None):
 
 def denied_statement_runs(actor, runs, budget):
     """Batch bound run snapshots and exact owning-case PPE grants."""
+    from apps.core.models import Case
+    from apps.identity.services import can
+
     budget.load_many(runs, 'snapshot')
     protected = [run for run in runs if is_ppe_statement(run)]
-    cases = {run.case_id for run in protected}
-    grants = active_case_grants(actor, cases, actions=ppe.READ_ACTIONS)
-    denied_cases = {case_id for case_id in cases if any((case_id, action) not in grants for action in ppe.READ_ACTIONS)}
+    cases = Case.objects.in_bulk({run.case_id for run in protected})
+    denied_cases = {case_id for case_id, case in cases.items()
+                    if any(not can(actor, case, action) for action in ppe.READ_ACTIONS)}
     return [run.pk for run in protected if run.case_id in denied_cases]
 
 

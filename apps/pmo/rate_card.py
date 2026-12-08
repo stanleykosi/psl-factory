@@ -28,7 +28,7 @@ daily rates and margin factors are fixed parameters, the days and running costs 
 outputs are the project cost and the three prices. The rates and margins are PSL's own values, entered by PSL in Setup;
 nothing here supplies a value. Each parameter still needs its own decision proof, as every costing parameter does.
 """
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from django.core.exceptions import ValidationError
 
@@ -275,7 +275,7 @@ def card_for(rule):
 
 def daily_rate(monthly, working_days):
     """The daily rate the card uses for a monthly rate: monthly / working days, to the kobo."""
-    return (Decimal(monthly) / Decimal(working_days)).quantize(CENT)
+    return (Decimal(monthly) / Decimal(working_days)).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
 def role_rates(card):

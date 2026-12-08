@@ -8,7 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import FileResponse, Http404
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.cache import never_cache
@@ -73,10 +73,11 @@ class AllocationForm(RevisionForm):
 
 
 def case_actions(actor,case):
-    return {action for _,action in active_case_grants(actor,[case.pk],actions={
+    from apps.identity.services import can
+    return {action for action in (
         'evidence.add','finance.cash.record','finance.cash.verify','finance.cash.assign','finance.cash.allocate',
         'finance.short_payment.read','policy.read',
-    })}
+    ) if can(actor,case,action)}
 
 
 def permitted_roles(actor,case,policy,action):
@@ -102,8 +103,9 @@ def proof_access(actor,case,receipt,lot=None,*,supplement=None):
 @never_cache
 @require_http_methods(['GET','HEAD','POST'])
 def payment(request,case_id,issue_id,receipt_id=None):
+    from apps.identity.factory_access import readable_cases
     actor=request.user
-    case=accessible_case(actor,case_id)
+    case=get_object_or_404(readable_cases(actor),pk=case_id)
     issue=domain.issue_for(actor,case,issue_id)
     receipt=domain.read_receipt(case,issue,receipt_id) if receipt_id is not None else None
     actions=case_actions(actor,case)
@@ -253,11 +255,13 @@ def payment(request,case_id,issue_id,receipt_id=None):
 @require_safe
 @never_cache
 def download(request,case_id,issue_id,receipt_id,kind):
+    from apps.identity.factory_access import readable_cases
     actor=request.user
-    case=accessible_case(actor,case_id)
+    case=get_object_or_404(readable_cases(actor),pk=case_id)
     issue=domain.issue_for(actor,case,issue_id)
     receipt=domain.read_receipt(case,issue,receipt_id)
-    lot=CashVerification.objects.filter(receipt=receipt,successor__isnull=True).first() if kind=='verification' else None
+    lot=(CashVerification.objects.filter(receipt=receipt,cashreversal__isnull=True).order_by('-pk').first()
+         if kind=='verification' else None)
     supplement=cash_reported_amount.latest(receipt) if kind=='reported-amount' else None
     if (kind not in ('report','verification','reported-amount') or kind=='verification' and not lot
             or kind=='reported-amount' and not supplement):

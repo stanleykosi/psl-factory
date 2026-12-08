@@ -61,12 +61,14 @@ def case_scope(actor, case, budget):
         'id', 'case_id', 'kind', 'fixed_charge_id').order_by('pk'), 50)
     for preparation in fixed:
         preparation_access(actor, preparation)
-    actions = {action for _, action in active_case_grants(actor, [case.pk], actions={
-        'case.read', 'finance.read', 'finance.reminder.read', 'finance.cash.record', 'evidence.add',
-        'finance.cash.verify','finance.cash.allocate',
-    })}
+    from apps.identity.services import can
+
     for action in ('case.read', 'finance.read'):
         require(actor, case, action)
+    actions = {action for action in (
+        'finance.reminder.read', 'finance.cash.record', 'evidence.add',
+        'finance.cash.verify', 'finance.cash.allocate',
+    ) if can(actor, case, action)}
     method = resolve('D14.allocation_rule_ref', case, budget=budget)
     ageing = method.status == 'ACTIVE' and reference_values(method.configuration, budget=budget)[0]['overdue_definition'] == 'due_date_before_as_of'
     settlement = reverse('finance_settlement', args=[case.pk])

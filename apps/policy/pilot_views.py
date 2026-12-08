@@ -30,7 +30,8 @@ class SelectionForm(forms.Form):
         self.fields['participants'].choices=[(str(pk),'Participant #'+str(pk)) for pk in users]
         self.fields['actions'].choices=[(s,s) for s in sorted(set(pilot_validators.ACTIONS))]
         self.case=case
-        if Grant.objects.filter(case=case,user=actor,action='validation.export',active=True).exists():
+        from apps.identity.services import can
+        if can(actor,case,'validation.export'):
             from apps.documents.validation_models import ValidationReview
             from apps.documents.validation import _private_access
             decisions=[]
@@ -98,6 +99,7 @@ def report(request,case_id,pk):
         return JsonResponse(value,headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
             'Content-Disposition':f'attachment; filename="pilot-preflight-{pk}.json"'})
     agent=None
-    if Grant.objects.filter(case=case,user=request.user,action='agent.pilot',active=True).exists():agent=investigate(request.user,case_id,pk)
+    from apps.identity.services import can
+    if can(request.user,case,'agent.pilot'):agent=investigate(request.user,case_id,pk)
     response=render(request,'pilot_observation.html',{'case':case,'report':value,'agent':agent})
     response['Cache-Control']='no-store';return response

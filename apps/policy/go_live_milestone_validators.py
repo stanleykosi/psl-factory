@@ -22,11 +22,16 @@ VALUE = obj({
 
 
 def current_sources(case, kind):
-    source_grants = Grant.objects.filter(
-        case=case, user_id=OuterRef('created_by_id'), user__is_active=True,
-        action='evidence.add', active=True,
-    )
-    return public_evidence(Evidence.objects.filter(case=case, kind=kind)).filter(Exists(source_grants))
+    from django.contrib.auth import get_user_model
+    from apps.identity.services import can
+
+    candidates = public_evidence(Evidence.objects.filter(case=case, kind=kind))
+    author_ids = list(candidates.values_list('created_by_id', flat=True).distinct())
+    if not author_ids:
+        return candidates.none()
+    allowed = [user.pk for user in get_user_model().objects.filter(pk__in=author_ids, is_active=True)
+               if can(user, case, 'evidence.add')]
+    return candidates.filter(created_by_id__in=allowed)
 
 
 def baseline_signature(case, dossier):

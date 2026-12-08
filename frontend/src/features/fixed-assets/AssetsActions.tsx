@@ -9,6 +9,7 @@ import { useState } from 'react';
 
 import { Callout, Link, Panel, useToastWhen } from '@/components';
 import type { LineActionsProps } from '@/features/workspace/adapter';
+import { safeHref } from '@/features/work-item/live/model';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
 import type { AssetsReadback } from './assetsAdapter';
@@ -30,7 +31,7 @@ export function AssetsActions({ readback, ctx, commands, reload, onAccessLost }:
   }
   const a = readback.assets;
   const proofs = proofLinks(a);
-  const note = typeof a.accounting_note_url === 'string' && a.accounting_note_url !== '' ? a.accounting_note_url : null;
+  const note = safeHref(typeof a.accounting_note_url === 'string' ? a.accounting_note_url : null);
   const byId = (id: string) => commands.find((c) => c.id === id);
   const tracked: typeof send = { ...send, run: (command, inputs) => (setLast(command.id), send.run(command, inputs)) };
   // an error shows under the form that was pressed last

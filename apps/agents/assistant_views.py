@@ -13,7 +13,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.core.presentation import workspace_name
 from apps.documents.contracts import digest
-from apps.identity.factory_access import PERSONA_ROLES, department_cases, role_managed
+from apps.identity.factory_access import PERSONA_ROLES, assistant_cases, department_cases, role_managed
 
 from . import assistant
 from .assistant_models import AssistantConversation, AssistantDraftVersion
@@ -36,7 +36,7 @@ def department_records(request, persona, case_id):
 
     if persona not in PERSONA_ROLES:
         raise Http404
-    cases = department_cases(request.user, PERSONA_ROLES[persona]).filter(pk=case_id)
+    cases = assistant_cases(request.user, persona).filter(pk=case_id)
     case = get_object_or_404(cases)
     groups = registers(persona, cases, request.user)
     selected = request.GET.get('group', groups[0].key if groups else '')

@@ -163,12 +163,26 @@ def registers(persona, cases, actor):
                      '{kind} report #{pk}', 'Status: {status}. Next due: {next_due_at}.'),
         ])
     else:
+        from django.core.exceptions import PermissionDenied
         from apps.finance.document_models import ReviewedFinanceFigure
+        from apps.finance.fixed_charge import preparation_access
         from apps.finance.models import CashAllocation, CashReceipt, CashVerification, FinanceRun, ForecastRun, Handoff, Invoice, PaymentAssessment, ScheduleWork
         from apps.finance.ledger_models import LedgerLineage
 
+        invoices = Invoice.objects.filter(case__in=cases)
+        restricted_fixed = list(invoices.filter(preparation__kind='fixed_contract').select_related('preparation__fixed_charge', 'case'))
+        if restricted_fixed:
+            denied_ids = []
+            for inv in restricted_fixed:
+                try:
+                    preparation_access(actor, inv.preparation)
+                except PermissionDenied:
+                    denied_ids.append(inv.pk)
+            if denied_ids:
+                invoices = invoices.exclude(pk__in=denied_ids)
+
         groups.extend([
-            Register('invoice', 'Invoices', Invoice.objects.filter(case__in=cases), '{reference} v{version}',
+            Register('invoice', 'Invoices', invoices, '{reference} v{version}',
                      'Invoice amount: {currency} {amount}. Due: {due_date}. Issue recorded: {invoiceissue__created_at}.'),
             Register('receipt', 'Cash receipts', CashReceipt.objects.filter(case__in=cases),
                      'Receipt {transaction_ref}', 'Cash receipt recorded on {created_at}. Separate from allocation to an invoice.'),

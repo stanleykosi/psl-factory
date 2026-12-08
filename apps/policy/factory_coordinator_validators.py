@@ -23,6 +23,9 @@ def validate_reference(component,target,case,runtime=False):
         contract=IntegrationContract.objects.filter(pk=value['contract_id'],case=case,payload__kind='provider',payload__implementation='authenticated_json_v1').first()
         if not contract or contract.payload['contract_version'] not in [None,PROTOCOL]:raise ValidationError('Select this workspace reviewed factory-planner provider protocol')
     if not runtime and value['planner_id'] is not None:
-        for action in ['case.read','factory.read','factory.execute']:
-            if not Grant.objects.filter(case=case,user_id=value['planner_id'],user__is_active=True,action=action,active=True).exists():raise ValidationError('Coordinator nominee requires current same-workspace permissions; selection grants no authority')
+        from django.contrib.auth import get_user_model
+        from apps.identity.services import can
+        person=get_user_model().objects.filter(pk=value['planner_id'],is_active=True).first()
+        if not person or any(not can(person,case,action) for action in ['case.read','factory.read','factory.execute']):
+            raise ValidationError('Coordinator nominee requires current same-workspace permissions; selection grants no authority')
     return value

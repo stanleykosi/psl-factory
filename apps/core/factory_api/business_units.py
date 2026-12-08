@@ -65,10 +65,10 @@ def intake_options(request, case_id):
         rule_rows = BUWork.objects.filter(case=case, kind='rule', payroll_id__in=[row['id'] for row in payroll])
         for row in rule_rows.defer('payload').order_by('-pk')[:60]:
             rules.append({'id': row.pk, 'reference': row.reference, 'version': row.version, 'payroll_id': row.payroll_id})
-        grants = {action for _, action in active_case_grants(actor, [case.pk])}
+        from apps.identity.services import can
         comparisons = FinanceRun.objects.filter(case=case, kind='allocation').order_by('-pk').values_list('pk', flat=True)
         return {'case_revision': case.revision, 'payroll': payroll, 'events': events, 'rules': rules,
-                'comparisons': list(comparisons[:40]) if 'finance.calculate' in grants else []}
+                'comparisons': list(comparisons[:40]) if can(actor, case, 'finance.calculate') else []}
 
 
 @endpoint(method='POST', request=obj({'case_revision': REVISION, 'reference': REFERENCE,

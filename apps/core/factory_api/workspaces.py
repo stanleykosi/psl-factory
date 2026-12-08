@@ -256,10 +256,11 @@ def money(request, case_id):
     key = request.GET.get('figure', '')
     if len(key) > 80:
         raise Problem(422, 'invalid_filter', 'Choose an available figure.')
+    from apps.identity.services import can
     from apps.pmo.change_stage_links import READ_ACTIONS
 
-    grants = {action for _, action in active_case_grants(request.user, [case.pk], actions=READ_ACTIONS)}
-    value = project_money.projection(request.user, case, key, include_change_links=READ_ACTIONS <= grants)
+    value = project_money.projection(request.user, case, key,
+                                     include_change_links=all(can(request.user, case, a) for a in READ_ACTIONS))
     rows = [value['selected']] if key and value.get('selected') else value['rows']
     positions = {stage: i for i, stage in enumerate(project_money.STAGES, start=1)}
     return {'items': [
@@ -449,9 +450,11 @@ def delegations(request, case_id):
 
     case = project_for(request.user, case_id)
     configuration, rows = invoice_delegation_source(request.user, case)
+    from apps.identity.services import can
+
     ids = {row[key] for row in rows for key in ('principal_id', 'delegate_id')}
-    people = get_user_model().objects.filter(pk__in=ids, grant__case=case, grant__active=True,
-                                             grant__action='case.read').in_bulk()
+    people = {user.pk: user for user in get_user_model().objects.filter(pk__in=ids, is_active=True)
+              if can(user, case, 'case.read')}
     now = timezone.now()
     items = []
     for row in rows:

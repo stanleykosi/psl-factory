@@ -13,6 +13,7 @@ from .billing import digest
 from .rules import decimal,number
 from .models import InvoiceIssue,InvoiceJob,InvoiceCorrection,InvoiceCorrectionAcceptance,InvoiceCorrectionDelivery,CashReversal
 from . import cash,financial_reviews
+from .fixed_charge import preparation_access
 
 KINDS={'credit':'invoice_credit_note','debit':'invoice_debit_note','void':'invoice_void_note'}
 
@@ -39,8 +40,9 @@ def unresolved(issue,exclude=None):
 @transaction.atomic
 def capture(actor,case_id,issue_id,evidence_id,allocation_evidence_id,reason,expected):
     case=lock_case(actor,case_id,'finance.invoice.correction.draft',expected);require(actor,case,'finance.read');note(reason)
-    issue=InvoiceIssue.objects.filter(pk=issue_id,invoice__case=case).first()
+    issue=InvoiceIssue.objects.select_related('invoice__preparation__fixed_charge').filter(pk=issue_id,invoice__case=case).first()
     if not issue:raise ValidationError('Correction requires this case proven issued invoice')
+    preparation_access(actor,issue.invoice.preparation)
     evidence=case.evidence.filter(pk=evidence_id).first()
     if not evidence:raise ValidationError('Select this case supplied legal note')
     doc=parse_note(evidence.body)
@@ -110,8 +112,9 @@ def effect_intent(actor,invoice,kind,role,correction_id):
 def guard_reserve(actor,case,correction_id,kind,role):
     require(actor,case,'finance.invoice.correct' if kind=='adjust' else 'finance.invoice.correction_deliver')
     if kind not in ['adjust','adjust_deliver']:raise ValidationError('Choose correction application or note delivery')
-    r=InvoiceCorrection.objects.filter(case=case,pk=correction_id).first()
+    r=InvoiceCorrection.objects.select_related('issue__invoice__preparation__fixed_charge').filter(case=case,pk=correction_id).first()
     if not r:raise ValidationError('Correction belongs to a different case')
+    preparation_access(actor,r.issue.invoice.preparation)
     if kind=='adjust' and InvoiceCorrectionAcceptance.objects.filter(correction=r).exists():raise ValidationError('Correction already applied; preserve acceptance')
     value=effect_intent(actor,r.issue.invoice,kind,role,r.pk)
     old=InvoiceJob.objects.filter(invoice=r.issue.invoice,kind=kind,intent__correction=r.pk).order_by('-generation').first()
