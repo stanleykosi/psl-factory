@@ -1,3 +1,9 @@
+## 8 December 2026 · A won Costing-line project starts Engagement (D-235, API 1.80.0)
+
+- A Won on the Costing line's Bid outcome station (direct outcome, route_a disposition, no submission) is accepted as Route A; Log an engagement no longer asks for a Reference (the bid's reference is used); a single won bid is pre-selected; the server's reason shows for refusals. No migration.
+- A project with no bid and a signed SOW fits Route B on paper, but Route B needs a source record of an allowed kind and the signed SOW is not one; not changed. A direct win carries no proposal facts or suggested PM into Planning (unknown stays unknown).
+- Pre-existing failing tests on main (not from this change): `test_fact_reader_checks_metadata_without_loading_source_bodies`, `test_minimal_observer_and_revocation_before_lookup`, `test_error_body_documents_next_step_and_version_moved`, `test_engagement_migration`.
+
 ## 8 December 2026 · Unified PSL Issue & Incident Tracker template, .xlsx import, live sync & Jira linking (D-234, API 1.79.0)
 
 - **Implemented & CI-verified (`backend-checks` `48089239565` & `frontend-checks` `48091718316` both green):**

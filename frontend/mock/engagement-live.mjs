@@ -242,7 +242,7 @@ export function engagementLive({ method, url, scenario, csrfOk, persona, rawByte
   if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (part === '') return [200, item(id, current(id))];
   if (part === '/engagement') return current(id) ? [200, current(id)] : [404, BODIES[404]];
-  if (part === '/engagement-intake') return [200, { revision: 89, capture: START[4650].capture, sources: PROOFS, won_dispositions: [1], next_before: null }];
+  if (part === '/engagement-intake') return [200, { revision: 89, capture: START[4650].capture, sources: PROOFS, won_dispositions: [1], won_bids: [{ id: 1, reference: 'AMG-RFP-2026-015', decided_on: '2026-12-07', evidence_id: null }], next_before: null }];
   if (part === '/planning-owner-requests') return REQUESTS[id] ? [200, REQUESTS[id]] : [404, BODIES[404]];
   if (id === 4656) return [404, BODIES[404]];
   if (part === '/planning') return PLANNING[id] ? [200, PLANNING[id]] : [404, BODIES[404]];

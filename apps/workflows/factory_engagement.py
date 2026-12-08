@@ -9,7 +9,7 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F,Q
 from django.utils import timezone
 from apps.core.models import Evidence,Audit
 from apps.core.services import lock_case,add_evidence,event
@@ -41,7 +41,7 @@ def capture_current(case,pk=None):
     if hashlib.sha256(evidence.body.encode()).hexdigest()!=evidence.sha256:raise ValidationError('Exact retained engagement source hash required')
     if source.data['route']=='A':
         from apps.pmo.models import RFPDisposition
-        d=RFPDisposition.objects.filter(pk=source.data['rfp_disposition'],rfp__case=case,kind='route_a',outcome__result='won',outcome__submission__isnull=False).first()
+        d=RFPDisposition.objects.filter(pk=source.data['rfp_disposition'],rfp__case=case,kind='route_a',outcome__result='won').filter(Q(outcome__submission__isnull=False)|Q(outcome__rfp=F('rfp'))).first()
         if not d or d.snapshot.get('case')!=str(case.pk) or d.snapshot.get('outcome')!=d.outcome_id:raise ValidationError('Actual same-project won-RFP disposition required; receipt alone is not Route A')
     elif source.data['route']=='C' and evidence.kind!='product_input':raise ValidationError('Product-paper source required for Route C')
     return source
@@ -92,6 +92,12 @@ def receive(actor,case_id,key,route,evidence_id,reference,expected,rfp_dispositi
     if not Work.objects.filter(case=case,definition=DEFINITION).exists() and (type(expected) is not int or case.revision!=expected):raise ValidationError('STALE_VERSION: refresh before engagement intake')
     if type(evidence_id) is not int or evidence_id<1 or rfp_disposition is not None and (type(rfp_disposition) is not int or rfp_disposition<1):raise ValidationError('Exact native source and optional won-RFP disposition identities required')
     existing=engagement.latest(case,'capture')
+    if route=='A' and rfp_disposition is None and not existing:
+        # Route A is the project's own won bid: the one win on record, however it was recorded.
+        won=list(engagement.won_dispositions(case).values_list('pk',flat=True)[:2])
+        if len(won)!=1:raise ValidationError(engagement.NO_WON_BID)
+        rfp_disposition=won[0]
+    if not isinstance(reference,str) or not reference.strip():reference=engagement.derived_reference(case)
     exact={'route':route,'reference':reference,'rfp_disposition':rfp_disposition}
     if existing and (existing.data!=exact or existing.evidence_id!=evidence_id):
         raise ValidationError('Existing engagement source differs; review the native capture instead of replacing it from intake')
@@ -187,7 +193,8 @@ def act(work,choice,value,latest,missing,tasks,jobs):
             from apps.pmo import engagement_won
             try:require(actor,case,'rfp.read')
             except PermissionDenied:packet=planning.capture(actor,case.pk,empty_planning_payload())
-            else:packet=engagement_won.adopt(actor,case.pk)
+            else:
+                packet=engagement_won.adopt(actor,case.pk) if engagement_won.read(actor,case) else planning.capture(actor,case.pk,empty_planning_payload())
         else:packet=planning.capture(actor,case.pk,empty_planning_payload())
         return {'planning_packet':packet.pk,'unknowns_preserved':True,'plan_evidence_created':False}
     if kind=='ACT11':

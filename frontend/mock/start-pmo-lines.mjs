@@ -49,10 +49,11 @@ export const PMO_SOURCE_ROWS = {
 
 // GET /projects/{case_id}/engagement-intake: Project 01 and 04 have no capture yet; Project 02 already has one.
 const SOURCES = [{ id: 50, version: 2, kind: 'engagement_source' }, { id: 47, version: 1, kind: 'product_input' }, { id: 44, version: 1, kind: 'rfp_outcome' }];
-export const engagementIntake = (revision, captured) => ({
+export const engagementIntake = (revision, captured, won = false) => ({
   revision,
   capture: captured ? { id: 12, route: 'B', reference: 'ENG-0012', evidence_id: 50, rfp_disposition_id: null } : null,
   sources: SOURCES,
   won_dispositions: [1],
+  won_bids: won ? [{ id: 1, reference: 'AMG-RFP-2026-015', decided_on: '2026-12-07', evidence_id: 44 }] : [],
   next_before: null,
 });

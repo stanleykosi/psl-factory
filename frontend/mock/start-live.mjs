@@ -60,7 +60,7 @@ const work = (line, intake, derivedReference = false) =>
       intake,
       ...(derivedReference ? {} : { reference: REFERENCE(line) }),
     },
-    ['background', ...(line === 'pmo-minutes/v1' ? ['reference'] : [])],
+    ['background', ...(line === 'pmo-minutes/v1' || line === 'engagement/v1' ? ['reference'] : [])],
   );
 const EMERGENCY_INPUTS = obj({ template_id: NID, authorization_id: NID, outcome_id: NID, audience: { enum: ['internal', 'client', null] } });
 const CHANGE_INPUTS = obj({ template_id: NID, authorization_id: NID });
@@ -395,7 +395,7 @@ export function startLive({ method, url, raw, rawBytes, contentType, scenario, c
   const finance = financeRead(url, revisionOf(project));
   if (finance) return finance;
   // Project 02 has a captured engagement; the others have none.
-  if (url.pathname.endsWith('/engagement-intake')) return send(200, engagementIntake(revisionOf(project), project.case_id === uuid(2)));
+  if (url.pathname.endsWith('/engagement-intake')) return send(200, engagementIntake(revisionOf(project), project.case_id === uuid(2), project.case_id === uuid(1)));
   if (url.pathname.endsWith('/escalation-register')) {
     const page = Number.parseInt(url.searchParams.get('page') ?? '1', 10);
     return send(200, { revision: revisionOf(project), can_request: true, issues: [], profiles: [], requests: page === 1 ? ESCALATION_REQUESTS : [], evidence: [], next_page: null });

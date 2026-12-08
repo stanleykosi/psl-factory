@@ -1,5 +1,11 @@
 # Build decisions
 
+## 8 December 2026 · A project won on the Costing line starts Engagement without typing a reference (D-235, design engineer request)
+1. **A win recorded on the Costing line's Bid outcome station is a Route A conversion.** That station already creates the won bid decision (an `RFPDisposition` of kind `route_a` on a direct `RFPOutcome`, no submission). Route A, the engagement-intake read and the engagement start now accept it as well as a won RFP submission. Only the bid's latest decision counts, so a lost or undecided bid, or another project's win, is refused with "This project has no won bid yet."
+2. **The reference is the project's, not typed.** The server takes the bid reference (for example AMG-RFP-2026-015), or the project's own title as a reference when there is no bid. `reference` stays in the request schema as optional and is ignored.
+3. **No carried proposal facts for a direct win.** The submitted-proposal carry-over to Planning needs a submitted bid response. A direct win has none, so Planning inputs and the suggested PM stay unknown for people to supply (never zero). Engineering proposal, not a source business rule.
+4. **No new authority.** The PM already holds `factory.start`, `engagement.capture`, `engagement.read` and `rfp.read` on their own project (apps/identity/pm_projects.py) and Engagement is a base-role line for PMO members. A project with no bid and a signed SOW fits Route B on paper, but Route B needs a same-case source record of a listed kind and a signed SOW is not one; no route was invented.
+
 ## 8 December 2026 · Unified PSL Issue & Incident Tracker template across Factory entry, Excel import/sync & future Jira (D-234)
 **PSL decisions (8 December 2026):**
 1. **Dual live Excel structure:** Support both (a) one dedicated multi-tab workbook per project (plain worksheets per module/feature stream such as `General` / `Joint Account`, no `Project` column or Excel Table required) AND (b) a shared multi-project workbook table with a compulsory `Project` column.

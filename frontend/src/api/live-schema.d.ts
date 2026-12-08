@@ -8388,6 +8388,13 @@ export interface operations {
                             kind: string;
                         }[];
                         won_dispositions: number[];
+                        won_bids: {
+                            id: number;
+                            reference: string;
+                            /** Format: date */
+                            decided_on: string;
+                            evidence_id: number | null;
+                        }[];
                         next_before: number | null;
                     };
                 };
@@ -10198,7 +10205,7 @@ export interface operations {
                         evidence_id: number;
                         rfp_disposition?: number | null;
                     };
-                    reference: string;
+                    reference?: string;
                 } | {
                     /** @constant */
                     line: "pmo-minutes/v1";

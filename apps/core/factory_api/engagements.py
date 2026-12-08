@@ -2,6 +2,7 @@
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence
 from apps.core.models import ClientContactRevision
@@ -10,7 +11,6 @@ from apps.core.read_budget import limit_queries
 from apps.identity.services import active_case_grants, require
 from apps.pmo import engagement, engagement_details
 from apps.pmo.engagement_forms import PROOFS
-from apps.pmo.models import RFPDisposition
 from apps.policy.document_validators import ROLES
 from apps.workflows import factory_engagement as workflow
 
@@ -51,7 +51,9 @@ def capture_projection(case, pk=None):
 
 
 @endpoint(response=obj({'revision': REVISION, 'capture': nullable(CAPTURE), 'sources': array(PROOF, limit=30),
-                        'won_dispositions': array(ID, limit=30), 'next_before': nullable(ID)}), query={'before': ID},
+                        'won_dispositions': array(ID, limit=30),
+                        'won_bids': array(obj({'id': ID, 'reference': TEXT, 'decided_on': DATE, 'evidence_id': nullable(ID)}), limit=30),
+                        'next_before': nullable(ID)}), query={'before': ID},
           summary='Read exact engagement source options and the current captured original')
 def options(request, case_id):
     actor = request.user
@@ -64,10 +66,12 @@ def options(request, case_id):
     rows = list(evidence.only('id', 'kind', 'version').order_by('-pk')[:31])
     won = []
     if active_case_grants(actor, [case.pk], actions=['rfp.read']):
-        won = list(RFPDisposition.objects.filter(rfp__case=case, kind='route_a', outcome__result='won', outcome__submission__isnull=False)
-                   .order_by('-pk').values_list('pk', flat=True)[:30])
+        won = list(engagement.won_dispositions(case).select_related('rfp', 'outcome').order_by('-pk')[:30])
+    shown = {row.pk for row in rows[:30]}
+    bids = [{'id': row.pk, 'reference': row.rfp.reference, 'decided_on': timezone.localtime(row.outcome.observed_at).date(),
+             'evidence_id': row.outcome.evidence_id if row.outcome.evidence_id in shown else None} for row in won]
     return {'revision': case.revision, 'capture': capture_projection(case), 'sources': proof_rows(rows[:30]),
-            'won_dispositions': won, 'next_before': rows[29].pk if len(rows) > 30 else None}
+            'won_dispositions': [row.pk for row in won], 'won_bids': bids, 'next_before': rows[29].pk if len(rows) > 30 else None}
 
 
 @endpoint(response=obj({**VERSIONS, 'capture': nullable(CAPTURE), 'assignment_id': nullable(ID),
