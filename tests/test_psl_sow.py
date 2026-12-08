@@ -58,13 +58,13 @@ OVERVIEW_REPLY = {'brief': 'A complete brief covering objectives, deliverables, 
 
 
 class PslLineTests(TestCase):
-    def make(self, *, rfp=False):
+    def make(self, *, rfp=False, sending=True):
         self.assertEqual(connection.vendor, 'postgresql')
         costing = {'values': rate_card_values(), 'extra': (('ceo', 'CEO'),)}
         if rfp:
             costing['context'] = self.bid_roles()   # roles first: costing reviews pin the role assignments in force
         with mock.patch.object(test_factory_commercial, 'DEFINITION', sow.DEFINITION):
-            f = test_factory_commercial.setup(costing=costing)
+            f = test_factory_commercial.setup(costing=costing, sending=sending)
         a, c = f['actor'], f['case']
         a.first_name, a.last_name, a.email = 'Ada', 'Obi', 'ada.obi@example.test'
         a.save()
@@ -715,6 +715,207 @@ class PslLineTests(TestCase):
         self.assertIsNone(current)
         self.assertEqual(revision.responses.filter(kind='feedback').count(), 1)
         self.assertEqual(Publication.objects.filter(version__document_id=v1.document_id).count(), 2)
+
+    # 8 Dec 2026 (design engineer decision, PSL to confirm): sending the SOW is optional factory configuration. Where it is not set up the
+    # work waits for the project's PM to record that the SOW was sent (never blocked), then the client's answer is recorded as before.
+
+    WAIT = 'Waiting for the project’s PM to record that the SOW was sent to the client.'
+
+    def reviewed_sow(self, f):
+        """Stations 1 to 8 to a reviewed SOW; the work runs on from there (the factory sends it, or waits for the PM's record)."""
+        from apps.workflows import factory_progress
+        factory_progress.set_progress(f['actor'], f['work'].pk, f['work'].revision, True, initial=True)
+        revision = self.through_approvals(f)
+        draft, _ = self.tola(f, 'overview', OVERVIEW_REPLY)
+        stations.record_narrative(f['actor'], f['case'].pk, revision.pk, draft, self.key(), rev(f['case']))
+        self.address(f)
+        self.run_line(f)
+        version = factory_commercial.document(f['work'])
+        w = f['work']
+        w.refresh_from_db()
+        factory_commercial.decide(f['actor'], w.pk, w.revision, 'document', version.pk, 'approve', 0, 'Checked the PSL layout')
+        self.run_line(f)
+        w.refresh_from_db()
+        return revision, version
+
+    def record_send(self, f, version, **over):
+        from apps.pmo import sow_sent
+        args = dict(sent_to='Tunde Bakare', how='email', where='procurement@client.example', sent_on=timezone.localdate(), proof_id=None)
+        args.update(over)
+        return sow_sent.record(f['actor'], f['case'].pk, version.pk, args['sent_to'], args['how'], args['where'], args['sent_on'],
+                               args['proof_id'], uuid.uuid4(), rev(f['case']))
+
+    def answer(self, f, revision, sent, outcome='signed', notes='Signed'):
+        """The PM records the client's answer to the SOW the PM recorded as sent."""
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.agents.upload_views import upload_file
+        from apps.pmo import commercial_client_response as witness
+        store = {}
+
+        class Store:
+            def put_object(self, **v):
+                store[v['Key']] = v['Body']
+
+            def get_object(self, **v):
+                return {'Body': BytesIO(store[v['Key']])}
+        with mock.patch('adapters.case_uploads.bucket', return_value=(Store(), 'private-sample')):
+            proof = upload_file(f['actor'], f['case'], SimpleUploadedFile('client-reply.txt', b'SAMPLE client reply'))
+            last = witness.latest(f['case'])
+            return witness.record(f['actor'], f['case'].pk, revision.pk, None, 'Client Representative', timezone.now(), outcome, True,
+                                  [proof.pk], notes, uuid.uuid4(), rev(f['case']), last.pk if last else None, client_title='Head of Operations',
+                                  sent_id=sent.pk)
+
+    def desk(self, f):
+        self.client.force_login(f['actor'])
+        return self.client.get(f'/api/v1/projects/{f["case"].pk}/commercial-response').json()['sow_send']
+
+    def test_without_sending_set_up_the_work_waits_for_the_pms_send_record_and_the_clients_answer_then_moves_the_line_on(self):
+        from apps.documents.models import Publication
+        from apps.identity.models import Grant
+        from apps.pmo import sow_sent
+        from apps.pmo import commercial_client_response as witness
+        f = self.make(sending=False)
+        revision, v1 = self.reviewed_sow(f)
+        w = f['work']
+        # a person wait, not a stop: nothing is sent by the factory and the work is not blocked on the missing recipient grants
+        self.assertEqual((w.status, w.finding), ('waiting', self.WAIT))
+        self.assertFalse(Publication.objects.filter(version=v1).exists())
+        self.assertFalse(sow_sent.sending_set_up(f['case']))
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, dict(rows)['review']), ('signs', 'done'))
+        self.assertEqual((step['text'], step['for_you']), ('Record that the SOW was sent to the client.', True))
+        send = self.desk(f)
+        self.assertEqual((send['mode'], send['sent'], send['can_record'], send['version_id']), ('manual', None, True, v1.pk))
+        # the client's answer cannot be recorded before the send, and a send is the PM's alone and never from the future
+        with self.assertRaises(ValidationError):
+            self.answer(f, revision, mock.Mock(pk=999999))
+        with self.assertRaisesMessage(ValidationError, 'cannot be in the future'):
+            self.record_send(f, v1, sent_on=timezone.localdate() + timedelta(days=1))
+        with self.assertRaisesMessage(ValidationError, 'Choose how'):
+            self.record_send(f, v1, how='carrier pigeon')
+        Grant.objects.filter(case=f['case'], user=f['actor'], action='commercial.response').update(active=False)
+        with self.assertRaises(PermissionDenied):
+            self.record_send(f, v1)
+        Grant.objects.filter(case=f['case'], user=f['actor'], action='commercial.response').update(active=True)
+        self.assertEqual(sow_sent.SowSentRecord.objects.count(), 0)
+        # the PM records the send of this exact version: the work is woken and verifies it
+        sent = self.record_send(f, v1)
+        self.assertEqual((sent.version_id, sent.actor_id, sent.how), (v1.pk, f['actor'].pk, 'email'))
+        from apps.workflows.models import FactoryProgress
+        self.assertEqual(FactoryProgress.objects.get(work=w).status, 'queued')
+        with self.assertRaisesMessage(ValidationError, 'already recorded'):
+            self.record_send(f, v1)
+        self.run_line(f)
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'verified', w.finding)
+        send = self.desk(f)
+        self.assertEqual((send['sent']['kind'], send['sent']['to'], send['sent']['how_label'], send['sent']['record_id']), ('pm', 'Tunde Bakare', 'Email', sent.pk))
+        self.assertFalse(Publication.objects.filter(version=v1).exists())
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, step['text'], step['for_you']), ('signs', 'Record the client’s answer to the SOW.', True))
+        # the client signs: the answer rests on the recorded send and the line moves on
+        metadata, response = self.answer(f, revision, sent)
+        self.assertEqual((response.kind, response.receipt_id, response.sent_id), ('signed', None, sent.pk))
+        self.assertEqual(response.document_version, v1)
+        value, _ = witness.read(f['actor'], f['case'], metadata)
+        self.assertEqual((value['receipt'], value['sent_record'], value['document_version']), (None, sent.pk, v1.pk))
+        rows, current, step = self.read_stations(f)
+        self.assertIsNone(current)
+
+    def test_a_send_recorded_for_the_old_version_does_not_unlock_the_new_one_after_asked_for_changes(self):
+        from apps.pmo import sow_sent
+        f = self.make(sending=False)
+        revision, v1 = self.reviewed_sow(f)
+        w = f['work']
+        s1 = self.record_send(f, v1)
+        self.run_line(f)
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'verified', w.finding)
+        self.answer(f, revision, s1, 'changes_requested', 'Shorten the overview and add a data-security objective.')
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'ready')                       # the line is back at the SOW
+        self.run_line(f)
+        reply = {**OVERVIEW_REPLY, 'overview': 'A shorter overview.', 'objectives': titled('Web application design', 'Data security')}
+        draft, _ = self.tola(f, 'overview', reply)
+        current = stations.current_narrative(revision)
+        stations.record_narrative(f['actor'], f['case'].pk, revision.pk, draft, self.key(), rev(f['case']), current.pk)
+        self.run_line(f)
+        v2 = factory_commercial.document(w)
+        self.assertNotEqual(v2.pk, v1.pk)
+        w.refresh_from_db()
+        factory_commercial.decide(f['actor'], w.pk, w.revision, 'document', v2.pk, 'approve', 0, 'Checked the redrafted SOW')
+        self.run_line(f)
+        w.refresh_from_db()
+        # the new version needs its own send: the old record does not count for it, and the work waits again
+        self.assertEqual((w.status, w.finding), ('waiting', self.WAIT))
+        send = self.desk(f)
+        self.assertEqual((send['version_id'], send['sent'], send['can_record']), (v2.pk, None, True))
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, step['text']), ('signs', 'Record that the SOW was sent to the client.'))
+        with self.assertRaisesMessage(ValidationError, 'recorded send of the current statement of work'):
+            self.answer(f, revision, s1)
+        with self.assertRaisesMessage(ValidationError, 'not the current version'):
+            self.record_send(f, v1)
+        s2 = self.record_send(f, v2, sent_to='Tunde Bakare (second version)')
+        self.run_line(f)
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'verified', w.finding)
+        metadata, response = self.answer(f, revision, s2)
+        self.assertEqual((response.sent_id, response.document_version), (s2.pk, v2))
+        self.assertIsNone(self.read_stations(f)[1])
+        self.assertEqual(sow_sent.SowSentRecord.objects.filter(case=f['case']).count(), 2)   # the earlier record stays in history
+
+    def test_where_sending_is_set_up_the_factory_sends_as_before_and_a_hand_recorded_send_is_refused(self):
+        from apps.pmo import sow_sent
+        f = self.make()
+        revision, v1 = self.reviewed_sow(f)
+        w = f['work']
+        self.assertEqual(w.status, 'verified', w.finding)
+        self.assertTrue(sow_sent.sending_set_up(f['case']))
+        receipt = PublicationReceipt.objects.get(publication__version=v1)
+        send = self.desk(f)
+        self.assertEqual((send['mode'], send['sent']['kind'], send['sent']['receipt_id'], send['can_record']), ('factory', 'factory', receipt.pk, False))
+        with self.assertRaisesMessage(ValidationError, 'Sending is set up'):
+            self.record_send(f, v1)
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, step['text'], step['for_you']), ('signs', 'Record the client’s answer to the SOW.', True))
+
+    def test_a_work_already_blocked_on_the_missing_sending_components_carries_on(self):
+        import importlib
+        from django.apps import apps as registry
+        from apps.workflows.models import FactoryProgress
+        f = self.make(sending=False)
+        revision, v1 = self.reviewed_sow(f)
+        w = f['work']
+        self.assertEqual(w.status, 'waiting')
+        blocked = 'D11.recipient_grant_refs: MISSING No activated component version; D11.template_storage_retention_rules: MISSING No activated component version'
+
+        def block():
+            type(w).objects.filter(pk=w.pk).update(status='blocked', finding=blocked, revision=w.revision + 1)
+            FactoryProgress.objects.filter(work=w).update(status='held')
+            w.refresh_from_db()
+        # 1. the deploy's data migration makes it ready and queues its background request; it then waits for the PM, not blocked
+        block()
+        migration = importlib.import_module('apps.workflows.migrations.0119_resume_sow_work_blocked_on_sending')
+        migration.resume(registry, None)
+        w.refresh_from_db()
+        self.assertEqual((w.status, w.finding), ('ready', ''))
+        self.assertEqual(FactoryProgress.objects.get(work=w).status, 'queued')
+        self.run_line(f)
+        w.refresh_from_db()
+        self.assertEqual((w.status, w.finding), ('waiting', self.WAIT))
+        # 2. the same by the product's own command, factory.manage(actor, id, revision, 'resume')
+        block()
+        factory.manage(f['actor'], w.pk, w.revision, 'resume')
+        self.run_line(f)
+        w.refresh_from_db()
+        self.assertEqual((w.status, w.finding), ('waiting', self.WAIT))
+        # a work blocked for any other reason is not touched by the migration
+        type(w).objects.filter(pk=w.pk).update(status='blocked', finding='Stopped: something else', revision=w.revision + 1)
+        migration.resume(registry, None)
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'blocked')
 
     def test_a_decline_still_closes_the_line_and_only_the_pm_records_the_clients_response(self):
         from apps.identity.models import Grant

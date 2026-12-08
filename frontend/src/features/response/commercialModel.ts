@@ -5,7 +5,7 @@
 // HELD, not drawn: uploading a proof file (the person picks from files already on the project), the "who may sign" rule (the
 // server's own answer), the signature contract's method words (typed by the person from the proof), and a finding that holds the
 // item (the desk read carries none; the work item's own blocker line is drawn by the page).
-import { formatDayTime } from '@/components';
+import { formatDate, formatDayTime } from '@/components';
 import type { paths } from '@/api/live-schema';
 import { makeCommand, type CommandDescriptor } from '@/features/workspace/adapter';
 import type { Item, Section } from '@/features/workspace/labels';
@@ -22,6 +22,13 @@ const sizeWords = (bytes: number) => (bytes >= 1_000_000 ? `${Math.round(bytes /
 const fileLine = (f: CommercialDesk['owned_files'][number]) => `${f.name} (${sizeWords(f.size)})`;
 const sentence = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : NOT_RECORDED);
 
+export type SowSent = NonNullable<CommercialDesk['sow_send']['sent']>;
+/** 8 Dec 2026: how the SOW reached the client, in words: the factory's own delivery or the PM's record of the send. */
+export function sentWords(s: SowSent): string {
+  const day = formatDate(s.sent_on);
+  return s.kind === 'factory' ? `Sent by the factory to ${s.to} on ${day}` : `Sent to ${s.to}${s.how_label ? ` by ${s.how_label.toLowerCase()}` : ''} on ${day}${s.by ? ` · recorded by ${s.by}` : ''}`;
+}
+
 /** The signed response the signature step is about: the newest response of kind signed, as the response lists them. */
 export const signedResponse = (d: CommercialDesk): Signed | null => d.responses.find((r) => r.kind === 'signed') ?? null;
 /** Signing is offered once a signed response is on file and the server has served the choices that only a person who may sign gets. */
@@ -35,7 +42,7 @@ export function commercialSections(d: CommercialDesk): Section[] {
     title: 'What is to be signed',
     items: [
       { id: 'version', label: 'Current statement of work', value: d.current_revision_id === null ? NOT_RECORDED : `Version record ${d.current_revision_id}` },
-      { id: 'sent', label: 'Sent to the client', value: d.receipts.length === 0 ? 'Nothing sent yet' : `${d.receipts.length} ${d.receipts.length === 1 ? 'delivery' : 'deliveries'}` },
+      { id: 'sent', label: 'Sent to the client', value: d.sow_send.sent?.kind === 'pm' ? sentWords(d.sow_send.sent) : d.receipts.length === 0 ? 'Nothing sent yet' : `${d.receipts.length} ${d.receipts.length === 1 ? 'delivery' : 'deliveries'}` },
     ],
   });
   if (d.receipts.length > 0) out.push({ key: 'deliveries', kind: 'text', title: 'What the client was sent', items: d.receipts.map((r) => ({ id: String(r.id), text: r.label })) });
@@ -97,7 +104,9 @@ export function commercialCommands(d: CommercialDesk, ctx: { caseId: string }): 
     : d.current_revision_id === null
       ? NO_REVISION
       : d.receipts.length === 0
-        ? 'Nothing has been sent to the client yet.'
+        ? d.sow_send.sent?.kind === 'pm'
+          ? 'Record the client’s answer on the Client signs page.'
+          : 'Nothing has been sent to the client yet.'
         : d.owned_files.length === 0
           ? 'There is no proof file on file to choose from yet.'
           : undefined;
@@ -131,6 +140,17 @@ export function commercialCommands(d: CommercialDesk, ctx: { caseId: string }): 
       tokens,
       fixed: { response_id: signed?.id ?? null },
       ...(adopt ? { disabledReason: adopt } : {}),
+      successStatuses: [201],
+    }),
+    // 8 Dec 2026: where sending is not set up for the project, the PM records that the SOW was sent (Client signs, step 1)
+    makeCommand({
+      id: 'commercial-response.sow_sent',
+      label: 'Record that it was sent',
+      url,
+      tokens,
+      keyField: 'operation_key',
+      fixed: { version_id: d.sow_send.version_id },
+      ...(d.sow_send.can_record ? {} : { disabledReason: d.sow_send.record_reason ?? 'Recording the send is not open to you.' }),
       successStatuses: [201],
     }),
   ];

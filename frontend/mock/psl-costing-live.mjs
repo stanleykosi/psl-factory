@@ -10,7 +10,7 @@
 // serves them, so the page is checked against the panels the live path can draw.
 import { workLive } from './work-live.mjs';
 
-export const PSL_COSTING_PATH = /^\/api\/v1\/work\/(47(?:2\d|3[0-4]))(\/project-rates|\/proposal-discount|\/sow\/draft|\/sow|\/commercial-decisions)?$/;
+export const PSL_COSTING_PATH = /^\/api\/v1\/work\/(47(?:2\d|3[0-6]))(\/project-rates|\/proposal-discount|\/sow\/draft|\/sow|\/commercial-decisions)?$/;
 
 const NOW = '2026-12-06T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -112,7 +112,10 @@ const atSow = harbour('sow', { split_locked: true, overview: OVERVIEW, document_
 const ASKED = { id: 12, asked_at: '2026-12-08T09:30:00Z', client_name: 'Tunde Bakare', client_title: 'Head of Operations', notes: 'Please shorten the overview to two paragraphs and add an objective on data security for driver records.', recorded_by: 'Ada Obi', recorded_at: '2026-12-08T10:05:00Z', evidence_id: 41, files: [{ id: 5, name: 'client-email.pdf', size: 48213 }], overview_saved: false };
 const atSowChanges = harbour('sow', { split_locked: true, overview: OVERVIEW, changes_asked: ASKED, document_version_id: 31, pdf_url: '/api/v1/work/4734/sow/pdf', stations: stations('sow'), next_step: { text: 'The client asked for changes. Ask Tola to redraft the overview and objectives with their notes, then check and save them.', for_you: true, target: 'overview', button: 'Go to the SOW overview' } });
 const atReview = harbour('review', { prepared_by: 'Camala Chelsea, The Product Studio, 10B Admiralty Way, Lagos', can_record: false, record_reason: 'Only the project’s PM records this.', split_locked: true, overview: OVERVIEW, document_version_id: 31, pdf_url: '/api/v1/work/4728/sow/pdf', next_step: { text: 'Review the SOW before it goes to the client: approve, return or refuse it.', for_you: true, target: 'approvals', button: 'Go to the SOW review' } });
-const atSigns = harbour('signs', { split_locked: true, overview: OVERVIEW, document_version_id: 31, pdf_url: '/api/v1/work/4729/sow/pdf', next_step: { text: 'Waiting for the SOW to be sent and signed by the client.', for_you: true, target: null, button: null } });
+const atSigns = harbour('signs', { split_locked: true, overview: OVERVIEW, document_version_id: 31, pdf_url: '/api/v1/work/4729/sow/pdf', next_step: { text: 'Record the client’s answer to the SOW.', for_you: true, target: null, button: null } });
+// 8 Dec 2026: sending is not set up for this project, so the PM records the send first (4735), then the client's answer (4736)
+const atSignsUnsent = harbour('signs', { split_locked: true, overview: OVERVIEW, document_version_id: 31, pdf_url: '/api/v1/work/4735/sow/pdf', next_step: { text: 'Record that the SOW was sent to the client.', for_you: true, target: null, button: null } });
+const atSignsSent = harbour('signs', { split_locked: true, overview: OVERVIEW, document_version_id: 31, pdf_url: '/api/v1/work/4736/sow/pdf', next_step: { text: 'Record the client’s answer to the SOW.', for_you: true, target: null, button: null } });
 const atApprovals = (next) => sow({
   scope: SCOPE, estimates: ESTIMATES, split: SPLIT, proposal_id: 2, proposal_number: 1, total: '₦20,790,000', proposal_reason: null, split_locked: true,
   stations: stations('approvals'), current_station: 'approvals', next_step: next,
@@ -180,6 +183,8 @@ const START = {
   4727: { sow: atSow, decisions: review, progress: null },
   4728: { sow: atReview, decisions: review, progress: null },
   4729: { sow: atSigns, decisions: review, progress: null },
+  4735: { sow: atSignsUnsent, decisions: review, progress: null },
+  4736: { sow: atSignsSent, decisions: review, progress: null },
   4732: { sow: atCostingBlocked, decisions: decisions(false), progress: { status: 'waiting', updated_at: NOW } },
   4733: { sow: atCostingRunning, decisions: decisions(false), progress: { status: 'running', updated_at: NOW } },
   4734: { sow: atSowChanges, decisions: review, progress: { status: 'queued', updated_at: NOW } },
@@ -214,7 +219,7 @@ const item = (id, progress) => {
     panels: [
       ...['project-rates', 'proposal-discount', 'sow', 'commercial-decisions'].map((key) => ({ key, url: `/api/v1/work/${id}/${key}`, contract_path: `/api/v1/work/{work_id}/${key}` })),
       // the live API adds the client's response panel to every Costing line item (apps/core/factory_api/work.py panels_for)
-      { key: 'commercial-response', url: `/api/v1/projects/00000000-0000-4000-8000-00000000${id === 4729 ? 4660 : 4664}/commercial-response`, contract_path: '/api/v1/projects/{case_id}/commercial-response' },
+      { key: 'commercial-response', url: `/api/v1/projects/00000000-0000-4000-8000-00000000${id === 4729 ? 4660 : id === 4735 || id === 4736 ? id : 4664}/commercial-response`, contract_path: '/api/v1/projects/{case_id}/commercial-response' },
     ],
   };
 };

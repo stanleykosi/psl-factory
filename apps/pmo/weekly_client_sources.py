@@ -21,9 +21,9 @@ def signed_scope(case):
     if not baseline or not baseline.signed_id:
         return None
     adoption = BaselineAdoption.objects.filter(revision__dossier__case=case, response__evidence_id=baseline.signed_id,
-        after__plan_id=baseline.plan_id).select_related('response__receipt__publication__version').first()
+        after__plan_id=baseline.plan_id).select_related('response__receipt__publication__version', 'response__sent__version').first()
     if adoption:
-        version = adoption.response.receipt.publication.version
+        version = adoption.response.document_version
         if version.audience == 'client' and version.document.case_id == case.pk:
             return version
     return None

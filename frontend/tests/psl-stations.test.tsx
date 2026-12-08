@@ -20,7 +20,7 @@ import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 // @ts-expect-error plain ESM module without type declarations
 import { PSL_COSTING_PATH, pslCostingLive } from '../mock/psl-costing-live.mjs';
 // @ts-expect-error plain ESM module without type declarations
-import { COMMERCIAL_PATH, commercialLive } from '../mock/commercial-live.mjs';
+import { COMMERCIAL_PATH, commercialLive, resetCommercialLive } from '../mock/commercial-live.mjs';
 
 vi.mock('@/shell/AppShell', () => ({ usePhoneBack: () => undefined }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/work/4720', useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }) }));
@@ -39,7 +39,8 @@ beforeEach(() => {
       if (url.pathname === '/api/v1/me') return json(200, me);
       if (url.pathname === '/api/v1/session') return json(200, { csrf_token: 't', signed_in: true, next_url: '/' });
       if (COMMERCIAL_PATH.test(url.pathname) && url.pathname.includes('/projects/')) {
-        const [status, body] = commercialLive({ method: request.method.toLowerCase(), url, scenario: undefined, csrfOk: true, persona: 'finance_lead' }) as [number, unknown];
+        const rawBytes = request.method === 'POST' ? new Uint8Array(await request.arrayBuffer()) : undefined;
+        const [status, body] = commercialLive({ method: request.method.toLowerCase(), url, scenario: undefined, csrfOk: true, persona: 'finance_lead', rawBytes }) as [number, unknown];
         return json(status, body);
       }
       if (!PSL_COSTING_PATH.test(url.pathname)) return json(404, { code: 'not_found', message: 'This record is unavailable.' });
@@ -354,6 +355,42 @@ describe('the other stations', () => {
     // 8 Dec 2026 (STATION-f-clientsigns): the hint under the choices says where Asked for changes leads
     expect(document.querySelector('.sl-foot')?.textContent).toContain('the SOW goes back to Tola with the client’s notes.');
   });
+  // 8 Dec 2026: sending is optional factory configuration; where it is not set up the PM records the send first (Client signs, step 1)
+  it('Client signs without sending set up opens step 1 with the bid’s how and where filled in, and keeps step 2 shut with the reason', async () => {
+    resetCommercialLive();
+    await open(4735);
+    expect(await screen.findByText('Step 1 · Send the SOW to the client')).toBeTruthy();
+    expect((screen.getByLabelText('Sent to') as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('combobox', { name: 'How' }).textContent).toContain('Email');   // from the RFP's submission method
+    expect((screen.getByLabelText(/^Where/) as HTMLInputElement).value).toBe('procurement@harbourline.example');
+    expect(screen.getByRole('button', { name: 'Record that it was sent' })).toHaveProperty('disabled', true);
+    expect(screen.getAllByText('Who it was sent to is needed.').length).toBeGreaterThan(0);
+    // step 2 stays shut, and the amber note says why instead of the dead end
+    expect(screen.getByRole('radio', { name: /Signed/ })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: 'Record signature' })).toHaveProperty('disabled', true);
+    expect(screen.getByText('Record that the SOW was sent first.')).toBeTruthy();
+    expect(screen.queryByText('The SOW has not been sent to the client yet.')).toBeNull();
+    // recording the send: the line reads back what was recorded and step 2 opens
+    fireEvent.change(screen.getByLabelText('Sent to'), { target: { value: 'Tunde Bakare' } });
+    const record = screen.getByRole('button', { name: 'Record that it was sent' });
+    await waitFor(() => expect(record).toHaveProperty('disabled', false));
+    fireEvent.click(record);
+    expect((await screen.findAllByText(/Sent to Tunde Bakare by email on/)).length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Record that it was sent' })).toBeNull());
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Signed/ })).toHaveProperty('disabled', false));
+    expect(screen.queryByText('Record that the SOW was sent first.')).toBeNull();
+  });
+  it('Client signs shows a recorded send as one read-only line with its proof, and the factory’s own send the same way', async () => {
+    await open(4736);
+    expect((await screen.findAllByText(/Sent to Tunde Bakare by email on/)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/recorded by Ada Obi/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'sent-email.png' }).getAttribute('href')).toBe('/api/v1/projects/00000000-0000-4000-8000-000000004736/commercial-response/sent/6/proof');
+    expect(screen.queryByRole('button', { name: 'Record that it was sent' })).toBeNull();
+    expect(screen.getByRole('radio', { name: /Signed/ })).toHaveProperty('disabled', false);
+    cleanup();
+    await open(4729);
+    expect((await screen.findAllByText(/Sent by the factory to Dayo Adesina on/)).length).toBeGreaterThan(0);
+  });
   it('after the client asked for changes the SOW station shows their notes, who recorded them and when, the file, and Ask Tola to redraft', async () => {
     await open(4734);
     const note = await screen.findByRole('note');
@@ -399,7 +436,7 @@ describe('the mock and the contract agree', () => {
     ['/api/v1/work/{work_id}/project-rates', '/project-rates'],
     ['/api/v1/work/{work_id}/proposal-discount', '/proposal-discount'],
   ])('%s', (path, part) => {
-    for (const id of [4720, 4721, 4722, 4723, 4724, 4725, 4726, 4727, 4728, 4729, 4730, 4731]) {
+    for (const id of [4720, 4721, 4722, 4723, 4724, 4725, 4726, 4727, 4728, 4729, 4730, 4731, 4735, 4736]) {
       const [status, body] = reply(`/api/v1/work/${id}${part}`);
       expect(status).toBe(200);
       const validate = ajv.getSchema(schemaOf(path))!;

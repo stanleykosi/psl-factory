@@ -43,12 +43,22 @@ class CommercialDocumentBinding(AppendOnly):
 
 class ClientResponse(AppendOnly):
     revision = models.ForeignKey(CommercialRevision, on_delete=models.PROTECT, related_name='responses')
-    receipt = models.ForeignKey('documents.PublicationReceipt', on_delete=models.PROTECT)
+    # the factory's delivery receipt, or (8 Dec 2026) the PM's record that the SOW was sent: exactly one of the two
+    receipt = models.ForeignKey('documents.PublicationReceipt', null=True, on_delete=models.PROTECT)
+    sent = models.ForeignKey('pmo.SowSentRecord', null=True, on_delete=models.PROTECT, related_name='responses')
     kind = models.CharField(max_length=20)
     evidence = models.ForeignKey('core.Evidence', on_delete=models.PROTECT)
     note = models.TextField()
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(check=models.Q(receipt__isnull=False, sent__isnull=True) | models.Q(receipt__isnull=True, sent__isnull=False),
+                                              name='client_response_one_delivery')]
+
+    @property
+    def document_version(self):
+        return self.receipt.publication.version if self.receipt_id else self.sent.version
 
 
 class BaselineAdoption(AppendOnly):

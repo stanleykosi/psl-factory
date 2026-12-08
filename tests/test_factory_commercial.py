@@ -25,12 +25,13 @@ from tests.helpers import activate,rev
 
 DEFINITION={'document_type':'sow','required_fields':['executive_summary','scope','timeline'],'audience_fields':{'client': ['executive_summary', 'scope', 'timeline', 'risks', 'dependencies', 'status']}}
 
-def setup(configure=True,missing=False,costing=None):
+def setup(configure=True,missing=False,costing=None,sending=True):
     f=costing_fixture(**(costing or {}));a=f['actor'];c=f['case'];e=f['sources']
     t=register_template(a,c.pk,'Synthetic factory client SOW',DEFINITION,e['policy_decision'].pk,rev(c))
-    r=register_reference(a,c.pk,'factory-commercial:recipient','schema:psl/document-recipient/v1',{'audience':'client','user_id':a.pk},e['policy_decision'].pk)
-    activate(a,c,'D11.recipient_grant_refs',[r.ref],e['policy_decision'])
-    artifact(a,c,'D11.template_storage_retention_rules','schema:psl/document-storage/v1',{'template_ids':[t.pk],'repository':'internal-versioned','retention_days':30},e['policy_decision'])
+    if sending:  # 8 Dec 2026: sending the SOW is optional; without these two components the project's PM records the send
+        r=register_reference(a,c.pk,'factory-commercial:recipient','schema:psl/document-recipient/v1',{'audience':'client','user_id':a.pk},e['policy_decision'].pk)
+        activate(a,c,'D11.recipient_grant_refs',[r.ref],e['policy_decision'])
+        artifact(a,c,'D11.template_storage_retention_rules','schema:psl/document-storage/v1',{'template_ids':[t.pk],'repository':'internal-versioned','retention_days':30},e['policy_decision'])
     values={key:None for key in FIELDS}
     values.update({key:e[key].pk for key in commercial_intake.PUBLIC})
     values.update(inputs=f['inputs'].pk,rule_id=f['rule'].pk,oracle_id=f['oracle'].pk,template_id=t.pk,context_id=e['requirements'].pk)

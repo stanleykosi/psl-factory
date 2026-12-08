@@ -7,7 +7,7 @@
 {% if record %}<section class="card"><h2>{{ outcome_label }}</h2>
 {% if adoption %}<p role="status">The verified signed documents are recorded as the project baseline.</p><p>{% if finance_intake %}Finance received its intake.{% else %}Finance intake is not yet confirmed.{% endif %} Billing terms and invoice review remain separate.</p>{% endif %}
 <dl><dt>Who responded</dt><dd>{{ record.client_name }}</dd><dt>When they responded</dt><dd>{{ actual_at|date:"j M Y, H:i:s T" }}</dd>
-<dt>Delivered document</dt><dd>{{ response.receipt.publication.version }}</dd></dl>
+<dt>Delivered document</dt><dd>{{ response.document_version }}</dd></dl>
 <h3>Recorded response note</h3><p>{{ response.note|linebreaksbr }}</p>
 <p>Recorded by {{ metadata.created_by }} at {{ metadata.created_at|date:"j M Y, H:i:s T" }}. Corrections add a new record.</p>
 {% for file in proof_files %}<p><a href="{% url 'commercial_client_proof' case.pk metadata.pk file.pk %}">Download {{ file.name }}</a></p>{% endfor %}

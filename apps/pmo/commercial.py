@@ -382,7 +382,7 @@ def binding_findings(binding):
 
 
 @transaction.atomic
-def capture_response(actor, case_id, revision_id, receipt_id, kind, evidence_id, note, expected):
+def capture_response(actor, case_id, revision_id, receipt_id, kind, evidence_id, note, expected, sent_id=None):
     case = lock_case(actor, case_id, 'commercial.response', expected)
     revision = CommercialRevision.objects.filter(pk=revision_id, dossier__case=case).first()
     if not revision:
@@ -390,14 +390,24 @@ def capture_response(actor, case_id, revision_id, receipt_id, kind, evidence_id,
     note_required(note)
     if kind not in ['feedback', 'signed', 'declined']:
         raise ValidationError('Choose feedback, signed or declined')
-    receipt = PublicationReceipt.objects.filter(pk=receipt_id, publication__version__commercialdocumentbinding__revision=revision,
-        publication__version__audience='client').first()
-    if not receipt:
-        raise ValidationError('Response must identify the exact delivered client proposal receipt')
+    receipt, sent = None, None
+    if sent_id is not None:
+        # 8 Dec 2026: the PM's record that this exact SOW version was sent stands in for the factory's delivery receipt
+        from .sow_models import SowSentRecord
+        if receipt_id is not None:
+            raise ValidationError('Identify the delivery by its receipt or by the recorded send, not both')
+        sent = SowSentRecord.objects.filter(pk=sent_id, revision=revision, case=case).first()
+        if not sent:
+            raise ValidationError('Response must identify the exact recorded send of this statement of work')
+    else:
+        receipt = PublicationReceipt.objects.filter(pk=receipt_id, publication__version__commercialdocumentbinding__revision=revision,
+            publication__version__audience='client').first()
+        if not receipt:
+            raise ValidationError('Response must identify the exact delivered client proposal receipt')
     evidence = subject(case, evidence_id, 'signature' if kind == 'signed' else 'client_feedback')
-    if ClientResponse.objects.filter(revision=revision, receipt=receipt, kind=kind, evidence=evidence).exists():
+    if ClientResponse.objects.filter(revision=revision, receipt=receipt, sent=sent, kind=kind, evidence=evidence).exists():
         raise ValidationError('Response evidence already captured')
-    response = ClientResponse.objects.create(revision=revision, receipt=receipt, kind=kind, evidence=evidence, note=note, actor=actor)
+    response = ClientResponse.objects.create(revision=revision, receipt=receipt, sent=sent, kind=kind, evidence=evidence, note=note, actor=actor)
     event(actor, case, 'commercial.client_response', revision=revision.pk, response=response.pk, kind=kind)
     bump(case)
     return response
@@ -420,7 +430,7 @@ def adopt_signed(actor, case_id, revision_id, response_id, expected):
         raise ValidationError('Current response must attest the exact delivered signed version')
     from .commercial_client_response import current_for_signature
     current_for_signature(actor, case, response.evidence, revision.pk)
-    binding = CommercialDocumentBinding.objects.get(version=response.receipt.publication.version)
+    binding = CommercialDocumentBinding.objects.get(version=response.document_version)
     if binding_findings(binding):
         raise ValidationError(binding_findings(binding))
     if BaselineAdoption.objects.filter(response__evidence=response.evidence).exists() or Baseline.objects.filter(signed=response.evidence).exists():
@@ -428,7 +438,8 @@ def adopt_signed(actor, case_id, revision_id, response_id, expected):
     from .signatures import current_packet, record_use
     signature_packet = current_packet(case, response.evidence_id, revision)
     from .coordinator_intake import accept
-    accept(actor,case,response.receipt,"P19")
+    if response.receipt_id:  # the coordinator's advice follows the factory's delivery receipt; a PM-recorded send has none
+        accept(actor,case,response.receipt,"P19")
     accept(actor,case,signature_packet,"P20")
     before = baseline_manifest(case)
     if before.get('signed_id'):

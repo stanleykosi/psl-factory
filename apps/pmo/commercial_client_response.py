@@ -4,6 +4,7 @@ Private proof is kept outside generic evidence views. Recording the client respo
 does not sign a contract, approve a baseline, decide billing or bypass dual proof.
 """
 import json
+from datetime import datetime, time
 from uuid import UUID
 
 from django.contrib.auth import get_user_model
@@ -43,6 +44,27 @@ def latest(case):
     return Evidence.objects.filter(case=case, kind=contract.KIND).defer('body').select_related('created_by').order_by('-version').first()
 
 
+def delivery_for(case, revision_id, receipt_id, sent_id=None):
+    """(revision, receipt, sent, version, delivered_at) for the exact delivery a response answers: the factory's receipt, or the
+    PM's record that this exact current SOW version was sent (8 Dec 2026). A record for any other version never counts."""
+    if sent_id is None:
+        revision, receipt = receipt_for(case, revision_id, receipt_id)
+        return revision, receipt, None, receipt.publication.version, receipt.created_at
+    if receipt_id is not None:
+        raise ValidationError('Identify the delivery by its receipt or by the recorded send, not both.')
+    from .models import CommercialRevision, RFPResponse
+    from .sow_models import SowSentRecord
+    from .sow_sent import current_version
+    revision = CommercialRevision.objects.filter(pk=revision_id, dossier__case=case).first()
+    if not revision or RFPResponse.objects.filter(commercial=revision).exists():
+        raise ValidationError('Choose a delivered project statement of work; a bid response is separate.')
+    sent = SowSentRecord.objects.filter(pk=sent_id, case=case, revision=revision).select_related('version').first()
+    if not sent or current_version(case) != sent.version:
+        raise ValidationError('Select the recorded send of the current statement of work.')
+    start = timezone.make_aware(datetime.combine(sent.sent_on, time.min))
+    return revision, None, sent, sent.version, start
+
+
 def receipt_for(case, revision_id, receipt_id):
     from .models import CommercialRevision, RFPResponse
     revision = CommercialRevision.objects.filter(pk=revision_id, dossier__case=case).first()
@@ -74,16 +96,31 @@ def read(actor, case, evidence):
             or not Audit.objects.filter(case=case, actor=evidence.created_by, action='commercial.client_witness',
                 data={'evidence': evidence.pk, 'sha256': evidence.sha256, 'response': value['response']}).exists()):
         raise ValidationError('The original client response authority or provenance changed; record a reviewed correction.')
-    revision, receipt = receipt_for(case, value['revision'], value['receipt'])
-    if (receipt.publication.version_id, receipt.payload_sha256) != (value['document_version'], value['document_sha256']):
+    sent_id = value.get('sent_record')
+    revision, receipt, sent, version, _ = delivery_for_read(case, value['revision'], value['receipt'], sent_id)
+    if (version.pk, receipt.payload_sha256 if receipt else version.payload_sha256) != (value['document_version'], value['document_sha256']):
         raise ValidationError('The client response identifies a different delivered document.')
     from .models import ClientResponse
-    response = ClientResponse.objects.filter(pk=value['response'], revision=revision, receipt=receipt,
+    response = ClientResponse.objects.filter(pk=value['response'], revision=revision, receipt=receipt, sent=sent,
         evidence_id=value['evidence'], actor_id=evidence.created_by_id,
         kind='feedback' if value['outcome'] == 'changes_requested' else value['outcome']).first()
     if not response or response.evidence.source != evidence.source:
         raise ValidationError('The response has no exact native commercial record.')
     return value, response
+
+
+def delivery_for_read(case, revision_id, receipt_id, sent_id):
+    """The delivery a retained response names, as it was then: a recorded send is a fact of its own version, not of today's."""
+    if sent_id is None:
+        revision, receipt = receipt_for(case, revision_id, receipt_id)
+        return revision, receipt, None, receipt.publication.version, receipt.created_at
+    from .models import CommercialRevision
+    from .sow_models import SowSentRecord
+    revision = CommercialRevision.objects.filter(pk=revision_id, dossier__case=case).first()
+    sent = SowSentRecord.objects.filter(pk=sent_id, case=case, revision=revision).select_related('version').first() if revision else None
+    if sent is None or receipt_id is not None:
+        raise ValidationError('Select the exact recorded send for this statement of work.')
+    return revision, None, sent, sent.version, None
 
 
 def digest_text(body):
@@ -115,7 +152,7 @@ def source_note_visible(actor, case, source):
 
 @transaction.atomic
 def record(actor, case_id, revision_id, receipt_id, client_name, responded_at, outcome, genuine,
-           proof_ids, note, operation_key, expected, predecessor=None, party_ref=None, client_title=None):
+           proof_ids, note, operation_key, expected, predecessor=None, party_ref=None, client_title=None, sent_id=None):
     case = lock_case(actor, case_id, 'commercial.response', expected)
     authority = witness(actor, case)
     require(actor, case, 'evidence.add')
@@ -130,10 +167,10 @@ def record(actor, case_id, revision_id, receipt_id, client_name, responded_at, o
     if client_title is not None and (not isinstance(client_title, str) or not client_title.strip() or len(client_title) > 160):
         raise ValidationError('Give the signer’s title in at most 160 characters, or leave it out.')
     commercial.note_required(note)
-    revision, receipt = receipt_for(case, revision_id, receipt_id)
+    revision, receipt, sent, version, delivered_at = delivery_for(case, revision_id, receipt_id, sent_id)
     commercial.current_revision(case, revision.pk)
     instant = aware(responded_at, 'Actual client response time')
-    if not receipt.created_at <= instant <= timezone.now():
+    if not delivered_at <= instant <= timezone.now():
         raise ValidationError('The actual response must be after this delivery and cannot be in the future.')
     if (not isinstance(proof_ids, list) or not 1 <= len(proof_ids) <= 12
             or any(type(pk) is not int for pk in proof_ids) or len(set(proof_ids)) != len(proof_ids)):
@@ -150,12 +187,13 @@ def record(actor, case_id, revision_id, receipt_id, client_name, responded_at, o
         if party is None:
             raise ValidationError('Select a currently owner-confirmed statement-of-work signer or leave their eligibility undecided.')
         policy_id, identity_id = policy.pk, party['identity_evidence_id']
-    command = digest({'revision': revision.pk, 'receipt': receipt.pk, 'client_name': client_name.strip(),
+    command = digest({'revision': revision.pk, 'receipt': receipt.pk if receipt else None, 'client_name': client_name.strip(),
         'responded_at': instant.isoformat(), 'outcome': outcome, 'proofs': pins, 'note': note,
         'predecessor': predecessor, 'actor': actor.pk, 'party_ref': party_ref,
         'party_identity_evidence': identity_id, 'signature_policy': policy_id,
         # only when given, so a response recorded without a title keeps the digest it always had
-        **({'client_title': client_title.strip()} if client_title is not None else {})})
+        **({'client_title': client_title.strip()} if client_title is not None else {}),
+        **({'sent_record': sent.pk} if sent else {})})
     old = Evidence.objects.filter(case=case, kind=contract.KIND, source=contract.PREFIX + key).defer('body').first()
     if old:
         value, response = read(actor, case, old)
@@ -171,17 +209,19 @@ def record(actor, case_id, revision_id, receipt_id, client_name, responded_at, o
         'A human recorded the client’s ' + outcome.replace('_', ' ') + ' response to the exact delivered statement of work.',
         contract.PREFIX + key)
     case.refresh_from_db(fields=['revision'])
-    response = commercial.capture_response(actor, case.pk, revision.pk, receipt.pk,
-        'feedback' if outcome == 'changes_requested' else outcome, public.pk, note, case.revision)
+    response = commercial.capture_response(actor, case.pk, revision.pk, receipt.pk if receipt else None,
+        'feedback' if outcome == 'changes_requested' else outcome, public.pk, note, case.revision, sent_id=sent.pk if sent else None)
     value = {'protocol': contract.PROTOCOL, 'operation_key': key, 'command_sha256': command,
-        'predecessor': predecessor, 'revision': revision.pk, 'receipt': receipt.pk,
-        'document_version': receipt.publication.version_id, 'document_sha256': receipt.payload_sha256,
+        'predecessor': predecessor, 'revision': revision.pk, 'receipt': receipt.pk if receipt else None,
+        'document_version': version.pk, 'document_sha256': receipt.payload_sha256 if receipt else version.payload_sha256,
         'response': response.pk, 'evidence': public.pk, 'client_name': client_name.strip(),
         'responded_at': instant.isoformat(), 'outcome': outcome, 'genuine': True, 'proofs': pins,
         'party_ref': party_ref, 'party_identity_evidence': identity_id, 'signature_policy': policy_id,
         'authority': authority, 'assurance': 'human_witness_only_not_signature_provider_authentication'}
     if client_title is not None:
         value['client_title'] = client_title.strip()
+    if sent:
+        value['sent_record'] = sent.pk
     contract.read(value)
     metadata = add_evidence(actor, case.pk, contract.KIND, json.dumps(value, sort_keys=True), contract.PREFIX + key)
     event(actor, case, 'commercial.client_witness', evidence=metadata.pk, sha256=metadata.sha256, response=response.pk)

@@ -6,7 +6,8 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
-from django.utils.dateparse import parse_datetime
+from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
 
 from adapters import case_uploads
 from adapters.commercial_rework import SOURCE_KINDS
@@ -15,7 +16,7 @@ from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.core.services import event, lock_case
 from apps.identity.services import require, visible_cases
-from apps.pmo import commercial as native, commercial_client_response as witness, commercial_rework, signatures
+from apps.pmo import commercial as native, commercial_client_response as witness, commercial_rework, signatures, sow_sent
 from apps.pmo.commercial_client_views import ResponseForm, revision_context, signature_form
 from apps.pmo.commercial_models import BaselineAdoption, ClientResponse, CommercialCase
 from apps.pmo.models import CommercialSignaturePacket
@@ -24,6 +25,7 @@ from apps.policy.signature_validators import SIGNATURES, VALUE
 
 from .delivery import PROOF, proof_rows
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
+from .proposal_discount import person
 
 
 NOTE = {**TEXT, 'maxLength': 4000}
@@ -39,6 +41,33 @@ WITNESS = obj({'id': ID, 'response_id': ID, 'client_name': TEXT, 'client_title':
 ADOPTION = obj({'id': ID, 'revision_id': ID, 'finance_intake_id': nullable(ID), 'current': BOOLEAN})
 PACKET = obj({'id': ID, 'revision_id': nullable(ID), 'sow': TEXT, 'prd': TEXT, 'contract': TEXT, 'authenticity': TEXT})
 RESULT = obj({'case_revision': REVISION, 'record_ids': array(ID, limit=50)})
+SENT_HOW = choice(*sow_sent.HOW)
+# 8 Dec 2026: how the current SOW version reached the client: the factory's own delivery, or the PM's record that they sent it.
+SENT = obj({'kind': choice('factory', 'pm'), 'receipt_id': nullable(ID), 'record_id': nullable(ID), 'to': TEXT, 'how': nullable(SENT_HOW),
+            'how_label': nullable(TEXT), 'where': nullable(TEXT), 'sent_on': TEXT, 'by': nullable(TEXT), 'recorded_at': DATETIME,
+            'proof': nullable(obj({'id': ID, 'name': TEXT}))})
+SOW_SEND = obj({'version_id': nullable(ID), 'mode': choice('factory', 'manual'), 'sent': nullable(SENT), 'can_record': BOOLEAN,
+                'record_reason': nullable(TEXT), 'prefill': obj({'how': nullable(SENT_HOW), 'where': nullable(TEXT)})})
+
+
+def send_state(actor, case):
+    """Whether the SOW reached the client and how: the factory's receipt, the PM's record, or not yet (8 Dec 2026)."""
+    version = sow_sent.current_version(case)
+    found = sow_sent.delivered(version) if version else None
+    sent = None
+    if found and found[0] == 'factory':
+        receipt = found[1]
+        sent = {'kind': 'factory', 'receipt_id': receipt.pk, 'record_id': None, 'to': person(receipt.recipient), 'how': None, 'how_label': None,
+                'where': None, 'sent_on': timezone.localtime(receipt.created_at).date().isoformat(), 'by': None,
+                'recorded_at': receipt.created_at, 'proof': None}
+    elif found:
+        row = found[1]
+        sent = {'kind': 'pm', 'receipt_id': None, 'record_id': row.pk, 'to': row.sent_to, 'how': row.how, 'how_label': sow_sent.HOW[row.how],
+                'where': row.where or None, 'sent_on': row.sent_on.isoformat(), 'by': person(row.actor), 'recorded_at': row.created_at,
+                'proof': {'id': row.proof_id, 'name': row.proof.name} if row.proof_id else None}
+    reason = sow_sent.why_not(actor, case, version)
+    return {'version_id': version.pk if version else None, 'mode': 'factory' if sow_sent.sending_set_up(case) else 'manual', 'sent': sent,
+            'can_record': reason is None, 'record_reason': reason, 'prefill': sow_sent.prefill(case)}
 
 
 def project(actor, case_id):
@@ -67,7 +96,7 @@ def current_response(actor, case, response_id, *, signed=False):
     'witness': nullable(WITNESS), 'witness_files': array(FILE, limit=50),
     'parties': array(obj({'reference': TEXT, 'label': TEXT})), 'responses': array(RESPONSE, limit=25),
     'packet': nullable(PACKET), 'signature_proofs': array(PROOF, limit=50), 'requirements': array(PROOF, limit=50),
-    'adoption': nullable(ADOPTION), 'revision_drafts': array(OPTION, limit=25)}),
+    'adoption': nullable(ADOPTION), 'revision_drafts': array(OPTION, limit=25), 'sow_send': SOW_SEND}),
     summary='Read current delivered versions, private witness proof, signature choices and verified baseline handoff')
 def desk(request, case_id):
     actor = request.user
@@ -139,14 +168,17 @@ def desk(request, case_id):
     return {'case_revision': case.revision, 'current_revision_id': revision.pk if revision else None, 'can_record': can_record,
             'receipts': receipts, 'owned_files': owned_files, 'witness': observed, 'witness_files': list(map(file_value, files)),
             'parties': parties, 'responses': responses, 'packet': packet_value, 'signature_proofs': proof_choices,
-            'requirements': requirement_choices, 'adoption': adoption_value, 'revision_drafts': revisions}
+            'requirements': requirement_choices, 'adoption': adoption_value, 'revision_drafts': revisions,
+            'sow_send': send_state(actor, case)}
 
 
 FIELDS = {
-    'witness': {'revision_id': ID, 'receipt_id': ID, 'client_name': {**TEXT, 'maxLength': 160}, 'responded_at': DATETIME,
+    'witness': {'revision_id': ID, 'receipt_id': nullable(ID), 'client_name': {**TEXT, 'maxLength': 160}, 'responded_at': DATETIME,
                 'outcome': OUTCOME, 'genuine': {'const': True}, 'proof_ids': array(ID, limit=50), 'note': NOTE,
                 'operation_key': UUID, 'predecessor_id': nullable(ID), 'party_ref': nullable(KEY),
-                'received_via': RECEIVED_VIA, 'client_title': {**TEXT, 'maxLength': 160}},
+                'received_via': RECEIVED_VIA, 'client_title': {**TEXT, 'maxLength': 160}, 'sent_id': nullable(ID)},
+    'sow_sent': {'version_id': ID, 'sent_to': {**TEXT, 'maxLength': 160}, 'how': SENT_HOW, 'where': {**TEXT, 'maxLength': 300},
+                 'sent_on': {'type': 'string', 'format': 'date'}, 'proof_id': nullable(ID), 'operation_key': UUID},
     'signatures': {'response_id': ID, 'prd_id': ID, 'signatures': SIGNATURES, 'note': NOTE,
                    'operation_key': KEY, 'predecessor_id': nullable(ID)},
     'adopt': {'response_id': ID},
@@ -160,7 +192,7 @@ FIELDS = {
     'prepare_revision': {'draft_id': ID},
 }
 ACTIONS = {'oneOf': [obj({'action': {'const': key}, 'case_revision': REVISION, **fields},
-                         optional=('received_via', 'client_title') if key == 'witness' else ())
+                         optional=('received_via', 'client_title', 'sent_id') if key == 'witness' else ('where',) if key == 'sow_sent' else ())
                      for key, fields in FIELDS.items()]}
 
 
@@ -175,13 +207,16 @@ def command(request, case_id, *, body):
     if action == 'witness':
         row, _ = witness.record(actor, case.pk, body['revision_id'], body['receipt_id'], body['client_name'],
             parse_datetime(body['responded_at']), body['outcome'], body['genuine'], body['proof_ids'], body['note'],
-            body['operation_key'], expected, body['predecessor_id'], body['party_ref'], body.get('client_title'))
+            body['operation_key'], expected, body['predecessor_id'], body['party_ref'], body.get('client_title'), body.get('sent_id'))
         if 'received_via' in body:
             prior = case.audit.filter(action=CHANNEL_EVENT, data__witness_id=row.pk).values_list('data__channel', flat=True).first()
             if prior and prior != body['received_via']:
                 raise Problem(409, 'idempotency_conflict', 'The original response has a different recorded channel.')
             if prior is None:
                 event(actor, case, CHANNEL_EVENT, witness_id=row.pk, channel=body['received_via'])
+    elif action == 'sow_sent':
+        row = sow_sent.record(actor, case.pk, body['version_id'], body['sent_to'], body['how'], body.get('where', ''),
+                              parse_date(body['sent_on']), body['proof_id'], body['operation_key'], expected)
     elif action in ('signatures', 'adopt'):
         case = lock_case(actor, case.pk, 'commercial.response', expected)
         response = current_response(actor, case, body['response_id'], signed=True)
@@ -242,3 +277,55 @@ def download(request, case_id, evidence_id, upload_id):
     except OSError:
         raise Problem(503, 'source_unavailable', 'The private file is temporarily unavailable.') from None
     return FileResponse(BytesIO(body), as_attachment=True, filename=file.name, content_type='application/octet-stream')
+
+
+@endpoint(response={'type': 'string', 'format': 'binary'}, media_type='application/octet-stream',
+    summary='Download the proof file the PM kept with a recorded send of the SOW')
+def sent_proof(request, case_id, record_id):
+    case = project(request.user, case_id)
+    row = get_object_or_404(sow_sent.SowSentRecord.objects.select_related('proof'), pk=record_id, case=case)
+    witness.readable(request.user, case)
+    if row.proof is None or (row.actor_id != request.user.pk and not _can_read_proof(request.user, case)):
+        raise PermissionDenied
+    try:
+        body = case_uploads.read(row.proof)
+    except OSError:
+        raise Problem(503, 'source_unavailable', 'The private file is temporarily unavailable.') from None
+    return FileResponse(BytesIO(body), as_attachment=True, filename=row.proof.name, content_type='application/octet-stream')
+
+
+def _can_read_proof(actor, case):
+    require(actor, case, 'commercial.proof.read')
+    return True
+
+
+SENDING = obj({'set_up': BOOLEAN, 'recipients': array(TEXT, limit=20), 'retention_days': nullable(ID), 'summary': TEXT, 'can_edit': BOOLEAN,
+               'missing': array(TEXT, limit=4)})
+
+
+@endpoint(response=SENDING, summary="Read whether sending the SOW to the client is set up for a project: its recipients and its storage and retention rule")
+def sending(request, case_id):
+    """8 Dec 2026: sending is optional. Not set up means the project's PM records when the SOW was sent. Editing the two policy components
+    goes through their own draft, validation and activation (guide/10-POLICY-CONFIGURATION.md); this read only says where they stand."""
+    from django.contrib.auth import get_user_model
+    from apps.policy.services import reference_values, resolve
+    case = get_object_or_404(visible_cases(request.user), pk=case_id)
+    require(request.user, case, 'policy.read')
+    missing, names, days = [], [], None
+    recipients = resolve(sow_sent.RECIPIENTS, case)
+    storage = resolve(sow_sent.STORAGE, case)
+    if recipients.status != 'ACTIVE':
+        missing.append('Who receives the SOW')
+    else:
+        rows = [r for r in reference_values(recipients.configuration) if r.get('audience') == 'client']
+        users = get_user_model().objects.filter(pk__in=[r['user_id'] for r in rows])
+        names = sorted({person(u) for u in users})
+        if not names:
+            missing.append('Who receives the SOW')
+    if storage.status != 'ACTIVE':
+        missing.append('How long the sent SOW is kept')
+    else:
+        days = reference_values(storage.configuration)[0].get('retention_days')
+    on = not missing
+    return {'set_up': on, 'recipients': names, 'retention_days': days if on else None, 'missing': missing, 'can_edit': False,
+            'summary': 'The factory sends the SOW to the client.' if on else 'Not set up. The project’s PM records when the SOW is sent.'}

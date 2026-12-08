@@ -142,6 +142,8 @@ def next_step(work, row, current, panels):
             return _step(f'The factory is {station.wait}. Nothing is needed from you now.')
         return _step(f'Waiting for {station.role} to {station.wait}.')
     target = station.panel if station.panel in panels else None
+    if row.get('client_step') and current == 'signs':   # 8 Dec 2026: the PM's real step on Client signs, the same words as the SOW read
+        return _step(row['client_step'], True, target, station.button if target else None)
     return _step(station.act, True, target, station.button if target else None)
 
 
@@ -162,7 +164,7 @@ def next_step(work, row, current, panels):
       Station('sow', 'SOW', PERSON, 'the project’s PM', 'Check and save the SOW overview so Tola can draft the SOW.', 'prepare the SOW', 'sow', 'Go to the SOW'),
       Station('review', 'SOW review', PERSON, 'the PMO Lead', 'Review the SOW before it goes to the client: approve, return or refuse it.',
               'review the SOW', 'commercial-decisions', 'Go to the SOW review'),
-      Station('signs', 'Client signs', PERSON, 'the client', 'Record the client’s signature on the SOW.', 'sign the SOW', 'commercial-response', 'Go to the client’s response'))
+      Station('signs', 'Client signs', PERSON, 'the client', 'Record the client’s answer to the SOW.', 'sign the SOW', 'commercial-response', 'Go to the client’s response'))
 def _costing(work, row):
     from apps.pmo import commercial_stations as stations
     from . import factory_commercial
