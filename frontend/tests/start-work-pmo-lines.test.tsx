@@ -129,32 +129,32 @@ describe('planning and commercial', () => {
 });
 
 describe('engagement', () => {
-  it('a project with no engagement yet: route and source record, and the body is the route branch', async () => {
+  const CASE_5 = '00000000-0000-4000-8000-000000000005';
+  it('a project with no engagement yet and no won bid: route and source record, no reference asked, and the body is the route branch', async () => {
     const dialog = await openLine('Log an engagement', 'Log an engagement');
-    await choose(dialog, 'Project', 'Project 01');
+    await choose(dialog, 'Project', 'Project 05');
     await waitFor(() => expect(within(dialog).getByRole('combobox', { name: /^Source record/ })).toBeTruthy());
     fireEvent.click(within(dialog).getByRole('combobox', { name: /^Route/ }));
     await option(/Route B/);
     await choose(dialog, 'Source record', /Engagement source, version 2/);
     expect(within(dialog).queryByRole('combobox', { name: /^Won bid decision/ })).toBeNull();
-    fireEvent.change(within(dialog).getByLabelText('Reference'), { target: { value: 'ENG-1' } });
+    expect(within(dialog).queryByLabelText('Reference')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start engagement' }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/13901'));
-    expect(await bodies()).toEqual([{ line: 'engagement/v1', case_id: CASE_1, case_revision: 4, idempotency_key: expect.any(String), intake: { route: 'B', evidence_id: 50 }, reference: 'ENG-1' }]);
+    expect(await bodies()).toEqual([{ line: 'engagement/v1', case_id: CASE_5, case_revision: 4, idempotency_key: expect.any(String), intake: { route: 'B', evidence_id: 50 } }]);
   });
 
-  it('route A offers the won bid decision, optional, and sends it when chosen', async () => {
+  it('a project with exactly one won bid has it chosen: Route A, the decision in plain words and its source record, started with no typing', async () => {
     const dialog = await openLine('Log an engagement', 'Log an engagement');
     await choose(dialog, 'Project', 'Project 01');
-    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: /^Source record/ })).toBeTruthy());
-    fireEvent.click(within(dialog).getByRole('combobox', { name: /^Route/ }));
-    await option(/Route A/);
-    await choose(dialog, 'Source record', /RFP outcome/);
-    await choose(dialog, 'Won bid decision', 'Won bid decision #1');
-    fireEvent.change(within(dialog).getByLabelText('Reference'), { target: { value: 'ENG-2' } });
+    const won = await within(dialog).findByRole('combobox', { name: /^Won bid decision/ });
+    expect(won.textContent).toContain('Won on 7 Dec 2026 · AMG-RFP-2026-015');
+    expect(within(dialog).getByRole('combobox', { name: /^Route/ }).textContent).toContain('Route A');
+    expect(within(dialog).getByRole('combobox', { name: /^Source record/ }).textContent).toContain('RFP outcome');
+    expect(within(dialog).queryByLabelText('Reference')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start engagement' }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/13901'));
-    expect((await bodies())[0].intake).toEqual({ route: 'A', evidence_id: 44, rfp_disposition: 1 });
+    expect(await bodies()).toEqual([{ line: 'engagement/v1', case_id: CASE_1, case_revision: 4, idempotency_key: expect.any(String), intake: { route: 'A', evidence_id: 44, rfp_disposition: 1 } }]);
   });
 
   it('a project with its engagement captured starts from it: the body is the capture branch', async () => {
@@ -162,24 +162,25 @@ describe('engagement', () => {
     await choose(dialog, 'Project', 'Project 02');
     expect(await within(dialog).findByText(/ENG-0012/)).toBeTruthy();
     expect(within(dialog).queryByRole('combobox', { name: /^Route/ })).toBeNull();
-    fireEvent.change(within(dialog).getByLabelText('Reference'), { target: { value: 'ENG-3' } });
+    expect(within(dialog).queryByLabelText('Reference')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start engagement' }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/13901'));
-    expect(await bodies()).toEqual([{ line: 'engagement/v1', case_id: CASE_2, case_revision: 7, idempotency_key: expect.any(String), intake: { capture_id: 12 }, reference: 'ENG-3' }]);
+    expect(await bodies()).toEqual([{ line: 'engagement/v1', case_id: CASE_2, case_revision: 7, idempotency_key: expect.any(String), intake: { capture_id: 12 } }]);
   });
 
-  it('with nothing chosen names the route, the source record and the reference', async () => {
+  it('with nothing chosen names the route and the source record', async () => {
     const dialog = await openLine('Log an engagement', 'Log an engagement');
-    await choose(dialog, 'Project', 'Project 01');
+    await choose(dialog, 'Project', 'Project 05');
     await waitFor(() => expect(within(dialog).getByRole('combobox', { name: /^Source record/ })).toBeTruthy());
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start engagement' }));
     const summary = await screen.findByRole('alert');
-    for (const text of ['Route is required.', 'Source record is required.', 'Reference is required.']) expect(within(summary).getByText(text)).toBeTruthy();
+    for (const text of ['Route is required.', 'Source record is required.']) expect(within(summary).getByText(text)).toBeTruthy();
+    expect(within(summary).queryByText('Reference is required.')).toBeNull();
     expect(await bodies()).toEqual([]);
   });
 
   it('an empty source list says there is nothing to start from yet', async () => {
-    override = (_r, url) => (url.pathname.endsWith('/engagement-intake') ? json(200, { revision: 4, capture: null, sources: [], won_dispositions: [], next_before: null }) : undefined);
+    override = (_r, url) => (url.pathname.endsWith('/engagement-intake') ? json(200, { revision: 4, capture: null, sources: [], won_dispositions: [], won_bids: [], next_before: null }) : undefined);
     const dialog = await openLine('Log an engagement', 'Log an engagement');
     await choose(dialog, 'Project', 'Project 01');
     fireEvent.click(await within(dialog).findByRole('combobox', { name: /^Source record/ }));

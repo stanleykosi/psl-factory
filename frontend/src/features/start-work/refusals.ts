@@ -53,9 +53,12 @@ const isNext = (value: unknown): value is RefusalNext => {
 /** The refusal in our words, or null when the code has no sentence (the caller keeps its own wording). 403s are never passed here. */
 export function refusalOf(body: unknown): Refusal | null {
   if (typeof body !== 'object' || body === null) return null;
-  const { code, next } = body as { code?: unknown; next?: unknown };
+  const { code, next, message } = body as { code?: unknown; next?: unknown; message?: unknown };
   if (typeof code !== 'string' || !Object.hasOwn(REFUSAL_SENTENCES, code)) return null;
-  return { code, sentence: REFUSAL_SENTENCES[code], next: isNext(next) ? next : null };
+  // A refusal the server explains in its own plain words ("This project has no won bid yet.") shows that reason; the fixed
+  // sentence is only for one that gives none. Permission refusals (403) never reach here.
+  const reason = code === 'action_unavailable' && typeof message === 'string' && message.trim() ? message.trim() : null;
+  return { code, sentence: reason ?? REFUSAL_SENTENCES[code], next: isNext(next) ? next : null };
 }
 
 /** `ask_person` has no link: it says who can act. */

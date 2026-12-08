@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.79.0",
+    "version": "1.80.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -7790,6 +7790,47 @@
                       },
                       "maxItems": 30
                     },
+                    "won_bids": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "reference": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "decided_on": {
+                            "type": "string",
+                            "format": "date"
+                          },
+                          "evidence_id": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "reference",
+                          "decided_on",
+                          "evidence_id"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 30
+                    },
                     "next_before": {
                       "anyOf": [
                         {
@@ -7808,6 +7849,7 @@
                     "capture",
                     "sources",
                     "won_dispositions",
+                    "won_bids",
                     "next_before"
                   ],
                   "additionalProperties": false
@@ -15032,8 +15074,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },

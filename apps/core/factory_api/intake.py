@@ -119,7 +119,7 @@ START_INPUT = {'oneOf': [
     obj({'line': {'type': 'string', 'const': line}, 'case_id': UUID, 'case_revision': REVISION,
          'idempotency_key': KEY, 'background': BOOLEAN, 'intake': schema,
          **({} if line in DERIVED_REFERENCES else {'reference': reference_field(line)})},
-        optional=('background', *(('reference',) if line == MINUTES else ()))) for line, (_, schema) in STARTS.items()
+        optional=('background', *(('reference',) if line in (MINUTES, 'engagement/v1') else ()))) for line, (_, schema) in STARTS.items()
 ]}
 INPUTS_BY_LINE = {schema['properties']['line']['const']: schema for schema in START_INPUT['oneOf']}
 LINE = obj({'key': choice(*STARTS, factory_views.rfp_fresh_intake.LINE), 'title': TEXT, 'description': TEXT,
@@ -237,7 +237,10 @@ def start(request, *, body):
     inputs = dict(body['intake'])
     if body['line'] == LEADERSHIP:
         inputs['inputs'] = lead_inputs(inputs['inputs'])
-    if body['line'] not in DERIVED_REFERENCES:
+    if body['line'] == 'engagement/v1':
+        # The reference is the project's own (its bid's reference); anything sent is ignored.
+        inputs['reference'] = engagement_reference(case)
+    elif body['line'] not in DERIVED_REFERENCES:
         inputs['reference'] = body.get('reference') or minutes_reference(case, inputs['data'])
 
     def run():
@@ -246,6 +249,11 @@ def start(request, *, body):
             return progress_result(request.user, work, body.get('background', True))
 
     return start_refusals.run(request.user, body['line'], case.pk, body['idempotency_key'], run)
+
+
+def engagement_reference(case):
+    from apps.pmo import engagement
+    return engagement.derived_reference(case)
 
 
 def lead_inputs(inputs):
