@@ -2,6 +2,11 @@
 /.venv/
 /.runtime/
 /backups/
+/delivery/
+/design/
+/architecture/
+/handoffs/
+/guide/
 /docs/
 /tests/
 /.env*
