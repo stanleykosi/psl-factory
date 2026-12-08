@@ -1,5 +1,10 @@
 # Actual test execution ledger
 
+## 8 December 2026 · Request a change (D-236, API 1.81.0): local runs
+- Backend, PostgreSQL 16 (127.0.0.1:55433, own test database `test_psl_changeline`): `tests.test_request_a_change` (add a module end to end through all eight stations to verified closure; change a module with a refused change first; form checks and idempotent start; a member without the role refused; price or timeline impact note), `tests.test_factory_change`, plus the updated `tests.test_seed_demo_changes`, `tests.test_lines_by_role`, `tests.test_seed_demo_lines`, `tests.test_factory_api.ContractTests`. Results are in the PR description.
+- Frontend: `npx tsc --noEmit` clean; `eslint` on the changed folders 0 warnings; `vitest run` 271 files, 5944 tests passed (before the final fixture tweak; the changed files re-run green).
+- Screenshots (mock API, desktop and phone): Start work add and change forms, Changes tab with rows and its empty state.
+
 ## 8 December 2026 · A won Costing-line project starts Engagement
 - Backend, real PostgreSQL 16 (own DB `psl_lane_engstart`, `--keepdb`): new `tests.test_engagement_from_costing_win` (6 tests) pass: a Won recorded directly on the Bid outcome station starts Engagement (Route A) with no typed reference, the capture reference is the bid's (AMG-RFP-2026-015), the work reaches its first station; a typed reference is ignored; the RFP-submission win still starts; a lost or undecided bid is refused with "This project has no won bid yet."; another project's win is refused; the derived reference. Against the old code 5 of the 6 fail (refusal "Actual same-project won-RFP disposition required..." / invalid input), confirming the test.
 - End to end (`EngagementEndToEndFromCostingWinTests`, 1 test, 20 s): Start work POST (Route A, nothing typed) on a direct won bid, then the worker stations ACT03 intake, ACT04 investigation, ACT07 planning packet (waits for the PM), human `assign` as PMO Lead, ACT11 (waits for details and registration), human `details` and `register`, ACT13 verified output with the Planning child work and receipt. No station was unreachable.

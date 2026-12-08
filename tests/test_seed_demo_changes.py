@@ -27,18 +27,15 @@ class SeedDemoChangesTests(TestCase):
         with tempfile.TemporaryDirectory() as folder:
             call_command('seed_psl_demo', credentials_file=str(Path(folder) / 'people.txt'), stdout=StringIO())
 
-    def test_each_signed_project_offers_one_change_version_and_a_second_run_adds_nothing(self):
+    def test_each_signed_project_has_one_placeholder_change_and_a_second_run_adds_nothing(self):
         call_command('seed_demo_changes', stdout=StringIO())
         call_command('seed_demo_changes', stdout=StringIO())
         self.assertEqual(ChangeRequest.objects.filter(case__title__in=[LAGOON, DELTA]).count(), 2)
+        # 8 Dec 2026: Request a change no longer picks a logged version; its module list and optional file come from the project.
         for who, title in (('tunde.bello', LAGOON), ('chinedu.okeke', DELTA)):
-            response = sources(who, title, field='version_id')
+            response = sources(who, title, field='module_id')
             self.assertEqual(response.status_code, 200, response.content)
-            items = response.json()['items']
-            self.assertEqual(len(items), 1, items)
-            follow = sources(who, title, field='inputs.authorization_id', parent_id=items[0]['id'])
-            self.assertEqual(follow.status_code, 200, follow.content)
-            self.assertEqual(follow.json()['items'], [])
+            self.assertEqual(sources(who, title, field='version_id').status_code, 422)
 
 
 class RefusesOutsideTheDemoTests(TestCase):

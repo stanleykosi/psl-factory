@@ -125,7 +125,7 @@ def draft_change_document(actor,case_id,authorization_id,template_id,purpose,exp
             'evidence_ids':sorted(set(auth.execution.filter(pk__in=execution_ids).values_list('evidence_id',flat=True)))}
     from apps.documents.pmo_sections import complete_native_client_sections
     fields = complete_native_client_sections(fields, audience, [v.evidence_id])
-    if v.evidence.source=='psl:p56-confirmed-request/v1':
+    if v.evidence and v.evidence.source=='psl:p56-confirmed-request/v1':
         from apps.identity.services import require
         from apps.documents.controlled import _create_version
         require(actor,case,'change.read')

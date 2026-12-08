@@ -4,7 +4,7 @@
 // default line, so every entry (the main button, the chevron, "+ Start") opens the chooser. `prefill` opens a form
 // only for a line this person can start here. A start that answers 200 closes the drawer and goes to the new work item.
 import { usePathname, useRouter } from 'next/navigation';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { Callout, Loading } from '@/components';
 
@@ -13,7 +13,7 @@ import { isStartable, LineChooser } from './LineChooser';
 import { LineDrawer } from './LineForm';
 import { lineFormFor, ownLineFor } from './lines';
 import type { Line, Project } from './types';
-import { useLines } from './useStartWork';
+import { fetchProjects, useLines } from './useStartWork';
 
 import './start-work.css';
 
@@ -21,12 +21,14 @@ export type StartEntry = 'default' | 'chooser';
 
 type Step = { kind: 'entry' } | { kind: 'chooser' } | { kind: 'line'; line: Line; project?: Project };
 
-export function StartWorkDrawer({ onClose, prefill, onStarted: started, onConflict }: {
+export function StartWorkDrawer({ onClose, prefill, caseId, onStarted: started, onConflict }: {
   /** Every entry opens the chooser; kept so callers need not change. */
   entry?: StartEntry;
   onClose: () => void;
   /** The assistant's draft: opens this line's form directly, when it is one this person can start here. */
   prefill?: { line_key: string; intake: Record<string, unknown> };
+  /** With `prefill`: the project the form opens on (a project page's own button), found among the projects this line can start on. */
+  caseId?: string;
   /** Replaces the default (close and go to the new work item). */
   onStarted?: (workId: string) => void;
   /** Called when a start answers 409 (the record changed), so the caller can read it again. */
@@ -36,6 +38,30 @@ export function StartWorkDrawer({ onClose, prefill, onStarted: started, onConfli
   const pathname = usePathname() ?? '/';
   const { state, reload } = useLines();
   const [step, setStep] = useState<Step>({ kind: 'entry' });
+  // undefined while looking, null when the project is not one this line starts on (the picker then asks).
+  const [chosen, setChosen] = useState<Project | null | undefined>(caseId && prefill ? undefined : null);
+  const lineKey = prefill?.line_key;
+  useEffect(() => {
+    if (!caseId || !lineKey) return;
+    let live = true;
+    void (async () => {
+      try {
+        let page: number | undefined;
+        for (let n = 0; n < 10; n += 1) {
+          const found = await fetchProjects(lineKey, '', page);
+          const hit = found.items.find((p) => p.case_id === caseId);
+          if (hit || !found.next_page) return live && setChosen(hit ?? null);
+          page = found.next_page;
+        }
+        if (live) setChosen(null);
+      } catch {
+        if (live) setChosen(null);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [caseId, lineKey]);
 
   const onStarted = useCallback(
     (workId: string) => {
@@ -50,7 +76,14 @@ export function StartWorkDrawer({ onClose, prefill, onStarted: started, onConfli
   if (step.kind === 'entry') {
     const data = state.status === 'ready' ? state.data : undefined;
     const direct = prefill ? data?.items.find((l) => l.key === prefill.line_key && isStartable(l)) : undefined;
-    if (direct) view = { kind: 'line', line: direct };
+    if (direct && chosen === undefined) {
+      return (
+        <DrawerFrame eyebrow="START WORK" title="Start work" onClose={onClose} focusKey="entry-project">
+          <Loading>Loading…</Loading>
+        </DrawerFrame>
+      );
+    }
+    if (direct) view = { kind: 'line', line: direct, ...(chosen ? { project: chosen } : {}) };
     else if (prefill && data) {
       // The draft names a line this person can't start here: no form.
       return (

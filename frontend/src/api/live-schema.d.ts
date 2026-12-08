@@ -2323,6 +2323,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{case_id}/modules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the project’s current module list: the approved scope plus changes closed with signatures and verified */
+        get: operations["changes_modules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{case_id}/change-versions/{version_id}": {
         parameters: {
             query?: never;
@@ -10378,13 +10395,27 @@ export interface operations {
                     idempotency_key: string;
                     background?: boolean;
                     intake: {
-                        version_id: number;
-                        inputs: {
-                            template_id: number | null;
-                            authorization_id: number | null;
-                        };
+                        /** @constant */
+                        mode: "add";
+                        /** @enum {string} */
+                        module_type: "design" | "development" | "core";
+                        name: string;
+                        description: string;
+                        reason: string;
+                        /** @enum {string} */
+                        requested_by: "Client" | "Internal";
+                        evidence_id?: number;
+                    } | {
+                        /** @constant */
+                        mode: "change";
+                        module_id: number;
+                        name?: string;
+                        description?: string;
+                        reason: string;
+                        /** @enum {string} */
+                        requested_by: "Client" | "Internal";
+                        evidence_id?: number;
                     };
-                    reference: string;
                 } | {
                     /** @constant */
                     line: "rfp-response/v1";
@@ -20252,6 +20283,7 @@ export interface operations {
                         closure_id: number | null;
                         can_restart: boolean;
                         can_authorize: boolean;
+                        repricing_note: string | null;
                         /** @constant */
                         deployment_authorized: false;
                         jobs: {
@@ -20582,6 +20614,63 @@ export interface operations {
             415: components["responses"]["Http415"];
             422: components["responses"]["Http422"];
             429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    changes_modules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        case_revision: number;
+                        modules: {
+                            id: number;
+                            /** @enum {string} */
+                            type: "design" | "development" | "core";
+                            type_label: string;
+                            name: string;
+                            description: string;
+                            marker: string | null;
+                            change_reference: string | null;
+                            history: {
+                                name: string;
+                                description: string;
+                                by: string | null;
+                            }[];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */
@@ -34784,6 +34873,7 @@ export interface operations {
                                 api_url: string | null;
                                 reference: string | null;
                                 age_days: number | null;
+                                work_id?: number | null;
                                 origin_meeting: {
                                     id: number;
                                     reference: string;

@@ -9,7 +9,7 @@ from apps.core.read_budget import limit_queries
 from apps.core.views import accessible_case
 from apps.documents.models import PublicationReceipt
 from apps.identity.services import active_case_grants, require
-from apps.pmo import change_applicability, change_impacts, change_signatures, changes, standard_changes
+from apps.pmo import change_applicability, change_impacts, change_signatures, changes, project_modules, standard_changes
 from apps.pmo.models import ChangeAuthorization, ChangeRequest, ChangeVersion
 from apps.policy.change_validators import REUSABLE_ROLES
 from apps.policy.services import decision_authority
@@ -36,6 +36,8 @@ ACTUAL_SIGNATURE = obj({'source_system': TEXT, 'source_reference': TEXT, 'decisi
 CATEGORY = choice('Standard', 'Normal')
 STANDARD_ROLE = choice(*REUSABLE_ROLES)
 CATALOGUE_KEY = {**TEXT, 'maxLength': 160}
+# PSL has not said how a change that moves price or time is re-priced, so none is invented: the impact is shown and this is said.
+REPRICING_NOTE = 'Price or timeline impact: PSL to confirm how this is re-priced. Nothing is re-priced automatically.'
 
 
 def case_for(actor, case_id):
@@ -54,6 +56,22 @@ def version(request, case_id, version_id):
     return {'id': row.pk, 'change_id': row.change_id, 'reference': row.change.reference, 'number': row.number,
             'category': row.category, 'module': row.module, 'description': row.description,
             'current': row.change.current_id == row.pk, 'evidence_id': row.evidence_id}
+
+
+MODULE = obj({'id': ID, 'type': choice('design', 'development', 'core'), 'type_label': TEXT, 'name': TEXT, 'description': TEXT,
+              'marker': nullable(TEXT), 'change_reference': nullable(TEXT),
+              'history': array(obj({'name': TEXT, 'description': TEXT, 'by': nullable(TEXT)}), limit=50)})
+
+
+@endpoint(response=obj({'case_revision': REVISION, 'modules': array(MODULE, limit=100)}),
+          summary='Read the project’s current module list: the approved scope plus changes closed with signatures and verified')
+def modules(request, case_id):
+    case = case_for(request.user, case_id)
+    rows = project_modules.current_modules(case)
+    return {'case_revision': case.revision, 'modules': [
+        {'id': row['id'], 'type': row['type'], 'type_label': row['type_label'], 'name': row['name'], 'description': row['description'],
+         'marker': project_modules.marker(row) or None, 'change_reference': row['origin']['reference'] if row['origin'] else None,
+         'history': row['history']} for row in rows][:100]}
 
 
 @endpoint(response=obj({'case_revision': REVISION, 'records': array(obj({'id': ID, 'version_id': ID, 'reference': TEXT,
@@ -135,7 +153,7 @@ def decision_choices(actor, work, version, grants):
     'authorization_choices': array(ID, limit=20), 'impact': array(IMPACT, limit=4), 'assessors': array(CONTRIBUTOR),
     'decisions': array(DECISION), 'documents': array(DOCUMENT, limit=2), 'evidence': array(PROOF, limit=50),
     'can_close': BOOLEAN, 'closure_id': nullable(ID), 'can_restart': BOOLEAN, 'can_authorize': BOOLEAN,
-    'deployment_authorized': {'const': False}, 'jobs': array(obj({'id': ID, 'status': TEXT, 'can_retry': BOOLEAN}), limit=30)}),
+    'repricing_note': nullable(TEXT), 'deployment_authorized': {'const': False}, 'jobs': array(obj({'id': ID, 'status': TEXT, 'can_retry': BOOLEAN}), limit=30)}),
     summary='Read current change impact, required decisions, notices, implementation and closure checkpoint')
 def detail(request, work_id):
     actor = request.user
@@ -168,6 +186,8 @@ def detail(request, work_id):
                 'can_close': panel['can_close'], 'closure_id': closed if not panel['readiness_changed'] else None,
                 'can_restart': panel['can_restart'], 'can_authorize': 'change.authorize' in grants and current
                     and not work.cancel_requested and not any(row['status'] == 'Rejected' for row in decisions),
+                'repricing_note': REPRICING_NOTE if current and any(
+                    row.cost_impact or row.timeline_impact for row in change_impacts.latest_assessments(version)) else None,
                 'deployment_authorized': False,
                 'jobs': [{'id': job.pk, 'status': job.status, 'can_retry': job.can_retry} for job in panel['jobs'][:30]]}
 

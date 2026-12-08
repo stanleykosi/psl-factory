@@ -18,8 +18,15 @@ class ChangeVersion(AppendOnly):
     module = models.CharField(max_length=160)
     description = models.TextField()
     reason = models.TextField()
-    evidence = models.ForeignKey('core.Evidence', on_delete=models.PROTECT)
+    evidence = models.ForeignKey('core.Evidence', null=True, on_delete=models.PROTECT)
     incident = models.ForeignKey('core.Evidence', null=True, on_delete=models.PROTECT, related_name='+')
+    # 8 Dec 2026, Request a change: what the change does to the project's module list. Empty for a change logged the old way.
+    change_kind = models.CharField(max_length=10, blank=True, default='')      # 'add' or 'change'
+    module_type = models.CharField(max_length=12, blank=True, default='')      # 'design', 'development' or 'core'
+    module_key = models.CharField(max_length=40, blank=True, default='')       # the module this change adds or replaces
+    previous = models.JSONField(null=True)                                      # the module as it was, for a change
+    requested_by = models.CharField(max_length=10, blank=True, default='')     # 'Client' or 'Internal'
+    supporting = models.ForeignKey('core.Evidence', null=True, on_delete=models.PROTECT, related_name='+')
     base_manifest = models.JSONField()
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)

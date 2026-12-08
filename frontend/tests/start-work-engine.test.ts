@@ -33,13 +33,13 @@ const VALUES: Record<string, Values> = {
   'pmo-issues/v1': { issue_id: pick(12) },
   'pmo-escalation/v1': { request_id: pick(23), reference: ' Escalate it ' },
   'pmo-emergency/v1': { profile_id: pick(32), 'inputs.authorization_id': pick(42), 'inputs.audience': 'client', reference: 'Fire' },
-  'pmo-change/v1': { version_id: pick(72), reference: 'Change' },
+  'pmo-change/v1': { mode: 'change', module_id: pick(3), name: ' Single sign-on ', reason: 'Security asked', requested_by: 'Internal' },
 };
 const EXPECTED: Record<string, unknown> = {
   'pmo-issues/v1': { issue_id: 12 },
   'pmo-escalation/v1': { request_id: 23, template_id: null },
   'pmo-emergency/v1': { profile_id: 32, inputs: { template_id: null, authorization_id: 42, outcome_id: null, audience: 'client' } },
-  'pmo-change/v1': { version_id: 72, inputs: { template_id: null, authorization_id: null } },
+  'pmo-change/v1': { mode: 'change', module_id: 3, name: 'Single sign-on', reason: 'Security asked', requested_by: 'Internal' },
 };
 
 describe('fieldsOf: the served schema to controls (AC1)', () => {
@@ -68,8 +68,17 @@ describe('fieldsOf: the served schema to controls (AC1)', () => {
     expect(leavesOf(line.request_schema)).toContainEqual({ path: 'inputs.audience', kind: 'choice', nullable: true, optional: false, values: ['internal', 'client'] });
   });
 
-  it('change: version required; authorisation and template optional', () => {
-    expect(pmoChange.missing({}, served('pmo-change/v1'))).toEqual([{ name: 'version_id', label: 'Change version' }, { name: 'reference', label: 'Reference' }]);
+  it('change: the choice comes first; each way in asks only for its own fields, and the server numbers the change (no reference)', () => {
+    const line = served('pmo-change/v1');
+    expect(pmoChange.missing({}, line)).toEqual([{ name: 'mode', label: 'What is changing?' }]);
+    expect(pmoChange.missing({ mode: 'add' }, line).map((m) => m.name)).toEqual(['module_type', 'name', 'description', 'reason', 'requested_by']);
+    expect(pmoChange.missing({ mode: 'change' }, line).map((m) => m.name)).toEqual(['module_id', 'reason', 'requested_by']);
+  });
+
+  it('change: adding a module sends its type, name, description, reason and who asked; the supporting file is left out when empty', () => {
+    const body = pmoChange.buildBody({ mode: 'add', module_type: 'core', name: 'Invoices page', description: 'Clients see their invoices.', reason: 'The client asked.', requested_by: 'Client' }, CTX, served('pmo-change/v1'));
+    expect((body as { intake: unknown }).intake).toEqual({ mode: 'add', module_type: 'core', name: 'Invoices page', description: 'Clients see their invoices.', reason: 'The client asked.', requested_by: 'Client' });
+    expect(body).not.toHaveProperty('reference');
   });
 
   it('minutes: template, audience and notes file required; reference and meeting optional (API 1.29)', () => {
@@ -112,7 +121,7 @@ describe('buildBody: exactly the schema keys, valid against the served schema (A
       expect(body.line).toBe(key);
       expect(body.case_revision).toBe(4);
       expect(body.idempotency_key).toBe('key-1');
-      if (key === 'pmo-issues/v1') expect('reference' in body).toBe(false);
+      if (key === 'pmo-issues/v1' || key === 'pmo-change/v1') expect('reference' in body).toBe(false);
       else expect(typeof body.reference).toBe('string');
     });
 

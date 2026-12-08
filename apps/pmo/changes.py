@@ -23,7 +23,7 @@ def current_change(case, pk, adopted_manifest=None):
 
 
 @transaction.atomic
-def log_change(actor, case_id, reference, category, module, description, reason, evidence_id, expected, incident_id=None):
+def log_change(actor, case_id, reference, category, module, description, reason, evidence_id, expected, incident_id=None, **module_change):
     from .commercial import note_required
     case = lock_case(actor, case_id, 'change.manage', expected)
     from apps.policy.services import role_policy
@@ -37,7 +37,8 @@ def log_change(actor, case_id, reference, category, module, description, reason,
         raise ValidationError('Emergency intake requires the external incident evidence reference')
     change, _ = ChangeRequest.objects.get_or_create(case=case, reference=reference)
     version = ChangeVersion.objects.create(change=change, number=change.versions.count()+1, category=category, module=module,
-        description=description, reason=reason, evidence=evidence, incident=incident, base_manifest=baseline_manifest(case), actor=actor)
+        description=description, reason=reason, evidence=evidence, incident=incident, base_manifest=baseline_manifest(case), actor=actor,
+        **module_change)
     change.current = version; change.save(update_fields=['current'])
     event(actor, case, 'change.logged', change=change.pk, version=version.pk, category=category)
     bump(case)
