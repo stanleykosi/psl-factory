@@ -44,4 +44,18 @@ Each line gets a section written with [LINE-REVIEW-PLAYBOOK.md](LINE-REVIEW-PLAY
   - The Changes tab is a list only.
   - **PSL to confirm:** how a change with a price or timeline impact is re-priced.
 
+## 8. Formal minutes and action handoff
+- **Starts:** a meeting was held on a project (client or internal). The PM records it from Start work, "Minutes after a meeting". No other "record a meeting" entry exists for ordinary meetings (the meetings route is used only by the closure retrospective), so there is nothing to merge. The project Actions tab already lists the actions that come from confirmed minutes.
+- **What the start form asks, and what we already know (found 9 Dec on a copy of live, AMG):**
+  - Reference: typed. The meeting's reference should be automatic (MTG-001, like ISS-001). Decision: derive it; ask only when updating an earlier meeting.
+  - Template: a picker that is empty on AMG (no minutes template exists on live). Decision: PSL's minutes layout is an organisation template, copied to every project like the SOW template, and chosen automatically (one choice, so no picker).
+  - Meeting picker: only needed to update earlier minutes; relabel as optional.
+  - Notes file and audience: genuinely needed.
+- **Tola:** live policy has no extraction provider, so Tola suggests nothing and the PM would type every decision and action. A real model (OpenRouter, as Weekly report and the SOW writer use) exists; reading notes with exact quotes is feasible. Tola's suggestions stay proposals the PM confirms. PSL to confirm that a model may read meeting notes.
+- **Gap found:** the confirm station (decisions, actions, owners, due dates) has no screen in the app. The API exists and the station is a read-only panel. The PM cannot reach verified in the app until this form exists. The API also asks the PM to type a reference and a reason for every action; those should be derived (ACT-nnn) and optional.
+- **Actions hand-off:** confirmed actions are created in the project action list (the board's verified output). They do not become issues; Log an issue is a separate job. No duplication, no dependency on line 6.
+- **Client-facing:** live has no recipient grants or storage rule and no minutes publisher, so a client-audience run cannot send. Follow D-233: the PM records that the minutes were sent (who, how, where, when) and optionally the client's answer. Sending rules are not invented.
+- **Rework:** a reviewer returning the draft goes back to Tola for a new version with history (D-230 pattern); to be proved in the dry run.
+- **Held for PSL:** whether a model may read meeting notes; who sends client minutes when sending is set up.
+
 <!-- Lines 2, 5, 8, 9, 10 (design engineer) and 11–18 (backend engineer): add a section when you start the line. -->
