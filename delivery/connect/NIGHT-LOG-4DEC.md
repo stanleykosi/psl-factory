@@ -290,3 +290,11 @@ Each decision below says what I chose, why, and how to undo it. Newest at the bo
 105. 8 Dec — Design engineer decision (PSL to confirm): the PMO Lead confirms the PM and the PM registers the project ID. Backed up (psl_fresh-2026-12-08-pre-engagement-rules.dump) and activated on AMG as psl-setup with a policy_decision record citing the decision: D11.engagement_assignment (213, ['PMO Lead']) and D11.project_identifiers (214, ['PM'], namespace psl:project-id, ascii, max 40). Request a change builder started (feat/request-a-change).
 
 106. 8 Dec — Design engineer decision (PSL to confirm): the engagement roles are one company-wide rule (the PMO Lead assigns the PM; the PM does everything else, including the project ID). No second confirmation: a project that already has a PM skips "Record the PM assignment"; only a project with no PM asks the PMO Lead to assign one. The PM enters the details and the ID in one form. Sent to the Engagement builder (round 2).
+
+107. 8 Dec (night) — Split agreed with the backend engineer: design engineer lines 1–10, backend engineer lines 11–18, Finance/HR (19–26) deferred until after the 9 Dec demo. Wrote docs/lines/LINE-REVIEW-PLAYBOOK.md, LINE-STATUS.md (owners) and LINE-REVIEWS.md on main (PR #286); the records-repo LINE-STATUS.md now points there. Freed disk (5.9 GB): dropped 31 unused scratch test databases (test_*, *scratch*, psl_verify1, psl_demo6_used_1150); live and demo DBs untouched.
+
+OVERNIGHT PLAN (lines 1–10), at most 3 builders at once:
+- Running: 4 Engagement (round 2), 6 Log an issue, 7 Request a change.
+- Queue, in order, as lanes free: 2 RFP response, 8 Minutes, 10 Weekly client report, 9 Escalation, 5 Planning (after 4 merges).
+- Each builder follows the playbook: review first (written into LINE-REVIEWS.md), fix, test, dry run on a copy of live to verified, PR. I review screenshots against the boards, merge on green CI, back up, deploy, set the row to 🟢 Ready to test.
+- Held for the morning: any money, approver or client-terms value; anything beyond the agreed patterns.
