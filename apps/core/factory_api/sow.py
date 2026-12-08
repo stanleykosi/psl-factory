@@ -14,13 +14,12 @@ from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
-from django.utils.dateparse import parse_date
+from django.utils.dateparse import parse_date, parse_datetime
 
 from apps.core.services import add_evidence, event
 from apps.documents.models import Template
 from apps.identity.services import require, visible_cases
 from apps.pmo import commercial, commercial_intake, commercial_stations as stations, proposal_discount as discount_native, sow_document as native
-from apps.pmo.commercial_models import CommercialDocumentBinding
 from apps.pmo.rate_card import RUNNING_COSTS
 from apps.policy.services import decision_authority
 from apps.workflows import factory_commercial
@@ -100,9 +99,45 @@ def proposal_blocker(revision):
         return 'No proposal is ready yet.'
     if commercial.terminal(revision):
         return 'This proposal is closed; a revised proposal carries its own billing split and SOW.'
-    if CommercialDocumentBinding.objects.filter(revision=revision).exists():
+    version = stations.document_of(revision)
+    if version is not None and stations.changes_asked(revision, version) is None:
         return 'The SOW is already drafted from this proposal.'
     return None
+
+
+CHANGES = obj({'id': ID, 'asked_at': DATETIME, 'client_name': nullable(TEXT), 'client_title': nullable(TEXT), 'notes': nullable(TEXT),
+               'recorded_by': TEXT, 'recorded_at': DATETIME, 'evidence_id': nullable(ID),
+               'files': array(obj({'id': ID, 'name': TEXT, 'size': ID}), limit=12), 'overview_saved': BOOLEAN})
+
+
+def changes_view(actor, case, revision, version):
+    """8 Dec 2026 (STATION-f-sow): the client's request for changes to the delivered SOW, as this reader may read it, or None.
+
+    The notes and files are the private client response's: a reader without that authority sees that changes were asked, not the notes.
+    """
+    from apps.pmo import commercial_client_response as witness
+    asked = stations.changes_asked(revision, version)
+    if asked is None:
+        return None
+    out = {'id': asked.pk, 'asked_at': asked.created_at, 'client_name': None, 'client_title': None, 'notes': None,
+           'recorded_by': person(asked.actor), 'recorded_at': asked.created_at, 'evidence_id': None, 'files': [],
+           'overview_saved': False}
+    narrative, bound = stations.current_narrative(revision), native.for_version(version)
+    out['overview_saved'] = bool(narrative and bound and narrative.pk != bound.narrative_id)
+    metadata = witness.latest(case)
+    try:
+        value, response = witness.read(actor, case, metadata)
+    except (PermissionDenied, ValidationError):
+        return out
+    if response.pk != asked.pk:
+        return out
+    out.update(asked_at=parse_datetime(value['responded_at']) or asked.created_at, client_name=value['client_name'],
+               client_title=value.get('client_title'), notes=asked.note, evidence_id=metadata.pk)
+    try:
+        out['files'] = [{'id': row.pk, 'name': row.name, 'size': row.size} for row in witness.proof_rows(actor, case, metadata)]
+    except (PermissionDenied, ValidationError):
+        pass
+    return out
 
 
 def intake_data(actor, work):
@@ -151,6 +186,13 @@ def next_step(key, mine, d, rows):
         if d['overview'] is None:
             return (step('Ask Tola to draft the SOW overview and objectives, then check and save them.', True, 'overview', 'Go to the SOW overview') if mine
                     else step('Waiting for the project’s PM to save the SOW overview.'))
+        if d.get('changes_asked'):
+            saved = d['changes_asked']['overview_saved']
+            if saved:
+                return step('The overview is saved. The SOW is being drafted again; it needs a new review before it goes back to the client.')
+            return (step('The client asked for changes. Ask Tola to redraft the overview and objectives with their notes, then check and save them.',
+                         True, 'overview', 'Go to the SOW overview') if mine
+                    else step('The client asked for changes. Waiting for the project’s PM to redraft the overview with Tola.'))
         return step('The SOW is being drafted in PSL’s layout. What still stops it is listed below.' if d['blockers'] else 'The SOW is being drafted in PSL’s layout.')
     if key == 'review':
         # the controlled-document review of the exact SOW version (the review form sits in the approvals panel)
@@ -231,7 +273,7 @@ def prepared_by(case, revision):
     'running_cost_labels': array(obj({'key': TEXT, 'label': TEXT})),
     'proposal_id': nullable(ID), 'proposal_number': nullable(ID), 'total': nullable(TEXT), 'proposal_reason': nullable(TEXT),
     'split': nullable(obj({**RECORDED, **SPLIT, 'price_level': LEVEL})), 'split_locked': BOOLEAN,
-    'overview': nullable(obj({**RECORDED, **OVERVIEW})), 'prepared_by': nullable(TEXT),
+    'overview': nullable(obj({**RECORDED, **OVERVIEW})), 'prepared_by': nullable(TEXT), 'changes_asked': nullable(CHANGES),
     'blockers': array(TEXT), 'closure': nullable(obj({'kind': choice('bid_lost', 'client_declined'), 'reason': TEXT, 'at': DATETIME})),
     'sources': array(SOURCE, limit=20), 'document_version_id': nullable(ID), 'pdf_url': nullable(TEXT),
     'bid': nullable(obj({'sent': TEXT, 'approved': nullable(TEXT), 'differs': BOOLEAN})), 'can_prepare_bid_price': BOOLEAN,
@@ -277,6 +319,7 @@ def detail(request, work_id):
         'split_locked': bool(revision and revision.decisions.exists()),
         'overview': _row(stations.current_narrative(revision)),
         'prepared_by': prepared_by(case, revision),
+        'changes_asked': changes_view(actor, case, revision, version) if layout else None,
         'blockers': found, 'closure': stations.closure(case, revision),
         'sources': [{'key': r['key'], 'label': r['label'], 'evidence_id': r['evidence_id']}
                     for r in native.carried_forward(actor, case, revision)][:20] if blocker is None else [],

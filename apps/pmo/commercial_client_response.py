@@ -188,6 +188,10 @@ def record(actor, case_id, revision_id, receipt_id, client_name, responded_at, o
     from apps.workflows.models import FactoryWork
     from apps.workflows.factory_progress import wake_waiting
     ids = list(FactoryWork.objects.filter(case=case, definition='commercial/v1').values_list('pk', flat=True)[:100])
+    if outcome == 'changes_requested':
+        # 8 Dec 2026: the SOW goes back to Tola with the client's notes; the line's work is open again for the redraft
+        from . import commercial_stations
+        commercial_stations.reopen_for_changes(case)
     transaction.on_commit(lambda: [wake_waiting(pk) for pk in ids])
     return metadata, response
 

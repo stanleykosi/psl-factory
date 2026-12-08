@@ -780,6 +780,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
 
   // ---- SOW: the twelve sections of PSL's SOW layout as one list (STATION-f-sow). Cover, Overview and Objectives are the PM's to check and save;
   // the others are written from the records confirmed at the earlier stations and open read only.
+  const asked = d.changes_asked;
   const overviewCommand = find(IDS.overview);
   const editable = d.proposal_id !== null && !!overviewCommand;
   const drafted = d.overview?.drafted_by_agent || overview.drafted_by_agent;
@@ -797,6 +798,28 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
       }
       work={
         <>
+          {asked && (
+            <div className="sl-asked" role="note">
+              <p className="sl-asked__head">
+                <strong>The client asked for changes</strong>{` · ${formatDayTime(asked.asked_at)} · recorded by ${asked.recorded_by}`}
+              </p>
+              {asked.notes ? <p className="sl-asked__notes">{asked.notes}</p> : <p className="sl-asked__notes">The client’s notes are kept with their response. You cannot read them here.</p>}
+              {asked.evidence_id !== null && asked.files.length > 0 && (
+                <p className="sl-asked__files">
+                  {asked.files.map((f) => (
+                    <a key={f.id} href={`/api/v1/projects/${ctx.caseId}/commercial-response/${asked.evidence_id}/files/${f.id}`} download>
+                      {f.name}
+                    </a>
+                  ))}
+                </p>
+              )}
+              {asked.overview_saved ? (
+                <p className="sl-asked__state">Your new overview is saved. The SOW is drafted again for the PMO Lead’s review before it goes back to the client.</p>
+              ) : (
+                editable && <div className="sl-asked__ask">{tolaButton('overview', 'Ask Tola to redraft the overview')}</div>
+              )}
+            </div>
+          )}
           <div className="sl-colhead">
             <span>Sections in PSL’s SOW layout</span>
             <span>Open a section to check it</span>

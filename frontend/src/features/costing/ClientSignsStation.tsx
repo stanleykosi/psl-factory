@@ -166,7 +166,7 @@ export function ClientSignsStation({ d, pdfLink, caseId, send }: Props) {
       )}
       {!canRecord && !recorded && <p className="wr-hint">{held === 'Reading the client’s response.' ? held : (d.next_step?.text ?? 'Waiting for the SOW to be sent and signed by the client.')}</p>}
       <p className="sl-foot">
-        <strong>Asked for changes</strong> → the client’s notes are recorded with the response; the SOW is not reopened by itself yet. <strong>Declined</strong> → the project closes with the reason you give.
+        <strong>Asked for changes</strong> → the SOW goes back to Tola with the client’s notes. <strong>Declined</strong> → the project closes with the reason you give.
       </p>
     </>
   );

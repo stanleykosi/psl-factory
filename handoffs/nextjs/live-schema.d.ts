@@ -16386,6 +16386,24 @@ export interface operations {
                             drafted_by_agent: boolean;
                         } | null;
                         prepared_by: string | null;
+                        changes_asked: {
+                            id: number;
+                            /** Format: date-time */
+                            asked_at: string;
+                            client_name: string | null;
+                            client_title: string | null;
+                            notes: string | null;
+                            recorded_by: string;
+                            /** Format: date-time */
+                            recorded_at: string;
+                            evidence_id: number | null;
+                            files: {
+                                id: number;
+                                name: string;
+                                size: number;
+                            }[];
+                            overview_saved: boolean;
+                        } | null;
                         blockers: string[];
                         closure: {
                             /** @enum {string} */

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.76.0",
+    "version": "1.77.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -38684,6 +38684,125 @@
                         }
                       ]
                     },
+                    "changes_asked": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            },
+                            "asked_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "client_name": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "client_title": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "notes": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "recorded_by": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "recorded_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "evidence_id": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9223372036854775807
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "files": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9223372036854775807
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "size": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9223372036854775807
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name",
+                                  "size"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 12
+                            },
+                            "overview_saved": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "asked_at",
+                            "client_name",
+                            "client_title",
+                            "notes",
+                            "recorded_by",
+                            "recorded_at",
+                            "evidence_id",
+                            "files",
+                            "overview_saved"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "blockers": {
                       "type": "array",
                       "items": {
@@ -39072,6 +39191,7 @@
                     "split_locked",
                     "overview",
                     "prepared_by",
+                    "changes_asked",
                     "blockers",
                     "closure",
                     "sources",

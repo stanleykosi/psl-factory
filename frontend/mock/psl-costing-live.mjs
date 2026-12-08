@@ -10,7 +10,7 @@
 // serves them, so the page is checked against the panels the live path can draw.
 import { workLive } from './work-live.mjs';
 
-export const PSL_COSTING_PATH = /^\/api\/v1\/work\/(47(?:2\d|3[0-3]))(\/project-rates|\/proposal-discount|\/sow\/draft|\/sow|\/commercial-decisions)?$/;
+export const PSL_COSTING_PATH = /^\/api\/v1\/work\/(47(?:2\d|3[0-4]))(\/project-rates|\/proposal-discount|\/sow\/draft|\/sow|\/commercial-decisions)?$/;
 
 const NOW = '2026-12-06T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -63,7 +63,7 @@ const sow = (patch) => ({
   scope: null, estimates: null, roles: TOLA_ROLES.map((r) => ({ key: r.role_key, name: r.role })), roles_problem: null, working_days: 22,
   running_cost_labels: [{ key: 'infrastructure', label: 'Cloud hosting' }, { key: 'third_party_apis', label: 'SMS/WhatsApp' }, { key: 'qa_operations', label: 'QA running cost' }, { key: 'ai', label: 'AI cost' }],
   proposal_id: null, proposal_number: null, total: null, proposal_reason: 'No proposal is ready yet.', split: null, split_locked: false,
-  overview: null, prepared_by: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false, bid_document: null, bid_outcome: null,
+  overview: null, prepared_by: null, changes_asked: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false, bid_document: null, bid_outcome: null,
   stations: [], current_station: null, next_step: null, ...patch,
 });
 const atScope = sow({
@@ -108,6 +108,9 @@ const atBid = harbour('bid', {
   next_step: { text: 'Record the client’s decision on the bid: won or lost.', for_you: true, target: 'bid', button: 'Go to the bid outcome' },
 });
 const atSow = harbour('sow', { split_locked: true, overview: OVERVIEW, document_version_id: null, pdf_url: '/api/v1/work/4727/sow/pdf', next_step: { text: 'Check and save the SOW overview so Tola can draft the SOW.', for_you: true, target: 'overview', button: 'Go to the SOW' } });
+// 8 Dec 2026: the client asked for changes to the delivered SOW, so the line is back at the SOW (4734); the PM checks the notes and asks Tola to redraft
+const ASKED = { id: 12, asked_at: '2026-12-08T09:30:00Z', client_name: 'Tunde Bakare', client_title: 'Head of Operations', notes: 'Please shorten the overview to two paragraphs and add an objective on data security for driver records.', recorded_by: 'Ada Obi', recorded_at: '2026-12-08T10:05:00Z', evidence_id: 41, files: [{ id: 5, name: 'client-email.pdf', size: 48213 }], overview_saved: false };
+const atSowChanges = harbour('sow', { split_locked: true, overview: OVERVIEW, changes_asked: ASKED, document_version_id: 31, pdf_url: '/api/v1/work/4734/sow/pdf', stations: stations('sow'), next_step: { text: 'The client asked for changes. Ask Tola to redraft the overview and objectives with their notes, then check and save them.', for_you: true, target: 'overview', button: 'Go to the SOW overview' } });
 const atReview = harbour('review', { prepared_by: 'Camala Chelsea, The Product Studio, 10B Admiralty Way, Lagos', can_record: false, record_reason: 'Only the project’s PM records this.', split_locked: true, overview: OVERVIEW, document_version_id: 31, pdf_url: '/api/v1/work/4728/sow/pdf', next_step: { text: 'Review the SOW before it goes to the client: approve, return or refuse it.', for_you: true, target: 'approvals', button: 'Go to the SOW review' } });
 const atSigns = harbour('signs', { split_locked: true, overview: OVERVIEW, document_version_id: 31, pdf_url: '/api/v1/work/4729/sow/pdf', next_step: { text: 'Waiting for the SOW to be sent and signed by the client.', for_you: true, target: null, button: null } });
 const atApprovals = (next) => sow({
@@ -133,6 +136,8 @@ const discount = (visible) => ({
   expected_revision: 9, case_revision: 89, proposal_id: visible ? 2 : null, proposal_number: visible ? 1 : null, figures_visible: visible, standard: visible ? FIGURES : null, discount: null,
   below_floor: { status: 'not_needed', by: null, at: null, note: 'The discount is not below the floor.', can_approve: false }, hold: null, can_record: false, record_reason: null,
 });
+
+const OVERVIEW_REDRAFT = { brief: 'A fleet tracker for chilled and frozen deliveries across Lagos.', overview: 'Harbourline Fresh Foods moves chilled and frozen goods across Lagos.\n\nOne place shows every vehicle and its temperature, live.', objectives: [T('See every vehicle live'), T('Keep driver records secure')], source_ids: [], drafted_by_agent: true };
 
 // Tola's proposal for the Estimates form: rows for rate-card roles with a reason each, and only the running cost the scope clearly needs.
 const ESTIMATE_DRAFT = {
@@ -177,6 +182,7 @@ const START = {
   4729: { sow: atSigns, decisions: review, progress: null },
   4732: { sow: atCostingBlocked, decisions: decisions(false), progress: { status: 'waiting', updated_at: NOW } },
   4733: { sow: atCostingRunning, decisions: decisions(false), progress: { status: 'running', updated_at: NOW } },
+  4734: { sow: atSowChanges, decisions: review, progress: { status: 'queued', updated_at: NOW } },
 };
 
 const item = (id, progress) => {
@@ -220,6 +226,7 @@ export function pslCostingLive({ method, url, persona }) {
   if (persona === 'none') return [404, BODY_404];
   if (found[2] === '/sow/draft' && method === 'post' && id === 4723) return [200, { kind: 'estimates', draft: ESTIMATE_DRAFT, sources: [] }];
   if (found[2] === '/sow/draft' && method === 'post' && id === 4720) return [200, { kind: 'scope', draft: SCOPE_DRAFT, sources: [] }];
+  if (found[2] === '/sow/draft' && method === 'post' && id === 4734) return [200, { kind: 'overview', draft: OVERVIEW_REDRAFT, sources: [] }];
   if (method !== 'get') return [409, BODY_409];
   const start = START[id];
   switch (found[2]) {

@@ -348,6 +348,13 @@
 .sl-signer__file { padding: var(--space-1) var(--space-4) var(--space-3); }
 .sl-foot { margin: auto 0 0; border-top: var(--rule-strong) solid var(--ink); padding: var(--space-2) var(--space-4); background: var(--surface-subtle); font-size: 12px; line-height: 1.5; color: var(--ink-muted); }
 .sl-foot strong { color: var(--ink); }
+/* 8 Dec 2026: the client asked for changes (SOW station): the notes, who recorded them and when, and the Tola redraft button */
+.sl-asked { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--waiting-tint); color: var(--waiting-ink); border-bottom: var(--rule-strong) solid var(--ink); }
+.sl-asked p { margin: 0; font-size: 13px; line-height: 1.5; }
+.sl-asked__head strong { font-weight: 700; }
+.sl-asked__notes { white-space: pre-wrap; color: var(--ink); }
+.sl-asked__files { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.sl-asked__ask { display: flex; }
 @media (max-width: 719.98px) {
   .sl-choices--3 { grid-template-columns: minmax(0, 1fr); }
   .sl-signer { grid-template-columns: minmax(0, 1fr); padding: 0; }
