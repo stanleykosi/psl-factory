@@ -3,7 +3,7 @@
 // A line's source record, from `GET /projects/{case_id}/intake-sources`, on RecordPicker. Built for the lines after the
 // weekly report (F-88): no weekly control renders it. `id` is the integer the line sends; `before` pages with
 // `next_before`. `onRevision` gives the freshest case revision each answer carries.
-import { useCallback, useId } from 'react';
+import { useCallback, useId, type ReactNode } from 'react';
 
 import { RecordPicker, type OptionSource } from './RecordPicker';
 import type { Field, LineOption } from './types';
@@ -22,7 +22,7 @@ type Props = {
   disabled: boolean;
   error?: string;
   /** The empty list's line; RecordPicker's own wording when omitted. */
-  emptyText?: string;
+  emptyText?: ReactNode;
 };
 
 export function SourcePicker({ caseId, lineKey, field, label, parentId, value, onChange, onRevision, disabled, error, emptyText }: Props) {
