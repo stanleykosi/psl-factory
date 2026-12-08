@@ -90,7 +90,17 @@ def jira(config, get=None):
     raise ValidationError('Jira did not return a complete project.')
 
 
-def workbook(config, get=read_json):
+def workbook_ticket(value):
+    if not isinstance(value, str):
+        return None
+    match = re.fullmatch(r'(?:(?:https://([a-z0-9][a-z0-9-]{0,62})\.atlassian\.net/browse/))?'
+                         r'([A-Z][A-Z0-9_]{0,59}-[1-9][0-9]{0,18})', value.strip())
+    if match:
+        return {'site': match[1], 'key': match[2]}
+
+
+def workbook(config, get=None):
+    get = get or read_json
     # Mapping the project column is compulsory even when the workbook serves only one client.
     drive, item, table = (quote(text(config[key], 200), safe='') for key in ('drive', 'item', 'table'))
     url = f'https://graph.microsoft.com/v1.0/drives/{drive}/items/{item}/workbook/tables/{table}/range'
@@ -99,12 +109,14 @@ def workbook(config, get=read_json):
         raise ValidationError('The support table has no readable header.')
     columns = config['columns']
     keys = ('project', 'reference', 'description', 'status')
-    if set(columns) != set(keys) or len(set(columns.values())) != len(keys):
-        raise ValidationError('Select four distinct tracker columns.')
+    if (set(columns) not in (set(keys), {*keys, 'jira_issue'})
+            or len(set(columns.values())) != len(columns)):
+        raise ValidationError('Select distinct project, issue reference, description and status columns, and optionally a Jira ticket column.')
     headers = values[0]
-    if any(headers.count(columns[key]) != 1 for key in keys):
+    if any(headers.count(header) != 1 for header in columns.values()):
         raise ValidationError('The support tracker headers changed.')
     indices = [headers.index(columns[key]) for key in keys]
+    ticket_column = headers.index(columns['jira_issue']) if 'jira_issue' in columns else None
     expected = text(config['project_reference'], 160)
     rows = []
     for row in values[1:]:
@@ -112,6 +124,11 @@ def workbook(config, get=read_json):
             raise ValidationError('The support tracker has an incomplete row.')
         project, ref, description, status = (row[i] for i in indices)
         if str(project).strip() == expected:
-            rows.append({'reference': text(str(ref) if type(ref) is int else ref, 160),
-                         'description': text(description, 1000), 'status': text(status, 120)})
+            issue = {'reference': text(str(ref) if type(ref) is int else ref, 160),
+                     'description': text(description, 1000), 'status': text(status, 120)}
+            if ticket_column is not None and ticket_column < len(row):
+                ticket = workbook_ticket(row[ticket_column])
+                if ticket:
+                    issue['jira'] = ticket
+            rows.append(issue)
     return rows

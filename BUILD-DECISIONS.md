@@ -1,5 +1,9 @@
 # Build decisions
 
+## 8 December 2026 · Support issues after handover
+
+PMO owns the shared Excel workbook. Once the contract calls for PSL Support and the PM confirms receipt, Support records issues in that workbook. When Engineering takes an issue, its Jira ticket goes on the same row. The PM's receipt completes handover. Recording a post-handover Support issue requires neither a separate incident register nor a second handover signature. Engineering release approvals remain part of the release process. [Meeting handoff](docs/acceptance/PMO-MEETING-2026-12-02.md)
+
 ## 8 December 2026 · Phase 2 engineering decisions: PostgreSQL indexing, migration immutability, exact-digest caching, and `scripts/impact*` retention (D-232)
 **Engineering decisions (8 December 2026; no business rules invented or changed):**
 1. **PostgreSQL `varchar_pattern_ops` via reversible `RunSQL` (`core.0009`, `workflows.0118`):** Django 5.2 `models.Index(OpClass(F('col'), name='varchar_pattern_ops'))` wraps single-column `OpClass` in extra parentheses rejected by PostgreSQL 16. Using reversible `migrations.RunSQL('CREATE INDEX IF NOT EXISTS ... (col varchar_pattern_ops);', reverse_sql='DROP INDEX IF EXISTS ...;')` creates native PostgreSQL prefix-scan indexes cleanly and reversibly with zero `makemigrations` drift.

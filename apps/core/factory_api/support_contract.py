@@ -6,7 +6,8 @@ from django.db import transaction
 from apps.core.read_observation import read_observation
 from apps.identity.services import require
 from apps.pmo import support_handover as support
-from apps.pmo.activity_feeds import review_sources
+from apps.pmo.activity_feeds import support_sources
+from apps.pmo.delivery_closure import received_handover
 from apps.pmo.models import DeliveryDossier
 from apps.workflows.models import FactoryWork
 from apps.workflows.factory_progress import wake_waiting
@@ -17,12 +18,15 @@ DATE = {'type': 'string', 'format': 'date'}
 WORDS = {'type': 'string', 'maxLength': 1000}
 CONTRACT = {'sow_id': ID, 'signed_id': ID}
 RULE = {'required': BOOLEAN, 'timing': WORDS, 'duration': WORDS, 'starts_on': nullable(DATE)}
+ISSUE = obj({'reference': TEXT, 'description': {'type':'string'}, 'status': {'type':'string'},
+             'jira': obj({'key': TEXT, 'url': nullable(TEXT)})}, optional=('jira',))
 FORM = obj({'case_id': UUID, 'dossier_id': ID, 'revision': REVISION,
             'state': choice('historical', 'undecided', 'review_contract', 'direct', 'awaiting_receipt', 'received'),
             'can_edit': BOOLEAN, 'can_confirm': BOOLEAN, 'hold': nullable(TEXT), 'contract': nullable(obj(CONTRACT)),
             'terms': nullable(obj({'id': ID, **RULE})), 'receipt': nullable(obj({'by': TEXT, 'at': DATETIME})),
+            'support_issues_active': BOOLEAN,
             'trackers': array(obj({'state': TEXT, 'count': nullable({'type':'integer','minimum':0}), 'last_success': nullable(DATETIME),
-                                   'items': array(obj({'reference':TEXT,'description':{'type':'string'},'status':{'type':'string'}}), limit=25)}))})
+                                   'items': array(ISSUE, limit=25)}))})
 COMMAND = {'oneOf': [obj({'action': choice('terms'), 'revision': REVISION, **CONTRACT, **RULE}, optional=('timing','duration','starts_on')),
                      obj({'action': choice('receive'), 'revision': REVISION, 'terms_id': ID})]}
 
@@ -58,11 +62,18 @@ def form(actor, d):
     if state == 'received':
         r = support.completion(d)
         receipt = {'by': r.actor.get_full_name() or r.actor.get_username(), 'at': r.created_at}
+    active = state == 'received'
+    if state == 'historical' and d.records.filter(kind='handover').exists():
+        try:
+            active = bool(received_handover(d))
+        except (PermissionDenied, ValidationError):
+            pass
     return {'case_id': str(d.case_id), 'dossier_id': d.pk, 'revision': d.case.revision,
             'state': state, 'can_edit': can_edit, 'can_confirm': can_confirm, 'hold': hold, 'contract': contract,
             'terms': {'id':terms.pk, **terms.data} if terms else None, 'receipt': receipt,
+            'support_issues_active': active,
             'trackers': [{k: row[k] for k in ('state','last_success','count','items')}
-                         for row in review_sources(actor, d.case) if row['kind']=='workbook']}
+                         for row in support_sources(actor, d.case)] if active else []}
 
 
 @endpoint(response=FORM, summary='Read the project contract handover decision and PM receipt')

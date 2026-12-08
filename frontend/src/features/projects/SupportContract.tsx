@@ -6,6 +6,7 @@ import { call, csrfHeader, liveApi } from '@/api/client';
 import type { paths } from '@/api/live-schema';
 import { Button, Panel, Segmented, Select, TextField, formatDateTime } from '@/components';
 import { readPanel, type LineAdapter } from '@/features/workspace/adapter';
+import { safeHref } from '@/features/work-item/live/model';
 
 const route = '/api/v1/projects/{case_id}/delivery/{dossier_id}/support-contract';
 type Resource = paths[typeof route];
@@ -80,15 +81,22 @@ function ContractForm({ data, onSave }: { data: Data; onSave: (data: Data) => vo
       </div>
     </form>}
     {error && <p role="alert">{error}</p>}
-    <div><h3>Support issues</h3>
-      <p>Support logs issues in PMO’s shared Excel tracker. The Factory reads that sheet for project updates.</p>
+    {(data.support_issues_active ?? data.state === 'received') && <div><h3>Support issues</h3>
+      <p>Record Support issues in PMO’s shared Excel workbook. When Engineering is involved, add the Jira ticket to the same row.</p>
       {data.trackers.map((t,i) => <div key={i}><p>Tracker {t.state}{t.count !== null ? ' · '+t.count+(t.count === 1 ? ' issue row' : ' issue rows') : ''}{t.last_success ? ' · Last read '+formatDateTime(t.last_success) : ''}</p>
         {t.items.length > 0 && <details><summary>View tracker issues</summary>
-          <ul>{t.items.map(item => <li key={item.reference}><strong>{item.reference}</strong> · {item.description}{item.status && ' · '+item.status}</li>)}</ul>
+          <ul>{t.items.map(item => {
+            const link = safeHref(item.jira?.url);
+            return <li key={item.reference}><strong>{item.reference}</strong> · {item.description}{item.status && ' · '+item.status}
+              {item.jira && <> · {link
+                ? <a href={link} target="_blank" rel="noreferrer">Engineering ticket {item.jira.key}</a>
+                : <>Workbook ticket {item.jira.key} (link unavailable)</>}</>}
+            </li>;
+          })}</ul>
           {t.count !== null && t.count > t.items.length && <p>Showing {t.items.length} of {t.count} issues.</p>}
         </details>}</div>)}
       {!data.trackers.length && <p>No tracker updates are available to show for this project.</p>}
-    </div>
+    </div>}
   </div>;
 }
 

@@ -40,14 +40,41 @@ def record(feed_id, started, rows, *, withdraw=False, link_version=None):
 
 def review_sources(actor, case):
     try:
-        require(actor, case, 'case.read')
         require(actor, case, 'report.read')
     except PermissionDenied:
         return []
-    permitted = []
-    for kind, (_, grant) in KINDS.items():
+    return _sources(actor, case, KINDS)
+
+
+def support_sources(actor, case):
+    from .jira_projects import connection_for, status
+    connection = connection_for(case)
+    tickets = {}
+    if connection:
         try:
-            require(actor, case, grant)
+            require(actor, case, 'delivery.progress.read')
+        except PermissionDenied:
+            pass
+        else:
+            site = connection['site']
+            feeds = ProjectActivityFeed.objects.filter(case=case, kind='jira', enabled=True,
+                                                      project__site=site).select_related('current')
+            for feed in feeds:
+                if feed.current_id and feed.current.feed_id == feed.pk and status(feed) == 'current':
+                    for row in feed.current.rows:
+                        tickets[row['reference']] = site
+    return _sources(actor, case, ('workbook',), tickets=tickets)
+
+
+def _sources(actor, case, kinds, *, tickets=None):
+    try:
+        require(actor, case, 'case.read')
+    except PermissionDenied:
+        return []
+    permitted = []
+    for kind in kinds:
+        try:
+            require(actor, case, KINDS[kind][1])
         except PermissionDenied:
             continue
         permitted.append(kind)
@@ -64,8 +91,18 @@ def review_sources(actor, case):
         state = 'current' if feed.available else 'unavailable'
         if feed.available and timezone.now() - feed.last_success > 2 * INTERVAL:
             state = 'stale'
+        items = []
+        for row in rows[:25]:
+            item = {key: row[key] for key in ('reference', 'description', 'status')}
+            if tickets is not None and row.get('jira'):
+                ticket = row['jira']
+                key = ticket['key']
+                site = tickets.get(key)
+                confirmed = site and (ticket['site'] is None or ticket['site'] == site)
+                item['jira'] = {'key': key, 'url': f'https://{site}.atlassian.net/browse/{key}' if confirmed else None}
+            items.append(item)
         result.append({'id': feed.pk, 'kind': feed.kind, 'label': KINDS[feed.kind][0], 'state': state,
                        'last_checked': feed.checked_at, 'last_success': feed.last_success,
                        'snapshot_id': feed.current_id, 'count': len(rows) if feed.current_id else None,
-                       'items': [{key: row[key] for key in ('reference', 'description', 'status')} for row in rows[:25]]})
+                       'items': items})
     return result
