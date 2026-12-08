@@ -173,13 +173,32 @@ def validate_profile_origin(profile):
 
 def report(actor,dossier):
     readable(actor,dossier.case)
-    sources=list(dossier.progress_sources.order_by('pk')[:101])
+    sources=list(dossier.progress_sources.select_related('participant','evidence').order_by('pk')[:101])
     if len(sources)>100:raise ValidationError('Narrow progress source scope: at most 100 sources per observation')
+    source_ids=[source.pk for source in sources]
+    latest_obs={}
+    if source_ids:
+        for obs in Observation.objects.filter(source_id__in=source_ids).select_related('source','evidence').order_by('source_id','-pk').distinct('source_id'):
+            latest_obs[obs.source_id]=obs
+    try:
+        require(actor,dossier.case,'issue.read')
+        can_read_issues=True
+    except PermissionDenied:
+        can_read_issues=False
+    try:
+        require(actor,dossier.case,'document.read')
+        can_read_docs=True
+    except PermissionDenied:
+        can_read_docs=False
+    latest_corr={}
+    if source_ids and can_read_issues:
+        for corr in Correlation.objects.filter(observation__source_id__in=source_ids).select_related('observation','issue_state__issue__current','planning','profile').order_by('observation__source_id','-pk').distinct('observation__source_id'):
+            latest_corr[corr.observation.source_id]=corr
     rows=[]
     for source in sources:
         # A withdrawn source grant hides both the identifiers and private fields.
         source_authority(source)
-        obs=source.observations.order_by('-pk').first()
+        obs=latest_obs.get(source.pk)
         item={'source_id':source.pk,'team':source.team,'source_identity':source.source_identity,'source_ref':source.source_ref,
             'mode':source.mode,'source_authenticity_verified':False,'freshness':'unknown','correlation_status':'unlinked',
             'questions':['Ask the source participant for a current observation.']}
@@ -188,11 +207,10 @@ def report(actor,dossier):
             item.update(observation_id=obs.pk,source_version=obs.source_version,observed_at=obs.observed_at.isoformat(),availability=obs.availability,
                 evidence_id=obs.evidence_id,source_sha256=obs.source_sha256,fields=obs.fields,freshness=freshness(obs),max_age_seconds=source.max_age_seconds,
                 questions=['PM: link the exact approved plan and authoritative issue; retain the issue owner and next action.'])
-            try:require(actor,dossier.case,'issue.read')
-            except PermissionDenied:
+            if not can_read_issues:
                 corr=None;item.update(correlation_status='restricted',questions=['Source capture remains available. Issue correlations require current issue read access.'])
             else:
-                corr=Correlation.objects.filter(observation__source=source).order_by('-pk').first()
+                corr=latest_corr.get(source.pk)
                 if corr and (not state_public(corr.issue_state.issue.current) or not state_public(corr.issue_state)):
                     corr=None;item.update(correlation_status='restricted',questions=['Source capture remains available. Use the issue native scoped interface for private issue evidence.'])
             if corr:
@@ -212,10 +230,7 @@ def report(actor,dossier):
                     if status!='current':
                         for key in ['immediate','active','internal_24h','internal_48h','client_24h']:clock[key]=False
                     item['escalation']=dict(clock,current=status=='current',historical_timing=historical,request_ids=list(corr.profile.requests.values_list('pk',flat=True)))
-                    try:
-                        require(actor,dossier.case,'document.read')
-                    except PermissionDenied:pass
-                    else:
+                    if can_read_docs:
                         from apps.documents.models import PublicationReceipt, PublicationJob
                         communications=[]
                         for request in corr.profile.requests.order_by('pk')[:101]:

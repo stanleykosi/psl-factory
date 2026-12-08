@@ -98,6 +98,9 @@ class PublicationJob(models.Model):
     attempts = models.PositiveIntegerField(default=0)
     error = models.CharField(max_length=400,blank=True)
 
+    class Meta:
+        indexes = [models.Index(fields=['status', 'lease_until', 'id'], name='doc_pubjob_queue_idx')]
+
 
 class PublicationReceipt(AppendOnly):
     publication = models.ForeignKey(Publication,on_delete=models.PROTECT)

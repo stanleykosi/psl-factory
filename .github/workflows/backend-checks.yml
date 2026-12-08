@@ -1,0 +1,74 @@
+name: backend-checks
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: backend-checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: psl
+          POSTGRES_PASSWORD: psl
+          POSTGRES_DB: psl
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U psl" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PGDATABASE: psl
+      PGUSER: psl
+      PGPASSWORD: psl
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PSL_ENV: development
+      PSL_DJANGO_UI: '0'
+      PSL_OPENROUTER_COORDINATION: '0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock
+            requirements.deploy.txt
+
+      - name: backend · install
+        run: pip install -r requirements.lock -r requirements.deploy.txt
+
+      - name: backend · migration drift check
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: backend · production deploy check
+        env:
+          PSL_ENV: production
+          DJANGO_DEBUG: '0'
+          PSL_SECRET_KEY: ci-ephemeral-deploy-check-key-0123456789abcdef0123456789abcdef
+          PSL_ALLOWED_HOSTS: ci.example.com
+        run: python manage.py check --deploy
+
+      - name: backend · contract & hardening suites (PostgreSQL 16)
+        run: >-
+          python manage.py test --noinput -v 1
+          tests.test_factory_api.ContractTests
+          tests.test_phase0_hardening
+          tests.test_phase1_hardening
+          tests.test_phase2_hardening
+          tests.test_railway_worker
+          tests.test_upload_text
+          tests.test_organisation_templates
+          tests.test_preparation_handoff

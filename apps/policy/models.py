@@ -21,6 +21,12 @@ class PolicyState(AppendOnly):
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        indexes = [
+            models.Index(fields=['configuration', '-id'], name='pol_state_cfg_id_idx'),
+            models.Index(fields=['configuration', 'state', '-id'], name='pol_state_cfg_st_id_idx'),
+        ]
+
 
 class RegisteredReference(AppendOnly):
     case = models.ForeignKey('core.Case', on_delete=models.PROTECT)

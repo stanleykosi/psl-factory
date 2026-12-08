@@ -17,6 +17,9 @@ class Outbox(models.Model):
     error = models.CharField(max_length=300, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        indexes = [models.Index(fields=['status', 'lease_until', 'id'], name='wf_outbox_queue_idx')]
+
 
 class HumanTask(models.Model):
     case = models.ForeignKey('core.Case',on_delete=models.PROTECT)
@@ -30,6 +33,12 @@ class HumanTask(models.Model):
     status = models.CharField(max_length=20,default='open')
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['status', 'case', 'id'], name='wf_htask_st_case_id_idx'),
+            models.Index(fields=['case', 'kind', 'status'], name='wf_htask_case_kind_st_idx'),
+        ]
 
 
 class TaskEvent(models.Model):

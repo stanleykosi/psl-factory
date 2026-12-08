@@ -118,3 +118,9 @@ class Audit(AppendOnly):
     action = models.CharField(max_length=100)
     data = models.JSONField(default=dict)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['case', 'id'], name='core_audit_case_id_idx'),
+            models.Index(fields=['case', 'action', 'id'], name='core_audit_case_act_id_idx'),
+        ]

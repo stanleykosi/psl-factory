@@ -1,14 +1,34 @@
 """Render only the client fields of one reviewed weekly document as a PowerPoint."""
+import hashlib
 from io import BytesIO
+import json
 from textwrap import wrap
+from django.core.cache import cache
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.util import Inches, Pt
 
 MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+DECK_CACHE_TTL = 3600
+
+
+def _cache_key(version, report):
+    digest_input = json.dumps({
+        'version_id': getattr(version, 'pk', None),
+        'number': getattr(version, 'number', None),
+        'payload_sha256': getattr(version, 'payload_sha256', None) or '',
+        'payload': version.payload,
+        'start': report.start_at.isoformat(),
+        'end': report.end_at.isoformat(),
+    }, sort_keys=True, default=str).encode('utf-8')
+    return 'psl:weekly_deck:v1:' + hashlib.sha256(digest_input).hexdigest()
 
 
 def render(version, report):
+    key = _cache_key(version, report)
+    cached = cache.get(key)
+    if isinstance(cached, bytes) and cached:
+        return cached
     fields = {s['heading']: s['text'] for s in version.payload['sections']}
     def field(key, fallback='Not recorded for this period.'):
         text = (fields.get(key) or '').strip()
@@ -47,4 +67,6 @@ def render(version, report):
                     p.space_after = Pt(2)
     output = BytesIO()
     deck.save(output)
-    return output.getvalue()
+    data = output.getvalue()
+    cache.set(key, data, DECK_CACHE_TTL)
+    return data

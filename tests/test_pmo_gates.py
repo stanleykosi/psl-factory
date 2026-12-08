@@ -80,9 +80,12 @@ class PMOGateTests(TestCase):
         self.assertEqual(GateRecord.objects.count(),1)
 
     def test_operational_source_capture_does_not_use_synthetic_verification(self):
+        from adapters.pmo_gates import OperationalOwnerGateAdapter, SyntheticGateAdapter
         gate=self.gate();Case.objects.filter(pk=self.case.pk).update(synthetic=False)
-        with self.assertRaises(ValidationError):verify_gate(self.actor,self.case.pk,gate.pk,rev(self.case))
+        with self.assertRaises(ValidationError):verify_gate(self.actor,self.case.pk,gate.pk,rev(self.case),adapter=SyntheticGateAdapter())
         self.assertEqual(GateRecord.objects.count(),1);self.assertFalse(GateVerification.objects.exists())
+        verification=verify_gate(self.actor,self.case.pk,gate.pk,rev(self.case))
+        self.assertEqual(verification.adapter,OperationalOwnerGateAdapter.name)
 
     def test_staff_gate_form_and_candidate_preflight(self):
         self.client.force_login(self.actor);url=f'/cases/{self.case.pk}/documents/'

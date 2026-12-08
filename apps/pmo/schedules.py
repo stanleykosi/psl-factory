@@ -55,11 +55,18 @@ def pause_schedule(actor,case_id,schedule_id,reason,expected):
 @transaction.atomic
 def run_report_once(at=None):
     at=at or timezone.now()
-    target=ReportSchedule.objects.filter(status='active',next_due_at__lte=at).order_by('next_due_at','pk').first()
-    if not target:return False
-    # Consistent case-first lock order. Internal draft/event/cursor writes commit atomically, without network calls.
-    case=Case.objects.select_for_update(skip_locked=True).filter(pk=target.case_id).first()
-    if not case:return False
+    # Scan past any locked case to avoid head-of-line blocking on busy projects.
+    targets=list(ReportSchedule.objects.filter(status='active',next_due_at__lte=at).order_by('next_due_at','pk')[:20])
+    if not targets:return False
+    case=None
+    target=None
+    for candidate in targets:
+        locked=Case.objects.select_for_update(skip_locked=True).filter(pk=candidate.case_id).first()
+        if locked is not None:
+            case=locked
+            target=candidate
+            break
+    if case is None or target is None:return False
     schedule=ReportSchedule.objects.select_for_update().get(pk=target.pk)
     if schedule.status!='active' or schedule.next_due_at>at:return False
     actor=schedule.actor

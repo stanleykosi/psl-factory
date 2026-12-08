@@ -1,3 +1,14 @@
+## 8 December 2026 · Phase 2 scale, indexes, caching, CI & hygiene complete & verified (D-232)
+
+- **Deployed baseline:** GitHub `origin/main`, local `main`, Railway `design-acceptance`, and Railway `production` are synced at `8b6aaa97` (API `1.77.0` + Phase 0 + Phase 1 hardening).
+- **Local `main` working tree (ready to commit & deploy):** All Phase 2 improvements implemented and verified on real Railway PostgreSQL 16 + Next.js ESLint (`OpenAPI 1.77.0` exact parity preserved):
+  1. 18 PostgreSQL composite, queue & `varchar_pattern_ops` indexes across 10 hot tables via 6 reversible migrations (`core.0009`, `identity.0023`, `policy.0035`, `workflows.0118`, `documents.0033`, `finance.0091`).
+  2. Exact-digest caching for SOW PDFs (`adapters/sow_pdf.py`), weekly PPTX decks (`apps/pmo/weekly_deck.py`), pooled S3 client (`adapters/case_uploads.py`), N+1 fixes (`apps/pmo/gates.py`, `apps/pmo/progress.py`), head-of-line fix (`apps/pmo/schedules.py`), and batched `_rfp_managers()` + revision/task/policy/grant-keyed `_counts()` caching (`apps/core/project_list.py`).
+  3. GitHub Actions backend PostgreSQL 16 CI workflow (`.github/workflows/backend-checks.yml`), `frontend/eslint.config.mjs` `live-schema.d.ts` ignore, and pruning of 106 orphaned files from `backups/nonapplied/` (retaining `scripts/impact*` used by 42 test suites).
+- **Next steps:**
+  1. Commit and push Phase 2 to `origin/main`, deploy to `design-acceptance` (migrations auto-run via `Dockerfile` CMD `manage.py migrate --noinput`) with live smoke verification, then promote to `production`.
+  2. Wire optional external connectors (Jira, QuickBooks, email/WhatsApp) or configure remaining live Finance/HOD policy values whenever PSL credentials and policy decisions are ready.
+
 ## 8 December 2026 · Phase 1 remediation complete & verified (D-231)
 
 - **Deployed baseline:** GitHub `origin/main`, local `main`, Railway `design-acceptance`, and Railway `production` are synced at `813cef42` (API `1.77.0` + Phase 0 hardening + production Postgres HA/PITR/PgBouncer).

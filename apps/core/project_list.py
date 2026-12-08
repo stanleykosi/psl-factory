@@ -1,10 +1,13 @@
 """Bounded project summaries over the current viewer's recorded sources."""
 from collections import defaultdict
 from datetime import date
+import hashlib
+import json
 from time import monotonic
 
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import F, Window
+from django.db.models import Count, F, Max, Window
 from django.db.models.functions import RowNumber
 
 from apps.core.evidence_access import public_evidence
@@ -94,13 +97,35 @@ def _work_rows(scope):
     return by_project
 
 
-def _counts(actor, rows, can_decide_release):
+COUNTS_CACHE_TTL = 60
+
+
+def _counts_cache_key(actor, case, rows, can_decide_release, task_marker, policy_marker, actor_grants):
+    payload = {
+        'actor': actor.pk,
+        'case': str(case.pk),
+        'rev': case.revision,
+        'decide': bool(can_decide_release),
+        'grants': actor_grants,
+        'tasks': task_marker,
+        'policy': policy_marker,
+        'work': [(w.pk, w.revision, w.status, w.invoice_id, w.definition) for w in rows],
+    }
+    return 'psl:proj_counts:v1:' + hashlib.sha256(json.dumps(payload, sort_keys=True).encode('utf-8')).hexdigest()
+
+
+def _counts(actor, rows, can_decide_release, *, case=None, task_marker=(0, 0), policy_marker=0, actor_grants=()):
     from apps.workflows.factory_delivery import subject as release_subject
     from apps.workflows.factory_views import decision_inbox_row, exception_inbox_row, presentation
     from apps.workflows.models import HumanTask
 
     if len(rows) > WORK_LIMIT:
         return None, None
+    key = _counts_cache_key(actor, case, rows, can_decide_release, task_marker, policy_marker, actor_grants) if case is not None else None
+    if key:
+        cached = cache.get(key)
+        if isinstance(cached, tuple) and len(cached) == 2:
+            return cached
     reviews, exceptions = 0, 0
     for work in rows:
         if (work.definition == 'delivery-release/v1' and work.status == 'configuration_needed'
@@ -118,7 +143,10 @@ def _counts(actor, rows, can_decide_release):
             reviews += 1
         if exception_inbox_row(row, work.status):
             exceptions += 1
-    return reviews, exceptions
+    result = (reviews, exceptions)
+    if key:
+        cache.set(key, result, COUNTS_CACHE_TTL)
+    return result
 
 
 def _inspect(fn, args, query_limit):
@@ -143,7 +171,12 @@ def summaries(actor, cases):
     closed_dates = _closed_dates(cases)
     station = {}
     work = {}
+    task_markers = {}
+    policy_markers = {}
     if visible_work:
+        from apps.policy.models import PolicyState
+        from apps.workflows.models import HumanTask
+
         scope = _scope(actor, visible_work)
         latest = scope.filter(definition__in=STATIONS).exclude(status='cancelled').order_by(
             'case_id', '-updated_at', '-pk',
@@ -151,6 +184,16 @@ def summaries(actor, cases):
         station = {case_id: (definition, status) for case_id, definition, status in
                    latest.values_list('case_id', 'definition', 'status')}
         work = _work_rows(scope)
+        for row in HumanTask.objects.filter(case_id__in=visible_work, status='open').values('case_id').annotate(
+            total=Count('pk'), latest_id=Max('pk'),
+        ):
+            task_markers[row['case_id']] = (row['total'], row['latest_id'] or 0)
+        for row in PolicyState.objects.filter(configuration__case_id__in=visible_work).values('configuration__case_id').annotate(
+            latest_id=Max('pk'),
+        ):
+            policy_markers[row['configuration__case_id']] = row['latest_id'] or 0
+    rfp_case_ids = [case.pk for case in cases if (case.pk, 'rfp.read') in grants]
+    rfp_managers = _rfp_managers(rfp_case_ids) if rfp_case_ids else {}
     rows = []
     with limit_queries(PAGE_QUERIES, deadline=monotonic() + PAGE_SECONDS):
         for case in cases:
@@ -164,10 +207,16 @@ def summaries(actor, cases):
             manager = _inspect(engagement_facts, (actor, case), 128) if (case.pk, 'engagement.read') in grants else None
             rfp_pm = None
             if not (manager and manager.get('manager')) and (case.pk, 'rfp.read') in grants:
-                rfp_pm = _rfp_manager(case)  # a received bid has no engagement yet; its accountable PM is the RFP assignment
+                rfp_pm = rfp_managers.get(case.pk)  # a received bid has no engagement yet; its accountable PM is the RFP assignment
             milestone = _inspect(next_milestone, (case,), 64) if not closed and (case.pk, 'finance.read') in grants else None
-            counts = _inspect(_counts, (actor, work.get(case.pk, ()),
-                                        (case.pk, 'delivery.planning_decide') in grants), 190) if case.pk in visible_work else None
+            counts = _inspect(
+                lambda c=case: _counts(
+                    actor, work.get(c.pk, ()), (c.pk, 'delivery.planning_decide') in grants,
+                    case=c, task_marker=task_markers.get(c.pk, (0, 0)), policy_marker=policy_markers.get(c.pk, 0),
+                    actor_grants=sorted(a for cid, a in grants if cid == c.pk),
+                ),
+                (), 190,
+            ) if case.pk in visible_work else None
             reviews, exceptions = counts or (None, None)
             rows.append({
                 'case': case, 'manager': (manager.get('manager') if manager else None) or rfp_pm,
@@ -176,6 +225,26 @@ def summaries(actor, cases):
                 'milestone': milestone, 'reviews': reviews, 'exceptions': exceptions,
             })
     return rows
+
+
+def _rfp_managers(case_ids):
+    """Batch-load accountable RFP PMs for multiple project cases (D-215)."""
+    from apps.pmo.rfp_models import RFPAssignment, RFPCase
+
+    intake_by_case = {}
+    for case_id, intake_id in RFPCase.objects.filter(
+        case_id__in=case_ids, current_intake__isnull=False,
+    ).order_by('case_id', 'pk').values_list('case_id', 'current_intake_id'):
+        intake_by_case.setdefault(case_id, intake_id)
+    if not intake_by_case:
+        return {}
+    pm_by_intake = {}
+    for assignment in RFPAssignment.objects.filter(
+        intake_id__in=set(intake_by_case.values()),
+    ).select_related('pm').order_by('intake_id', '-pk').distinct('intake_id'):
+        if assignment.pm.is_active:
+            pm_by_intake[assignment.intake_id] = assignment.pm.get_full_name() or assignment.pm.get_username()
+    return {case_id: pm_by_intake[intake_id] for case_id, intake_id in intake_by_case.items() if intake_id in pm_by_intake}
 
 
 def _rfp_manager(case):

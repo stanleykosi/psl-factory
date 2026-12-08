@@ -91,36 +91,47 @@ def verify_gate(actor,case_id,record_id,expected,adapter=None):
         return verification
 
 
+def _latest_gates(candidate):
+    latest = {}
+    for record in candidate.gates.prefetch_related('verifications').order_by('-pk'):
+        if record.kind not in latest:
+            verifications = list(record.verifications.all())
+            verification = max(verifications, key=lambda v: v.pk) if verifications else None
+            latest[record.kind] = (record, verification)
+    return latest
+
+
 def gate_manifest(candidate):
+    from .approvals import gate_context
+    from .client_uat import context as client_context
+
+    latest = _latest_gates(candidate)
     result=[]
     for kind in GATE_OWNERS:
-        record=candidate.gates.filter(kind=kind).order_by('-pk').first()
+        record, verification = latest.get(kind, (None, None))
         if record:
-            verification=record.verifications.order_by('-pk').first()
             result.append({'kind':kind,'record':record.pk,'verification':verification.pk if verification else None})
-        from .approvals import gate_context
         context=gate_context(candidate,kind)
         if context is not None:result.append({'kind':kind,'p02_context':context})
         if kind=='uat_client':
-            from .client_uat import context as client_context
             client=client_context(candidate)
             if client is not None:result.append({'kind':kind,'client_uat_context':client})
     return result
 
 
 def gate_summary(candidate,actor=None):
+    from .approvals import candidate_requests, gate_context, gate_current, visibility
+    from .client_uat import context as client_context
+
+    latest = _latest_gates(candidate)
     lines=[]
     for kind,owner in GATE_OWNERS.items():
-        record=candidate.gates.filter(kind=kind).order_by('-pk').first()
-        verification=record.verifications.order_by('-pk').first() if record else None
+        record, verification = latest.get(kind, (None, None))
         status=verification.result['decision'] if verification else 'unverified' if record else 'missing'
-        from .approvals import gate_current,gate_context
-        from .client_uat import context as client_context
         if gate_context(candidate,kind) is not None or kind=='uat_client' and client_context(candidate) is not None:
             try:gate_current(candidate,kind,verification)
             except (ValidationError,PermissionDenied):status='verification_unavailable'
         if actor is not None:
-            from .approvals import candidate_requests,visibility
             if any(visibility(actor,r)['status']=='unavailable' for r in candidate_requests(candidate,kind)):status='verification_unavailable'
         lines.append(f'{kind}: {status} ({owner})')
     return lines

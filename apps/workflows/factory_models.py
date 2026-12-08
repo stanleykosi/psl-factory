@@ -48,6 +48,11 @@ class FactoryWork(models.Model):
     def execution_actor_id(self):return self.execution_actor.pk
     class Meta:
         constraints=[models.UniqueConstraint(fields=['case','key'],name='factory_work_identity'),models.UniqueConstraint(fields=['case','definition','business_key'],name='factory_business_identity'),models.CheckConstraint(condition=Q(budget_used__lte=F('budget_limit')),name='factory_shared_budget')]
+        indexes=[
+            models.Index(fields=['status','lease_until','id'],name='wf_fwork_queue_idx'),
+            models.Index(fields=['case','definition','status','-id'],name='wf_fwork_case_def_st_idx'),
+            models.Index(fields=['case','status','-id'],name='wf_fwork_case_st_idx'),
+        ]
 
 
 class FactoryProgress(models.Model):
@@ -85,6 +90,10 @@ class FactoryAttempt(AppendOnly):
     created_at=models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints=[models.UniqueConstraint(fields=['activity','number','phase'],name='factory_attempt_event_identity')]
+        indexes=[
+            models.Index(fields=['activity','-id'],name='wf_fattempt_act_id_idx'),
+            models.Index(fields=['phase','-created_at'],name='wf_fattempt_phase_ts_idx'),
+        ]
 
 
 class FactoryInvoicePreparationBinding(AppendOnly):

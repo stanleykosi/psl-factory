@@ -10,6 +10,7 @@ class Grant(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['case', 'user', 'action'], name='record_action_grant')]
+        indexes = [models.Index(fields=['user', 'active', 'action'], name='id_grant_user_act_act_idx')]
 
 from .intake_models import TenantAuthority,CaseIntake,AccessChange,WorkAccessRequest
 from .staff_models import StaffInvitation, StaffAdmission, StaffDeparture, StaffAccountChange, StaffProfileChange

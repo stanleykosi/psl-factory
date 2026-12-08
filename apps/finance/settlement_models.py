@@ -47,6 +47,7 @@ class InvoiceJob(models.Model):
     created_at=models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints=[models.UniqueConstraint(fields=['invoice','kind','generation'],name='invoice_effect_generation')]
+        indexes=[models.Index(fields=['status','lease_until','id'],name='fin_invjob_queue_idx')]
 
 class InvoiceIssue(AppendOnly):
     def __str__(self):return f'Issued {self.invoice.reference} / #{self.pk}'

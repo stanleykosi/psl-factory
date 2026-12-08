@@ -6,7 +6,9 @@ communication and governance, the engagement summary, the client's acknowledgeme
 white with grey labels, as the sample. Uses reportlab (already a deployment dependency, see requirements.deploy.txt).
 """
 from functools import lru_cache
+import hashlib
 from io import BytesIO
+import json
 from pathlib import Path
 from threading import Lock
 from xml.sax.saxutils import escape
@@ -374,8 +376,24 @@ class Deck:
         return self.out.getvalue()
 
 
+SOW_PDF_CACHE_TTL = 3600
+
+
+def _cache_key(document, preview):
+    raw = json.dumps({'preview': bool(preview), 'document': document}, sort_keys=True, default=str).encode('utf-8')
+    return 'psl:sow_pdf:v1:' + hashlib.sha256(raw).hexdigest()
+
+
 def render(document, *, preview=False):
-    """The SOW PDF bytes for a structured PSL-layout SOW."""
+    """The SOW PDF bytes for a structured PSL-layout SOW (cached by exact content digest)."""
+    from django.core.cache import cache
+
+    key = _cache_key(document, preview)
+    cached = cache.get(key)
+    if isinstance(cached, bytes) and cached:
+        return cached
     with RENDER_LOCK:
         _glyphs()
-        return Deck(document, preview).render()
+        data = Deck(document, preview).render()
+    cache.set(key, data, SOW_PDF_CACHE_TTL)
+    return data
