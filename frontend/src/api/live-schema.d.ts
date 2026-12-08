@@ -33648,6 +33648,7 @@ export interface operations {
                             /** Format: date-time */
                             at: string;
                         } | null;
+                        support_issues_active: boolean;
                         trackers: {
                             state: string;
                             count: number | null;
@@ -33656,6 +33657,10 @@ export interface operations {
                                 reference: string;
                                 description: string;
                                 status: string;
+                                jira?: {
+                                    key: string;
+                                    url: string | null;
+                                };
                             }[];
                         }[];
                     };
@@ -33746,6 +33751,7 @@ export interface operations {
                             /** Format: date-time */
                             at: string;
                         } | null;
+                        support_issues_active: boolean;
                         trackers: {
                             state: string;
                             count: number | null;
@@ -33754,6 +33760,10 @@ export interface operations {
                                 reference: string;
                                 description: string;
                                 status: string;
+                                jira?: {
+                                    key: string;
+                                    url: string | null;
+                                };
                             }[];
                         }[];
                     };

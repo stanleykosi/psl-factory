@@ -102715,6 +102715,9 @@
                         }
                       ]
                     },
+                    "support_issues_active": {
+                      "type": "boolean"
+                    },
                     "trackers": {
                       "type": "array",
                       "items": {
@@ -102760,6 +102763,31 @@
                                 },
                                 "status": {
                                   "type": "string"
+                                },
+                                "jira": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "url": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "key",
+                                    "url"
+                                  ],
+                                  "additionalProperties": false
                                 }
                               },
                               "required": [
@@ -102793,6 +102821,7 @@
                     "contract",
                     "terms",
                     "receipt",
+                    "support_issues_active",
                     "trackers"
                   ],
                   "additionalProperties": false
@@ -103021,6 +103050,9 @@
                         }
                       ]
                     },
+                    "support_issues_active": {
+                      "type": "boolean"
+                    },
                     "trackers": {
                       "type": "array",
                       "items": {
@@ -103066,6 +103098,31 @@
                                 },
                                 "status": {
                                   "type": "string"
+                                },
+                                "jira": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "url": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "key",
+                                    "url"
+                                  ],
+                                  "additionalProperties": false
                                 }
                               },
                               "required": [
@@ -103099,6 +103156,7 @@
                     "contract",
                     "terms",
                     "receipt",
+                    "support_issues_active",
                     "trackers"
                   ],
                   "additionalProperties": false

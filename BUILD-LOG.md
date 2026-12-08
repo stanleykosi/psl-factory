@@ -1,5 +1,7 @@
 # Build progress log
 
+8 December 2026. Connected the optional Engineering ticket on a Support workbook row to the current Jira import for the same Factory project. Delivery opens the workbook after the PM confirms contractual handover. Updated the PMO meeting handoff and the frontend answers for screen 48. Eight backend checks and two screen checks passed on Railway design with sample provider data. [Verification](BUILD-TESTS.md#8-december-2026--support-issues-after-contractual-handover-on-railway-design)
+
 8 December 2026. Enabled organisation-wide `PROJECT_USE_COMPONENTS` inheritance (`apps/policy/scopes.py:53`, `apps/policy/organisation_rules.py:120`), added idempotent `manage.py activate_specialist_reading --tenant <key> --model <id> [--apply]`, and activated `OPS.specialist_source_reading` for `deepseek/deepseek-v4.1-flash-1017` on live `production` (`PSL · Organisation`).
 
 8 December 2026. Operational PMO go-live technical gap closure: removed leftover `if not work.case.synthetic:` guard from `apps/workflows/factory_commercial.py:reconcile()` (with regression test in `tests/test_phase2_hardening.py`), wired `OPENROUTER_API_KEY` onto `psl-design-api` and `psl-production-api` so Tola Costing/SOW drafting (`sow_writer.py`) works live in production, and audited the live `production` `PSL · Organisation` tenant (read-only).

@@ -68,7 +68,7 @@
       "version-bound agreed plan upload",
       "Jira Cloud project links, owners, issues and progress",
       "contract-based handover route and PM confirmation of Support receipt in Delivery, work and closure",
-      "project-filtered support workbook import and private report source review",
+      "PMO-owned Support workbook on confirmed handover, optional Engineering ticket per issue and project-filtered private report source review",
       "5,000-token operational agent replies and budgeted specialist checks",
       "six-section weekly review against project records and agreed-plan evidence before approval, with refreshed work-list status when a project record changes",
 
@@ -81,8 +81,8 @@
     ],
     "awaiting_source": [
       "real Jira project and credentials",
-      "PMO-owned support tracker and project column mapping",
-      "Engineering preapproved changes and evidence registers"
+      "live access and column names for PMO's existing Support workbook",
+      "Engineering preapproved changes and official release sign-off and deployment evidence"
     ],
     "engineering_acceptance": [
       "deployed weekly report and bid receipts on designated project routes using PSL staff browsers",

@@ -1170,6 +1170,8 @@ On Railway design, the costing setup API returns `default_contingency` for new r
 
 ### SCR-48
 
+**Current handover flow, updated 8 December.** For a new project use `GET /projects/{case_id}/delivery/{dossier_id}/support-contract`. The PM records the contract terms and confirms when PSL Support takes over. A direct handover to the client skips Support. Show the workbook section when `support_issues_active` is true. Its rows are in `trackers[].items`. When a row includes `jira.url`, link the displayed ticket key to that URL. The published-document answers below cover earlier handovers. [PMO meeting handoff](../../docs/acceptance/PMO-MEETING-2026-12-02.md)
+
 #### D-22
 
 **Question**  Where does the PM see and trigger "Publish to Support", or is it automatic after review? Which field says "ready to publish"?

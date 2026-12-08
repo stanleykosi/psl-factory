@@ -1,4 +1,9 @@
 # PSL Operations Factory build state
+
+## 8 December 2026 · Post-handover Support
+
+Delivery opens the Support issues section when the PM confirms a contractual handover. Staff see issues from the project's rows in the PMO-owned workbook. They can open the Engineering ticket when the current, authorised Jira import confirms it. Connecting PSL's live workbook and Jira project is the remaining setup for this feature. [Meeting handoff](docs/acceptance/PMO-MEETING-2026-12-02.md)
+
 ## 8 December 2026 · Phase 2 scale, PostgreSQL indexes, caching, CI & repo hygiene (D-232)
 Following the 4-way sync and production promotion of Phase 1 (`8b6aaa97`, API `1.77.0`), all Phase 2 scale, performance, CI, and hygiene improvements are implemented and verified against real Django 5.2 + Railway PostgreSQL 16 and Next.js ESLint (OpenAPI `1.77.0` contract parity preserved; all 6 new index migrations verified apply -> reverse -> re-apply):
 - **PostgreSQL composite, queue & pattern indexes (6 reversible migrations across 10 hot tables):** Added `core.0009_phase2_audit_indexes` (`core_audit`: `(case, id)`, `(case, action, id)`, `action varchar_pattern_ops`), `identity.0023_phase2_identity_indexes` (`identity_grant`: `(user, active, action)`; `identity_staffaccountchange`: `(user, -id)`), `policy.0035_phase2_policy_state_indexes` (`policy_policystate`: `(configuration, -id)`, `(configuration, state, -id)`), `workflows.0118_phase2_workflow_indexes` (`workflows_outbox`, `workflows_humantask` + `factory_key varchar_pattern_ops`, `workflows_factorywork`, `workflows_factoryattempt`), `documents.0033_phase2_publication_job_index` (`documents_publicationjob`), and `finance.0091_phase2_invoice_job_index` (`finance_invoicejob`). Kept existing 443 applied migrations immutable (zero risk to live `production` / `design-acceptance` trigger-order history; `manage.py migrate` on live DBs only executes the 6 fast index migrations).
