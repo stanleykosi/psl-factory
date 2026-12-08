@@ -305,3 +305,11 @@ OVERNIGHT PLAN (lines 1–10), at most 3 builders at once:
 
 110. 9 Dec 00:15 — Line 2 (RFP response) reviewed (PR #289, frontend only, held). The line repeats Costing's price chain, scope and client decision, and no screen can fill its inputs. Its proposal (D-237) shows it in Start work as "This happens on the Costing line" rather than a choice. HELD for the design engineer: it retires a line, which is a product decision. PSL question: do they want a Tola-written bid response document as its own step? Docs PR #290 sets row 2 "⛔ Your decision" and row 4 "🟢 Ready to test".
 111. 9 Dec 00:20 — Request a change (PR #288) came back. It passed with test users only and conflicts with main (API 1.81.0, D-236 and pmo 0099 are already taken by #287). Sent back: rebase, renumber, and a dry run on a copy of live as the real users. Line 8 (Minutes) builder started. Lanes: 6, 7, 8.
+
+112. 9 Dec 01:00 — Line 8 (Minutes) review on a copy of live (PR #291, docs only so far). Stops found:
+    - live has no minutes template;
+    - the PM lacks action.manage, so she can't confirm actions;
+    - there's no confirm form in the app;
+    - client minutes can't be sent and have no PM-records-send step;
+    - the draft shows "reference #12" instead of names.
+    Sent back to build all of these under the playbook's decide list. HELD for PSL: may Tola read meeting notes to suggest decisions and actions? The template falls back to a labelled demo template if PSL's isn't in the repo.
