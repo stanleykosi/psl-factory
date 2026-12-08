@@ -87,13 +87,23 @@ def snapshot(work,value,reader=None):
     state['hash']=digest(state);state['work_revision']=work.revision
     return state,latest,missing,stale,[],jobs
 
+def approved_inputs(work):
+    """True once the line's current proposal holds its full commercial approvals (PM, PMO Lead, Finance, CEO)."""
+    revision=proposal(work)
+    if revision is None or commercial.terminal(revision):return False
+    try:commercial.valid_approvals(revision,discount_hold=False)
+    except (ValidationError,PermissionDenied):return False
+    return True
+
 def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     if work.source_head_id!=observed_state['current_head']:
         if any(j.status in ['pending','unknown','leased'] for j in jobs):return [],'Resolve the original document delivery before adopting changed commercial inputs'
         return ['ACT07'],'Link the current commercial inputs without resetting the work allowance'
     key=digest(['ACT04',observed_state['sources'],work.source_head_id])
     if not Activity.objects.filter(work=work,key=key,status='succeeded').exists():return ['ACT04'],'Investigate commercial sources and independent costing evidence'
-    if stale:return [],'Required source evidence is stale: '+', '.join(stale)
+    # 8 Dec 2026: the age limit guards the costing and the proposal; once the proposal's approvals are in, the approved inputs stand
+    # (a project older than the limit is not stopped at the SOW, its review, the send or the client's answer)
+    if stale and not approved_inputs(work):return [],'Required source evidence is stale: '+', '.join(stale)
     data=observed_state['intake']
     held=stations.before_costing(work,data)  # 5 Dec 2026: scope and estimates (PSL's line)
     if held:return [],held
