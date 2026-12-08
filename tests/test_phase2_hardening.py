@@ -104,7 +104,7 @@ class Phase2DatabaseIndexTests(TestCase):
 
         project = Case.objects.create(tenant='p2spec', title='Live Client Project', kind='project', synthetic=False)
         applied, needing = organisation_rules.apply_to_new_project(project)
-        self.assertIn('OPS.specialist_source_reading', applied)
+        self.assertIn('OPS.specialist_source_reading', [cfg.component for cfg in applied])
         self.assertEqual(needing, [])
         self.assertEqual(resolve('OPS.specialist_source_reading', project).status, 'ACTIVE')
         self.assertTrue(specialist_coordination.source_authorised(SimpleNamespace(case=project)))
