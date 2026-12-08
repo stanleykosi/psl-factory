@@ -103,3 +103,77 @@ class EngagementFromCostingWinTests(TestCase):
         self.assertEqual(engagement.derived_reference(self.c), 'AMG-RFP-2026-015')
         plain = Case(title='Atlas Meridian Global Ltd (AMG)', tenant='t', kind='project')
         self.assertEqual(engagement.derived_reference(plain), 'Atlas-Meridian-Global-Ltd-AMG')
+
+
+class EngagementEndToEndFromCostingWinTests(TestCase):
+    """The line runs end to end for a project won directly on the Costing line: start as Start work does, every station of
+    the worker, each human decision by its role, the verified output and the Planning handoff."""
+
+    def test_start_work_to_verified_output_and_planning_handoff(self):
+        import json
+        from pathlib import Path
+        from apps.core.services import add_evidence
+        from apps.policy.engagement_validators import ASSIGN, REGISTER
+        from apps.workflows import factory
+        from apps.workflows.models import FactoryActivity
+        from .test_engagement_intake import activate
+
+        a, c, e, _, _ = upstream.fixture('AMG-RFP-2026-015')
+        self.client.force_login(a)
+        policy = e['policy_decision']
+        run = json.loads(Path('fixtures/factory-engagement.json').read_text())
+        run.pop('classification')
+        activate(a, c, 'OPS.factory_engagement_execution', run, policy)
+        direct(a, c, e)
+        # Start work: Route A with nothing typed.
+        started = self.client.post(f'{BASE}/work', {'line': 'engagement/v1', 'case_id': str(c.pk), 'case_revision': rev(c),
+            'idempotency_key': 'E2E-1', 'background': False, 'intake': {'route': 'A', 'evidence_id': e['rfp_outcome'].pk}},
+            content_type='application/json')
+        self.assertEqual(started.status_code, 200, started.content)
+        work = FactoryWork.objects.get(pk=started.json()['work_id'])
+        detail = f'{BASE}/work/{work.pk}/engagement'
+        stations = []
+
+        def run_worker(label):
+            factory.run_until_wait(work.pk)
+            work.refresh_from_db()
+            done = list(FactoryActivity.objects.filter(work=work).order_by('pk').values_list('kind', 'status'))
+            stations.append((label, work.status, done))
+
+        # Stations before the first human decision: read the project, investigate, keep planning inputs unknown.
+        values = json.loads(Path('fixtures/engagement-intake.json').read_text())
+        activate(a, c, ASSIGN, values['assignment'], policy)
+        activate(a, c, REGISTER, values['registration'], policy)
+        run_worker('intake, investigation and planning packet')
+        self.assertNotIn(work.status, ('failed', 'cancelled'))
+
+        def decide(action, **fields):
+            work.refresh_from_db()
+            reply = self.client.post(detail, {'action': action, 'expected_revision': work.revision, 'case_revision': rev(c), **fields},
+                                     content_type='application/json')
+            self.assertEqual(reply.status_code, 201, reply.content)
+            return reply.json()['record_id']
+
+        panel = self.client.get(detail).json()
+        self.assertEqual(panel['capture']['route'], 'A')
+        self.assertEqual(panel['capture']['reference'], 'AMG-RFP-2026-015')
+        self.assertIn('assign', panel['actions'])
+        self.assertEqual(panel['managers'] and a.pk in [m['id'] for m in panel['managers']], True)
+        assignment = decide('assign', pm_id=a.pk, role='PMO Lead', evidence_id=e['rfp_outcome'].pk, key='e2e-assign')
+        run_worker('after the PM is confirmed')
+        plan = add_evidence(a, c.pk, 'plan', 'Plan supplied by its owner', 'synthetic:plan')
+        capture = self.client.get(detail).json()['capture']['id']
+        details = decide('details', capture_id=capture, reference='AMG-RFP-2026-015', plan_id=plan.pk, evidence_id=e['rfp_outcome'].pk,
+                         key='e2e-details', checked=True, planned_start=None, contact_id=None)
+        registration = decide('register', role='PMO Lead', value='AMG-RFP-2026-015', plan_id=plan.pk, evidence_id=e['rfp_outcome'].pk,
+                              key='e2e-register', details_id=details)
+        run_worker('registration, verification and the Planning handoff')
+        verified = self.client.get(detail).json()
+        self.assertEqual((verified['assignment_id'], verified['registration_id']), (assignment, registration))
+        self.assertIsNotNone(verified['planning_receipt_id'])
+        self.assertIsNotNone(verified['planning_work_id'])
+        self.assertEqual(workflow.verified_output(work)['registration'], registration)
+        child = FactoryWork.objects.get(pk=verified['planning_work_id'])
+        self.assertEqual((child.definition, child.case_id), ('planning/v1', c.pk))
+        for label, status, done in stations:
+            print('STATION', label, '->', status, done)
