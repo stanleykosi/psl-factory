@@ -313,7 +313,7 @@ def _returned_predecessor(actor, case, revision, version_id):
 
 @transaction.atomic
 def draft_submission(actor, case_id, revision_id, template_id, expected, *, template_scope_id=None,
-                     replaces_version_id=None):
+                     replaces_version_id=None, redraft_of_version_id=None):
     case = lock_case(actor, case_id, 'commercial.submit', expected)
     require_project_conversion(case)
     revision = current_revision(case, revision_id)
@@ -339,6 +339,13 @@ def draft_submission(actor, case_id, revision_id, template_id, expected, *, temp
         from adapters.commercial import LocalCommercialAdapter
         fields = LocalCommercialAdapter().submission_fields(case, revision)
     previous = _returned_predecessor(actor, case, revision, replaces_version_id) if replaces_version_id is not None else None
+    if redraft_of_version_id is not None:
+        # 8 Dec 2026: the client asked for changes to this delivered version; its successor is a new version of the same document
+        from .commercial_stations import changes_asked, document_of
+        current = document_of(revision)
+        if not psl or current is None or current.pk != redraft_of_version_id or changes_asked(revision, current) is None:
+            raise ValidationError('Only the SOW version the client asked to change can be redrafted.')
+        previous = current
     title = previous.document.title if previous else 'Commercial proposal '+str(revision.number)
     version = create_version(actor, case.pk, template.pk, title, 'client', fields, case.revision,
                              previous.document_id if previous else None, template_scope_id=template_scope_id)

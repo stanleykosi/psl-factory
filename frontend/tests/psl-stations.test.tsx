@@ -351,6 +351,20 @@ describe('the other stations', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Declined/ }));
     expect(screen.getByRole('button', { name: 'Record the decline' })).toBeTruthy();
     expect(screen.getByLabelText('Why the client declined')).toBeTruthy();
+    // 8 Dec 2026 (STATION-f-clientsigns): the hint under the choices says where Asked for changes leads
+    expect(document.querySelector('.sl-foot')?.textContent).toContain('the SOW goes back to Tola with the client’s notes.');
+  });
+  it('after the client asked for changes the SOW station shows their notes, who recorded them and when, the file, and Ask Tola to redraft', async () => {
+    await open(4734);
+    const note = await screen.findByRole('note');
+    expect(within(note).getByText('The client asked for changes')).toBeTruthy();
+    expect(note.textContent).toContain('recorded by Ada Obi');
+    expect(within(note).getByText(/shorten the overview to two paragraphs/)).toBeTruthy();
+    const file = within(note).getByRole('link', { name: 'client-email.pdf' });
+    expect(file.getAttribute('href')).toBe('/api/v1/projects/00000000-0000-4000-8000-000000004734/commercial-response/41/files/5');
+    fireEvent.click(within(note).getByRole('button', { name: 'Ask Tola to redraft the overview' }));
+    // Tola's redraft fills the overview form for the PM to check; nothing is saved until the PM saves it
+    expect(await screen.findByText('Tola drafted it. Check every part before you save.')).toBeTruthy();
   });
 });
 

@@ -131,6 +131,12 @@ def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     if held:return [],held
     if data['template_id'] is None:return [],'Select a controlled SOW template before preparing the client version'
     version=document(work)
+    # 8 Dec 2026: the client asked for changes to the delivered SOW; a new version follows the PM's redrafted overview
+    asked=stations.changes_asked(revision,version) if version and stations.psl_line(work.case,data) else None
+    if asked:
+        held=stations.before_redraft(work,revision,version)
+        if held:return [],held
+        return ['ACT09'],'Draft the new SOW version from the PM’s redrafted overview and its native review task'
     if not version:
         held=stations.before_sow(work,data,revision)  # 5 Dec 2026: bid outcome and SOW overview (PSL's line)
         if held:return [],held
@@ -200,7 +206,9 @@ def act(work,choice,value,latest,missing,tasks,jobs):
     revision=proposal(work)
     if not revision:raise ValidationError('Exact native commercial proposal required')
     if kind=='ACT09':
-        version=commercial.draft_submission(work.execution_actor,case.pk,revision.pk,data['template_id'],case.revision)
+        old=document(work)
+        redraft=old.pk if old and stations.psl_line(case,data) and stations.changes_asked(revision,old) else None
+        version=commercial.draft_submission(work.execution_actor,case.pk,revision.pk,data['template_id'],case.revision,redraft_of_version_id=redraft)
         from apps.documents.controlled import request_review
         case.refresh_from_db();task=request_review(work.execution_actor,case.pk,version.pk,case.revision)
         return {'head':head.pk,'commercial_revision':revision.pk,'document_version':version.pk,'native_review_task':task.pk}

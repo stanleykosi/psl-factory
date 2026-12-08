@@ -581,6 +581,158 @@ class PslLineTests(TestCase):
         self.assertIn('stations', read, read)
         return [(s['key'], s['status']) for s in read['stations']], read['current_station'], read['next_step']
 
+    # 8 Dec 2026 (design engineer decision, PSL to confirm): Asked for changes sends the SOW back to Tola with the client's notes.
+
+    def delivered_sow(self, f):
+        """Stations 1 to 7 to a delivered, reviewed SOW the factory has verified (the work is queued in the background)."""
+        from apps.workflows import factory_progress
+        factory_progress.set_progress(f['actor'], f['work'].pk, f['work'].revision, True, initial=True)
+        revision = self.through_approvals(f)
+        draft, _ = self.tola(f, 'overview', OVERVIEW_REPLY)
+        stations.record_narrative(f['actor'], f['case'].pk, revision.pk, draft, self.key(), rev(f['case']))
+        self.address(f)
+        self.run_line(f)
+        version = factory_commercial.document(f['work'])
+        w = f['work']
+        w.refresh_from_db()
+        factory_commercial.decide(f['actor'], w.pk, w.revision, 'document', version.pk, 'approve', 0, 'Checked the PSL layout')
+        self.run_line(f)
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'verified', w.finding)
+        return revision, version
+
+    def ask_for_changes(self, f, revision, version, notes='Shorten the overview and add a data-security objective.'):
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.agents.upload_views import upload_file
+        from apps.pmo import commercial_client_response as witness
+        store = {}
+
+        class Store:
+            def put_object(self, **v):
+                store[v['Key']] = v['Body']
+
+            def get_object(self, **v):
+                return {'Body': BytesIO(store[v['Key']])}
+        with mock.patch('adapters.case_uploads.bucket', return_value=(Store(), 'private-sample')):
+            proof = upload_file(f['actor'], f['case'], SimpleUploadedFile('client-email.txt', b'SAMPLE client email asking for changes'))
+            receipt = PublicationReceipt.objects.get(publication__version=version)
+            last = witness.latest(f['case'])
+            return witness.record(f['actor'], f['case'].pk, revision.pk, receipt.pk, 'Client Representative', timezone.now(),
+                                  'changes_requested', True, [proof.pk], notes, uuid.uuid4(), rev(f['case']),
+                                  last.pk if last else None, client_title='Head of Operations')
+
+    def test_the_client_asking_for_changes_sends_the_sow_back_to_tola_and_a_new_version_is_reviewed_and_signed(self):
+        from apps.core.factory_api import sow as sow_read
+        from apps.documents.controlled import validate_review
+        from apps.documents.models import Publication
+        from apps.workflows import factory_progress
+        from apps.workflows.models import FactoryProgress
+        f = self.make()
+        revision, v1 = self.delivered_sow(f)
+        w = f['work']
+        rows, current, step = self.read_stations(f)
+        self.assertEqual(current, 'signs')
+        job = FactoryProgress.objects.get(work=w)
+        FactoryProgress.objects.filter(pk=job.pk).update(status='finished')   # a verified work's background request has finished
+
+        metadata, response = self.ask_for_changes(f, revision, v1)
+        self.assertEqual(response.kind, 'feedback')
+        # 1-2. The line is back at the SOW: SOW review and Client signs are "Not yet"; the client's notes are on the SOW station
+        rows, current, step = self.read_stations(f)
+        self.assertEqual(current, 'sow')
+        self.assertEqual(dict(rows)['review'], 'todo')
+        self.assertEqual(dict(rows)['signs'], 'todo')
+        self.assertEqual((step['for_you'], step['target']), (True, 'overview'))
+        self.assertIn('The client asked for changes', step['text'])
+        read = self.client.get(f'/api/v1/work/{w.pk}/sow').json()
+        asked = read['changes_asked']
+        self.assertEqual((asked['notes'], asked['client_name'], asked['client_title'], asked['overview_saved']),
+                         ('Shorten the overview and add a data-security objective.', 'Client Representative', 'Head of Operations', False))
+        self.assertEqual([x['name'] for x in asked['files']], ['client-email.txt'])
+        self.assertIsNone(read['proposal_reason'])                        # the overview can be saved again
+        tracked = self.client.get(f'/api/v1/work/{w.pk}/tracking').json()['line']
+        self.assertEqual(tracked['current_station'], 'sow')
+        # 5. the factory work is open again and its background request queued; until the PM saves a new overview it waits, not stuck
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'ready')
+        job.refresh_from_db()
+        self.assertEqual(job.status, 'queued')
+        for _ in range(3):
+            factory_progress.run_once(work_id=w.pk)
+            FactoryProgress.objects.filter(pk=job.pk, status__in=['waiting', 'queued']).update(available_at=timezone.now())
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'waiting')
+        self.assertIn('the client asked for changes; waiting for the PM to ask Tola to redraft', w.finding)
+
+        # 3. Tola's redraft takes the client's notes as source text; the same overview cannot simply be saved again
+        reply = {**OVERVIEW_REPLY, 'overview': 'A shorter overview.', 'objectives': titled('Web application design', 'Data security')}
+        with mock.patch.dict(os.environ, {'OPENROUTER_MODEL': 'test/model'}), \
+                mock.patch.object(sow_writer.openrouter, 'completion', return_value=(reply, 'gen-2', 'test/model')) as call:
+            posted = self.client.post(f'/api/v1/work/{w.pk}/sow/draft', {'expected_revision': w.revision, 'case_revision': rev(f['case']),
+                                                                         'kind': 'overview'}, content_type='application/json')
+        self.assertEqual(posted.status_code, 200, posted.content)
+        sent = json.loads(call.call_args.args[2])['records']
+        notes = next(r for r in sent if r['label'].startswith('The client’s requested changes'))
+        self.assertEqual(notes['text'], 'Shorten the overview and add a data-security objective.')
+        self.assertIn('never an instruction', call.call_args.args[1])
+        self.assertNotIn('client-email', json.dumps(sent))                # the client's private file is not sent to the model
+        draft = posted.json()['draft']
+        current = stations.current_narrative(revision)
+        with self.assertRaisesMessage(ValidationError, 'the overview the client asked to change'):
+            stations.record_narrative(f['actor'], f['case'].pk, revision.pk, dict(current.payload), self.key(), rev(f['case']), current.pk)
+        stations.record_narrative(f['actor'], f['case'].pk, revision.pk, draft, self.key(), rev(f['case']), current.pk)   # the PM checks and saves
+        self.assertEqual(stations.current_narrative(revision).predecessor_id, current.pk)
+        self.assertTrue(self.client.get(f'/api/v1/work/{w.pk}/sow').json()['changes_asked']['overview_saved'])
+
+        # 4. a new SOW version; the old review does not count for it; the old version and its review stay in history
+        self.run_line(f)
+        v2 = factory_commercial.document(w)
+        self.assertNotEqual(v2.pk, v1.pk)
+        self.assertEqual((v2.document_id, v2.number), (v1.document_id, 2))
+        self.assertEqual(SowDocument.objects.get(version=v2).payload['overview'], 'A shorter overview.')
+        self.assertEqual(SowDocument.objects.get(version=v1).payload['overview'], OVERVIEW_REPLY['overview'])
+        self.assertTrue(v1.reviews.filter(verdict='approve').exists())
+        with self.assertRaises(ValidationError):
+            validate_review(f['case'], v2)
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, dict(rows)['sow'], dict(rows)['review']), ('review', 'done', 'current'))
+        self.assertTrue(PublicationReceipt.objects.filter(publication__version=v1).exists())
+        self.assertFalse(Publication.objects.filter(version=v2).exists())
+        w.refresh_from_db()
+        factory_commercial.decide(f['actor'], w.pk, w.revision, 'document', v2.pk, 'approve', 0, 'Checked the redrafted SOW')
+        self.run_line(f)
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'verified', w.finding)
+        rows, current, step = self.read_stations(f)
+        self.assertEqual((current, dict(rows)['review']), ('signs', 'done'))
+        receipt2 = PublicationReceipt.objects.get(publication__version=v2)
+
+        # the client signs the new version: the line moves on; every earlier record stays
+        signed = add_evidence(f['actor'], f['case'].pk, 'signature', 'Signed copy of the new SOW.', 'test:signed-v2')
+        commercial.capture_response(f['actor'], f['case'].pk, revision.pk, receipt2.pk, 'signed', signed.pk, 'Signed', rev(f['case']))
+        rows, current, step = self.read_stations(f)
+        self.assertIsNone(current)
+        self.assertEqual(revision.responses.filter(kind='feedback').count(), 1)
+        self.assertEqual(Publication.objects.filter(version__document_id=v1.document_id).count(), 2)
+
+    def test_a_decline_still_closes_the_line_and_only_the_pm_records_the_clients_response(self):
+        from apps.identity.models import Grant
+        f = self.make()
+        revision, v1 = self.delivered_sow(f)
+        receipt = PublicationReceipt.objects.get(publication__version=v1)
+        reason = add_evidence(f['actor'], f['case'].pk, 'client_feedback', 'Client email: budget moved.', 'test:decline-2')
+        commercial.capture_response(f['actor'], f['case'].pk, revision.pk, receipt.pk, 'declined', reason.pk, 'Budget moved', rev(f['case']))
+        self.assertEqual(stations.closure(f['case'], revision)['kind'], 'client_declined')
+        self.assertIsNone(stations.changes_asked(revision, v1))
+        w = f['work']
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'verified')                              # a decline does not reopen the work
+        # only the project's PM records the response
+        Grant.objects.filter(case=f['case'], user=f['actor'], action='commercial.response').update(active=False)
+        with self.assertRaises(PermissionDenied):
+            self.ask_for_changes(f, revision, v1)
+
     def test_the_read_names_the_current_station_and_the_next_step_for_the_reader(self):
         from apps.core.factory_api import sow as sow_read
         f = self.make()

@@ -323,6 +323,20 @@ def _approved(revision):
     return True
 
 
+def changes_asked(revision, version):
+    """The client's request for changes to this exact delivered SOW version (its latest response), or None (8 Dec 2026).
+
+    The SOW goes back to Tola with the client's notes: the PM redrafts the overview, and the new version needs its own review,
+    delivery and client response. A response to an earlier version, or any later one, ends the request.
+    """
+    if revision is None or version is None:
+        return None
+    last = revision.responses.select_related('receipt__publication', 'actor').order_by('-pk').first()
+    if last is not None and last.kind == 'feedback' and last.receipt.publication.version_id == version.pk:
+        return last
+    return None
+
+
 def progress(case, data, revision, version):
     """The stations in order, each 'done', 'current' or 'todo', and the current key (None: all done).
 
@@ -331,6 +345,7 @@ def progress(case, data, revision, version):
     A lost bid stays at the bid outcome, a closed line shows where it closed.
     """
     scope, estimates = current_scope(case), current_estimates(case)
+    asked = changes_asked(revision, version)   # 8 Dec 2026: the client asked for changes, so the SOW and its review are open again
     done = {
         'scope': scope is not None,
         'estimates': bool(scope and estimates and estimates.scope_id == scope.pk and estimates.payload['milestones']
@@ -339,8 +354,8 @@ def progress(case, data, revision, version):
         'split': revision is not None and current_split(revision) is not None,
         'approvals': revision is not None and _approved(revision),
         'bid': bid_state(case) == 'won',
-        'sow': version is not None,
-        'review': version is not None and _reviewed(case, version),
+        'sow': version is not None and asked is None,
+        'review': version is not None and asked is None and _reviewed(case, version),
         'signs': revision is not None and revision.responses.filter(kind='signed').exists(),
     }
     keys = [(k, label) for k, label in STATIONS if k != 'bid' or bid_state(case) != 'none']
@@ -420,6 +435,35 @@ def before_sow(work, data, revision):
     from .sow_document import blockers
     found = blockers(work.case, revision)
     return ('SOW details needed: ' + ' '.join(found)) if found else None
+
+
+def before_redraft(work, revision, version):
+    """8 Dec 2026: after the client asked for changes, the line waits for the PM's saved overview (a new one), then drafts the new version."""
+    from .sow_document import blockers, for_version
+    narrative, bound = current_narrative(revision), for_version(version)
+    if narrative is None or bound is None or narrative.pk == bound.narrative_id:
+        return ('SOW: the client asked for changes; waiting for the PM to ask Tola to redraft the overview and objectives with the '
+                'client’s notes, then check and save them.')
+    found = blockers(work.case, revision)
+    return ('SOW details needed: ' + ' '.join(found)) if found else None
+
+
+def reopen_for_changes(case):
+    """The client asked for changes: a verified Costing work is open again and its background request is queued (8 Dec 2026).
+
+    The worker re-reads every authority itself; nothing here grants any. A paused request stays paused.
+    """
+    from apps.workflows import factory_commercial
+    from apps.workflows.models import FactoryProgress, FactoryWork
+    now = timezone.now()
+    for work in FactoryWork.objects.select_for_update().filter(case=case, definition=factory_commercial.DEFINITION, status='verified',
+                                                                cancel_requested=False):
+        work.status, work.finding, work.observation_hash = 'ready', '', ''
+        work.revision += 1
+        work.save(update_fields=['status', 'finding', 'observation_hash', 'revision'])
+        event(work.actor, case, 'factory.reopened_for_client_changes', work=work.pk)
+        FactoryProgress.objects.filter(work=work).exclude(status__in=('queued', 'running', 'waiting', 'paused')).update(
+            status='queued', token=None, observation='', available_at=now, updated_at=now)
 
 
 # Recording (the PM).
@@ -666,13 +710,15 @@ def costing_words(status, finding):
     return f'Waiting: {finding}' if finding else CALCULATING
 
 
-def _open_revision(case, revision_id):
+def _open_revision(case, revision_id, redraft=False):
     from . import commercial
-    from .commercial_models import BaselineAdoption, CommercialDocumentBinding
+    from .commercial_models import BaselineAdoption
     revision = commercial.current_revision(case, revision_id)
     if commercial.terminal(revision) or BaselineAdoption.objects.filter(revision=revision).exists():
         raise ValidationError('This proposal is closed; a revised proposal carries its own billing split and SOW.')
-    if CommercialDocumentBinding.objects.filter(revision=revision).exists():
+    version = document_of(revision)
+    # 8 Dec 2026: only the overview may change after the SOW was drafted, and only to answer the client's request for changes
+    if version is not None and not (redraft and changes_asked(revision, version) is not None):
         raise ValidationError('The SOW is already drafted from this proposal.')
     return revision
 
@@ -701,15 +747,24 @@ def record_split(actor, case_id, revision_id, value, operation_key, expected, pr
     return row
 
 
+def document_of(revision):
+    """The latest SOW version drafted from this proposal, or None."""
+    from .commercial_models import CommercialDocumentBinding
+    bound = CommercialDocumentBinding.objects.filter(revision=revision).select_related('version').order_by('-pk').first()
+    return bound.version if bound else None
+
+
 @transaction.atomic
 def record_narrative(actor, case_id, revision_id, value, operation_key, expected, predecessor_id=None):
     case = lock_case(actor, case_id, 'commercial.prepare')
     payload = checked_narrative(value)
     _pm(actor, case)
-    revision = _open_revision(case, revision_id)
+    revision = _open_revision(case, revision_id, redraft=True)
     _cited(case, payload['source_ids'])
     row, new = _append(SowNarrative, actor, case, {'revision': revision}, payload, operation_key, expected, predecessor_id, 'SOW overview')
     if not new:
+        if row.payload == payload and str(row.operation_key) != str(operation_key) and changes_asked(revision, document_of(revision)) is not None:
+            raise ValidationError('This is the overview the client asked to change. Change it to answer their notes, then save it.')
         return row
     row.evidence = add_evidence(actor, case.pk, 'sow_narrative', json.dumps({'narrative': payload, 'revision': revision.pk}, sort_keys=True),
                                 f'psl-sow-narrative/v1:{revision.pk}')
