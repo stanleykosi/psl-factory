@@ -101,7 +101,7 @@ class RoleLineMapTests(TestCase):
         self.assertEqual(titles['pmo-weekly-report/v1'], ('Reviewed weekly client report', 'Friday report for a client'))
         self.assertEqual(titles['pmo-minutes/v1'], ('Formal minutes and action handoff', 'After a meeting'))
         self.assertEqual(titles['pmo-issues/v1'], ('Issue investigation and owner follow-up', 'Log and chase an issue'))
-        self.assertEqual(titles['pmo-change/v1'], ('Request a change', 'Add a module to the project’s agreed scope, or change one that is already there'))
+        self.assertEqual(titles['pmo-change/v1'], ('Request a change', 'Add or change a module'))
         self.assertEqual(titles['planning/v1'], ('Planning and delivery handoff', 'After an engagement is logged'))
         self.assertEqual(titles['commercial/v1'][0], 'Costing and commercial submission')
         for row in catalogue:
@@ -174,7 +174,7 @@ class LinesByRoleTests(TestCase):
     def test_the_django_chooser_shows_only_the_role_lines(self):
         self.client.force_login(self.people['cto'])
         page = self.client.get(reverse('factory_intake'))
-        self.assertContains(page, 'Controlled change and signed closure')
+        self.assertContains(page, 'Request a change')
         self.assertNotContains(page, 'Invoice preparation and delivery')
         self.assertContains(page, 'You only see lines your roles let you start. Ask your Lead if one is missing.')
 
