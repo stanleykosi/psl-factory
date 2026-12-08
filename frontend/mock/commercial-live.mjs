@@ -9,7 +9,7 @@
 import { workLive } from './work-live.mjs';
 
 export const COMMERCIAL_IDS = [4660, 4661, 4662, 4663, 4664, 4665, 4666];
-export const COMMERCIAL_PATH = /^\/api\/v1\/(?:work\/(466[0-6])|projects\/(?:00000000-0000-4000-8000-00000000|P-)(466[0-6]|4729)\/commercial-response)$/;
+export const COMMERCIAL_PATH = /^\/api\/v1\/(?:work\/(466[0-6])|projects\/(?:00000000-0000-4000-8000-00000000|P-)(466[0-6]|4729|473[56])\/commercial-response)$/;
 
 const NOW = '2026-11-25T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -35,6 +35,12 @@ const WITNESS = { id: 4, response_id: 9, client_name: 'Dayo Adesina', client_tit
 const PACKET = { id: 3, revision_id: 2, sow: 'human reference captured', prd: 'human reference captured', contract: 'pinned', authenticity: 'Not verified by a signature provider' };
 const ADOPTION = { id: 2, revision_id: 2, finance_intake_id: 2, current: true };
 
+// 8 Dec 2026: how the current SOW version reached the client (contract 1.78.0). The factory sent it (default), nothing yet (manual: the PM
+// records the send; or the factory has not sent it), or the PM recorded it.
+const FACTORY_SENT = { kind: 'factory', receipt_id: 5, record_id: null, to: 'Dayo Adesina', how: null, how_label: null, where: null, sent_on: '2026-11-24', by: null, recorded_at: '2026-11-24T10:00:00Z', proof: null };
+const PM_SENT = { kind: 'pm', receipt_id: null, record_id: 6, to: 'Tunde Bakare', how: 'email', how_label: 'Email', where: 'procurement@harbourline.example', sent_on: '2026-12-08', by: 'Ada Obi', recorded_at: '2026-12-08T09:40:00Z', proof: { id: 33, name: 'sent-email.png' } };
+const SEND = (patch) => ({ version_id: 31, mode: 'factory', sent: FACTORY_SENT, can_record: false, record_reason: 'The send of this SOW version is already recorded.', prefill: { how: null, where: null }, ...patch });
+const MANUAL_UNSENT = SEND({ mode: 'manual', sent: null, can_record: true, record_reason: null, prefill: { how: 'email', where: 'procurement@harbourline.example' } });
 const desk = (patch) => ({
   case_revision: 89,
   current_revision_id: 2,
@@ -50,6 +56,7 @@ const desk = (patch) => ({
   requirements: [],
   adoption: null,
   revision_drafts: [],
+  sow_send: SEND({}),
   ...patch,
 });
 const START = {
@@ -59,8 +66,11 @@ const START = {
   4661: desk({ witness: WITNESS, witness_files: [FILES[0]], owned_files: [FILES[1]], responses: [SIGNED], ...SIGNING }),
   4662: desk({ witness: WITNESS, witness_files: [FILES[0]], owned_files: [FILES[1]], responses: [SIGNED], packet: PACKET, ...SIGNING }),
   4663: desk({ witness: WITNESS, witness_files: [FILES[0]], owned_files: [], responses: [SIGNED], packet: PACKET, adoption: ADOPTION }),
-  4664: desk({ receipts: [], owned_files: [], parties: [] }),
-  4665: desk({ can_record: false, receipts: [], owned_files: [], parties: [] }),
+  4664: desk({ receipts: [], owned_files: [], parties: [], sow_send: SEND({ sent: null, record_reason: 'The factory sends this SOW to the client.' }) }),
+  4665: desk({ can_record: false, receipts: [], owned_files: [], parties: [], sow_send: SEND({ sent: null, record_reason: 'Only the project’s PM records that the SOW was sent.' }) }),
+  // Client signs where sending is not set up: before the PM records the send (4735), and after it (4736)
+  4735: desk({ receipts: [], parties: [], sow_send: MANUAL_UNSENT }),
+  4736: desk({ receipts: [], parties: [], sow_send: SEND({ mode: 'manual', sent: PM_SENT }) }),
   4666: desk({ witness: { ...WITNESS, outcome: 'changes_requested', received_via: null }, witness_files: [FILES[0]], owned_files: [FILES[1]], responses: [{ ...SIGNED, kind: 'changes_requested' }] }),
 };
 const TITLES = {
@@ -109,7 +119,8 @@ const item = (id, d) => {
 const int = (v) => Number.isInteger(v) && v >= 1;
 const text = (v, max) => typeof v === 'string' && v.trim() !== '' && v.length <= max;
 const KEYS = {
-  witness: ['action', 'case_revision', 'revision_id', 'receipt_id', 'client_name', 'responded_at', 'outcome', 'genuine', 'proof_ids', 'note', 'operation_key', 'predecessor_id', 'party_ref', 'received_via', 'client_title'],
+  witness: ['action', 'case_revision', 'revision_id', 'receipt_id', 'client_name', 'responded_at', 'outcome', 'genuine', 'proof_ids', 'note', 'operation_key', 'predecessor_id', 'party_ref', 'received_via', 'client_title', 'sent_id'],
+  sow_sent: ['action', 'case_revision', 'version_id', 'sent_to', 'how', 'where', 'sent_on', 'proof_id', 'operation_key'],
   signatures: ['action', 'case_revision', 'response_id', 'prd_id', 'signatures', 'note', 'operation_key', 'predecessor_id'],
   adopt: ['action', 'case_revision', 'response_id'],
 };
@@ -120,9 +131,21 @@ const SIGNATURE_KEYS = ['evidence_id', 'party_ref', 'method', 'locator', 'human_
 function problem(body) {
   const keys = KEYS[body.action];
   if (!keys) return 'action';
+  if (body.action === 'sow_sent') {
+    const extra = Object.keys(body).find((k) => !keys.includes(k));
+    if (extra) return extra;
+    if (!int(body.case_revision)) return 'case_revision';
+    if (!int(body.version_id)) return 'version_id';
+    if (!text(body.sent_to, 160)) return 'sent_to';
+    if (!['email', 'portal', 'by_hand', 'whatsapp', 'other'].includes(body.how)) return 'how';
+    if ('where' in body && !text(body.where, 300)) return 'where';
+    if (!/^\d{4}-\d\d-\d\d$/.test(String(body.sent_on))) return 'sent_on';
+    if (body.proof_id !== null && !int(body.proof_id)) return 'proof_id';
+    return /^[0-9a-f-]{36}$/.test(String(body.operation_key)) ? null : 'operation_key';
+  }
   const extra = Object.keys(body).find((k) => !keys.includes(k));
   if (extra) return extra;
-  const missing = keys.find((k) => !(k in body) && !(body.action === 'witness' && (k === 'received_via' || k === 'client_title')));
+  const missing = keys.find((k) => !(k in body) && !(body.action === 'witness' && (k === 'received_via' || k === 'client_title' || k === 'sent_id')));
   if (missing) return missing;
   if (!int(body.case_revision)) return 'case_revision';
   if (body.action === 'adopt') return int(body.response_id) ? null : 'response_id';
@@ -131,7 +154,7 @@ function problem(body) {
   if (body.action === 'witness') {
     if (!/^[0-9a-f-]{36}$/.test(String(body.operation_key))) return 'operation_key';
     if (!int(body.revision_id)) return 'revision_id';
-    if (!int(body.receipt_id)) return 'receipt_id';
+    if (!int(body.receipt_id) && !(body.receipt_id === null && int(body.sent_id))) return 'receipt_id';
     if (!text(body.client_name, 160)) return 'client_name';
     if (Number.isNaN(Date.parse(body.responded_at)) || !/Z$|[+-]\d\d:\d\d$/.test(body.responded_at)) return 'responded_at';
     if (!['signed', 'changes_requested', 'declined'].includes(body.outcome)) return 'outcome';
@@ -176,7 +199,7 @@ function write(id, scenario, csrfOk, rawBytes) {
   if (body.action === 'witness') {
     if (!d.can_record) return [403, BODIES[403]];
     if (body.revision_id !== d.current_revision_id) return refused('Reload this response form before recording it.', 'revision_id');
-    if (!d.receipts.some((r) => r.id === body.receipt_id)) return refused('Choose a delivery of this project.', 'receipt_id');
+    if (body.sent_id ? d.sow_send.sent?.record_id !== body.sent_id : !d.receipts.some((r) => r.id === body.receipt_id)) return refused('Choose a delivery of this project.', 'receipt_id');
     if (!body.proof_ids.every((p) => d.owned_files.some((f) => f.id === p))) return refused('Only your own exact project files can support this response.', 'proof_ids');
     if (body.predecessor_id !== (d.witness?.id ?? null)) return refused('Refresh and identify the current response predecessor.', 'predecessor_id');
     const signed = body.outcome === 'signed';
@@ -187,6 +210,11 @@ function write(id, scenario, csrfOk, rawBytes) {
       responses: [{ ...SIGNED, receipt_id: body.receipt_id, kind: body.outcome }],
       ...(signed ? SIGNING : { signature_proofs: [], requirements: [] }),
     });
+  } else if (body.action === 'sow_sent') {
+    if (!d.sow_send.can_record) return refused(d.sow_send.record_reason ?? 'Recording the send is not open to you.', 'version_id');
+    if (body.version_id !== d.sow_send.version_id) return refused('Record the send of the SOW version the client is to receive.', 'version_id');
+    if (body.sent_on > new Date().toISOString().slice(0, 10)) return refused('The date sent cannot be in the future.', 'sent_on');
+    next.sow_send = SEND({ mode: 'manual', sent: { ...PM_SENT, to: body.sent_to, how: body.how, how_label: { email: 'Email', portal: 'Client portal', by_hand: 'By hand', whatsapp: 'WhatsApp', other: 'Other' }[body.how], where: body.where ?? null, sent_on: body.sent_on, proof: body.proof_id ? PM_SENT.proof : null } });
   } else if (body.action === 'signatures') {
     const signed = d.responses.find((r) => r.kind === 'signed');
     if (!signed || body.response_id !== signed.id) return refused('Select the actual signed client response.', 'response_id');

@@ -70,3 +70,24 @@ class SowDocument(AppendOnly):
     payload = models.JSONField()
     sha256 = models.CharField(max_length=64)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class SowSentRecord(AppendOnly):
+    """The project's PM recording that this exact SOW version was sent to the client (8 Dec 2026).
+
+    Used only when the factory's own sending is not set up for the project. One record per SOW version; a new version
+    after "Asked for changes" needs its own. It never stands in for the client's answer: the response is separate.
+    """
+    HOW = [('email', 'Email'), ('portal', 'Client portal'), ('by_hand', 'By hand'), ('whatsapp', 'WhatsApp'), ('other', 'Other')]
+    case = models.ForeignKey('core.Case', on_delete=models.PROTECT, related_name='+')
+    revision = models.ForeignKey('pmo.CommercialRevision', on_delete=models.PROTECT, related_name='+')
+    version = models.OneToOneField('documents.Version', on_delete=models.PROTECT, related_name='sow_sent')
+    sent_to = models.CharField(max_length=160)
+    how = models.CharField(max_length=20, choices=HOW)
+    where = models.CharField(max_length=300, blank=True)
+    sent_on = models.DateField()
+    proof = models.ForeignKey('agents.CaseUpload', null=True, on_delete=models.PROTECT, related_name='+')
+    proof_sha256 = models.CharField(max_length=64, blank=True)
+    operation_key = models.UUIDField(unique=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)

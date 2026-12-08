@@ -36,11 +36,11 @@ def structural_source(case,kind,pk):
             'implemented_at':o.implemented_at.isoformat(),'logged_at':o.created_at.isoformat(),
             'evidence_ids':sorted({o.evidence_id,o.profile.evidence_id,o.profile.version.evidence_id,o.profile.version.incident_id,*[d.evidence_id for d in decisions]})},people
     if kind!='signed_adoption':raise ValidationError('Unsupported recovery target')
-    a=BaselineAdoption.objects.select_related('revision__dossier','response__receipt__publication__version').filter(pk=pk,revision__dossier__case=case).first()
+    a=BaselineAdoption.objects.select_related('revision__dossier','response__receipt__publication__version','response__sent__version').filter(pk=pk,revision__dossier__case=case).first()
     if not a:raise ValidationError('Choose this case signed adoption')
     if a.after!=baseline_manifest(case):raise ValidationError('Signed baseline changed; historical recovery cannot replace the active baseline')
     revision=a.revision
-    binding=CommercialDocumentBinding.objects.get(version=a.response.receipt.publication.version)
+    binding=CommercialDocumentBinding.objects.get(version=a.response.document_version)
     ids=valid_approvals(revision,check_authority=False)
     if terminal(revision) or binding.revision_id!=revision.pk or binding.decision_ids!=ids:
         raise ValidationError('Signed commercial evidence changed; authority recovery cannot replace approvals')

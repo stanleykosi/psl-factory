@@ -131,6 +131,7 @@ ROUTES = (
     ('work/<int:work_id>/sow/draft', sow.draft),
     ('work/<int:work_id>/sow/pdf', sow.pdf),
     ('setup/<uuid:case_id>/organisation', sow.organisation, sow.change_organisation),
+    ('setup/<uuid:case_id>/sending', commercial.sending),
     ('projects/<uuid:case_id>/sow-billing-stages', sow.signed_stages),
     ('work/<int:work_id>/project-rates', project_rates.detail, project_rates.decide),
     ('work/<int:work_id>/preparer', preparers.detail, preparers.name),
@@ -224,6 +225,7 @@ ROUTES = (
     ('projects/<uuid:case_id>/commercial-response', commercial.desk, commercial.command),
     ('projects/<uuid:case_id>/commercial-response/files', commercial.upload),
     ('projects/<uuid:case_id>/commercial-response/<int:evidence_id>/files/<int:upload_id>', commercial.download),
+    ('projects/<uuid:case_id>/commercial-response/sent/<int:record_id>/proof', commercial.sent_proof),
     ('projects/<uuid:case_id>/financial-corrections', financial_corrections.options, financial_corrections.command),
     ('projects/<uuid:case_id>/payment-controls', payment_controls.options, payment_controls.command),
     ('projects/<uuid:case_id>/costing', costing.options, costing.command),
@@ -440,7 +442,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.77.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.78.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

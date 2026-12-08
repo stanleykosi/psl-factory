@@ -1765,6 +1765,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/{case_id}/sending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read whether sending the SOW to the client is set up for a project: its recipients and its storage and retention rule */
+        get: operations["commercial_sending"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{case_id}/sow-billing-stages": {
         parameters: {
             query?: never;
@@ -3379,6 +3396,23 @@ export interface paths {
         };
         /** Download only a private file cited by this exact authorised client response */
         get: operations["commercial_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/commercial-response/sent/{record_id}/proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the proof file the PM kept with a recorded send of the SOW */
+        get: operations["commercial_sent_proof"];
         put?: never;
         post?: never;
         delete?: never;
@@ -16896,6 +16930,53 @@ export interface operations {
             };
         };
     };
+    commercial_sending: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        set_up: boolean;
+                        recipients: string[];
+                        retention_days: number | null;
+                        summary: string;
+                        can_edit: boolean;
+                        missing: string[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     sow_signed_stages: {
         parameters: {
             query?: never;
@@ -27373,6 +27454,35 @@ export interface operations {
                             id: number;
                             label: string;
                         }[];
+                        sow_send: {
+                            version_id: number | null;
+                            /** @enum {string} */
+                            mode: "factory" | "manual";
+                            sent: {
+                                /** @enum {string} */
+                                kind: "factory" | "pm";
+                                receipt_id: number | null;
+                                record_id: number | null;
+                                to: string;
+                                how: ("email" | "portal" | "by_hand" | "whatsapp" | "other") | null;
+                                how_label: string | null;
+                                where: string | null;
+                                sent_on: string;
+                                by: string | null;
+                                /** Format: date-time */
+                                recorded_at: string;
+                                proof: {
+                                    id: number;
+                                    name: string;
+                                } | null;
+                            } | null;
+                            can_record: boolean;
+                            record_reason: string | null;
+                            prefill: {
+                                how: ("email" | "portal" | "by_hand" | "whatsapp" | "other") | null;
+                                where: string | null;
+                            };
+                        };
                     };
                 };
             };
@@ -27414,7 +27524,7 @@ export interface operations {
                     action: "witness";
                     case_revision: number;
                     revision_id: number;
-                    receipt_id: number;
+                    receipt_id: number | null;
                     client_name: string;
                     /** Format: date-time */
                     responded_at: string;
@@ -27431,6 +27541,21 @@ export interface operations {
                     /** @enum {string} */
                     received_via?: "email" | "whatsapp" | "call" | "portal" | "in_person" | "other";
                     client_title?: string;
+                    sent_id?: number | null;
+                } | {
+                    /** @constant */
+                    action: "sow_sent";
+                    case_revision: number;
+                    version_id: number;
+                    sent_to: string;
+                    /** @enum {string} */
+                    how: "email" | "portal" | "by_hand" | "whatsapp" | "other";
+                    where?: string;
+                    /** Format: date */
+                    sent_on: string;
+                    proof_id: number | null;
+                    /** Format: uuid */
+                    operation_key: string;
                 } | {
                     /** @constant */
                     action: "signatures";
@@ -27635,6 +27760,47 @@ export interface operations {
                 case_id: string;
                 evidence_id: number;
                 upload_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    commercial_sent_proof: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                record_id: number;
             };
             cookie?: never;
         };

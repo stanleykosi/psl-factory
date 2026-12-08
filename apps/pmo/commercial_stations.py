@@ -337,8 +337,8 @@ def changes_asked(revision, version):
     """
     if revision is None or version is None:
         return None
-    last = revision.responses.select_related('receipt__publication', 'actor').order_by('-pk').first()
-    if last is not None and last.kind == 'feedback' and last.receipt.publication.version_id == version.pk:
+    last = revision.responses.select_related('receipt__publication', 'sent', 'actor').order_by('-pk').first()
+    if last is not None and last.kind == 'feedback' and last.document_version.pk == version.pk:
         return last
     return None
 

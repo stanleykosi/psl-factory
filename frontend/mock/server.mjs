@@ -714,6 +714,13 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
         return send(res, ...costingLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes }));
       }
+      // 8 Dec 2026: Setup, Sending to the client: not set up for the project (the PM records the send); a cookie psl_mock_sending=on shows it set up
+      if (/^\/api\/v1\/setup\/[0-9a-f-]{36}\/sending$/.test(url.pathname) && method === 'get') {
+        const on = parseCookies(req.headers.cookie).psl_mock_sending === 'on';
+        return send(res, 200, on
+          ? { set_up: true, recipients: ['Tunde Bakare'], retention_days: 365, missing: [], can_edit: false, summary: 'The factory sends the SOW to the client.' }
+          : { set_up: false, recipients: [], retention_days: null, missing: ['Who receives the SOW', 'How long the sent SOW is kept'], can_edit: false, summary: 'Not set up. The project’s PM records when the SOW is sent.' });
+      }
       // 6 Dec 2026: the Costing line in PSL's layout (ids 4720 to 4723, psl-costing-live.mjs); every other id falls through.
       if (PSL_COSTING_PATH.test(url.pathname)) {
         const cookies = parseCookies(req.headers.cookie);

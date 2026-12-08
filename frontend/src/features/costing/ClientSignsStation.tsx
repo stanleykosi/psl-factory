@@ -17,6 +17,7 @@ import { Receipt, StationLayout } from '@/features/work-item/live/StationLayout'
 import { amountOf, naira } from './receipt';
 import { ReferenceRow } from './ReferenceDrawer';
 import type { SowRead } from './sow';
+import { SentLine, SowSentForm } from './SowSentStep';
 import { stationFormId } from './stationPage';
 
 type Outcome = 'signed' | 'changes_requested' | 'declined';
@@ -59,20 +60,23 @@ export function ClientSignsStation({ d, pdfLink, caseId, send }: Props) {
     };
   }, [caseId, d, again]);
 
-  // the response panel's own "no proof file on file" hold does not apply here: the file is uploaded on this page
+  // the response panel's own "no proof file on file" and "record it on Client signs" holds do not apply here: this is that page, and the file is uploaded on it
   const command = useMemo(() => {
     const found = desk ? commercialCommands(desk, { caseId }).find((c) => c.id === 'commercial-response.witness') : undefined;
-    return found && /proof file/.test(found.disabledReason ?? '') ? { ...found, disabledReason: undefined } : found;
+    return found && /proof file|Client signs page/.test(found.disabledReason ?? '') ? { ...found, disabledReason: undefined } : found;
   }, [desk, caseId]);
   const recorded = desk?.witness ?? null;
   const signedAlready = d.stations.find((s) => s.key === 'signs')?.status === 'done';
   const canRecord = desk?.can_record === true && !signedAlready;
-  const receipt = desk?.receipts[0] ?? null;
+  // 8 Dec 2026: step 1. How the exact current SOW version reached the client: the factory's receipt or the PM's record of the send.
+  const sowSend = desk?.sow_send ?? null;
+  const sent = sowSend?.sent ?? null;
+  const manual = sowSend?.mode === 'manual';
   const signed = outcome === 'signed';
   const held =
     !desk ? 'Reading the client’s response.'
     : !canRecord ? (signedAlready ? 'The client’s signature is already recorded.' : 'Only the project’s PM records the client’s response.')
-    : !receipt ? 'The SOW has not been sent to the client yet.'
+    : !sent ? (manual ? 'Record that the SOW was sent first.' : 'The SOW has not been sent to the client yet.')
     : outcome === null ? 'Choose what the client did.'
     : !name.trim() ? 'The name of the person who answered is needed.'
     : signed && !title.trim() ? 'The signer’s title is needed.'
@@ -82,9 +86,10 @@ export function ClientSignsStation({ d, pdfLink, caseId, send }: Props) {
     : null;
   const reason = held ?? (command ? (command.disabledReason ?? send.lockedReason(command.id)) : 'Not available yet.');
   const press = async () => {
-    if (!command || outcome === null || !receipt || !file) return;
+    if (!command || outcome === null || !sent || !file) return;
     const result = await send.run(command, {
-      receipt_id: receipt.id,
+      receipt_id: sent.receipt_id,
+      ...(sent.record_id !== null ? { sent_id: sent.record_id } : {}),
       client_name: name.trim(),
       ...(title.trim() ? { client_title: title.trim() } : {}),
       responded_at: respondedAt(day),
@@ -106,7 +111,7 @@ export function ClientSignsStation({ d, pdfLink, caseId, send }: Props) {
   const choice = (c: (typeof CHOICES)[number]) => (
     <label key={c.key} className={outcome === c.key ? 'sl-choice sl-choice--on' : 'sl-choice'}>
       {/* eslint-disable-next-line no-restricted-syntax -- the board's three answer cards keep the choice on the card; the shared RadioGroup cannot draw a card */}
-      <input type="radio" name="client-response" value={c.key} checked={outcome === c.key} disabled={!canRecord} onChange={() => setOutcome(c.key)} />
+      <input type="radio" name="client-response" value={c.key} checked={outcome === c.key} disabled={!canRecord || locked} onChange={() => setOutcome(c.key)} />
       <span>
         <strong>{c.title}</strong>
         <span>{c.hint}</span>
@@ -116,17 +121,37 @@ export function ClientSignsStation({ d, pdfLink, caseId, send }: Props) {
   const card = (label: string, body: ReactNode) => (phone ? <section className="sl-card"><span className="sl-label">{label}</span>{body}</section> : body);
   const returned = outcome === null || signed ? 'If signed · what the client returned' : 'What the client sent';
 
+  const locked = !sent;   // step 2 stays shut until step 1 is done
+  const step1 = !desk ? null : sent ? (
+    <SentLine sent={sent} caseId={caseId} />
+  ) : manual && sowSend?.can_record ? (
+    <SowSentForm desk={desk} caseId={caseId} send={send} onRecorded={() => setAgain((n) => n + 1)} />
+  ) : (
+    <p className="wr-hint">{manual ? (sowSend?.record_reason ?? 'The project’s PM records that the SOW was sent.') : 'The factory sends the SOW to the client. It is not sent yet.'}</p>
+  );
+
   const work = (
     <>
+      {desk && (
+        <>
+          {!phone && (
+            <div className="sl-colhead">
+              <span>Step 1 · Send the SOW to the client</span>
+              <span>{sent ? 'Done' : manual ? 'You send it, then record it' : 'The factory sends it'}</span>
+            </div>
+          )}
+          {card('Step 1 · Send the SOW to the client', step1)}
+        </>
+      )}
       {!phone && (
         <div className="sl-colhead">
-          <span>Choose one</span>
+          <span>Step 2 · Choose one</span>
           <span>Signed starts the project</span>
         </div>
       )}
       {card(
-        'What did the client do?',
-        <fieldset className="sl-ro sl-choices sl-choices--3" disabled={!canRecord}>
+        'Step 2 · What did the client do?',
+        <fieldset className="sl-ro sl-choices sl-choices--3" disabled={!canRecord || locked}>
           <legend className="cmp-sr">What did the client do with the SOW?</legend>
           {CHOICES.map(choice)}
         </fieldset>,
@@ -137,7 +162,7 @@ export function ClientSignsStation({ d, pdfLink, caseId, send }: Props) {
         </p>
       ) : null}
       {canRecord && (
-        <>
+        <fieldset className="sl-ro" disabled={locked}>
           {!phone && (
             <div className="sl-colhead">
               <span>{returned}</span>
@@ -162,7 +187,7 @@ export function ClientSignsStation({ d, pdfLink, caseId, send }: Props) {
               )}
             </>,
           )}
-        </>
+        </fieldset>
       )}
       {!canRecord && !recorded && <p className="wr-hint">{held === 'Reading the client’s response.' ? held : (d.next_step?.text ?? 'Waiting for the SOW to be sent and signed by the client.')}</p>}
       <p className="sl-foot">

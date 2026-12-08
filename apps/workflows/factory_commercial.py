@@ -82,7 +82,8 @@ def snapshot(work,value,reader=None):
         'commercial_current':CommercialCase.objects.filter(case=work.case).values_list('current_id',flat=True).first(),
         'decisions':list(CommercialDecision.objects.filter(revision=revision).values_list('pk','verdict')) if revision else [],
         'document':version.pk if version else None,'reviews':list(ControlledReview.objects.filter(version=version).values_list('pk','verdict')) if version else [],
-        'jobs':[(j.pk,j.status) for j in jobs],'receipts':list(PublicationReceipt.objects.filter(publication__in=publications).values_list('pk','payload_sha256'))}
+        'jobs':[(j.pk,j.status) for j in jobs],'receipts':list(PublicationReceipt.objects.filter(publication__in=publications).values_list('pk','payload_sha256')),
+        'sent_record':getattr(version,'sow_sent',None) and version.sow_sent.pk}
     state['hash']=digest(state);state['work_revision']=work.revision
     return state,latest,missing,stale,[],jobs
 
@@ -148,6 +149,11 @@ def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     if publication:
         if len(observed_state['receipts'])==len(publication.recipient_ids):return ['ACT13'],'Verify all native recipient receipts and source lineage'
         return [],'The native document delivery remains outstanding; use its controlled publication worker'
+    # 8 Dec 2026: sending is optional factory configuration. Where it is not set up, the project's PM sends the SOW and records it;
+    # the work waits for that record (a person wait, never blocked) and verifies it for this exact version.
+    from apps.pmo import sow_sent
+    if sow_sent.for_version(version):return ['ACT13'],'Verify the PM’s record that this SOW version was sent to the client'
+    if not sow_sent.sending_set_up(work.case):return [],'Waiting for the project’s PM to record that the SOW was sent to the client.'
     return ['ACT11'],'Reserve the exact reviewed client publication under current execution authority'
 
 def act(work,choice,value,latest,missing,tasks,jobs):
@@ -227,7 +233,13 @@ def verify(work,actor=None):
     from apps.documents.controlled import current_version,validate_review,publication_requirements
     current_version(work.case,version.pk);review=validate_review(work.case,version)
     publication=Publication.objects.filter(version=version).first()
-    if not publication:raise ValidationError('Native publication required')
+    if not publication:
+        from apps.pmo import sow_sent
+        sent=sow_sent.for_version(version)
+        if not sent:raise ValidationError('Native publication required')
+        return {'verified':True,'verification_scope':'declared_costing_and_reviewed_commercial_submission','head':work.source_head_id,'costing_run':row.pk,
+            'commercial_revision':revision.pk,'document_version':version.pk,'sent_record':sent.pk,'receipt_ids':[],
+            'native_workbook_verified':False,'signed_baseline_adopted':False,'invoice_created':False,'environment':'recorded_by_the_project_pm'}
     policies,recipients,_=publication_requirements(work.case,version)
     if publication.policies!=policies or publication.recipient_ids!=recipients or publication.review_id!=review.pk:raise ValidationError('Publication review, destination or policy changed')
     receipts=list(PublicationReceipt.objects.filter(publication=publication))

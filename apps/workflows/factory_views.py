@@ -467,6 +467,11 @@ def _presentation(actor,work,*,focus=None,include_progress=False):
                 can_reassess=permitted(actor,work,'factory.manage'),needs_me=permitted(actor,work,'factory.manage'))
         if row['commercial']['decision_roles'] or row['commercial']['can_document_review'] or row['commercial']['owner_reviews']:
             row.update(needs_me=True,next_action='Review the exact native commercial or costing subject',owner=actor.get_full_name() or actor.username,department_wait=True)
+        elif work.status in ('waiting','verified') and not work.cancel_requested:
+            # 8 Dec 2026: on Client signs the project's PM records that the SOW was sent, then the client's answer
+            from apps.pmo import sow_sent
+            turn=sow_sent.client_step(actor,work)
+            if turn:row.update(needs_me=True,next_action=turn,client_step=turn,owner=actor.get_full_name() or actor.username,department_wait=True)
     if work.definition=='delivery-release/v1':
         from .factory_delivery import projection
         row['delivery']=projection(actor,work)

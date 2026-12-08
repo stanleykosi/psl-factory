@@ -149,6 +149,14 @@ def intake_data(actor, work):
         return None
 
 
+def send_stage(case, version):
+    """Where the SOW stands on its way to the client: 'sent' (the factory's receipt or the PM's record), 'manual' (the PM records the send) or 'factory'."""
+    from apps.pmo import sow_sent
+    if version is not None and sow_sent.delivered(version) is not None:
+        return 'sent'
+    return 'factory' if sow_sent.sending_set_up(case) else 'manual'
+
+
 def next_step(key, mine, d, rows):
     """What this reader does at the current station, in plain words: {text, for_you, target, button}. Presentation of the stations' own rules."""
     def step(text, for_you=False, target=None, button=None):
@@ -200,6 +208,16 @@ def next_step(key, mine, d, rows):
         # the controlled-document review of the exact SOW version (the review form sits in the approvals panel)
         return (step('Review the SOW before it goes to the client: approve, return or refuse it.', True, 'approvals', 'Go to the SOW review') if d.get('can_review_sow')
                 else step(f'Waiting for {WHO[stations.SOW_REVIEWER]} to review the SOW.'))
+    if key == 'signs':
+        # 8 Dec 2026: the PM's real step. Where the factory sends the SOW there is nothing to do until it has gone out.
+        sent = d.get('sow_sent')
+        if sent == 'sent':
+            return (step('Record the client’s answer to the SOW.', True) if mine
+                    else step('The SOW is with the client. Waiting for the project’s PM to record the client’s answer.'))
+        if sent == 'manual':
+            return (step('Record that the SOW was sent to the client.', True) if mine
+                    else step('Waiting for the project’s PM to record that the SOW was sent to the client.'))
+        return step('The factory is sending the SOW to the client. Then the project’s PM records the client’s answer.')
     return step('Waiting for the SOW to be sent and signed by the client.')
 
 
@@ -341,7 +359,8 @@ def detail(request, work_id):
         projection = factory_commercial.projection(actor, work) if current in ('approvals', 'review') else None
         approvals = approval_rows(actor, work, projection) if current == 'approvals' else []
         step = next_step(current, blocker is None, {**out, 'can_review_sow': bool(projection and projection['can_document_review']),
-                                                         'work_status': work.status, 'finding': work.finding}, approvals)
+                                                         'work_status': work.status, 'finding': work.finding,
+                                                         'sow_sent': send_stage(case, version) if current == 'signs' else None}, approvals)
     return {**out, 'stations': rows, 'current_station': current, 'next_step': step}
 
 
