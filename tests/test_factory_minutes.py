@@ -239,7 +239,7 @@ class FactoryMinutesTests(TestCase):
             store.assert_not_called()
             api = f'/api/v1/projects/{self.case.pk}/minutes/intake'
             upload_command = {'idempotency_key': command['key'], 'case_revision': command['revision'],
-                              'reference': command['reference'], 'audience': command['audience'],
+                              'audience': command['audience'],
                               'template_id': command['template_id'], 'background': 'false'}
             rejected = self.client.post(api, {**upload_command, 'evidence_id': self.notes.pk, 'notes_file': notes()})
             self.assertEqual(rejected.status_code, 422, rejected.content)
@@ -259,7 +259,7 @@ class FactoryMinutesTests(TestCase):
             store.assert_called_once_with(upload.key, raw)
         self.advance()
         self.assertIsNotNone(flow.extraction(self.work), self.work.finding)
-        self.assertFalse(Meeting.objects.filter(reference=command['reference']).exists())
+        self.assertFalse(Meeting.objects.filter(reference__endswith='-MTG-1').exists())
         Grant.objects.filter(case=self.case, user=self.actor, action='evidence.add').update(active=False)
         with self.assertRaises(PermissionDenied):
             flow.source(self.work, self.actor)
@@ -291,11 +291,12 @@ class FactoryMinutesTests(TestCase):
         self.client.force_login(self.actor)
         started = self.client.post('/api/v1/work', {
             'line': flow.DEFINITION, 'case_id': str(self.case.pk), 'case_revision': rev(self.case),
-            'idempotency_key': 'MINUTES-1', 'reference': 'FORMAL-1', 'background': False,
+            'idempotency_key': 'MINUTES-1', 'background': False,
             'intake': {'data': {**self.data, 'audience': 'client', 'publish': True}},
         }, content_type='application/json')
         self.assertEqual(started.status_code, 200, started.content)
         self.work = FactoryWork.objects.get(pk=started.json()['work_id'])
+        self.meeting_reference = self.work.request['reference']  # derived from the project, not typed
         api = f'/api/v1/work/{self.work.pk}'
         self.advance()
         panel = self.client.get(api + '/minutes').json()
@@ -359,7 +360,7 @@ class FactoryMinutesTests(TestCase):
         self.data['meeting_version_id']=old.meeting.current_id
         flow.correct(self.actor,self.work.pk,self.work.revision,rev(self.case),self.data,'Rebuild the changed native action snapshot');self.work.refresh_from_db();fields=self.fields();fields['actions']=[];fields['existing_action_ids']=[item.pk]
         self.confirm(fields=fields);self.advance();new=flow.document(self.work)
-        self.assertEqual(self.work.status,'verified',self.work.finding);self.assertNotEqual(new.version_id,old.version_id);self.assertEqual(new.version.document_id,old.version.document_id);self.assertGreater(self.work.budget_used,before);self.assertEqual(ActionItem.objects.count(),1);self.assertEqual(MeetingVersion.objects.filter(meeting__reference='FORMAL-1').count(),2)
+        self.assertEqual(self.work.status,'verified',self.work.finding);self.assertNotEqual(new.version_id,old.version_id);self.assertEqual(new.version.document_id,old.version.document_id);self.assertGreater(self.work.budget_used,before);self.assertEqual(ActionItem.objects.count(),1);self.assertEqual(MeetingVersion.objects.filter(meeting__reference=self.meeting_reference).count(),2)
     def test_cancel_restart_retains_spent_allowance_and_extraction(self):
         self.start();self.advance();before=self.work.budget_used;r=flow.extraction(self.work)
         factory.manage(self.actor,self.work.pk,self.work.revision,'cancel');factory.run_once(self.work.pk);self.work.refresh_from_db();self.assertEqual(self.work.status,'cancelled')

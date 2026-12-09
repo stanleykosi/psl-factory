@@ -14,6 +14,7 @@ from apps.documents.delivery_readback import recipient_rows
 from apps.documents.models import Template
 from apps.documents.template_access import visible_templates
 from apps.identity.services import active_case_grants, require
+from apps.pmo.project_reference import project_reference
 from apps.pmo import leadership_project_scope as scope_policy, leadership_reporting as native
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import active_component, reference_values
@@ -151,7 +152,7 @@ def compose(actor, case, selection, narrative):
 
 
 @endpoint(method='POST', request={'oneOf': work_schema({'action': {'const': 'start'}, 'case_revision': REVISION,
-    'key': KEY, 'reference': REF, 'background': BOOLEAN}) + SETUP_INPUT},
+    'key': KEY, 'background': BOOLEAN}) + SETUP_INPUT},
     response={'oneOf': [START_RESULT, obj({'configuration_id': ID, 'case_revision': REVISION})]}, status=201,
     summary='Start a cited leadership report or draft separately reviewed report settings')
 @transaction.atomic
@@ -164,7 +165,7 @@ def submit(request, case_id, *, body):
     if action == 'start':
         inputs = compose(actor, case, body['selection'], body['sections'])
         case.refresh_from_db(fields=['revision'])
-        work = workflow.start(actor, case.pk, body['key'], inputs, body['reference'], case.revision)
+        work = workflow.start(actor, case.pk, body['key'], inputs, project_reference(case), case.revision)
         return progress_result(actor, work, body['background'])
     evidence = get_object_or_404(public_evidence(case.evidence.filter(kind='policy_decision')), pk=body['evidence_id'])
     fields, component = SETUP[action]

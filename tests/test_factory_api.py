@@ -11,7 +11,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from apps.agents import assistant
 from apps.agents.models import AgentJob, CaseUpload
 from apps.agents.upload_jobs import ROLES
-from apps.core.factory_api.intake import DERIVED_REFERENCES, INTAKE_GRANTS, STARTS
+from apps.core.factory_api.intake import INTAKE_GRANTS, NO_REFERENCE, STARTS
 from apps.core.factory_api.urls import contract, operation_id
 from apps.finance.models import InvoiceIssue, InvoiceJob
 from apps.identity.models import Grant
@@ -56,7 +56,7 @@ class ContractTests(SimpleTestCase):
         self.assertEqual(set(STARTS), set(INTAKE_GRANTS))
         for line, (starter, schema) in STARTS.items():
             common = {'case_id': None, 'key': None, 'expected': None}
-            if line not in DERIVED_REFERENCES:
+            if line not in NO_REFERENCE:
                 common['reference'] = None
             for shape in schema.get('oneOf', (schema,)):
                 signature(starter).bind(None, **common, **dict.fromkeys(shape['properties']))
@@ -423,7 +423,7 @@ class FactoryApiIntakeTests(TestCase):
         self.client.force_login(actor)
         payload = {
             'line': factory_minutes.DEFINITION, 'case_id': str(case.pk), 'case_revision': rev(case),
-            'reference': 'API-MINUTES', 'idempotency_key': 'API-MINUTES', 'background': True,
+            'idempotency_key': 'API-MINUTES', 'background': True,
             'intake': {'data': {'protocol': factory_minutes.PROTOCOL, 'meeting_version_id': None,
                                 'evidence_id': notes.pk, 'template_id': template.pk, 'audience': 'internal', 'publish': False}},
         }
@@ -433,4 +433,5 @@ class FactoryApiIntakeTests(TestCase):
         self.assertEqual(work.definition, factory_minutes.DEFINITION)
         self.assertFalse(FactoryProgress.objects.filter(work=work).exists())
         self.assertEqual(created.json()['background'], 'held')
-        self.assertContains(self.client.get(reverse('factory_detail', args=[work.pk])), 'API-MINUTES')
+        self.assertRegex(work.request['reference'], r'-MTG-\d+$')
+        self.assertContains(self.client.get(reverse('factory_detail', args=[work.pk])), work.request['reference'])
