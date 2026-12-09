@@ -134,7 +134,11 @@ CTO_ACTIONS = frozenset({
 # start paths and the work record itself (FactoryWork.save). It only narrows: each line still needs its own actions on the
 # chosen project, and BU totals and payroll still need the person named in the project's reader rule.
 RECEIVED_BID = 'received-bid'
-PRE_SALE_LINES = (RECEIVED_BID, 'rfp-response/v1', 'engagement/v1', 'commercial/v1', 'planning/v1')
+# 9 Dec 2026 (D-242, design engineer decision, PSL to confirm): "RFP response and project handoff" is no longer a Start work
+# choice. Costing already does price, approvals, submission and the client's decision: Log a received bid -> Costing ->
+# Engagement. The process ID, definition, models, existing works and read pages stay.
+REMOVED_LINES = {'rfp-response/v1': 'RFP response now happens on the Costing line.'}
+PRE_SALE_LINES = (RECEIVED_BID, 'engagement/v1', 'commercial/v1', 'planning/v1')
 PMO_LINES = ('pmo-issues/v1', 'pmo-minutes/v1', 'pmo-escalation/v1', 'pmo-weekly-report/v1', 'pmo-change/v1',
              'pmo-emergency/v1')
 DELIVERY_LINES = ('delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1', 'delivery-archive/v1',
@@ -187,6 +191,12 @@ def startable_lines(actor):
 def may_start(actor, line):
     lines = startable_lines(actor)
     return lines is None or line in lines
+
+
+def refuse_removed_line(line):
+    """Starting a removed line is refused for everyone, including accounts that have no staff role."""
+    if line in REMOVED_LINES:
+        raise LineNotInRole(REMOVED_LINES[line])
 
 
 def require_line(actor, line):
