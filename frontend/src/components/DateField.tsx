@@ -143,6 +143,19 @@ function DateOnlyField({ label, optional, hint, error, value, onChange, unavaila
     if (value !== '') onChange('');
   }
 
+  // The value follows what is typed as it is typed, so a button pressed straight after typing already has the date (9 Dec 2026).
+  // What is written stays as written until the field is left; an incomplete date holds no value.
+  function type(raw: string) {
+    setText(raw);
+    const parsed = parseDate(raw);
+    const usable = 'iso' in parsed && !unavailable?.(parsed.iso) ? parsed.iso : '';
+    if (usable !== '') setTypedError(undefined);
+    if (usable !== value) {
+      setShownFor(usable);
+      onChange(usable);
+    }
+  }
+
   function pick(iso: string) {
     setTypedError(undefined);
     setText(isoText(iso));
@@ -164,7 +177,7 @@ function DateOnlyField({ label, optional, hint, error, value, onChange, unavaila
           disabled={disabled}
           aria-invalid={shown ? true : undefined}
           aria-describedby={ids.describedBy}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => type(event.target.value)}
           onBlur={(event) => commit(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter') commit(event.currentTarget.value);
@@ -359,6 +372,7 @@ function TimeList({ label, name = label, values, value, start, onPick }: { label
             className="psl-day"
             tabIndex={v === tabbable ? 0 : -1}
             aria-selected={v === value}
+            aria-label={`${name} ${v}`}
             onClick={() => onPick(v)}
             onKeyDown={(event) => keys(event, at)}
           >

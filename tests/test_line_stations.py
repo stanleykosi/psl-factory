@@ -364,3 +364,22 @@ class FinanceLines(TestCase):
         _, other = steps(w, {'tasks': [task('factory_information')], 'jobs': []})
         self.assertEqual(other['text'], 'Waiting for whoever holds the information to supply the missing information.')
         self.assertEqual(walk(w, {'tasks': [task('factory_information', 'completed')], 'jobs': []})[0], 'match')
+
+
+class MinutesAudience(TestCase):
+    """9 Dec 2026: minutes for the client keep their review and publish steps on the path; the audience is the one chosen at the start."""
+    panel = {'native': {'stage': 'confirmation'}, 'document': None, 'confirmation': None, 'extraction': object(), 'jobs': []}
+
+    def minutes(self, audience):
+        import json
+        w = work('pmo-minutes/v1')
+        w.source_head = SimpleNamespace(body=json.dumps({'audience': audience}))
+        return walk(w, {'minutes': self.panel})
+
+    def test_client_minutes_have_a_review_and_a_publish_step(self):
+        current, rows = self.minutes('client')
+        self.assertEqual((current, rows['review'], rows['publish']), ('confirm', 'todo', 'todo'))
+
+    def test_internal_minutes_skip_them(self):
+        _, rows = self.minutes('internal')
+        self.assertEqual((rows['review'], rows['publish']), ('skipped', 'skipped'))

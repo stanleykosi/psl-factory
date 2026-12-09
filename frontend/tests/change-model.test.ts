@@ -13,7 +13,7 @@ import { start } from './change-fixture';
 
 const rb = (id: number, patch: Partial<Change> = {}) => ({ change: { ...start(id), ...patch }, register: null });
 const ctx = { workId: 4901, revision: 6 };
-const choice = (patch: Partial<AssessChoice> = {}): AssessChoice => ({ team: 'Security', note: ' Uses the existing provider. ', effort: ' 0.5 ', cost: 'no', timeline: 'unknown', clientFacing: 'yes', production: 'no', scope: '', outputs: emptyOutputs(), evidence: '7901', ...patch });
+const plain = (patch: Partial<AssessChoice> = {}): AssessChoice => ({ team: 'Security', note: ' Uses the existing provider. ', effort: ' 0.5 ', cost: 'no', timeline: 'unknown', clientFacing: 'yes', production: 'no', scope: '', outputs: emptyOutputs(), evidence: '7901', ...patch });
 
 describe('the stage track (D-6)', () => {
   it('source, impact and authorization light step 1; notice, execution, go_live and signatures light 2 to 5; complete finishes step 5', () => {
@@ -88,6 +88,8 @@ describe('what is drawn', () => {
   });
 });
 
+const choice = plain;
+
 describe('the assess body', () => {
   it('has every contract key; unknown is null, never false; the effort is the typed string trimmed; no upload', () => {
     expect(assessInputs(choice())).toEqual({
@@ -95,7 +97,7 @@ describe('the assess body', () => {
       cost_impact: false,
       timeline_impact: null,
       client_facing: true,
-      production_impact: false,
+      production_impact: null,
       scope_items: null,
       outputs: null,
       effort_person_days: '0.5',
@@ -113,6 +115,7 @@ describe('the assess body', () => {
   });
   it('is held until the read’s team, a note, every answer and a listed proof are there', () => {
     const c = start(4901);
+    const choice = (patch: Partial<AssessChoice> = {}) => plain({ outputs: { discipline: 'a', timeline: 'b', cost_resource: 'c', risk: 'd', dependency: 'e' }, ...patch });
     expect(assessHeld(c, choice())).toBeNull();
     expect(assessHeld(c, choice({ team: 'QA' }))).toMatch(/isn’t open to you/);
     expect(assessHeld(c, choice({ note: '  ' }))).toBe('Add the assessment note.');
@@ -123,6 +126,19 @@ describe('the assess body', () => {
     expect(assessHeld(c, choice({ evidence: undefined }))).toBe('Choose the proof for this assessment.');
     expect(assessHeld(c, choice({ evidence: '1' }))).toBe('Choose the proof for this assessment.');
     expect(assessHeld({ ...c, evidence: [] }, choice())).toBe(TEXT.noProof);
+  });
+  it('for a Normal change all five notes are required, Engineering lists scope, and only Infra answers production', () => {
+    const c = { ...start(4901), category: 'Normal' as const, assessors: ['Engineering', 'Infra', 'Security'] as Change['assessors'] };
+    const notes = { discipline: 'a', timeline: 'b', cost_resource: 'c', risk: 'd', dependency: 'e' };
+    expect(assessHeld(c, choice())).toMatch(/all five notes/);
+    expect(assessHeld(c, choice({ outputs: notes }))).toBeNull();
+    expect(assessHeld(c, choice({ outputs: { ...notes, risk: ' ' } }))).toMatch(/all five notes/);
+    expect(assessHeld(c, choice({ team: 'Engineering', outputs: notes }))).toMatch(/scope items/);
+    expect(assessHeld(c, choice({ team: 'Engineering', outputs: notes, scope: 'Login page' }))).toBeNull();
+    expect(assessHeld(c, choice({ team: 'Infra', outputs: notes, production: undefined }))).toMatch(/production/);
+    expect(assessHeld(c, choice({ outputs: notes, production: undefined }))).toBeNull();
+    expect(assessInputs(choice({ team: 'Infra', production: 'yes' })).production_impact).toBe(true);
+    expect(assessInputs(choice({ team: 'Security', production: 'yes', scope: 'x' })).scope_items).toBeNull();
   });
 });
 

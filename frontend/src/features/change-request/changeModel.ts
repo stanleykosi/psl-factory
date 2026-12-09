@@ -169,6 +169,9 @@ export type Choice = (typeof CHOICES)[number] | undefined;
 /** Yes and No are true and false; "Not known" is null: unknown is never false. */
 export const choiceValue = (c: Choice): boolean | null => (c === 'yes' ? true : c === 'no' ? false : null);
 
+/** Only Infra answers whether production is affected; the server refuses an answer from any other team. */
+export const asksProduction = (team: Team) => team === 'Infra';
+
 export const OUTPUT_KEYS = ['discipline', 'timeline', 'cost_resource', 'risk', 'dependency'] as const;
 export type Outputs = Record<(typeof OUTPUT_KEYS)[number], string>;
 export const emptyOutputs = (): Outputs => ({ discipline: '', timeline: '', cost_resource: '', risk: '', dependency: '' });
@@ -200,8 +203,12 @@ export function assessHeld(c: Change, a: AssessChoice): string | null {
   if (a.note.trim() === '') return 'Add the assessment note.';
   if (a.note.length > NOTE_LIMIT) return `Use ${NOTE_LIMIT} characters or fewer in the note.`;
   if (a.effort.trim().length > EFFORT_LIMIT) return `Use ${EFFORT_LIMIT} characters or fewer for the effort.`;
-  if (a.cost === undefined || a.timeline === undefined || a.clientFacing === undefined || a.production === undefined) return 'Answer each question about cost, timeline, the client and production, or choose “Not known”.';
+  if (a.cost === undefined || a.timeline === undefined || a.clientFacing === undefined || (asksProduction(a.team) && a.production === undefined)) return `Answer each question about cost, timeline, the client${asksProduction(a.team) ? ' and production' : ''}, or choose “Not known”.`;
   const items = scopeItems(a.scope);
+  if (c.category === 'Normal') {
+    if (OUTPUT_KEYS.some((k) => a.outputs[k].trim() === '')) return 'Fill in all five notes: discipline, timeline, cost and resource, risk and dependency.';
+    if (a.team === 'Engineering' && items === null) return 'Engineering lists the scope items, one per line.';
+  }
   if (items && (items.length > SCOPE_ITEMS_MAX || items.some((s) => s.length > SCOPE_ITEM_LIMIT))) return `Keep each scope item to ${SCOPE_ITEM_LIMIT} characters and at most ${SCOPE_ITEMS_MAX} items.`;
   if (OUTPUT_KEYS.some((k) => a.outputs[k].trim().length > NOTE_LIMIT)) return `Use ${NOTE_LIMIT} characters or fewer in each output note.`;
   if (!listed(c, a.evidence)) return 'Choose the proof for this assessment.';
@@ -218,8 +225,8 @@ export function assessInputs(a: AssessChoice): Record<string, unknown> {
     cost_impact: choiceValue(a.cost),
     timeline_impact: choiceValue(a.timeline),
     client_facing: choiceValue(a.clientFacing),
-    production_impact: choiceValue(a.production),
-    scope_items: scopeItems(a.scope),
+    production_impact: asksProduction(a.team) ? choiceValue(a.production) : null,
+    scope_items: a.team === 'Engineering' ? scopeItems(a.scope) : null,
     outputs: OUTPUT_KEYS.every((k) => notes[k] === null) ? null : notes,
     effort_person_days: a.effort.trim() === '' ? null : a.effort.trim(),
     evidence: Number(a.evidence),
@@ -242,6 +249,15 @@ export function decideHeld(c: Change, d: DecideChoice): string | null {
 }
 
 export const decideInputs = (d: DecideChoice): Record<string, unknown> => ({ role: d.role, verdict: d.verdict, evidence: Number(d.evidence), note: d.note.trim() });
+
+/** Why the authorisation may not be recorded yet, or null: a change that adds cost is refused without a linked commercial item,
+ *  so the button is not offered and the reason is given in words. */
+export function authorizeHeld(c: Change, commercial: string | undefined): string | null {
+  if (!c.commercial_required || c.authorization_choices.some((id) => String(id) === commercial)) return null;
+  return c.authorization_choices.length === 0
+    ? 'This change adds cost, so it needs an approved commercial item linked first. None is recorded yet, and PSL has not confirmed how changes are re-priced.'
+    : 'This change adds cost. Choose the commercial item to link before recording the authorisation.';
+}
 
 export const authorizeOffered = (c: Change) => c.can_authorize && c.authorization_id === null;
 

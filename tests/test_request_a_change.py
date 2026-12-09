@@ -273,6 +273,33 @@ class RequestAChangeTests(TestCase):
         page = self.client.get(url).json()
         self.assertEqual([d['status'] for d in page['decisions']], ['Approved', 'Approved'])
 
+    def test_a_pmo_lead_who_is_not_the_pm_is_offered_the_decide_buttons_with_few_queries(self):
+        # 9 Dec 2026 (PSL): the project's PM or ANY PMO Lead decides. The read lists the verdicts for a PMO Lead who holds no stored grant,
+        # and the decider lookups are batched (the page needed 1,321 queries before).
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from tests.helpers import admit_department
+        self.prepare()
+        work_id = self.start_api(self.ask_add(), key='PMO-LEAD').json()['work_id']
+        self.work = FactoryWork.objects.get(pk=work_id)
+        self.advance()
+        url = f'/api/v1/work/{work_id}/change'
+        for team in ('Engineering', 'QA', 'Infra', 'Security'):
+            page = self.client.get(url).json()
+            self.client.post(url, {'expected_revision': page['expected_revision'], 'case_revision': page['case_revision'], 'action': 'assess',
+                'change_version_id': page['change_version_id'], 'contributor': team, 'cost_impact': False, 'timeline_impact': False,
+                'client_facing': False, 'evidence': self.source.pk, 'note': 'Impact.', 'proof_upload': None, 'effort_person_days': None,
+                **native_tests.impact_fixture(team)}, content_type='application/json')
+        lead, _ = admit_department(self.actor, self.case, 'pmo-lead')
+        self.assertFalse(lead.grant_set.exists())
+        self.client.force_login(lead)
+        with CaptureQueriesContext(connection) as queries:
+            page = self.client.get(url)
+        self.assertEqual(page.status_code, 200, page.content)
+        self.assertTrue(all('approve' in row['verdicts'] for row in page.json()['decisions']), page.json()['decisions'])
+        self.assertLess(len(queries), 900)
+        self.assertFalse(page.json()['can_authorize'])
+
     def test_logged_by_shows_the_role_held_on_this_project(self):
         # The project's PM reads "PM" even when she is also a PMO Lead; "PMO Lead" shows only when a PMO Lead who is not the PM logs it.
         from types import SimpleNamespace
