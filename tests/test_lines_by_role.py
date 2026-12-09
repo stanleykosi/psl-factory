@@ -26,7 +26,7 @@ from tests.helpers import rev
 
 # Independently enumerated from the design engineer's decision, not derived from ROLE_LINES.
 BID = 'received-bid'
-PRE_SALE = {BID, 'rfp-response/v1', 'engagement/v1', 'commercial/v1', 'planning/v1'}
+PRE_SALE = {BID, 'engagement/v1', 'commercial/v1', 'planning/v1'}
 PMO = {'pmo-issues/v1', 'pmo-minutes/v1', 'pmo-escalation/v1', 'pmo-weekly-report/v1', 'pmo-change/v1', 'pmo-emergency/v1'}
 DELIVERY = {'delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1', 'delivery-archive/v1',
             'delivery-handover/v1', 'delivery-closure/v1'}
@@ -36,7 +36,9 @@ FINANCE = {'finance-ledger/v1', 'finance-schedules/v1', 'finance-ppe/v1', 'finan
            'pmo-finance/v1', 'finance-bu/v1'}
 HR = {'finance-payroll/v1'}
 CTO = {'pmo-change/v1', 'pmo-emergency/v1', 'delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1'}
-EVERY = {line for line, *_ in INTAKES} | {BID}
+# D-242 (9 Dec 2026): RFP response is removed from Start work; its process ID and definition stay.
+REMOVED = 'rfp-response/v1'
+EVERY = ({line for line, *_ in INTAKES} | {BID}) - {REMOVED}
 
 
 def place(admin, case, user, role, mode, team=None):
@@ -73,8 +75,8 @@ def bid_authority(root, user, tenant):
 
 
 class RoleLineMapTests(TestCase):
-    def test_the_map_is_the_decision_and_covers_all_26_lines(self):
-        self.assertEqual(len(EVERY), 26)
+    def test_the_map_is_the_decision_and_covers_all_25_lines(self):
+        self.assertEqual(len(EVERY), 25)
         self.assertEqual(ALL_LINES, EVERY)
         self.assertEqual(ROLE_LINES[('pmo-lead', 'member')], MEMBER)
         self.assertEqual(ROLE_LINES[('pmo-lead', 'lead')], LEAD)
@@ -86,6 +88,7 @@ class RoleLineMapTests(TestCase):
         self.assertEqual(ROLE_LINES[('ceo', 'standalone')], EVERY)
         self.assertEqual(ROLE_LINES[('admin', 'lead')], set())
         self.assertEqual(ROLE_LINES[('admin', 'member')], set())
+        self.assertTrue(all(REMOVED not in lines for lines in ROLE_LINES.values()))
 
     def test_the_chooser_uses_design_names_and_plain_hints_in_department_order(self):
         catalogue = intake_catalogue()

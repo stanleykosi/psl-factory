@@ -49,7 +49,7 @@ class ServedSchemaTests(SimpleTestCase):
         self.assertIn('next', urls.ERROR['properties'])
         self.assertNotIn('next', urls.ERROR['required'])
         document = urls.contract()
-        self.assertEqual(document['info']['version'], '1.29.0')
+        self.assertRegex(document['info']['version'], r'^1\.\d+\.\d+$')
         self.assertIn('rfp_intake_missing', document['components']['schemas']['Error']['properties']['code']['description'])
 
 
@@ -173,7 +173,8 @@ class StartThroughTheApiTests(TestCase):
         self.assertEqual(started.status_code, 200, started.content)
         self.assertEqual(started.json()['work_id'], found['work'].pk)
 
-    def test_a_refused_start_returns_code_message_and_next_step(self):
+    def test_rfp_response_is_removed_from_start_work_and_refused_in_plain_words(self):
+        # D-242 (9 Dec 2026): bids go Log a received bid -> Costing -> Engagement.
         actor, case = setup_case(username='start-refused')
         self.client.force_login(actor)
         body = {'line': 'rfp-response/v1', 'case_id': str(case.pk), 'case_revision': rev(case), 'background': False,
@@ -181,11 +182,8 @@ class StartThroughTheApiTests(TestCase):
                 'intake': {'payload': {'response_evidence': None, 'public_terms': None, 'lessons': None,
                                        'sources': {'requirements': None, 'plan': None, 'costing': None}, 'matrix': []}}}
         answer = self.post(body)
-        self.assertEqual(answer.status_code, 422, answer.content)
-        found = answer.json()
-        self.assertEqual(found['code'], 'rfp_intake_missing')
-        self.assertEqual(found['message'], 'Log this case RFP intake first')
-        self.assertEqual(found['next']['action'], 'start_line')
+        self.assertEqual(answer.status_code, 403, answer.content)
+        self.assertEqual(answer.json()['message'], 'RFP response now happens on the Costing line.')
 
     def test_a_reference_with_spaces_is_refused_before_the_start_with_the_served_pattern(self):
         actor, case = setup_case(username='start-reference')

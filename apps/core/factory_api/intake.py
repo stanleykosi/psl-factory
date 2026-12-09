@@ -178,8 +178,9 @@ WORKFLOW_INTAKE = {'pmo-emergency/v1': 'emergency-intake', 'pmo-weekly-report/v1
 
 
 def start_projects(actor, line):
-    from apps.identity.factory_access import require_line
+    from apps.identity.factory_access import refuse_removed_line, require_line
 
+    refuse_removed_line(line)
     # D-217: a line outside the person's base roles is refused before any project is offered or started.
     require_line(actor, line)
     projects = granted(actor, INTAKE_GRANTS[line]).filter(kind='project')

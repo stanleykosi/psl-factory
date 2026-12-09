@@ -280,20 +280,7 @@ def _tool_context(conversation):
                 source('Commercial requirements', f'Requirements version {requirements.version} is available for commercial preparation.',
                        'commercial', case.pk, record={'field': 'requirements', 'pk': requirements.pk})
                 next_work.append('commercial/v1')
-        if granted(actor, ['factory.start', 'rfp.read', 'evidence.add']).filter(pk=case.pk).exists():
-            from apps.pmo import rfp
-
-            try:
-                bid = rfp.root(case)
-                rfp.ensure_open(bid)
-            except (PermissionDenied, ValidationError):
-                pass
-            else:
-                version = bid.current_intake
-                if version is not None:
-                    source('Received bid request', f'Bid request {bid.reference}, intake version {version.number}.',
-                           'rfp', case.pk, record={'field': 'rfp_intake', 'pk': version.pk})
-                    next_work.append('rfp-response/v1')
+        # 9 Dec 2026 (D-242): the assistant no longer proposes rfp-response/v1; bids go through Log a received bid -> Costing.
         if granted(actor, ['meeting.read']).filter(pk=case.pk).exists():
             from apps.pmo.models import Meeting, Milestone
 

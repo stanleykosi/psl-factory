@@ -26,7 +26,6 @@ import { pmoIssues } from './pmoIssues';
 import { planning } from './planning';
 import { pmoMinutes } from './pmoMinutes';
 import { receivedBid } from './receivedBid';
-import { rfpResponse } from './rfpResponse';
 import { weeklyReport } from './weeklyReport';
 
 /** What the shell hands a line's fields. `errors` and `setValue` are by control name. */
@@ -92,7 +91,7 @@ export type OwnLine = {
 const FORMS: LineForm[] = [
   weeklyReport, pmoIssues, pmoEscalation, pmoMinutes, pmoEmergency, pmoChange, financePpe, pmoFinance, leadershipReport,
   ...deliveryLines, deliveryArchive,
-  engagement, planning, rfpResponse, commercial,
+  engagement, planning, commercial,
   financeLedger, financeSchedules, financeForecast, financeBu, financePayroll, financeAccounts,
 ];
 const OWN: OwnLine[] = [receivedBid];

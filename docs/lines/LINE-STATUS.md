@@ -15,7 +15,7 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 | # | Line (as it shows in Start work) | Owner | Comes in at | Status | Notes |
 |---|---|---|---|---|---|
 | 1 | Log a received bid | Design engineer | Pre-sale: start | ✅ Tested | |
-| 2 | RFP response and project handoff | Design engineer | Pre-sale | 🔨 Building | Design engineer decision 9 Dec: remove it from Start work. Costing already does the price, approvals, submission and client decision. The process ID stays. |
+| 2 | RFP response and project handoff | Design engineer | Pre-sale | ✅ Removed | Removed from Start work 9 Dec (design engineer decision); bids go Log a received bid → Costing → Engagement. Process ID kept. |
 | 3 | Costing and commercial submission | Design engineer | Pre-sale → SOW signed | ✅ Tested | Work 4 verified 8 Dec. #280–#283. |
 | 4 | Engagement identity and planning handoff | Design engineer | After SOW signed | 🟢 Ready to test | #285 + #287 live: starts from the Costing win; the PM is recorded from the project's appointment (no PMO Lead step when one PM is named); one form for details and the project ID; company-wide role rule (D-236). Dry run on a copy of live reached verified + Planning hand-off. |
 | 5 | Planning and delivery handoff | Design engineer | After Engagement | ⏳ Not checked yet | Engagement now hands off; next in the queue. |
@@ -44,6 +44,7 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 ## Change log
 - 9 Dec (09:00): Design engineer decisions: RFP response removed from Start work; changes are decided by the project's PM or any PMO Lead; Tola suggests on every human step and people approve (playbook 4a).
 - 9 Dec (02:45): Lines 11–18 completed & CI-verified on PostgreSQL 16 + Next.js (D-238, API 1.83.0, `pmo.0101`, `workflows.0124`); moving to live multi-role browser testing on `design-acceptance`.
+- 9 Dec: RFP response removed from Start work (D-242, API 1.87.0; design engineer decision, PSL to confirm). Costing already prices, approves, submits and records the client decision.
 - 9 Dec (01:00): Engagement ready to test (#287). RFP response reviewed; the proposal to fold it into Costing is held for the design engineer (PR #289).
 - 9 Dec: Formal minutes ready to test (PR #291): confirm form, PM action rights, automatic references, return to the PM, PM-recorded client send. Tola reading notes held for PSL.
 - 8 Dec (night): Split agreed. Design engineer: lines 1–10. Backend engineer: lines 11–18. Finance and HR (19–26) deferred until after the demo. Playbook written.

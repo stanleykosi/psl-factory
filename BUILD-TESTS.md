@@ -1,5 +1,8 @@
 # Actual test execution ledger
 
+## 9 December 2026 · RFP response removed from Start work (D-242, API 1.87.0)
+- Local, targeted, one module at a time (PostgreSQL 16): `tests.test_lines_by_role`, `tests.test_start_contract`, `tests.test_factory_intake`, `tests.test_department_assistant`, `tests.test_factory_api.ContractTests` (see the PR for results). Frontend: `tsc --noEmit`, eslint, vitest `start-work-pmo-lines` and `start-work-live` (68 passed). The full suite runs in CI.
+
 ## 9 December 2026 · PMO Lines 11–18 end-to-end completion & API 1.83.0 (GitHub Actions CI — PostgreSQL 16 & Node 24)
 - **Backend CI (`backend-checks` run `48208867551`, post-PR-#291 commit `afabd36e`, PostgreSQL 16, Python 3.13):** **PASS** (10m 41s, exit 0; supersedes pre-merge `48205239784`):
   - `python manage.py makemigrations --check --dry-run` → **No changes detected** (`pmo.0101_go_live_sent_record`, `workflows.0124_lines_11_to_18_guards`).

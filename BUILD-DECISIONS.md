@@ -1,5 +1,9 @@
 # Build decisions
 
+## 9 December 2026 · D-242 RFP response removed from Start work (design engineer decision, PSL to confirm; API 1.87.0)
+- `rfp-response/v1` is no longer a Start work choice for any role: dropped from `PRE_SALE_LINES`, listed in `REMOVED_LINES` (`apps/identity/factory_access.py`), skipped by the chooser and the Django intake page, and refused for every account (including unmanaged and superusers) by the API start (`start_projects`), the Django create view and Assistant drafts with "RFP response now happens on the Costing line." The Assistant no longer proposes it as next work.
+- Kept: the process ID, definition, models, existing works, read and history pages, and the work-record check (`require_line` is unchanged, so existing data and seeds still create such works). Bids go Log a received bid → Costing → Engagement. No migration. Frontend form and mock entries removed.
+
 ## 9 December 2026 - Formal minutes line (D-237, API 1.82.0)
 
 All design engineer decisions, PSL to confirm.
