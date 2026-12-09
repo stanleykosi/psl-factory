@@ -21,6 +21,11 @@ export const LIMITS = {
 } as const;
 /** Standard PSL issue tracker types (Bug, Enhancement, Feedback); custom kinds remain accepted. */
 export const PSL_ISSUE_TYPES = ['Bug', 'Enhancement', 'Feedback'] as const;
+/** The Kind control's value for "Other…" (the person then writes the kind). */
+export const KIND_OTHER = '__other';
+/** Engineers are chosen from the project's people who can own issues; the register keeps them as one text, names joined by " / ". */
+export const ENGINEER_SEPARATOR = ' / ';
+export const engineersOf = (text: string | undefined) => (text ?? '').split('/').map((n) => n.trim()).filter(Boolean);
 /** The contract's severity enum, in its order; severity may also be left unset (null). */
 export const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'] as const;
 
@@ -33,6 +38,8 @@ export function todayIso(now = new Date()): string {
 export type Draft = {
   title: string;
   kind: string;
+  /** True when "Other…" was chosen: `kind` is then the person's own short text. */
+  kind_other?: boolean;
   module?: string;
   description?: string;
   assigned_engineer?: string;
@@ -48,6 +55,7 @@ export type Draft = {
 export const EMPTY_DRAFT: Draft = {
   title: '',
   kind: '',
+  kind_other: false,
   module: '',
   description: '',
   assigned_engineer: '',

@@ -5,10 +5,10 @@
 // four words or none. The issue's number is the server's (next in the project's register, shown once recorded). "Recorded" is said only from the register read again (useRecordIssue); a lost connection locks the form.
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { Button, Callout, DateField, Drawer, ErrorState, FileUpload, Loading, Select, TextArea, TextField, useIsPhone, ValidationSummary, type FileState } from '@/components';
+import { Button, Callout, Checkbox, DateField, Drawer, ErrorState, FileUpload, Loading, Select, TextArea, TextField, useIsPhone, ValidationSummary, type FileState } from '@/components';
 import { SignedOutState } from '@/shell/FrameStates';
 
-import { EMPTY_DRAFT, LIMITS, problemsOf, proofLabel, PSL_ISSUE_TYPES, SEVERITIES, todayIso, type Draft } from './recordIssue';
+import { EMPTY_DRAFT, ENGINEER_SEPARATOR, engineersOf, KIND_OTHER, LIMITS, problemsOf, proofLabel, PSL_ISSUE_TYPES, SEVERITIES, todayIso, type Draft } from './recordIssue';
 import { RECORD_TEXT, uploadIssueScreenshot, useRecordIssue } from './useRecordIssue';
 
 import '@/features/response/response.css';
@@ -177,10 +177,37 @@ export function RecordIssueDrawer({ caseId, reloadList, onClose, pathname }: Pro
             )}
           </div>
           <TextField id={ids.title} label={RECORD_ISSUE_TEXT.titleLabel} phone={phone} value={draft.title} readOnly={locked} error={shown.title} hint={`${draft.title.length} / ${LIMITS.title}`} onChange={(e) => set({ title: e.target.value }, 'title')} />
-          <TextField id={ids.kind} label={RECORD_ISSUE_TEXT.kind} phone={phone} value={draft.kind} readOnly={locked} error={shown.kind} onChange={(e) => set({ kind: e.target.value }, 'kind')} hint={`${draft.kind.length} / ${LIMITS.kind} · Standard: ${PSL_ISSUE_TYPES.join(', ')}`} />
+          <Select
+            id={ids.kind}
+            label={RECORD_ISSUE_TEXT.kind}
+            options={[...PSL_ISSUE_TYPES.map((k) => ({ value: k, label: k })), { value: KIND_OTHER, label: 'Other…' }]}
+            value={draft.kind_other ? KIND_OTHER : draft.kind || undefined}
+            placeholder="Choose a kind"
+            disabled={locked}
+            error={draft.kind_other ? undefined : shown.kind}
+            onChange={(next) => set(next === KIND_OTHER ? { kind: '', kind_other: true } : { kind: next, kind_other: false }, 'kind')}
+          />
+          {draft.kind_other && <TextField id={`${ids.kind}-other`} label="Other kind" phone={phone} value={draft.kind} readOnly={locked} error={shown.kind} onChange={(e) => set({ kind: e.target.value }, 'kind')} hint={`${draft.kind.length} / ${LIMITS.kind} · A short name for the kind`} />}
           <TextField id={ids.module} label={RECORD_ISSUE_TEXT.module} optional phone={phone} value={draft.module ?? ''} readOnly={locked} error={shown.module} onChange={(e) => set({ module: e.target.value }, 'module')} hint="e.g. General or feature tab name" />
           <TextArea id={ids.description} label={RECORD_ISSUE_TEXT.description} optional limit={LIMITS.description} value={draft.description ?? ''} readOnly={locked} error={shown.description} onChange={(e) => set({ description: e.target.value }, 'description')} />
-          <TextField id={ids.assigned_engineer} label={RECORD_ISSUE_TEXT.assignedEngineer} optional phone={phone} value={draft.assigned_engineer ?? ''} readOnly={locked} error={shown.assigned_engineer} onChange={(e) => set({ assigned_engineer: e.target.value }, 'assigned_engineer')} hint="Use / to list multiple engineers" />
+          <fieldset className="ri-engineers" id={ids.assigned_engineer} disabled={locked}>
+            <legend>{RECORD_ISSUE_TEXT.assignedEngineer} <span className="psl-hint">(optional)</span></legend>
+            {data.owners.map((o) => {
+              const chosen = engineersOf(draft.assigned_engineer);
+              return (
+                <Checkbox
+                  key={o.id}
+                  label={o.name}
+                  checked={chosen.includes(o.name)}
+                  onChange={(e) => {
+                    const next = e.target.checked ? [...chosen, o.name] : chosen.filter((n) => n !== o.name);
+                    set({ assigned_engineer: data.owners.map((x) => x.name).filter((n) => next.includes(n)).join(ENGINEER_SEPARATOR) }, 'assigned_engineer');
+                  }}
+                />
+              );
+            })}
+            {shown.assigned_engineer && <p className="psl-hint">{shown.assigned_engineer}</p>}
+          </fieldset>
           <DateField label={RECORD_ISSUE_TEXT.dateOpened} value={draft.date_opened ?? ''} disabled={locked} error={shown.date_opened} onChange={(day) => set({ date_opened: day }, 'date_opened')} unavailable={(iso) => (iso > todayIso() ? 'An issue can’t be opened in the future.' : undefined)} />
           <TextField id={ids.jira_ticket} label={RECORD_ISSUE_TEXT.jiraTicket} optional phone={phone} value={draft.jira_ticket ?? ''} readOnly={locked} error={shown.jira_ticket} onChange={(e) => set({ jira_ticket: e.target.value }, 'jira_ticket')} hint="Key (ENG-123) or Jira URL — links automatically once Jira is connected" />
           <FileUpload

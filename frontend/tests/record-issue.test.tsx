@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // F-137: "Record an issue" on the live Registers tab. The fetch stand-in is the mock itself (mock/issue-record.mjs), so the 409,
 // 422, 403 and uncertain answers are its own shapes. "Recorded" is asserted only after the register is read again.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, within, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
@@ -57,7 +57,8 @@ async function choose(name: string, option: string) {
 }
 async function fill() {
   fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Search is slow' } });
-  fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'defect' } });
+  await choose('Kind', 'Other…');
+  fireEvent.change(screen.getByLabelText('Other kind'), { target: { value: 'defect' } });
   await choose('Responsible owner', 'Kemi Adebayo');
   fireEvent.change(screen.getByLabelText('Next action'), { target: { value: 'Profile the query' } });
   await choose('Evidence', 'test report · version 2 · no. 7902');
@@ -106,6 +107,24 @@ describe('the drawer', () => {
     press();
     expect((await screen.findAllByText(/to continue\./)).length).toBeGreaterThan(2);
     expect(posts()).toHaveLength(0);
+  });
+
+  it('Kind is a choice of the standard kinds plus Other…, which asks for a short text; engineers are chosen from the owners, more than one', async () => {
+    await open();
+    await fill();
+    expect(screen.getByLabelText('Other kind')).toBeTruthy();
+    await choose('Kind', 'Bug');
+    expect(screen.queryByLabelText('Other kind')).toBeNull();
+    expect(screen.queryByText(/Use \/ to list/)).toBeNull();
+    const owners = within(screen.getByRole('group', { name: /Engineer assigned/ })).getAllByRole('checkbox');
+    expect(owners.length).toBeGreaterThan(1);
+    fireEvent.click(owners[0]);
+    fireEvent.click(owners[1]);
+    press();
+    await screen.findByText(/ISS-001 logged · Investigating/);
+    const sent = JSON.parse(await posts()[0].clone().text());
+    expect(sent.kind).toBe('Bug');
+    expect(sent.assigned_engineer.split(' / ')).toHaveLength(2);
   });
 
   it('sends one POST with the contract body and says recorded only after the register is read again', async () => {
