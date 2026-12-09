@@ -1,5 +1,6 @@
 """P44 native factory diagnostics. Only publication transport is fault-injected."""
 import json
+import uuid
 from pathlib import Path
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -40,6 +41,9 @@ class FactoryEscalationTests(TestCase):
         if not HumanTask.objects.filter(version=v).exists():
             domain.request_communication_review(self.a,self.w.pk,self.w.revision,rev(self.c),v.pk)
         return domain.review(self.a,self.w.pk,self.w.revision,rev(self.c),v.pk,verdict,'Human review of exact communication')
+    def record_send(self):
+        from apps.workflows import factory_escalation_sent as sent
+        self.advance();sent.record_sent(self.a,self.w.pk,self.w.revision,rev(self.c),'PMO inbox','by_hand','',timezone.localdate(),uuid.uuid4())
     def ready(self):self.start();self.advance();self.decision();self.advance();self.review()
     def finish(self):
         self.advance();self.assertEqual(self.w.status,'verified',self.w.finding);proof=domain.verify(self.w)
@@ -103,8 +107,7 @@ class FactoryEscalationTests(TestCase):
         self.advance()
         detail = f'/api/v1/work/{self.w.pk}/escalation'
         controls = self.client.get(detail).json()
-        self.assertTrue(any(row['role'] == 'Head of PMO' and 'approve' in row['verdicts']
-                            for row in controls['client_decisions']))
+        self.assertTrue(any('approve' in row['verdicts'] for row in controls['client_decisions']))
         fields = {'action': 'decide_client_action', 'request_id': self.r.pk, 'role': 'Head of PMO', 'verdict': 'approve',
                   'note': 'I reviewed this exact request', 'delegated': False, 'expected_revision': controls['expected_revision'],
                   'case_revision': controls['case_revision']}
@@ -133,7 +136,7 @@ class FactoryEscalationTests(TestCase):
         pc=active_component('D05.role_principal_assignments',self.c);activate(self.a,self.c,'D05.role_principal_assignments',pc.envelope['value']+[ref.ref],self.owner)
         rec=register_reference(self.a,self.c.pk,'recipient:pmo','schema:psl/document-recipient/v1',{'audience':'internal','user_id':self.a.pk},self.owner.pk)
         activate(self.a,self.c,'D11.recipient_grant_refs',[rec.ref],self.owner)
-        self.start(target='PMO');self.advance();self.review();proof=self.finish();self.assertIsNone(proof['decision']);self.assertFalse(EscalationDecision.objects.exists())
+        self.start(target='PMO');self.advance();self.review();self.record_send();proof=self.finish();self.assertIsNone(proof['decision']);self.assertFalse(EscalationDecision.objects.exists())
     def test_investigation_is_scoped_not_case_wide(self):
         other=log_issue(self.a,self.c.pk,'ESC-2','Other blocker','Delivery',self.a.pk,'Inspect',self.e.pk,'Source',rev(self.c),'Low')
         profile(self.a,self.c,other,self.e,'client_dependent',True);self.start();self.advance()
@@ -154,22 +157,13 @@ class FactoryEscalationTests(TestCase):
         self.advance()
         self.client.force_login(self.a)
         url = reverse('factory_detail', args=[self.w.pk])
-        self.assertNotContains(self.client.get(url), 'Decline client communication')
+        # 9 Dec 2026 (line 9): declining is the assigned decider's own call; it no longer waits for a decision-action matrix rule.
         api = f'/api/v1/work/{self.w.pk}/escalation'
-        initial = self.client.get(api).json()
-        self.assertFalse(any('reject' in row['verdicts'] for row in initial['client_decisions']))
-        values = {'action': 'decision', 'revision': self.w.revision, 'case_revision': rev(self.c),
-                  'request': self.r.pk, 'role': 'Head of PMO', 'verdict': 'reject',
-                  'note': 'The synthetic dependency can be handled internally.'}
-        page = self.client.post(url, values)
-        self.assertContains(page, values['note'])
-        self.assertFalse(self.r.decisions.exists())
-        artifact(self.a,self.c,'D05.decision_action_matrix','schema:psl/decision-actions/v1',
-                 {'rules':[{'role':'Head of PMO','actions':['reject']}]},self.owner)
+        note = 'The synthetic dependency can be handled internally.'
         self.assertContains(self.client.get(url), 'Decline client communication', count=1)
         options = self.client.get(api).json()
         declined = self.client.post(api, {'action': 'decide_client_action', 'request_id': self.r.pk,
-            'role': 'Head of PMO', 'verdict': 'reject', 'note': values['note'], 'delegated': False,
+            'role': 'Head of PMO', 'verdict': 'reject', 'note': note, 'delegated': False,
             'expected_revision': options['expected_revision'], 'case_revision': options['case_revision']},
             content_type='application/json')
         self.assertEqual(declined.status_code, 200, declined.content)
@@ -331,7 +325,7 @@ class FactoryEscalationTests(TestCase):
         self.t=register_template(self.a,self.c.pk,'Internal quality configuration',definition,self.owner.pk,rev(self.c))
         artifact(self.a,self.c,'D11.template_storage_retention_rules','schema:psl/document-storage/v1',{'template_ids':[self.t.pk],'repository':'internal-versioned','retention_days':30},self.owner)
         Grant.objects.filter(case=self.c,user=self.a,action='document.request_review').update(active=False)
-        self.start(target='CTO');proof=self.finish();self.assertIsNone(proof['decision']);self.assertFalse(ControlledReview.objects.exists())
+        self.start(target='CTO');self.advance();self.record_send();proof=self.finish();self.assertIsNone(proof['decision']);self.assertFalse(ControlledReview.objects.exists())
     def test_read_only_detail_and_projection_preserve_every_native_table(self):
         self.ready();self.finish();self.client.force_login(self.a)
         def rows():

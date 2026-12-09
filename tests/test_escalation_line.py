@@ -3,6 +3,7 @@
 Real services and PostgreSQL. The person picks the issue and where it goes; the reason, request, template and reference are the
 project's. A returned note goes back to Tola with the reviewer's note. Where sending is not set up the PM records the send.
 """
+import uuid
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -21,7 +22,13 @@ from .test_factory_escalation import FactoryEscalationTests as Base
 class EscalationLineTests(TestCase):
     """The same project, policy and people as the escalation diagnostics; only the line's own steps are exercised here."""
 
-    setUp = Base.setUp
+    def setUp(self):
+        Base.setUp(self)
+        # The organisation's template is copied onto a real project at the start; the diagnostics project uses its own.
+        patcher = patch('apps.pmo.escalation_template.ensure', return_value=self.t)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     advance = Base.advance
     decision = Base.decision
     review = Base.review
@@ -71,13 +78,13 @@ class EscalationLineTests(TestCase):
             self.assertFalse(Publication.objects.filter(factory_work=self.w).exists())
             self.assertTrue(sent.uses_record(self.w))
             with self.assertRaises(ValidationError):
-                sent.record_sent(self.a, self.w.pk, self.w.revision, rev(self.c), '', 'email', '', timezone.localdate(), 'k0')
+                sent.record_sent(self.a, self.w.pk, self.w.revision, rev(self.c), '', 'email', '', timezone.localdate(), uuid.uuid4())
             with self.assertRaises(ValidationError):
                 sent.record_sent(self.a, self.w.pk, self.w.revision, rev(self.c), 'Client', 'email', '',
-                                 timezone.localdate() + timedelta(days=2), 'k1')
+                                 timezone.localdate() + timedelta(days=2), uuid.uuid4())
             with self.assertRaises(ValidationError):
                 sent.record_answer(self.a, self.w.pk, self.w.revision, rev(self.c), 'Thanks', timezone.localdate())
-            row = self.record('k2')
+            row = self.record(uuid.uuid4())
             self.assertEqual(row.version_id, version.pk)
             self.advance()
             self.assertEqual(self.w.status, 'verified', self.w.finding)
@@ -121,7 +128,7 @@ class EscalationLineTests(TestCase):
             self.review()
             self.advance()
             self.assertNotEqual(self.w.status, 'verified')
-            row = self.record('k3')
+            row = self.record(uuid.uuid4())
             self.assertEqual(row.version_id, second.pk)
             self.advance()
             self.assertEqual(self.w.status, 'verified', self.w.finding)
