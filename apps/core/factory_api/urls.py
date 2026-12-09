@@ -257,6 +257,8 @@ ROUTES = (
     ('projects/<uuid:case_id>/authority-recoveries/<int:request_id>', authority_recovery.detail),
     ('projects/<uuid:case_id>/escalation-register', escalations.register, escalations.prepare),
     ('projects/<uuid:case_id>/escalation-register/<int:request_id>', escalations.request_record),
+    ('projects/<uuid:case_id>/escalation-start', escalations.start_options, escalations.start_one_step),
+    ('projects/<uuid:case_id>/escalation-start/suggestion', escalations.start_suggestion),
     ('projects/<uuid:case_id>/financial-corrections/<str:kind>/<int:record_id>', financial_corrections.detail),
     ('projects/<uuid:case_id>/cash-lots/<int:lot_id>', financial_corrections.lot_details),
     ('projects/<uuid:case_id>/month-end', workspaces.close),
