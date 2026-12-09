@@ -339,3 +339,9 @@ OVERNIGHT PLAN (lines 1–10), at most 3 builders at once:
 118. 9 Dec 08:20 — The backend engineer pushed lines 11–18 directly to main (3e2c2d5e), all rows 🟢. They took API 1.83.0, D-238, pmo 0101_go_live_sent_record and workflows 0124. Backed up (psl_fresh-2026-12-09-pre-lines-11-18.dump), deployed main to both checkouts, migrated, backend and worker restarted. Live now matches main.
     Renumbered the open lanes: #292 issues → 1.84.0, D-239, pmo 0102. #293 change → 1.85.0, D-240, pmo 0103. Weekly report → 1.86.0, D-241, pmo 0104 / workflows 0125.
     Note: row 13 says "Planning handoff auto-start". Check that it doesn't overlap line 5 (Planning, still queued with the baseline gap).
+
+119. 9 Dec 09:00 — Design engineer decisions (PSL to confirm):
+    1. RFP response is removed from Start work. Costing already does the price, approvals, submission and client decision. #289 is closed as superseded; a removal PR is queued.
+    2. Changes are decided by the project's PM (own projects) or any PMO Lead (all projects), with no CTO step and no Product/Engineering deciders. The PM or the PMO Lead can log a change, and everyone sees who logged it. Sent to the change builder (company-wide rule, dry run with no stand-ins).
+    3. Tola may read meeting notes, and on every line Tola suggests while people approve. Added as playbook step 4a (docs PR #294).
+    Machine load reached ~270 with 13 local test runs. All builders were told: at most one targeted local test run at a time, CI for the rest. Queue: RFP removal, Planning (5), Minutes Tola reader, Escalation (9).
