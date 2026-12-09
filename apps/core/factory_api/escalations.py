@@ -272,21 +272,8 @@ def start_one_step(request, case_id, *, body):
         raise Problem(404, 'not_found', 'Choose one of your projects.')
     key = 'ESC-' + Uuid(body['request_id']).hex
 
-    expected = body['case_revision']
-    if body['to'] == 'client':
-        # The same PM-inbox stand-in delivery as change notices, weekly reports and minutes, so the note can be published.
-        from apps.pmo import change_documents, escalation_template
-        current = case.revision == expected
-        try:
-            template = escalation_template.ensure(case)
-        except ValidationError as exc:
-            raise Problem(422, 'setup_required', ' '.join(exc.messages)) from exc
-        change_documents.ensure_report_delivery(case, actor, template.pk)
-        case.refresh_from_db(fields=['revision'])
-        expected = case.revision if current else expected
-
     def run():
-        return start_line.raise_escalation(actor, case.pk, key, body['issue_id'], body['to'], body['reason'], expected)
+        return start_line.raise_escalation(actor, case.pk, key, body['issue_id'], body['to'], body['reason'], body['case_revision'])
 
     work = start_refusals.run(actor, factory.DEFINITION, case.pk, key, run)
     return progress_result(actor, work, body.get('background', True))
