@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
+from apps.core.read_observation import observation_scope
 from apps.core.views import accessible_case
 from apps.documents.models import PublicationReceipt
 from apps.identity.services import active_case_grants, require
@@ -132,7 +133,7 @@ def decision_choices(actor, work, version, grants):
         rows = changes.normal_decision_status(version)
     except (PermissionDenied, ValidationError):
         return []
-    can_act = 'change.decide' in grants and not work.cancel_requested and work.status not in (
+    can_act = 'change.decide' in change_deciders.decide_grants(actor, work.case, grants) and not work.cancel_requested and work.status not in (
         'verified', 'cancelled', 'followup_needed') and not (work.lease_until and work.lease_until > timezone.now())
     result = []
     for row in rows:
@@ -153,14 +154,14 @@ def decision_choices(actor, work, version, grants):
     'authorization_choices': array(ID, limit=20), 'impact': array(IMPACT, limit=4), 'assessors': array(CONTRIBUTOR),
     'decisions': array(DECISION), 'documents': array(DOCUMENT, limit=2), 'evidence': array(PROOF, limit=50),
     'can_close': BOOLEAN, 'closure_id': nullable(ID), 'can_restart': BOOLEAN, 'can_authorize': BOOLEAN,
-    'repricing_note': nullable(TEXT), 'logged_by': TEXT, 'deployment_authorized': {'const': False}, 'jobs': array(obj({'id': ID, 'status': TEXT, 'can_retry': BOOLEAN}), limit=30)}),
+    'repricing_note': nullable(TEXT), 'commercial_required': BOOLEAN, 'logged_by': TEXT, 'deployment_authorized': {'const': False}, 'jobs': array(obj({'id': ID, 'status': TEXT, 'can_retry': BOOLEAN}), limit=30)}),
     summary='Read current change impact, required decisions, notices, implementation and closure checkpoint')
 def detail(request, work_id):
     actor = request.user
     work = require_line(actor, work_id, native.DEFINITION)
     # 2000: each needed decider role is checked against approve, return and reject (up to 15 authority lookups); a
     # Normal change needing Client and lead roles needed 1,321 queries on 9 Dec. Batch those lookups to bring this back down.
-    with limit_queries(2000):
+    with observation_scope(), limit_queries(2000):
         panel = native.projection(actor, work)
         version, selected = panel['version'], panel['data']
         if version.category == 'Emergency':
@@ -188,6 +189,8 @@ def detail(request, work_id):
                 'can_close': panel['can_close'], 'closure_id': closed if not panel['readiness_changed'] else None,
                 'can_restart': panel['can_restart'], 'can_authorize': 'change.authorize' in grants and current
                     and not work.cancel_requested and not any(row['status'] == 'Rejected' for row in decisions),
+                # Authorising a change that adds cost is refused without a linked, approved commercial revision (changes.authorize_change).
+                'commercial_required': bool(current and any(row.cost_impact for row in change_impacts.latest_assessments(version))),
                 'logged_by': change_register.logged_by(version),
                 'repricing_note': REPRICING_NOTE if current and any(
                     row.cost_impact or row.timeline_impact for row in change_impacts.latest_assessments(version)) else None,

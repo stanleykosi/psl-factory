@@ -448,4 +448,6 @@ def resume_after_baseline(work_id):
     if reason:raise ValidationError(reason)
     work.status='ready';work.finding='';work.revision+=1;work.save()
     event(work.execution_actor,work.case,'factory.planning_resumed_after_baseline',work=work.pk,revision=work.revision)
+    from .factory_progress import wake_waiting
+    wake_waiting(work.pk)   # the background job runs on by itself; no separate Continue (9 Dec 2026)
     return work

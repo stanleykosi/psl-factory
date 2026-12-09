@@ -45,6 +45,17 @@ class WeeklyLineTests(TestCase):
         start, _ = reporting.default_week(datetime(2026, 12, 7, 0, 30, tzinfo=LAGOS))
         self.assertEqual(datetime.fromisoformat(start).date(), date(2026, 11, 30))
 
+    def test_the_first_report_starts_at_the_projects_planned_start_not_the_monday_before_it(self):
+        # Engineering proposal (9 Dec 2026): a project that began on Thursday 3 Dec reports 3 Dec to 6 Dec, not 30 Nov to 6 Dec.
+        from unittest import mock
+        now = datetime(2026, 12, 9, 10, 0, tzinfo=LAGOS)
+        for planned, first in ((date(2026, 12, 3), date(2026, 12, 3)), (date(2026, 11, 2), date(2026, 11, 30)), (None, date(2026, 11, 30))):
+            with mock.patch('apps.pmo.engagement_models.EngagementDetails') as details:
+                details.objects.filter.return_value.order_by.return_value.values_list.return_value.first.return_value = planned
+                start, end = reporting.week_for(self.case, now)
+            self.assertEqual(datetime.fromisoformat(start).date(), first)
+            self.assertEqual(datetime.fromisoformat(end).date(), date(2026, 12, 7))
+
     def test_derive_start_fills_the_week_and_the_projects_own_template(self):
         inputs = reporting.derive_start(self.case, {})
         self.assertIsNone(inputs['content_id'])

@@ -16,7 +16,7 @@
 import { idOf } from './projects.mjs';
 import { workLive } from './work-live.mjs';
 
-export const CHANGE_PATH = /^\/api\/v1\/(?:work\/(49(?:0[1-9]|1[0-2]|99)|77\d\d|142\d\d)(\/change|\/staff-records)?|projects\/([^/]+)\/ordinary-changes)$/;
+export const CHANGE_PATH = /^\/api\/v1\/(?:work\/(49(?:0[1-9]|1[0-3]|99)|77\d\d|142\d\d)(\/change|\/staff-records)?|projects\/([^/]+)\/ordinary-changes)$/;
 
 const NOW = '2026-11-26T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -68,6 +68,7 @@ const change = (patch = {}) => ({
   closure_id: null,
   can_restart: false,
   can_authorize: false,
+  commercial_required: false,
   repricing_note: null,
   logged_by: 'Logged by Ada Okafor · PMO Lead',
   deployment_authorized: false,
@@ -118,6 +119,7 @@ const START = {
   4904: change({ change_version_id: 4, stage: 'authorization', impact: IMPACT_4, next_action: 'Record the authorisation.', decisions: FIVE_APPROVED, can_authorize: true, authorization_choices: [11, 12] }),
   4905: change({ change_version_id: 5, decisions: [decider('Product', 'Waiting'), decider('Client', 'Waiting')], next_action: 'Waiting for the assessments.' }),
   4906: change({ change_version_id: 6, stage: 'notice', impact: IMPACT_4, decisions: FIVE_APPROVED, authorization_id: 7001, next_action: 'The change notice is the next step.' }),
+  4913: change({ change_version_id: 13, stage: 'authorization', impact: IMPACT_4, next_action: 'Record the authorisation.', decisions: FIVE_APPROVED, can_authorize: true, commercial_required: true }),
   4907: change({ change_version_id: 7, stage: 'notice', impact: IMPACT_4, decisions: [decider('Product', 'Approved'), decider('Engineering', 'Approved')], next_action: 'The change notice is the next step.', can_authorize: false }),
   4908: change({ change_version_id: 8, assessors: ['Security'], evidence: [], decisions: [decider('Product', 'Waiting', ['approve', 'return', 'reject'])] }),
   4909: change({ change_version_id: 9, stage: 'authorization', impact: IMPACT_4, next_action: 'Record the Product decision.', decisions: [decider('Product', 'Waiting', ['approve', 'return'])], conflictOnce: true }),

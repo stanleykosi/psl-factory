@@ -414,9 +414,11 @@ def reference_values(configuration, *, budget=None):
 
 
 def _decision_matrix_actions(case, role):
-    matrix = active_component('D05.decision_action_matrix', case)
-    actions = {action for row in reference_values(matrix)[0].get('rules', []) if row['role'] == role
-               for action in row['actions']}
+    from apps.core.read_observation import observed_value
+
+    matrix = observed_value(('d05-matrix', case.pk), lambda: active_component('D05.decision_action_matrix', case))
+    rules = observed_value(('d05-matrix-values', case.pk), lambda: reference_values(matrix)[0].get('rules', []))
+    actions = {action for row in rules if row['role'] == role for action in row['actions']}
     return matrix, actions
 
 
@@ -435,11 +437,14 @@ def decision_authority(actor,case,role,action='approve',delegated=False,delegati
     if type(delegated) is not bool:raise ValidationError('Delegated authority mode must be boolean')
     if delegation_context is not None and not isinstance(delegation_context,dict):raise ValidationError('Typed delegation context required')
     if delegation_context is not None and not delegated:raise ValidationError('Scoped delegation requires explicit delegated mode')
-    assignment=active_component('D05.role_principal_assignments',case)
+    from apps.core.read_observation import observed_check, observed_value
+    # Inside one read these lookups are asked once, not once per role and verdict (9 Dec: a change page needed 1,321 queries).
+    assignment=observed_value(('d05-assignment',case.pk),lambda:active_component('D05.role_principal_assignments',case))
     pinned[assignment.component]=assignment.pk
     if not delegated:
         from .role_assignments import assert_assigned
-        assert_assigned(actor,case,reference_values(assignment),role)
+        values=observed_value(('d05-assignment-values',case.pk),lambda:reference_values(assignment))
+        observed_check(('d05-assigned',actor.pk,case.pk,role),lambda:assert_assigned(actor,case,values,role))
     else:
         delegation=active_component('D05.delegation_rules',case)
         now=timezone.now()

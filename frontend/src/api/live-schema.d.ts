@@ -20602,6 +20602,7 @@ export interface operations {
                         can_restart: boolean;
                         can_authorize: boolean;
                         repricing_note: string | null;
+                        commercial_required: boolean;
                         logged_by: string;
                         /** @constant */
                         deployment_authorized: false;

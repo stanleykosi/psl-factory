@@ -47,6 +47,22 @@ describe('DateField', () => {
     expect(await violations()).toEqual([]);
   });
 
+  it('a typed date is the value at once, before the field is left; an incomplete one holds none', () => {
+    render(<Payment />);
+    fireEvent.change(input(), { target: { value: '9 Dec 2026' } });
+    expect(screen.getByText('2026-12-09')).toBeTruthy();
+    expect((input() as HTMLInputElement).value).toBe('9 Dec 2026');
+    fireEvent.change(input(), { target: { value: '9 Dec 202' } });
+    expect(screen.getByText('empty')).toBeTruthy();
+  });
+
+  it('the hour and minute options are named', () => {
+    render(<DateField label="When" time value="" onChange={() => undefined} today="2026-11-13" />);
+    fireEvent.click(screen.getByRole('button', { name: /Choose date and time/ }));
+    expect(screen.getByRole('option', { name: 'Hour 14' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Minute 30' })).toBeTruthy();
+  });
+
   it('the calendar: today outlined, chosen filled, not-allowed struck through; keys move and choose; Esc returns focus', async () => {
     const weekend = (iso: string) => ([0, 6].includes(new Date(`${iso}T12:00:00Z`).getUTCDay()) ? 'No meetings at weekends' : undefined);
     render(<Payment unavailable={weekend} />);

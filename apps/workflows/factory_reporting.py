@@ -40,6 +40,19 @@ def default_week(now=None):
     end=datetime.combine(today-timedelta(days=today.weekday()),time(0),tzinfo=zone);start=end-timedelta(days=7)
     return start.isoformat(),end.isoformat()
 
+def week_for(case,now=None):
+    """The week to report on for this project. Engineering proposal (9 Dec 2026): the first report starts on the project's planned
+    start date, not on the Monday before the project existed."""
+    from datetime import datetime, time
+    from zoneinfo import ZoneInfo
+    from apps.pmo.engagement_models import EngagementDetails
+    start,end=default_week(now)
+    planned=EngagementDetails.objects.filter(case=case,planned_start__isnull=False).order_by('-pk').values_list('planned_start',flat=True).first()
+    if planned:
+        first=datetime.combine(planned,time(0),tzinfo=ZoneInfo('Africa/Lagos'))
+        if datetime.fromisoformat(start)<first<datetime.fromisoformat(end):start=first.isoformat()
+    return start,end
+
 def week_label(start_at,end_at):
     """'30 Nov to 6 Dec 2026' for a report's period (the end instant is the midnight after the last day)."""
     from zoneinfo import ZoneInfo
@@ -50,7 +63,7 @@ def derive_start(case,inputs):
     """Fill what the product already knows (9 Dec 2026): the project's template, the last whole week, no narrative yet."""
     from apps.pmo import weekly_template
     inputs=dict(inputs)
-    if not inputs.get('start_at') or not inputs.get('end_at'):inputs['start_at'],inputs['end_at']=default_week()
+    if not inputs.get('start_at') or not inputs.get('end_at'):inputs['start_at'],inputs['end_at']=week_for(case)
     if inputs.get('template_id') is None:inputs['template_id']=weekly_template.ensure(case).pk
     inputs.setdefault('content_id',None)
     return inputs
