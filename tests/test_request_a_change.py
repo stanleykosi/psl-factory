@@ -280,7 +280,7 @@ class RequestAChangeTests(TestCase):
         from apps.pmo import change_deciders, change_register
         self.prepare()
         work_id = self.start_api(self.ask_add(), key='LOGGED-BY').json()['work_id']
-        version = ChangeVersion.objects.get(change__case=self.case)
+        version = ChangeVersion.objects.filter(change__case=self.case).order_by('-pk').first()
         name = self.actor.get_full_name() or self.actor.username
         held = mock.MagicMock()
         held.objects.filter.return_value.order_by.return_value.first.return_value = SimpleNamespace(role='pmo-lead')
