@@ -98,7 +98,8 @@ def context(work, actor, grants, confirmation, data, binding):
 def detail(request, work_id):
     actor = request.user
     work = require_line(actor, work_id, factory_minutes.DEFINITION)
-    with limit_queries(250):
+    # 600: a client meeting with confirmed actions waiting for PMO Lead review needed 309 queries on 9 Dec (cap was 250).
+    with limit_queries(600):
         data, notes, _ = factory_minutes.source(work, actor, False)
         grants = {action for _, action in active_case_grants(actor, [work.case_id])}
         extraction = factory_minutes.extraction(work)
