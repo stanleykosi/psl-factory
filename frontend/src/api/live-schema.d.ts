@@ -21972,7 +21972,7 @@ export interface operations {
                     team_key: string;
                     recorder_id: number;
                     /** @enum {string} */
-                    recorder_role: "HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team";
+                    recorder_role: "HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team" | "";
                     evidence_id: number;
                     reason: string;
                     work_id?: number | null;
