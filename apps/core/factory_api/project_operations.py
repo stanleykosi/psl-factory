@@ -24,7 +24,7 @@ LABEL = {'type': 'string'}
 OPTION = obj({'id': ID, 'label': TEXT})
 STATE = obj({
     'id': ID, 'revision': REVISION, 'status': choice('open', 'in_progress', 'paused', 'completed', 'cancelled'),
-    'description': LABEL, 'owner': nullable(OPTION), 'deadline': nullable(DATETIME),
+    'description': LABEL, 'owner': nullable(OPTION), 'client_owner': nullable(TEXT), 'deadline': nullable(DATETIME),
     'timing': choice('CLOSED', 'UNKNOWN', 'PAUSED', 'OVERDUE', 'NOT_DUE'), 'recorded_at': DATETIME,
 })
 OPERATIONS = choice('assign', 'reassign', 'cancel', 'reopen', 'start', 'complete')
@@ -51,6 +51,7 @@ def state_payload(state):
     return {
         'id': state.pk, 'revision': state.number, 'status': state.status, 'description': state.description,
         'owner': {'id': owner.pk, 'label': owner.get_full_name() or owner.username} if owner else None,
+        'client_owner': state.client_owner or None,
         'deadline': state.due_at, 'timing': action_timing(state), 'recorded_at': state.created_at,
     }
 

@@ -114,7 +114,7 @@ def command_keys(form,decisions,commitments):
 
 def suggestion_rows(extraction, note_id):
     proposals = extraction.result['proposals'] if extraction else {}
-    return [{'key':f'{prefix}-{index}', 'prefix':prefix, 'field':field, 'quote':item['quote'], 'label':label}
+    return [{'key':f'{prefix}-{index}', 'prefix':prefix, 'field':field, 'quote':item['quote'], 'label':label, 'item':item}
             for kind,prefix,field,label in [('decisions','decisions','text','Decision'),
                                            ('actions','commitments','description','Action')]
             for index,item in enumerate(proposals.get(kind, [])) if item['evidence_id']==note_id]

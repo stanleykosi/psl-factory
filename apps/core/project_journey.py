@@ -256,7 +256,7 @@ def sections(actor, case, tab, grants, query='', pages=None, selected=None):
              'reference': a.reference,
              'origin_meeting': {'id': a.meeting_id, 'reference': a.meeting.reference, 'at': a.meeting.current.occurred_at}
                  if a.meeting_id and a.meeting.current and a.origin_visible and not scoped else None,
-             'detail': (a.current.owner.get_full_name() or a.current.owner.username) if a.current.owner else 'Owner needed',
+             'detail': (a.current.owner.get_full_name() or a.current.owner.username) if a.current.owner else f'{a.current.client_owner} (client)' if a.current.client_owner else 'Owner needed',
              'due': a.current.due_at, 'show_due': True, 'assignment_id': a.role_assignment if scoped and not project_reader else None,
              'url': (reverse('department_records', args=['tola', case.pk]) + f'?group=action&id={a.pk}') if project_reader else
              reverse('role_work_detail', args=[a.role_assignment]) if scoped else
@@ -265,7 +265,7 @@ def sections(actor, case, tab, grants, query='', pages=None, selected=None):
         paused = Q(current__status='paused', current__clock_meta__pause_behavior='extend_elapsed')
         result['counts'] = actions.aggregate(
             overdue=Count('pk', distinct=True, filter=active & ~paused & Q(current__due_at__lt=timezone.now())),
-            unassigned=Count('pk', distinct=True, filter=active & Q(current__owner__isnull=True)),
+            unassigned=Count('pk', distinct=True, filter=active & Q(current__owner__isnull=True, current__client_owner='')),
             total=Count('pk', distinct=True))
         if project_reader:
             result.update(action='Project action records', url=reverse('department_records', args=['tola', case.pk]) + '?group=action')

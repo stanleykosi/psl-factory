@@ -151,5 +151,5 @@ def detail(request,work,focus=None):
 
 from .factory_views import ProfileForm
 class MinutesProfileForm(ProfileForm):
-    extraction_provider=forms.ChoiceField(required=False,choices=[('','No approved extraction provider'),('synthetic_meeting_v1','Isolated synthetic meeting extraction')])
+    extraction_provider=forms.ChoiceField(required=False,choices=[('','No approved extraction provider'),('synthetic_meeting_v1','Isolated synthetic meeting extraction'),('tola_notes_v1','Tola reads the notes (PSL allows it)')])
     def clean_extraction_provider(self):return self.cleaned_data['extraction_provider'] or None
