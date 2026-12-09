@@ -36,7 +36,6 @@ import {
   RETRO_ROLES,
   retroInputs,
   TEXT,
-  VERDICT_WORD,
   type Followups,
   type Readback,
   type ReportVerdict,

@@ -20,7 +20,6 @@ import {
   parseNumber,
   proofOptions,
   REFERENCE_LIMIT,
-  TEXT,
   type ObservationForm as Form,
 } from './hypercareForms';
 import { HypercarePress, type Outcome, type Send } from './HypercarePress';

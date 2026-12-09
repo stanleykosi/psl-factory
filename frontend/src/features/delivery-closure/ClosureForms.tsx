@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { Checkbox, Select, TextArea, TextField } from '@/components';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 
-import { emptyFinance, emptyReplace, financeHeld, financeInputs, FINANCE_NOTE_LIMIT, REASON_LIMIT, replaceHeld, replaceInputs, REPORT_LIMIT, SOURCE_LIMIT, TEXT, type Readback } from './closureModel';
+import { emptyFinance, emptyReplace, financeHeld, financeInputs, FINANCE_NOTE_LIMIT, REASON_LIMIT, replaceHeld, replaceInputs, REPORT_LIMIT, SOURCE_LIMIT, type Readback } from './closureModel';
 import { Press, type Send } from './Press';
 
 export function ReplaceForm({ send, command }: { send: Send; command: CommandDescriptor }) {
