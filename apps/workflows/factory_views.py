@@ -188,6 +188,8 @@ def work_grant_scope(actor, *, include_native=False):
     scope |= Q(definition='commercial/v1', case_id__in=department_cases(actor, 'finance-lead', heads_only=True).values('pk'))
     # 3 Dec 2026: the CEO decides closure where a project names her Head of PMO, so she finds its closure work.
     scope |= Q(definition='delivery-closure/v1', case_id__in=ceo_cases(actor).values('pk'))
+    # 9 Dec 2026 (Lines 11–12): the CEO reads leadership reports and decides emergency exceptions across her organisation.
+    scope |= Q(definition__in=['pmo-leadership-report/v1', 'pmo-emergency/v1'], case_id__in=ceo_cases(actor).values('pk'))
     # 9 Dec 2026 (Line 18): Finance Lead confirms financial closure, so she finds closure work on her department's projects.
     scope |= Q(definition='delivery-closure/v1', case_id__in=department_cases(actor, 'finance-lead', heads_only=True).values('pk'))
     # 9 Dec 2026 (Lines 12–15): the CTO finds emergency and technical delivery work across her organisation.

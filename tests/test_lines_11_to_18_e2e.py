@@ -312,3 +312,74 @@ class Lines13To18IntakeArchiveAndClosureTests(TestCase):
         src = inspect.getsource(delivery_closure.decide_closure)
         self.assertNotIn('binding.actor_id', src)
         self.assertIn('binding.version.created_by_id', src)
+
+    def test_live_qa_regressions_ceo_visibility_role_recipients_and_archive_null_inventory(self):
+        from apps.identity import staff
+        from apps.policy.services import register_reference, save_draft
+        from apps.policy.registry import components
+        from apps.workflows import factory_execution, factory_views
+
+        f = DeliveryFixture()
+        f.setup_delivery()
+        f.release()
+        pmo_lead, _ = admit_department(f.actor, f.case, 'pmo-lead')
+        _, ceo_tok = staff.invite_person(f.actor, f.case.pk, 'ceo-qa-reg', 'CEO QA',
+                                         'ceo-qa@example.invalid', rev(f.case), role='ceo', mode='standalone', team_id=None)
+        ceo = staff.accept(ceo_tok, 'synthetic-ceo-password')
+        for u in (pmo_lead, ceo):
+            Grant.objects.filter(user=u, case=f.case).delete()
+
+        # 1. D11.recipient_grant_refs accepts role-managed PMO Lead & CEO without manual Grant rows
+        rec_refs = []
+        for aud, usr in (('internal', pmo_lead), ('management', ceo)):
+            r = register_reference(f.actor, f.case.pk, f'qa-reg:rec:{aud}:{usr.pk}',
+                                   'schema:psl/document-recipient/v1', {'audience': aud, 'user_id': usr.pk},
+                                   f.e['policy_decision'].pk)
+            rec_refs.append(r.ref)
+        cfg = save_draft(f.actor, f.case.pk, {
+            'slot_id': components()['D11.recipient_grant_refs']['parent_decision_id'],
+            'component_id': 'D11.recipient_grant_refs',
+            'component_schema_ref': components()['D11.recipient_grant_refs']['schema_ref'],
+            'schema_version': '1', 'subject_scope': {'kind': 'project', 'ref': str(f.case.pk)},
+            'policy_revision': 1, 'lifecycle': 'draft',
+            'effective_from': (timezone.now() - timedelta(minutes=1)).isoformat(), 'effective_until': None,
+            'evidence_refs': [f'evidence:{f.e["policy_decision"].pk}'],
+            'human_decision_ref': f'evidence:{f.e["policy_decision"].pk}',
+            'implementation_id': 'psl.reference-validation', 'implementation_version': '1',
+            'reviewed_implementation_ref': 'code:apps/policy/services.py#reference-validation-v1',
+            'fixture_scope': 'synthetic_test', 'value': rec_refs,
+        })
+        transition(f.actor, cfg.pk, 'validated')
+        transition(f.actor, cfg.pk, 'active')
+
+        # 2. CEO has emergency.decide & document.receive:management and sees leadership/emergency work
+        self.assertTrue({'document.receive:management', 'emergency.decide'} <= project_actions(ceo, f.case))
+        import inspect
+        self.assertIn("profile(work, recovery=True)", inspect.getsource(factory_execution.execution_actor))
+        self.assertIn("'pmo-leadership-report/v1', 'pmo-emergency/v1'", inspect.getsource(factory_views.work_grant_scope))
+
+        # 3. Archive start with explicit null inventory slots auto-fills matching project evidence
+        tech = add_evidence(f.actor, f.case.pk, 'technical_document', 'Architecture spec', 'qa:tech')
+        tests = add_evidence(f.actor, f.case.pk, 'test_results', 'UAT report', 'qa:tests')
+        art = add_evidence(f.actor, f.case.pk, 'project_artifact', 'Release pack', 'qa:art')
+        self.client.force_login(f.actor)
+        resp = self.client.post(
+            '/api/v1/work',
+            {
+                'line': factory_archive.DEFINITION,
+                'case_id': str(f.case.pk),
+                'case_revision': rev(f.case),
+                'idempotency_key': f'ARCH-NULL-{uuid4().hex[:10]}',
+                'intake': {
+                    'dossier_id': f.d.pk,
+                    'inventory': {'technical_document': None, 'test_results': None, 'project_artifact': None},
+                },
+            },
+            content_type='application/json',
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        w = FactoryWork.objects.get(pk=resp.json()['work_id'])
+        body = json.loads(w.source_head.body)
+        self.assertEqual(body['inventory']['technical_document'], tech.pk)
+        self.assertEqual(body['inventory']['test_results'], tests.pk)
+        self.assertEqual(body['inventory']['project_artifact'], art.pk)

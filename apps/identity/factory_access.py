@@ -50,6 +50,7 @@ LEAD_ACTIONS = {
         # 9 Dec 2026 (Lines 11–18): PMO Lead runs leadership reports, emergency fixes and delivery readiness/verification
         # on the projects in her department. Native D05 role, independence and decision authority checks stay enforced.
         'report.draft', 'document.draft', 'document.request_review', 'document.publish',
+        'document.receive:internal', 'document.receive:management', 'meeting.participate',
         'change.manage', 'emergency.manage', 'emergency.decide', 'emergency.authorize',
         'emergency.record_outcome', 'emergency.review', 'emergency.retrospective_decide', 'emergency.followup',
         'delivery.source', 'delivery.verify',
@@ -117,6 +118,8 @@ CEO_ACTIONS = frozenset({
     'commercial.read', 'commercial.decide',
     # 3 Dec 2026: the CEO decides closure where a project names her Head of PMO (D05), as on the older demo projects.
     'delivery.closure_decide',
+    # 9 Dec 2026 (Lines 11–12): the CEO receives leadership reports and records emergency exception decisions where D05 names her CEO.
+    'document.receive:internal', 'document.receive:management', 'emergency.decide',
 })
 
 # 9 Dec 2026 (Lines 12–15): the CTO's standalone role reads technical delivery and emergency work across the organisation
