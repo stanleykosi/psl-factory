@@ -108,6 +108,18 @@ function Tabs2({ base, tab }: { base: string; tab: 'overview' | 'history' }) {
   );
 }
 
+/** What the read says in the owner's place when no one holds the step: not a person's name. */
+const NO_PERSON = new Set(['Unassigned', 'No action required']);
+
+/** "With Ada Okafor"; when nobody has taken the step yet, the role the line says does it ("With the PMO Lead"), never "With Unassigned". */
+export function withWhom(owner: string, tracking: LiveTracking | null): string {
+  if (owner === 'No action required') return owner;
+  if (owner !== 'Unassigned') return `With ${owner}`;
+  const line = tracking?.line;
+  const role = line?.stations.find((s) => s.key === line.current_station)?.role;
+  return role ? `With ${role}` : 'Not assigned yet';
+}
+
 function Header({ item, tracking, base, tab, controls, turn, automatic = null }: { item: LiveWorkItem; tracking: LiveTracking | null; base: string; tab: 'overview' | 'history'; /** The More actions button, drawn in the header on a page in the Live receipt layout. */ controls?: ReactNode; /** On the Costing line: whether it is this reader's turn (null until the line has been read). */ turn?: boolean | null; /** The automatic Costing station's own tag. */ automatic?: string | null }) {
   const phone = useIsPhone();
   const tag = STATE_TAGS[item.state];
@@ -119,7 +131,7 @@ function Header({ item, tracking, base, tab, controls, turn, automatic = null }:
   const sub = (
     <div className="work-sub">
       <span>{item.status_label}</span>
-      {item.owner !== null && <span>With {item.owner}</span>}
+      {item.owner !== null && <span>{withWhom(item.owner, tracking)}</span>}
       {tracking && (
         <span>
           Started by {tracking.started_by} · <time dateTime={tracking.started_at}>{formatDayTime(tracking.started_at)}</time>
@@ -135,7 +147,7 @@ function Header({ item, tracking, base, tab, controls, turn, automatic = null }:
   const tabs = <Tabs2 base={base} tab={tab} />;
   if (controls) {
     // 7 Dec 2026 (Live receipt): the title and its subtitle on the left; the badge, Overview | History and More actions on the right
-    const subtitle = [item.reference, item.owner ? `PM ${item.owner}` : null].filter(Boolean).join(' · ');
+    const subtitle = [item.reference, item.owner && !NO_PERSON.has(item.owner) ? `PM ${item.owner}` : null].filter(Boolean).join(' · ');
     if (phone) {
       // the phone board: title with the three-dot button at its right, the subtitle, the badges, then Overview | History as a full-width toggle
       return (
@@ -435,6 +447,12 @@ function Overview({
   const costing = pslPageOf(reads.sow);
   // 7 Dec 2026 (Live receipt): the station page on screen is the current one until the reader picks another in the block bar
   const [picked, setPicked] = useState<string | null>(null);
+  // when a press moves the line on (Record outcome), the page follows to the new current station instead of staying on the one picked (9 Dec 2026)
+  const [seenCurrent, setSeenCurrent] = useState<string | null>(costing?.current ?? null);
+  if (costing && (costing.current ?? null) !== seenCurrent) {
+    setSeenCurrent(costing.current ?? null);
+    setPicked(null);
+  }
   const viewing = costing ? (picked ?? costing.current ?? costing.stations[costing.stations.length - 1]?.key ?? null) : null;
   // the Costing line draws its More actions button in the header
   const inHeader = item.line === COSTING_LINE;
@@ -642,7 +660,9 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
   const pslPage = pslPageOf(reads.sow);
   const turn = pslPage?.next.for_you ?? null;
   // the Costing station runs by itself: the header says so (STATION-f-costing: "AUTOMATIC · DONE"), never a bare WAITING
-  const automatic = pslPage?.current === 'costing' ? (/^Calculating/.test(pslPage.next.text) ? 'AUTOMATIC · CALCULATING' : /^The cost is calculated/.test(pslPage.next.text) ? 'AUTOMATIC · DONE' : 'AUTOMATIC · WAITING') : null;
+  // a finished Costing says DONE (or CLOSED when it was closed), never "Waiting" or "No action required"
+  const finished = pslPage !== null && pslPage.current === null && pslPage.closed ? 'CLOSED' : pslPage !== null && pslPage.current === null ? 'DONE' : null;
+  const automatic = finished ?? (pslPage?.current === 'costing' ? (/^Calculating/.test(pslPage.next.text) ? 'AUTOMATIC · CALCULATING' : /^The cost is calculated/.test(pslPage.next.text) ? 'AUTOMATIC · DONE' : 'AUTOMATIC · WAITING') : null);
   const base = `/work/${workId}`;
   usePhoneBack(tab === 'history' ? { label: 'Work item', href: base } : { label: 'Queue', href: '/my-work' });
 

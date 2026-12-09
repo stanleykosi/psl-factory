@@ -38,11 +38,11 @@ def line(definition, *stations):
 
 
 def agent(key, label, name, wait):
-    return Station(key, label, AGENT, name, f'Continue the background work (More) so {name} can carry on.', wait)
+    return Station(key, label, AGENT, name, f'{name} carries on by itself. If it stops, choose Continue background work in the More menu.', wait)
 
 
 def auto(key, label, wait, role='the factory'):
-    return Station(key, label, AUTO, role, 'Continue the background work (More) so the factory can carry on.', wait)
+    return Station(key, label, AUTO, role, 'The factory carries on by itself. If it stops, choose Continue background work in the More menu.', wait)
 
 
 def verify(label='Verify', wait='checking the result and its receipts'):
@@ -283,6 +283,18 @@ def _leadership(work, row):
 # Minutes (pmo-minutes/v1). Board: LINE-pmo-minutes (6 steps; the review is for client minutes only, and only published minutes
 # are sent: "client minutes are published").
 # Native: factory_minutes.report (confirmation, draft, publication, complete).
+def _minutes_audience(work, version):
+    """Who the minutes are for: the draft's audience, else the one chosen at the start (the work's request holds only the meeting
+    reference, so reading it from there made the client review and publish steps look "not on this path")."""
+    if version is not None:
+        return version.audience
+    import json
+    try:
+        return json.loads(work.source_head.body).get('audience')
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
 @line('pmo-minutes/v1',
       agent('suggest', 'Suggest decisions & actions', 'Tola', 'suggesting decisions and actions from the notes'),
       Station('confirm', 'Confirm decisions & actions', PERSON, 'the person who records meetings', 'Confirm the meeting’s decisions and actions.',
@@ -297,12 +309,12 @@ def _minutes(work, row):
     stage = panel['native']['stage']
     binding = panel['document']
     version = binding.version if binding else None
-    client = work.request.get('audience') == 'client'
+    client = _minutes_audience(work, version) == 'client'
     confirmed = stage != 'confirmation' or bool(panel['confirmation'])
     return {'suggest': bool(panel.get('extraction')) or confirmed, 'confirm': confirmed, 'draft': stage in ('publication', 'complete'),
             'review': (stage == 'complete' or approved(version) or bool(panel['jobs'])) if client else SKIP,
             'publish': (stage == 'complete' or any(job.status == 'confirmed' for job in panel['jobs']))
-            if client or work.request.get('publish') else SKIP}
+            if client else SKIP}
 
 
 # Issue follow-up (pmo-issues/v1). Board: LINE-pmo-issues (3 steps).
