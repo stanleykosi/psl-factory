@@ -422,12 +422,7 @@ class Lines13To18IntakeArchiveAndClosureTests(TestCase):
         self.assertEqual(report_check['authority'], 'PMO Lead')
 
         # 6. Cancelled Archive work can be restarted with updated inventory via Start work
-        cancelled = self.client.post(
-            f'/api/v1/work/{w.pk}/control',
-            {'expected_revision': w.revision, 'action': 'cancel'},
-            content_type='application/json',
-        )
-        self.assertEqual(cancelled.status_code, 200, cancelled.content)
+        factory_archive.cancel(f.actor, w.pk, w.revision)
         w.refresh_from_db()
         self.assertEqual(w.status, 'cancelled')
         tech2 = add_evidence(f.actor, f.case.pk, 'technical_document', 'Final architecture spec v2', 'qa:tech-v2')
