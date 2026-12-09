@@ -5,7 +5,7 @@
 import Link from 'next/link';
 import { useId, type ReactNode } from 'react';
 
-import { FileUpload, Icon, Segmented, Select, TextField } from '@/components';
+import { FileUpload, Icon, Segmented, Select, TextArea, TextField } from '@/components';
 
 import { RecordPicker, type OptionSource } from '../RecordPicker';
 import { SourcePicker } from '../SourcePicker';
@@ -135,7 +135,8 @@ export function ChoiceControl({ field, value, onChange, disabled, error }: { fie
   const id = useId();
   const options = field.values.map((v) => ({ value: v, label: field.valueLabels?.[v] ?? capital(v) }));
   const label = withOptional(field);
-  if (options.length > 3) {
+  // Four or more values, or words too long for a segmented row at the drawer's width, go in a list.
+  if (options.length > 3 || options.reduce((n, o) => n + o.label.length, 0) > 40) {
     return (
       <Field name={field.name}>
         <Select label={label} options={options} value={value} placeholder="Choose…" disabled={disabled} error={error} onChange={(next) => onChange(next || undefined)} />
@@ -155,7 +156,14 @@ export function ChoiceControl({ field, value, onChange, disabled, error }: { fie
   );
 }
 
-export function TextControl({ name, label, required, maxLength, date, hint, value, onChange, disabled, error }: { name: string; label: string; required: boolean; maxLength?: number; date?: boolean; hint?: string; value: string; onChange: (value: string) => void; disabled: boolean; error: string | undefined }) {
+export function TextControl({ name, label, required, maxLength, date, multiline, hint, value, onChange, disabled, error }: { name: string; label: string; required: boolean; maxLength?: number; date?: boolean; multiline?: boolean; hint?: string; value: string; onChange: (value: string) => void; disabled: boolean; error: string | undefined }) {
+  if (multiline) {
+    return (
+      <Field name={name}>
+        <TextArea label={label} optional={!required} limit={maxLength} hint={hint} value={value} readOnly={disabled} error={error} aria-required={required || undefined} onChange={(event) => onChange(event.target.value)} />
+      </Field>
+    );
+  }
   return (
     <Field name={name}>
       <TextField label={label} type={date ? 'date' : undefined} optional={!required} maxLength={maxLength} hint={hint} value={value} readOnly={disabled} error={error} aria-required={required || undefined} onChange={(event) => onChange(event.target.value)} />

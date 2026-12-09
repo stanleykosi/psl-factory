@@ -25,6 +25,9 @@ CORRECTIONS = {
 
 
 def correction_fields(line):
+    if line == factory_change.DEFINITION:
+        # Its start now records the change itself; a correction still selects the recorded version and its inputs.
+        return {'version_id': ID, 'inputs': factory_change.INPUT}
     fields = dict(STARTS[line][1]['properties'])
     fields.pop('dossier_id', None)
     if line == factory_forecast.DEFINITION:

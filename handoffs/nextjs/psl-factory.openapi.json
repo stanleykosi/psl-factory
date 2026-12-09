@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.87.0",
+    "version": "1.88.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -15926,53 +15926,107 @@
                         "type": "boolean"
                       },
                       "intake": {
-                        "type": "object",
-                        "properties": {
-                          "version_id": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 9223372036854775807
-                          },
-                          "inputs": {
+                        "oneOf": [
+                          {
                             "type": "object",
                             "properties": {
-                              "template_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "integer",
-                                    "minimum": 1,
-                                    "maximum": 9223372036854775807
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
+                              "mode": {
+                                "const": "add"
+                              },
+                              "module_type": {
+                                "type": "string",
+                                "enum": [
+                                  "design",
+                                  "development",
+                                  "core"
                                 ]
                               },
-                              "authorization_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "integer",
-                                    "minimum": 1,
-                                    "maximum": 9223372036854775807
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 120
+                              },
+                              "description": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 400
+                              },
+                              "reason": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2000
+                              },
+                              "requested_by": {
+                                "type": "string",
+                                "enum": [
+                                  "Client",
+                                  "Internal"
                                 ]
+                              },
+                              "evidence_id": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
                               }
                             },
                             "required": [
-                              "template_id",
-                              "authorization_id"
+                              "mode",
+                              "module_type",
+                              "name",
+                              "description",
+                              "reason",
+                              "requested_by"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "mode": {
+                                "const": "change"
+                              },
+                              "module_id": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 120
+                              },
+                              "description": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 400
+                              },
+                              "reason": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2000
+                              },
+                              "requested_by": {
+                                "type": "string",
+                                "enum": [
+                                  "Client",
+                                  "Internal"
+                                ]
+                              },
+                              "evidence_id": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              }
+                            },
+                            "required": [
+                              "mode",
+                              "module_id",
+                              "reason",
+                              "requested_by"
                             ],
                             "additionalProperties": false
                           }
-                        },
-                        "required": [
-                          "version_id",
-                          "inputs"
-                        ],
-                        "additionalProperties": false
+                        ]
                       }
                     },
                     "required": [
@@ -53132,6 +53186,21 @@
                     "can_authorize": {
                       "type": "boolean"
                     },
+                    "repricing_note": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "logged_by": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "deployment_authorized": {
                       "const": false
                     },
@@ -53183,6 +53252,8 @@
                     "closure_id",
                     "can_restart",
                     "can_authorize",
+                    "repricing_note",
+                    "logged_by",
                     "deployment_authorized",
                     "jobs"
                   ],
@@ -54535,6 +54606,185 @@
                     "additionalProperties": false
                   }
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{case_id}/modules": {
+      "get": {
+        "summary": "Read the project\u2019s current module list: the approved scope plus changes closed with signatures and verified",
+        "operationId": "changes_modules",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "case_revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "modules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "design",
+                              "development",
+                              "core"
+                            ]
+                          },
+                          "type_label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "description": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "marker": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "change_reference": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "history": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "by": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "description",
+                                "by"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "type",
+                          "type_label",
+                          "name",
+                          "description",
+                          "marker",
+                          "change_reference",
+                          "history"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 100
+                    }
+                  },
+                  "required": [
+                    "case_revision",
+                    "modules"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
               }
             }
           }
@@ -109260,6 +109510,18 @@
                                     }
                                   ]
                                 },
+                                "work_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 9223372036854775807
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
                                 "follow_up": {
                                   "anyOf": [
                                     {
@@ -142022,7 +142284,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable refusal code. Start work codes: existing_work, other_initiator, rfp_intake_missing, engagement_missing, planning_packet_stale, engagement_source_missing, meeting_exists, meeting_version_stale, meeting_reference_mismatch, meeting_version_unknown, commercial_intake_stale, commercial_intake_invalid, reference_invalid, bu_inputs_invalid, existing_work_changed, leadership_selection_not_allowed, schedule_evidence_invalid, storage_unavailable, stale_version, line_not_in_role."
+            "description": "Stable refusal code. Start work codes: existing_work, other_initiator, rfp_intake_missing, engagement_missing, plan_not_agreed, planning_packet_stale, engagement_source_missing, meeting_exists, meeting_version_stale, meeting_reference_mismatch, meeting_version_unknown, commercial_intake_stale, commercial_intake_invalid, reference_invalid, bu_inputs_invalid, existing_work_changed, leadership_selection_not_allowed, schedule_evidence_invalid, storage_unavailable, stale_version, line_not_in_role."
           },
           "message": {
             "type": "string",

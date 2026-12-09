@@ -49,6 +49,11 @@ Design engineer decision, PSL to confirm: `rfp-response/v1` is no longer a Start
   1. Deploy to Railway `design-acceptance` and promote to `production` (confirming `pmo.0098` applies cleanly and `/health/` + API `1.79.0` are green).
   2. Whenever PSL provides Microsoft 365 workbook credentials (`PSL_PMO_TRACKERS` + `PSL_PMO_FEED_AUTH_*`) and Jira Cloud credentials (`PSL_JIRA_CONNECTIONS`), wire them in Railway variables — both native Factory issues and synced workbook rows will auto-link to Jira immediately with zero code changes.
 
+## 8 December 2026 · Request a change (D-240, API 1.88.0)
+- 9 Dec: deciders are the project's PM or any PMO Lead (one decision, `apps/pmo/change_deciders.py`); a PMO Lead can log a change; "Logged by <name> · role on this project". The notice still needs a sending setup (delivery receipt), shown as "ask the PMO Lead". Waiting on Planning (line 5) for the baseline.
+- Start work line `pmo-change/v1` is now "Request a change" (add or change a module); the old picker of logged versions, the typed Reference, the Template pick and "Log a change" are gone. `factory_change.start` is unchanged and still used by the P56 intake.
+- Next: PSL to say how a price or timeline impact is re-priced and who may refuse a change; a real file upload inside the form; show the module list on the project overview if the design engineer wants it there.
+
 ## 8 December 2026 · Phase 2 scale, indexes, caching, CI & hygiene complete & verified (D-232)
 
 - **Deployed baseline:** GitHub `origin/main`, local `main`, Railway `design-acceptance`, and Railway `production` are synced at `8b6aaa97` (API `1.77.0` + Phase 0 + Phase 1 hardening).

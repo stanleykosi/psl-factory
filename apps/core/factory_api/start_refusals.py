@@ -19,6 +19,7 @@ from .http import Problem, validation_parts
 EARLIER_STEP = {
     'rfp_intake_missing': rfp_fresh_intake.LINE,
     'engagement_missing': 'engagement/v1',
+    'plan_not_agreed': 'planning/v1',
 }
 EXISTING_WORK = ('existing_work_changed',)
 

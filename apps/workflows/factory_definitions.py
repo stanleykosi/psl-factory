@@ -16,7 +16,7 @@ DEFINITIONS={
     'finance-forecast/v1':{'component':'OPS.factory_forecast_execution','read':'finance.read','title':'Reviewed cash forecast and actual follow-up'},
     'finance-payroll/v1':{'component':'OPS.factory_payroll_execution','read':'payroll.read','title':'Restricted payroll and BU staff-cost receipt'},
     'pmo-emergency/v1':{'component':'OPS.factory_emergency_execution','read':'emergency.read','title':'Emergency production fix'},
-    'pmo-change/v1':{'component':'OPS.factory_change_execution','read':'change.read','title':'Controlled change and signed closure'},
+    'pmo-change/v1':{'component':'OPS.factory_change_execution','read':'change.read','title':'Request a change'},
     'rfp-response/v1':{'component':'OPS.factory_rfp_execution','read':'rfp.read','title':'RFP response and project handoff'},
     'finance-accounts/v1':{'component':'OPS.factory_accounting_execution','read':'finance.read','title':'Accounting preparation and reviewed reports'},
     'pmo-finance/v1':{'component':'OPS.factory_execution','read':'finance.read','title':'Invoice preparation and delivery'},

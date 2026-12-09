@@ -34,7 +34,7 @@ function Fields({ plan, values, setValue, errors, readOnly, caseId, project, onR
       return <ChoiceControl key={field.name} field={field} value={typeof values[field.name] === 'string' ? (values[field.name] as string) : undefined} onChange={(v) => setValue(field.name, v)} disabled={readOnly} error={error} />;
     }
     if (field.kind === 'text') {
-      return <TextControl key={field.name} name={field.name} label={field.label} required={field.required} maxLength={field.maxLength} date={field.date} value={textOf(values[field.name])} onChange={(v) => setValue(field.name, v)} disabled={readOnly} error={error} />;
+      return <TextControl key={field.name} name={field.name} label={field.label} required={field.required} maxLength={field.maxLength} date={field.date} multiline={field.multiline} value={textOf(values[field.name])} onChange={(v) => setValue(field.name, v)} disabled={readOnly} error={error} />;
     }
     if (!caseId) return <WaitingRecord key={field.name} field={field} why={CHOOSE_PROJECT_FIRST} />;
     const parentOption = field.parent ? optionOf(values[field.parent]) : undefined;

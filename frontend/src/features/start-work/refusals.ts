@@ -8,6 +8,7 @@ export type RefusalNext = NonNullable<components['schemas']['Error']['next']>;
 export const REFUSAL_SENTENCES: Record<string, string> = {
   rfp_intake_missing: 'This project has no received RFP logged yet. Log the received RFP first.',
   engagement_missing: 'This project needs its initial engagement captured first.',
+  plan_not_agreed: 'This project’s plan isn’t agreed yet. Finish Planning first, then request changes.',
   existing_work: 'You already started this. Open it to carry on.',
   other_initiator: 'Someone else already started this.',
   idempotency_conflict: 'This start was already used. Refresh the page and try again.',
