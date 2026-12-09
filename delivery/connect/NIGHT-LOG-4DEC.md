@@ -319,3 +319,9 @@ OVERNIGHT PLAN (lines 1–10), at most 3 builders at once:
     - Safety flag ("sensitive-source provenance"): the builder states it read no .runtime, .env or credential files and used mocks only for Graph. I scanned the diff: no secrets. The copy-of-live databases (psl_check_l06, psl_check) are dropped.
     - Sent back for three things: plain ISS-001 numbers (it had used AMG-RFP-2026-015-ISS-002), 7 lint warnings that failed frontend CI, and the missing screenshots.
     - PSL to confirm: only chealsea holds issue.own on AMG, so an owner other than the PM needs that grant.
+
+114. 9 Dec 01:30 — Line 8 (Minutes) built (PR #291, 5e5c00fa). On a copy of live, both internal and client minutes reached verified, including one PMO Lead return.
+    - What changed: the PM can confirm actions (company-wide PM right); MTG-001 and ACT-001 numbers are automatic; there's a confirm form in the app; the PM records the send and the client answer; the draft shows names; rework keeps history.
+    - Demo minutes template, labelled "PSL to replace". Held: Tola reading notes.
+    - The confirm form screenshot fits the design system.
+    - Numbering clash fixed by assigning each open PR its own numbers, in merge order: #291 (1.82.0, D-237, pmo 0100), then #292 (1.83.0, D-238, pmo 0101), then #288 (1.84.0, D-239, pmo 0102). Line 10 (Weekly report) builder started with 1.85.0 and D-240. Lanes: 6, 7, 10.
