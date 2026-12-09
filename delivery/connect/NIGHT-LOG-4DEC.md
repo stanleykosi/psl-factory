@@ -313,3 +313,9 @@ OVERNIGHT PLAN (lines 1–10), at most 3 builders at once:
     - client minutes can't be sent and have no PM-records-send step;
     - the draft shows "reference #12" instead of names.
     Sent back to build all of these under the playbook's decide list. HELD for PSL: may Tola read meeting notes to suggest decisions and actions? The template falls back to a labelled demo template if PSL's isn't in the repo.
+
+113. 9 Dec 01:30 — Line 6 (Log an issue + one reference per project) PR #292 opened (API 1.82.0, pmo 0100, D-237).
+    - Dry run on a copy of live: AMG, logged as chealsea, issue ISS-002 reached verified.
+    - Safety flag ("sensitive-source provenance"): the builder states it read no .runtime, .env or credential files and used mocks only for Graph. I scanned the diff: no secrets. The copy-of-live databases (psl_check_l06, psl_check) are dropped.
+    - Sent back for three things: plain ISS-001 numbers (it had used AMG-RFP-2026-015-ISS-002), 7 lint warnings that failed frontend CI, and the missing screenshots.
+    - PSL to confirm: only chealsea holds issue.own on AMG, so an owner other than the PM needs that grant.
