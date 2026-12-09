@@ -76,3 +76,4 @@ Links between a line's stations: each station chip in the station row links to t
 - The summary panel on the right is only as tall as its content and sticky while scrolling.
 - A change marker never moves the layout: one small "Changed · was …" tag floats on the field's top-right edge.
 - Toggles, steppers and tags are only as wide as their contents: never stretch them to fill a column.
+- Every report or client document has "Download PDF" (from its template) at the top of the right panel on its review station, like Costing's SOW.
