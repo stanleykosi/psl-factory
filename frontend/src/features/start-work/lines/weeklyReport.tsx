@@ -31,7 +31,6 @@ const TARGETS: Record<string, string> = {
   case_revision: 'project',
   line: 'general',
   idempotency_key: 'general',
-  reference: 'reference',
   'intake.inputs.start_at': 'week',
   'intake.inputs.end_at': 'week',
   'intake.inputs': 'week',

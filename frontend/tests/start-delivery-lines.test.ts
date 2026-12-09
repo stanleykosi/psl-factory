@@ -57,11 +57,12 @@ describe('the delivery lines (F-140)', () => {
     expect(Object.keys(body).sort()).toEqual(['case_id', 'case_revision', 'idempotency_key', 'intake', 'line']);
     expect(body.intake).toEqual(intake);
     expect(body.line).toBe(form.key);
+    expect('reference' in body).toBe(false);
     const validate = ajv.compile(SCHEMAS[form.key]);
     expect(validate(body), JSON.stringify(validate.errors)).toBe(true);
   });
 
-  it.each(CASES)('%# names only the record when empty (reference is derived by the server)', (form) => {
+  it.each(CASES)('%# names the record when empty, and nothing else', (form) => {
     const missing = form.missing({}, line(form.key)).map((m) => m.name);
     expect(missing).toEqual(['dossier_id']);
     expect(form.missing({ dossier_id: pick(7), inventory_kinds: ' ' }, line(form.key)).map((m) => m.name)).toEqual([]);
@@ -70,12 +71,12 @@ describe('the delivery lines (F-140)', () => {
   it.each(CASES)('%# maps server names to controls', (form) => {
     expect(form.target('case_id', line(form.key))).toBe('project');
     expect(form.target('intake.dossier_id', line(form.key))).toBe('dossier_id');
-    expect(form.target('reference', line(form.key))).toBe('reference');
+    expect(form.target('reference', line(form.key))).toBeUndefined();
     expect(form.target('idempotency_key', line(form.key))).toBe('general');
   });
 
-  it('the evidence inputs are optional: only the record and reference are needed, the rest send null', () => {
-    const body = deliveryGoLive.buildBody({ dossier_id: pick(7), reference: 'Go' }, CTX, line('delivery-go-live/v1')) as unknown as { intake: unknown };
+  it('the evidence inputs are optional: only the record is needed, the rest send null', () => {
+    const body = deliveryGoLive.buildBody({ dossier_id: pick(7) }, CTX, line('delivery-go-live/v1')) as unknown as { intake: unknown };
     expect(body.intake).toEqual({ dossier_id: 7, inputs: { template_id: null, checklist: null, incident_reporting: null, rollback: null } });
   });
 
@@ -86,7 +87,7 @@ describe('the delivery lines (F-140)', () => {
   });
 
   it('archive: a project whose kinds were not read does not declare an empty inventory', () => {
-    expect(deliveryArchive.missing({ dossier_id: pick(7), reference: 'A' }, line('delivery-archive/v1')).map((m) => m.name)).toEqual(['inventory']);
-    expect(deliveryArchive.missing({ dossier_id: pick(7), inventory_kinds: ' ', reference: 'A' }, line('delivery-archive/v1'))).toEqual([]);
+    expect(deliveryArchive.missing({ dossier_id: pick(7) }, line('delivery-archive/v1')).map((m) => m.name)).toEqual(['inventory']);
+    expect(deliveryArchive.missing({ dossier_id: pick(7), inventory_kinds: ' ' }, line('delivery-archive/v1'))).toEqual([]);
   });
 });

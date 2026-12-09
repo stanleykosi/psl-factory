@@ -13,7 +13,6 @@ import { isStartable } from '@/features/start-work/LineChooser';
 import { pmoChange } from '@/features/start-work/lines/pmoChange';
 import { pmoEmergency } from '@/features/start-work/lines/pmoEmergency';
 import { pmoEscalation } from '@/features/start-work/lines/pmoEscalation';
-import { pmoIssues } from '@/features/start-work/lines/pmoIssues';
 import { pmoMinutes } from '@/features/start-work/lines/pmoMinutes';
 import { localMidnight, weeklyReport } from '@/features/start-work/lines/weeklyReport';
 import type { Values } from '@/features/start-work/intake';
@@ -28,14 +27,12 @@ const pick = (id: number) => ({ value: String(id), label: `Row ${id}` });
 const servedLines = (startLive({ method: 'get', url: new URL('http://m/api/v1/lines'), persona: 'pm' })[1] as { items: Line[] }).items;
 const served = (key: string) => servedLines.find((l) => l.key === key) as Line;
 
-const FORMS = { 'pmo-issues/v1': pmoIssues, 'pmo-escalation/v1': pmoEscalation, 'pmo-change/v1': pmoChange };
+const FORMS = { 'pmo-escalation/v1': pmoEscalation, 'pmo-change/v1': pmoChange };
 const VALUES: Record<string, Values> = {
-  'pmo-issues/v1': { issue_id: pick(12) },
-  'pmo-escalation/v1': { request_id: pick(23), reference: ' Escalate it ' },
-  'pmo-change/v1': { version_id: pick(72), reference: 'Change' },
+  'pmo-escalation/v1': { request_id: pick(23) },
+  'pmo-change/v1': { version_id: pick(72) },
 };
 const EXPECTED: Record<string, unknown> = {
-  'pmo-issues/v1': { issue_id: 12 },
   'pmo-escalation/v1': { request_id: 23, template_id: null },
   'pmo-change/v1': { version_id: 72, inputs: { template_id: null, authorization_id: null } },
 };
@@ -46,18 +43,10 @@ describe('fieldsOf: the served schema to controls (AC1)', () => {
     return plan === 'unsupported' ? plan : plan.fields.map((f) => [f.name, f.kind, f.required]);
   };
 
-  it('issues: one required record, and no reference (the server derives it)', () => {
-    const plan = planOf({ key: 'x', drawerTitle: '', startLabel: '', labels: { issue_id: { label: 'Issue' } }, sources: { issue_id: { kind: 'sources', field: 'issue_id' } }, needs: ['issue_id'] }, SCHEMAS['pmo-issues/v1']);
-    expect(plan).not.toBe('unsupported');
-    if (plan === 'unsupported') return;
-    expect(plan.fields.map((f) => [f.name, f.kind, f.required])).toEqual([['issue_id', 'record', true]]);
-    expect(plan.reference).toBeNull();
-  });
-
-  it('escalation: request required, template optional (null), reference 1..160', () => {
+  it('escalation: request required, template optional (null), no reference (the server derives it)', () => {
     expect(isStartable(served('pmo-escalation/v1'))).toBe(true);
     const form = pmoEscalation;
-    expect(form.missing({}, served('pmo-escalation/v1'))).toEqual([{ name: 'request_id', label: 'Escalation request' }, { name: 'reference', label: 'Reference' }]);
+    expect(form.missing({}, served('pmo-escalation/v1'))).toEqual([{ name: 'request_id', label: 'Escalation request' }]);
   });
 
   it('emergency: one-step custom form requires module, plan and classification without typed reference', () => {
@@ -67,7 +56,7 @@ describe('fieldsOf: the served schema to controls (AC1)', () => {
   });
 
   it('change: version required; authorisation and template optional', () => {
-    expect(pmoChange.missing({}, served('pmo-change/v1'))).toEqual([{ name: 'version_id', label: 'Change version' }, { name: 'reference', label: 'Reference' }]);
+    expect(pmoChange.missing({}, served('pmo-change/v1'))).toEqual([{ name: 'version_id', label: 'Change version' }]);
   });
 
   it('minutes: audience and notes file required; the template and the meeting reference are the server\u2019s (9 Dec 2026)', () => {
@@ -110,8 +99,7 @@ describe('buildBody: exactly the schema keys, valid against the served schema (A
       expect(body.line).toBe(key);
       expect(body.case_revision).toBe(4);
       expect(body.idempotency_key).toBe('key-1');
-      if (key === 'pmo-issues/v1') expect('reference' in body).toBe(false);
-      else expect(typeof body.reference).toBe('string');
+      expect('reference' in body).toBe(false);
     });
 
     it(`${key}: one extra key fails the same schema`, () => {
@@ -121,15 +109,15 @@ describe('buildBody: exactly the schema keys, valid against the served schema (A
     });
   }
 
-  it('trims the reference and sends the integer ids, not the labels', () => {
-    const body = pmoEscalation.buildBody(VALUES['pmo-escalation/v1'], CTX, served('pmo-escalation/v1')) as { reference: string; intake: { request_id: unknown } };
-    expect(body.reference).toBe('Escalate it');
+  it('sends the integer ids, not the labels, and never a reference', () => {
+    const body = pmoEscalation.buildBody(VALUES['pmo-escalation/v1'], CTX, served('pmo-escalation/v1')) as { reference?: string; intake: { request_id: unknown } };
+    expect(body.reference).toBeUndefined();
     expect(body.intake.request_id).toBe(23);
   });
 
   it('a body is never built for a schema the engine cannot draw', () => {
-    expect(() => pmoIssues.buildBody({}, CTX, served('pmo-leadership-report/v1'))).toThrow();
-    expect(() => pmoIssues.buildBody({}, CTX, undefined)).toThrow();
+    expect(() => pmoChange.buildBody({}, CTX, served('pmo-leadership-report/v1'))).toThrow();
+    expect(() => pmoChange.buildBody({}, CTX, undefined)).toThrow();
   });
 });
 
@@ -159,7 +147,7 @@ describe('the 422 map (AC9)', () => {
     ['case_revision', 'project'],
     ['line', 'general'],
     ['idempotency_key', 'general'],
-    ['reference', 'reference'],
+    ['reference', undefined],
     ['intake.profile_id', 'profile_id'],
     ['profile_id', 'profile_id'],
     ['intake.inputs.authorization_id', 'inputs.authorization_id'],
@@ -178,7 +166,7 @@ describe('the 422 map (AC9)', () => {
     ['template_id', 'template_id'],
     ['audience', 'audience'],
     ['notes_file', 'notes_file'],
-    ['reference', 'reference'],
+    ['reference', undefined],
     ['meeting_version_id', 'meeting_version_id'],
     ['case_revision', 'project'],
     ['idempotency_key', 'general'],

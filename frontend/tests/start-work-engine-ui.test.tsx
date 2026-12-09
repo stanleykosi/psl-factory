@@ -75,54 +75,25 @@ async function choose(dialog: HTMLElement, name: string, label: string) {
   await option(label);
 }
 
-describe('issues', () => {
-  it('a project and an issue, then Start: no reference, the issue id, and /work/4102 opens (AC4)', async () => {
-    const dialog = await openLine('Chase an open issue', 'Chase an open issue');
-    expect(within(dialog).queryByLabelText('Reference')).toBeNull();
+describe('log an issue', () => {
+  it('is the project picker first, then the Log an issue form, and never a POST /work', async () => {
+    const dialog = await openLine('Log an issue', 'Log an issue');
     await choose(dialog, 'Project', 'Project 01');
-    await choose(dialog, 'Issue', 'ISS- 12');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Start chase' }));
-    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/4102'));
-    expect(await bodies()).toEqual([{ line: 'pmo-issues/v1', case_id: PROJECT.case_id, case_revision: 4, idempotency_key: expect.any(String), intake: { issue_id: 12 } }]);
-  });
-
-  it('Start with nothing chosen sends nothing and names each missing control (AC8)', async () => {
-    const dialog = await openLine('Chase an open issue', 'Chase an open issue');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Start chase' }));
-    const summary = await screen.findByRole('alert');
-    for (const text of ['Project is required.', 'Issue is required.']) expect(within(summary).getByText(text)).toBeTruthy();
+    await waitFor(() => expect(reads(/\/issues$/).length).toBeGreaterThan(0));
     expect(await bodies()).toEqual([]);
-  });
-
-  it('the issue list pages with before while next_before is set', async () => {
-    const dialog = await openLine('Chase an open issue', 'Chase an open issue');
-    await choose(dialog, 'Project', 'Project 01');
-    fireEvent.click(within(dialog).getByRole('combobox', { name: /^Issue/ }));
-    await screen.findByRole('option', { name: 'ISS- 28' });
-    expect(sourceReads('issue_id').map((u) => u.searchParams.get('before'))[0]).toBeNull();
-  });
-
-  it('a source read that fails shows its retry and does not block the other fields (AC13)', async () => {
-    override = (_r, url) => (url.pathname.endsWith('/intake-sources') && url.searchParams.get('field') === 'issue_id' ? json(503, { code: 'unavailable', message: 'Down.' }) : undefined);
-    const dialog = await openLine('Chase an open issue', 'Chase an open issue');
-    await choose(dialog, 'Project', 'Project 01');
-    fireEvent.click(within(dialog).getByRole('combobox', { name: /^Issue/ }));
-    expect(await screen.findByRole('button', { name: /try again/i })).toBeTruthy();
-    expect((within(dialog).getByRole('button', { name: 'Start chase' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
 
 describe('escalation', () => {
-  it('lists the register requests worded from the served direction and target; the body has the request, a null template and the reference (AC5)', async () => {
+  it('lists the register requests worded from the served direction and target; the body has the request, a null template and no reference (AC5)', async () => {
     const dialog = await openLine('Escalate an issue', 'Escalate an issue');
     await choose(dialog, 'Project', 'Project 01');
     await choose(dialog, 'Escalation request', 'Escalate to PMO · #23');
-    fireEvent.change(within(dialog).getByLabelText('Reference'), { target: { value: 'Raise it' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start escalation' }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/4102'));
     const [sent] = await bodies();
     expect(sent.intake).toEqual({ request_id: 23, template_id: null });
-    expect(sent.reference).toBe('Raise it');
+    expect(sent.reference).toBeUndefined();
     expect(reads(/escalation-register$/)).toHaveLength(1);
   });
 
@@ -145,26 +116,10 @@ describe('dependent pickers (AC6)', () => {
     await choose(dialog, 'Change version', 'CHG-0011 · Normal · 2');
     await choose(dialog, 'Authorisation', 'CHG-0011 authorised');
     expect(sourceReads('inputs.authorization_id').map((u) => u.searchParams.get('parent_id'))).toEqual(['72']);
-    fireEvent.change(within(dialog).getByLabelText('Reference'), { target: { value: 'Change 1' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start change' }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/4102'));
     const [sent] = await bodies();
     expect(sent.intake).toEqual({ version_id: 72, inputs: { template_id: null, authorization_id: 82 } });
-  });
-});
-
-describe('the revision sent (AC11)', () => {
-  it('is the latest any source answer carried', async () => {
-    override = (_r, url) => {
-      if (!url.pathname.endsWith('/intake-sources')) return undefined;
-      return json(200, { case_revision: 9, fields: [], field: 'issue_id', items: [{ id: 5, label: 'ISS-5' }], next_before: null });
-    };
-    const dialog = await openLine('Chase an open issue', 'Chase an open issue');
-    await choose(dialog, 'Project', 'Project 01');
-    await choose(dialog, 'Issue', 'ISS-5');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Start chase' }));
-    await waitFor(() => expect(reads(/^\/api\/v1\/work$/).filter((r) => r.method === 'POST')).toHaveLength(1));
-    expect((await bodies())[0].case_revision).toBe(9);
   });
 });
 
@@ -318,16 +273,5 @@ describe('a JSON engine line answers like F-86 (AC10, AC12)', () => {
     const { result } = await ready();
     await act(() => result.current.submit());
     expect(result.current.notice).toEqual({ kind: 'problem', message: 'This record is unavailable.' });
-  });
-
-  it('maps the mock\'s own 422 names (the server\'s typed names) to the controls', async () => {
-    const hook = renderHook(() => useStart(pmoChange, started, conflict, line()));
-    act(() => {
-      hook.result.current.chooseProject(PROJECT);
-      hook.result.current.setValue('version_id', { value: '72', label: 'CHG' } as never);
-      hook.result.current.setValue('reference', 'x'.repeat(200));
-    });
-    await act(() => hook.result.current.submit());
-    expect(hook.result.current.errors).toEqual({ reference: 'This is not valid (must NOT have more than 160 characters).' });
   });
 });

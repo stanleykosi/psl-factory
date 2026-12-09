@@ -325,7 +325,7 @@ describe('the start form', () => {
   });
   it('the server\'s field names go to their controls (AC7)', () => {
     const t = (n: string) => leadershipReport.target(n);
-    expect([t('reference'), t('selection.start_at'), t('selection.end_at'), t('selection.kind'), t('selection.audience'), t('selection.scope'), t('selection.template_id'), t('case_revision')]).toEqual(['reference', 'period', 'period', 'kind', 'audience', 'domains', 'template', 'project']);
+    expect([t('selection.start_at'), t('selection.end_at'), t('selection.kind'), t('selection.audience'), t('selection.scope'), t('selection.template_id'), t('case_revision')]).toEqual(['period', 'period', 'kind', 'audience', 'domains', 'template', 'project']);
     expect(t('nothing.else')).toBeUndefined();
     expect(lineFormFor('pmo-leadership-report/v1')).toBe(leadershipReport);
   });
@@ -382,7 +382,6 @@ describe('the start press', () => {
       hook.result.current.setValue('kind', 'internal_tuesday');
       hook.result.current.setValue('period', { from: '2026-11-16', to: '2026-11-22' });
       hook.result.current.setValue('template', '3');
-      hook.result.current.setValue('reference', 'RPT-1');
     });
     return hook;
   }
@@ -400,11 +399,11 @@ describe('the start press', () => {
     expect(await bodies()).toHaveLength(1);
     expect(started).toHaveBeenCalledWith('7101');
   });
-  it('a 422 on the reference is drawn beside Reference; a refused press sends a new key next time (AC7)', async () => {
+  it('a 422 on the period is drawn beside Period; a refused press sends a new key next time (AC7)', async () => {
     scenario = 'start_422';
     const { result } = await ready();
     await act(() => result.current.submit());
-    expect(result.current.errors.reference).toBe('This reference is already used.');
+    expect(result.current.errors.period).toBe('This period is already covered.');
     expect(started).not.toHaveBeenCalled();
   });
   it('a 409 says the project changed and reads the project again; a 429 and a 503 say try again shortly (AC7)', async () => {

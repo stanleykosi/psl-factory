@@ -1,23 +1,22 @@
 'use client';
 
-// F-137 "Record an issue": the shared Drawer over the Registers tab, in the look of the Assign PM drawer. It reads
+// F-137 "Log an issue" (8 Dec 2026: recording and following up are one action): the shared Drawer over the Registers tab, in the look of the Assign PM drawer. It reads
 // `GET /projects/{case_id}/issues` and offers only the owners and proofs that read serves, none chosen ahead. Severity is the contract's
-// four words or none. "Recorded" is said only from the register read again (useRecordIssue); a lost connection locks the form.
+// four words or none. The issue's number is the server's (next in the project's register, shown once recorded). "Recorded" is said only from the register read again (useRecordIssue); a lost connection locks the form.
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { Button, Callout, Drawer, ErrorState, FileUpload, Loading, Select, TextArea, TextField, useIsPhone, ValidationSummary, type FileState } from '@/components';
+import { Button, Callout, Checkbox, DateField, Drawer, ErrorState, FileUpload, Loading, Select, TextArea, TextField, useIsPhone, ValidationSummary, type FileState } from '@/components';
 import { SignedOutState } from '@/shell/FrameStates';
 
-import { EMPTY_DRAFT, LIMITS, problemsOf, proofLabel, PSL_ISSUE_TYPES, SEVERITIES, type Draft } from './recordIssue';
+import { EMPTY_DRAFT, ENGINEER_SEPARATOR, engineersOf, KIND_OTHER, LIMITS, problemsOf, proofLabel, PSL_ISSUE_TYPES, SEVERITIES, todayIso, type Draft } from './recordIssue';
 import { RECORD_TEXT, uploadIssueScreenshot, useRecordIssue } from './useRecordIssue';
 
 import '@/features/response/response.css';
 import '@/features/start-work/start-work.css';
 
 export const RECORD_ISSUE_TEXT = {
-  title: 'Record an issue',
-  submit: 'Record issue',
-  reference: 'Reference',
+  title: 'Log an issue',
+  submit: 'Log issue',
   titleLabel: 'Title',
   kind: 'Kind',
   owner: 'Responsible owner',
@@ -44,7 +43,6 @@ export const RECORD_ISSUE_TEXT = {
 
 const FORM_ID = 'record-issue-form';
 const ids = {
-  reference: 'ri-reference',
   title: 'ri-title',
   kind: 'ri-kind',
   module: 'ri-module',
@@ -117,9 +115,11 @@ export function RecordIssueDrawer({ caseId, reloadList, onClose, pathname }: Pro
       <div ref={doneRef} tabIndex={-1} role="status" className="sw-stack">
         <p>
           <strong>
-            Recorded: {issue.reference} · {issue.title}.
+            {issue.reference} logged · {issue.follow_up?.label ?? 'No follow-up yet'}
           </strong>
         </p>
+        <p>{issue.title}</p>
+        {issue.follow_up && (issue.follow_up.state === 'held' || issue.follow_up.state === 'waiting_owner') && <Callout kind="warning" announce={false}>The issue is in the register. {issue.follow_up.label}.</Callout>}
         <p>
           It is now {issue.status}
           {issue.severity ? `, severity ${issue.severity}` : ''}
@@ -176,13 +176,39 @@ export function RecordIssueDrawer({ caseId, reloadList, onClose, pathname }: Pro
               </Callout>
             )}
           </div>
-          <TextField id={ids.reference} label={RECORD_ISSUE_TEXT.reference} phone={phone} value={draft.reference} readOnly={locked} error={shown.reference} onChange={(e) => set({ reference: e.target.value }, 'reference')} hint={`${draft.reference.length} / ${LIMITS.reference}`} />
           <TextField id={ids.title} label={RECORD_ISSUE_TEXT.titleLabel} phone={phone} value={draft.title} readOnly={locked} error={shown.title} hint={`${draft.title.length} / ${LIMITS.title}`} onChange={(e) => set({ title: e.target.value }, 'title')} />
-          <TextField id={ids.kind} label={RECORD_ISSUE_TEXT.kind} phone={phone} value={draft.kind} readOnly={locked} error={shown.kind} onChange={(e) => set({ kind: e.target.value }, 'kind')} hint={`${draft.kind.length} / ${LIMITS.kind} · Standard: ${PSL_ISSUE_TYPES.join(', ')}`} />
+          <Select
+            id={ids.kind}
+            label={RECORD_ISSUE_TEXT.kind}
+            options={[...PSL_ISSUE_TYPES.map((k) => ({ value: k, label: k })), { value: KIND_OTHER, label: 'Other…' }]}
+            value={draft.kind_other ? KIND_OTHER : draft.kind || undefined}
+            placeholder="Choose a kind"
+            disabled={locked}
+            error={draft.kind_other ? undefined : shown.kind}
+            onChange={(next) => set(next === KIND_OTHER ? { kind: '', kind_other: true } : { kind: next, kind_other: false }, 'kind')}
+          />
+          {draft.kind_other && <TextField id={`${ids.kind}-other`} label="Other kind" phone={phone} value={draft.kind} readOnly={locked} error={shown.kind} onChange={(e) => set({ kind: e.target.value }, 'kind')} hint={`${draft.kind.length} / ${LIMITS.kind} · A short name for the kind`} />}
           <TextField id={ids.module} label={RECORD_ISSUE_TEXT.module} optional phone={phone} value={draft.module ?? ''} readOnly={locked} error={shown.module} onChange={(e) => set({ module: e.target.value }, 'module')} hint="e.g. General or feature tab name" />
           <TextArea id={ids.description} label={RECORD_ISSUE_TEXT.description} optional limit={LIMITS.description} value={draft.description ?? ''} readOnly={locked} error={shown.description} onChange={(e) => set({ description: e.target.value }, 'description')} />
-          <TextField id={ids.assigned_engineer} label={RECORD_ISSUE_TEXT.assignedEngineer} optional phone={phone} value={draft.assigned_engineer ?? ''} readOnly={locked} error={shown.assigned_engineer} onChange={(e) => set({ assigned_engineer: e.target.value }, 'assigned_engineer')} hint="Use / to list multiple engineers" />
-          <TextField id={ids.date_opened} label={RECORD_ISSUE_TEXT.dateOpened} optional type="date" phone={phone} value={draft.date_opened ?? ''} readOnly={locked} error={shown.date_opened} onChange={(e) => set({ date_opened: e.target.value }, 'date_opened')} />
+          <fieldset className="ri-engineers" id={ids.assigned_engineer} disabled={locked}>
+            <legend>{RECORD_ISSUE_TEXT.assignedEngineer} <span className="psl-hint">(optional)</span></legend>
+            {data.owners.map((o) => {
+              const chosen = engineersOf(draft.assigned_engineer);
+              return (
+                <Checkbox
+                  key={o.id}
+                  label={o.name}
+                  checked={chosen.includes(o.name)}
+                  onChange={(e) => {
+                    const next = e.target.checked ? [...chosen, o.name] : chosen.filter((n) => n !== o.name);
+                    set({ assigned_engineer: data.owners.map((x) => x.name).filter((n) => next.includes(n)).join(ENGINEER_SEPARATOR) }, 'assigned_engineer');
+                  }}
+                />
+              );
+            })}
+            {shown.assigned_engineer && <p className="psl-hint">{shown.assigned_engineer}</p>}
+          </fieldset>
+          <DateField label={RECORD_ISSUE_TEXT.dateOpened} value={draft.date_opened ?? ''} disabled={locked} error={shown.date_opened} onChange={(day) => set({ date_opened: day }, 'date_opened')} unavailable={(iso) => (iso > todayIso() ? 'An issue can’t be opened in the future.' : undefined)} />
           <TextField id={ids.jira_ticket} label={RECORD_ISSUE_TEXT.jiraTicket} optional phone={phone} value={draft.jira_ticket ?? ''} readOnly={locked} error={shown.jira_ticket} onChange={(e) => set({ jira_ticket: e.target.value }, 'jira_ticket')} hint="Key (ENG-123) or Jira URL — links automatically once Jira is connected" />
           <FileUpload
             label={`${RECORD_ISSUE_TEXT.screenshot} (optional)`}
@@ -253,7 +279,7 @@ export function RecordIssueDrawer({ caseId, reloadList, onClose, pathname }: Pro
               {RECORD_ISSUE_TEXT.cancel}
             </Button>
           )}
-          <Button type="submit" form={FORM_ID} kind="start" size={phone ? 'lg' : 'md'} block={phone} busy={busy} busyLabel={uncertain ? 'Checking…' : 'Recording…'}>
+          <Button type="submit" form={FORM_ID} kind="start" size={phone ? 'lg' : 'md'} block={phone} busy={busy} busyLabel={uncertain ? 'Checking…' : 'Logging…'}>
             {uncertain ? RECORD_ISSUE_TEXT.checkAgain : RECORD_ISSUE_TEXT.submit}
           </Button>
         </>

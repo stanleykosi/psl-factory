@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
 import { LineChooser } from '@/features/start-work/LineChooser';
 import { StartWorkDrawer } from '@/features/start-work/StartWorkDrawer';
-import { lineFormFor } from '@/features/start-work/lines';
+import { lineFormFor, ownLineFor } from '@/features/start-work/lines';
 import { localMidnight, weeklyReport } from '@/features/start-work/lines/weeklyReport';
 import { mapProblems, useStart } from '@/features/start-work/useStart';
 import { fetchProjects, fetchSources, useLines } from '@/features/start-work/useStartWork';
@@ -230,7 +230,7 @@ describe('the period carries an explicit offset (QA-1-1)', () => {
     startLive({
       method: 'post',
       url: new URL('http://m/api/v1/work'),
-      raw: JSON.stringify({ line: 'pmo-weekly-report/v1', case_id: PROJECT.case_id, case_revision: 4, idempotency_key: `k-${Math.random()}`, intake: { inputs: { template_id: null, content_id: null, ...inputs } }, reference: 'r' }),
+      raw: JSON.stringify({ line: 'pmo-weekly-report/v1', case_id: PROJECT.case_id, case_revision: 4, idempotency_key: `k-${Math.random()}`, intake: { inputs: { template_id: null, content_id: null, ...inputs } } }),
       csrfOk: true,
       persona: 'pm',
     }) as [number, { code?: string; message?: string }];
@@ -271,7 +271,6 @@ describe('server field names (AC8)', () => {
     ['case_revision', 'project'],
     ['line', 'general'],
     ['idempotency_key', 'general'],
-    ['reference', 'reference'],
     ['intake.inputs.start_at', 'week'],
     ['intake.inputs.end_at', 'week'],
     ['intake.inputs', 'week'],
@@ -291,8 +290,8 @@ describe('server field names (AC8)', () => {
     });
   }
   it('keeps every problem, none dropped', () => {
-    const mapped = mapProblems(weeklyReport, [{ name: 'reference', message: 'A' }, { name: 'x', message: 'B' }, { name: 'line', message: 'C' }, { name: 'start_at', message: 'D' }]);
-    expect(mapped).toEqual({ errors: { reference: 'A', week: 'D' }, unmatched: [{ name: 'x', message: 'B' }], general: ['C'] });
+    const mapped = mapProblems(weeklyReport, [{ name: 'x', message: 'B' }, { name: 'line', message: 'C' }, { name: 'start_at', message: 'D' }]);
+    expect(mapped).toEqual({ errors: { week: 'D' }, unmatched: [{ name: 'x', message: 'B' }], general: ['C'] });
   });
 });
 
@@ -385,11 +384,11 @@ describe('the start', () => {
   it('a 422 puts each message under its control and an unknown name in its own box (AC8)', async () => {
     override = (request) =>
       request.method === 'POST'
-        ? json(422, { code: 'invalid', message: 'No.', fields: [{ name: 'reference', message: 'Too long.' }, { name: 'intake.inputs.end_at', message: 'End is before start.' }, { name: 'zzz', message: 'Odd.' }, { name: 'line', message: 'Wrong line.' }] })
+        ? json(422, { code: 'invalid', message: 'No.', fields: [{ name: 'intake.inputs.end_at', message: 'End is before start.' }, { name: 'zzz', message: 'Odd.' }, { name: 'line', message: 'Wrong line.' }] })
         : undefined;
     const { result } = await ready();
     await act(() => result.current.submit());
-    expect(result.current.errors).toEqual({ reference: 'Too long.', week: 'End is before start.' });
+    expect(result.current.errors).toEqual({ week: 'End is before start.' });
     expect(result.current.notice).toEqual({ kind: 'invalid', unmatched: [{ name: 'zzz', message: 'Odd.' }], general: ['Wrong line.'] });
   });
 
@@ -509,7 +508,8 @@ describe('the registry and the source (AC15, AC16)', () => {
   it('knows the weekly line and the five engine lines, and gives nothing for any other key', () => {
     expect(lineFormFor('pmo-weekly-report/v1')?.startLabel).toBe('Start report');
     expect(lineFormFor('pmo-weekly-report/v1')?.drawerTitle).toBe('Weekly client report');
-    for (const key of ['pmo-issues/v1', 'pmo-escalation/v1', 'pmo-minutes/v1', 'pmo-emergency/v1', 'pmo-change/v1']) expect(lineFormFor(key)?.key).toBe(key);
+    expect(ownLineFor('pmo-issues/v1')?.drawerTitle).toBe('Log an issue');
+    for (const key of ['pmo-escalation/v1', 'pmo-minutes/v1', 'pmo-emergency/v1', 'pmo-change/v1']) expect(lineFormFor(key)?.key).toBe(key);
     expect(lineFormFor('pmo-leadership-report/v1')?.startLabel).toBe('Start report'); // F-122
     expect(lineFormFor('')).toBeUndefined();
   });

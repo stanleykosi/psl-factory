@@ -228,7 +228,6 @@ class IssueWorkbookApiTests(TestCase):
             f'/api/v1/projects/{self.case.pk}/issues',
             {
                 'case_revision': rev(self.case),
-                'reference': 'ISS-500',
                 'title': 'Transfer screen freezes',
                 'kind': 'Enhancment',
                 'module': 'General',
