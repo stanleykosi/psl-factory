@@ -1,3 +1,11 @@
+## 9 December 2026 · Formal minutes line ready to test (D-237, API 1.82.0)
+
+- Migrations: pmo 0100 (`MinutesSentRecord`, the PM's record that client minutes were sent) and workflows 0123 (guard counts that record as the send for client minutes). Applied on a fresh restore of live.
+- Behaviour (design engineer decisions, PSL to confirm): the PM holds `action.manage` on their own projects; meeting reference MTG-nnn and template are automatic (the template is a "Demo template - PSL to replace" until PSL supplies theirs); a PMO Lead return goes back to the PM's confirm station with history; client send is the PM's record plus an optional client answer.
+- Held for PSL: whether a model may read meeting notes (Tola suggesting decisions). Not done: minutes actions as issues (line 6 owns issues).
+- Pre-existing, not from this change: `tests.test_start_contract.ServedSchemaTests` expects API 1.29.0; `tests.test_minutes_migration` reverse hits irreversible `pmo.0050`.
+- Mock: `frontend/mock/line-stations-live.mjs` serves minutes fixtures 4740 (confirm, returned once) and 4741 (send record) for screenshots.
+
 ## 8 December 2026 · Engagement runs end to end on live (D-236, API 1.81.0)
 
 - Migrations: pmo 0099 (award letter proves the contact), workflows 0121 (guard accepts the PMO Lead role for a human assignment), workflows 0122 (guards accept an automatic assignment from the PM's appointment). All reversible; applied on a fresh copy of the live database.
