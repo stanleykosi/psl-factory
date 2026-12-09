@@ -65,14 +65,23 @@ const work = (line, intake) =>
     ['background', ...(OPTIONAL_REFERENCE.has(line) ? ['reference'] : [])],
   );
 const EMERGENCY_INPUTS = obj({ template_id: NID, authorization_id: NID, outcome_id: NID, audience: { enum: ['internal', 'client', null] } });
-const CHANGE_INPUTS = obj({ template_id: NID, authorization_id: NID });
 export const SCHEMAS = {
   ...Object.fromEntries(Object.entries(PMO_SCHEMAS).map(([key, intake]) => [key, work(key, intake)])),
   [WEEKLY]: work(WEEKLY, obj({ inputs: obj({ template_id: NID, content_id: NID, start_at: { type: 'string', maxLength: 64 }, end_at: { type: 'string', maxLength: 64 } }, ['template_id', 'content_id', 'start_at', 'end_at']) })),
   'pmo-issues/v1': work('pmo-issues/v1', obj({ issue_id: ID })),
   'pmo-escalation/v1': work('pmo-escalation/v1', obj({ request_id: ID, template_id: NID })),
   'pmo-emergency/v1': work('pmo-emergency/v1', obj({ profile_id: ID, inputs: EMERGENCY_INPUTS })),
-  'pmo-change/v1': work('pmo-change/v1', obj({ version_id: ID, inputs: CHANGE_INPUTS })),
+  // 8 Dec 2026: Request a change records the change and starts its work; the server numbers it, so no reference is served.
+  'pmo-change/v1': work(
+    'pmo-change/v1',
+    {
+      oneOf: [
+        obj({ mode: { const: 'add' }, module_type: { enum: ['design', 'development', 'core'] }, name: { type: 'string', maxLength: 120 }, description: { type: 'string', maxLength: 400 }, reason: { type: 'string', maxLength: 2000 }, requested_by: { enum: ['Client', 'Internal'] }, evidence_id: ID }, ['evidence_id']),
+        obj({ mode: { const: 'change' }, module_id: ID, name: { type: 'string', maxLength: 120 }, description: { type: 'string', maxLength: 400 }, reason: { type: 'string', maxLength: 2000 }, requested_by: { enum: ['Client', 'Internal'] }, evidence_id: ID }, ['name', 'description', 'evidence_id']),
+      ],
+    },
+    true,
+  ),
   'pmo-minutes/v1': work(
     'pmo-minutes/v1',
     obj({ data: obj({ protocol: { const: 'factory-minutes-intake/v1' }, meeting_version_id: NID, evidence_id: ID, template_id: ID, audience: { enum: ['internal', 'client'] }, publish: { type: 'boolean' } }) }),
@@ -116,7 +125,7 @@ const LINES = [
   line('pmo-issues/v1', 'Log an issue', 'Record an issue in the project register and start its follow-up', true, 'pmo-issues', true),
   line('pmo-escalation/v1', 'Escalate an issue', 'Move an issue to the next level', true, 'pmo-escalation', true),
   line('pmo-emergency/v1', 'Record an emergency', 'Emergency change with its authorisation', true, 'pmo-emergency', true),
-  line('pmo-change/v1', 'Start a change', 'Ordinary change for a project', true, 'pmo-change', true),
+  line('pmo-change/v1', 'Request a change', 'Add or change a module', true, 'pmo-change', true),
   line('finance-ppe/v1', 'Fixed asset schedule', 'Depreciation schedule from a register', true, 'finance-ppe', true),
   line('pmo-finance/v1', 'Prepare an invoice', 'Continue an exact Finance preparation or PMO completion through review, issuance and delivery.', true, 'pmo-finance', true),
   line('pmo-leadership-report/v1', 'Leadership report', 'Monthly report for leadership', true, 'pmo-leadership-report', true),
@@ -140,9 +149,8 @@ const SOURCE_ROWS = {
     'inputs.template_id': [{ id: 52, label: 'Incident review v1' }],
   },
   'pmo-change/v1': {
-    version_id: [{ id: 72, label: 'CHG-0011 · Normal · 2' }, { id: 71, label: 'CHG-0010 · Standard · 1' }],
-    'inputs.authorization_id': [{ id: 82, label: 'CHG-0011 authorised', parent: 72 }],
-    'inputs.template_id': [{ id: 53, label: 'Change summary v3' }],
+    module_id: [{ id: 4, label: 'Reports (Core functional module)' }, { id: 3, label: 'Sign in (Core functional module) · Changed by CR-001' }, { id: 2, label: 'Client portal (Development deliverable)' }, { id: 1, label: 'Brand guide (Design deliverable)' }],
+    evidence_id: [{ id: 91, label: 'Client email, v1, 7 Dec 2026' }],
   },
   'finance-ppe/v1': {
     register_id: [{ id: 33, label: 'PPE register 2025 · v2' }, { id: 31, label: 'PPE register 2025 · v1' }],

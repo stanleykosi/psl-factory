@@ -1,5 +1,11 @@
 # PSL Operations Factory build state
 
+## 8 December 2026 · Request a change: one Start work line, module list follows closure (D-240, API 1.88.0)
+- **9 Dec decider rule:** the PM or any PMO Lead decides a change with one decision; PM or PMO Lead can log it; "Logged by" shows the role on the project. Dry run on a live copy ran PM and PMO Lead changes to verified.
+- **Works (tests ran, see BUILD-TESTS.md):** Start work > Request a change records the change and starts the `pmo-change/v1` work in one call (add or change a module, automatic CR number); the line runs every station (Assess impact, Decide, Authorise, Change notice, Execution evidence, Go-live note, Close with signatures, Verify closure) through the API; only a closed-and-verified change appends to or replaces a module in the project's current module list (`GET /projects/{case}/modules`, Start work "Module to change" list); refused changes leave it unchanged; the Changes tab lists number, Add/Change, module, requested by, date, stage and a link to the work; "Log a change" is gone.
+- **Awaiting PSL:** how a price or timeline impact is re-priced (shown, not computed); who may refuse a change (D05 decision action matrix).
+- **Not done here:** uploading a new file inside the form (the optional file is one already on the project); the Costing scope is not rewritten by closed changes (by design).
+
 ## 9 December 2026 · PMO Lines 11–18 end-to-end completion, D-233 Go-live sent fallback & 6-role guards (D-238, API 1.83.0)
 Completed backend, PostgreSQL guards, OpenAPI `1.83.0` contracts, Next.js UI, and end-to-end CI verification for PMO Lines 11–18 (`pmo-leadership-report/v1`, `pmo-emergency/v1`, `delivery-release/v1`, `delivery-hypercare/v1`, `delivery-go-live/v1`, `delivery-handover/v1`, `delivery-archive/v1`, `delivery-closure/v1`):
 - **Migrations (reversible):** `pmo.0101_go_live_sent_record` (`GoLiveSentRecord` mirroring D-233 `SowSentRecord`) and `workflows.0124_lines_11_to_18_guards` (D-218 null-principal + PMO Lead + CEO leadership report guards, D-233 `psl_gl_attestation()` & `psl_factory_identity()` Go-live `sent_record_id` support, and extended `psl_schedules_grants` for PMO Lead, Finance Lead closure, and CTO standalone actions).

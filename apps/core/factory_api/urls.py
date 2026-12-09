@@ -165,6 +165,7 @@ ROUTES = (
     ('work/<int:work_id>/forecast/lifecycle', forecasting.lifecycle),
     ('work/<int:work_id>/change', changes.detail, changes.command),
     ('projects/<uuid:case_id>/ordinary-changes', changes.register, changes.intake),
+    ('projects/<uuid:case_id>/modules', changes.modules),
     ('projects/<uuid:case_id>/change-versions/<int:version_id>', changes.version),
     ('projects/<uuid:case_id>/issues', issues.register, issues.capture),
     ('projects/<uuid:case_id>/issues/template', issues.template),

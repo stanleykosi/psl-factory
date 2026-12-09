@@ -33,12 +33,13 @@ TEMPLATE_TYPES = {
     'delivery-go-live/v1': ('project_artifact',),
     'delivery-handover/v1': ('project_artifact',),
     'delivery-closure/v1': ('project_artifact',),
-    'pmo-change/v1': ('project_artifact', 'status_report'),
     'pmo-emergency/v1': ('project_artifact', 'status_report'),
     'pmo-escalation/v1': ('project_artifact', 'status_report'),
     'finance-forecast/v1': ('finance_report', 'finance_group_report'),
 }
 EVIDENCE_FIELDS = {
+    # The optional supporting file of a change: a file already on the project.
+    'pmo-change/v1': {'evidence_id': ('document', 'requirements', 'client_feedback', 'screenshot')},
     'pmo-minutes/v1': {'data.evidence_id': ('meeting_notes',)},
     'delivery-go-live/v1': {f'inputs.{field}': (kind,) for field, kind in factory_go_live.KINDS.items()},
     'delivery-handover/v1': {f'inputs.{kind}': (kind,) for kind in factory_handover.FIELDS[1:]},
@@ -132,14 +133,6 @@ def source_choices(actor, case, line, parent_id):
     if line == 'pmo-issues/v1':
         issues = public_current_issues(case).filter(current__status__in=('Open', 'In Progress'))
         choices['issue_id'] = (issues, ('reference', 'current__title'), lambda ref, title: f'{ref} · {title}')
-    if line == 'pmo-change/v1':
-        versions = ChangeVersion.objects.filter(change__case=case, change__current_id=F('pk'),
-            category__in=['Normal', 'Standard'], evidence__in=public)
-        choices['version_id'] = (versions, ('change__reference', 'category', 'number'),
-                                 lambda ref, category, number: f'{ref}, {category} change, v{number}')
-        choices['inputs.authorization_id'] = (ChangeAuthorization.objects.filter(version__in=versions, version_id=parent_id),
-                                              ('version__change__reference', 'created_at'),
-                                              lambda ref, made: f'Authorisation for {ref}, {day(made)}')
     if line == 'pmo-emergency/v1':
         current = EmergencyProfile.objects.filter(version__change__case=case, version__change__current_id=F('version_id'),
             version__incident__in=public, evidence__in=public)
@@ -249,6 +242,11 @@ def options(request, case_id):
         answer = {'case_revision': case.revision, 'fields': sorted(choices), 'field': field,
                   'items': [], 'next_before': None}
         if field is None:
+            return answer
+        if line == 'pmo-change/v1' and field == 'module_id':
+            from apps.pmo import project_modules
+            answer['items'] = [{'id': row['id'], 'label': project_modules.label(row)} for row in project_modules.current_modules(case)][:PAGE_SIZE]
+            answer['fields'] = sorted([*choices, 'module_id'])
             return answer
         if field not in choices:
             raise Problem(422, 'invalid_filter', 'Choose a supported source field for this intake.')

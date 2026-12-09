@@ -68,6 +68,8 @@ const change = (patch = {}) => ({
   closure_id: null,
   can_restart: false,
   can_authorize: false,
+  repricing_note: null,
+  logged_by: 'Logged by Ada Okafor · PMO Lead',
   deployment_authorized: false,
   jobs: [],
   ...patch,

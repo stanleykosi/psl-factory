@@ -50,6 +50,8 @@ LEAD_ACTIONS = {
         # 9 Dec 2026 (Lines 11–18): PMO Lead runs leadership reports, emergency fixes and delivery readiness/verification
         # on the projects in her department. Native D05 role, independence and decision authority checks stay enforced.
         'report.draft', 'document.draft', 'document.request_review', 'document.publish',
+        # 9 Dec 2026: the PMO Lead decides changes on every project (company-wide rule, apps/pmo/change_deciders.py).
+        'change.decide',
         'document.receive:internal', 'document.receive:management', 'meeting.participate',
         'change.manage', 'emergency.manage', 'emergency.decide', 'emergency.authorize',
         'emergency.record_outcome', 'emergency.review', 'emergency.retrospective_decide', 'emergency.followup',

@@ -14,7 +14,7 @@ from apps.core.presentation import workspace_name
 from apps.workflows.process_directory import entries
 from apps.finance.schedules import DETAIL
 from apps.workflows import (
-    factory, factory_accounting, factory_archive, factory_bu, factory_change, factory_closure, factory_commercial,
+    factory, factory_accounting, factory_archive, factory_bu, factory_change, factory_change_request, factory_closure, factory_commercial,
     factory_delivery, factory_emergency, factory_engagement, factory_escalation, factory_forecast,
     factory_forecast_sources, factory_go_live, factory_handover, factory_hypercare, factory_invoice_intake,
     factory_issues, factory_leadership, factory_ledger, factory_minutes, factory_payroll, factory_planning,
@@ -92,7 +92,15 @@ STARTS = {
     })})),
     'finance-payroll/v1': (factory_payroll.start, obj({'request_id': ID, 'inputs': factory_payroll.INPUT})),
     'pmo-emergency/v1': (factory_emergency.start, obj({'profile_id': ID, 'inputs': factory_emergency.INPUT})),
-    'pmo-change/v1': (factory_change.start, obj({'version_id': ID, 'inputs': factory_change.INPUT})),
+    # 8 Dec 2026: "Request a change" records the change and starts its work in one step; the server numbers it CR-001, CR-002 ...
+    'pmo-change/v1': (factory_change_request.start, {'oneOf': [
+        obj({'mode': {'const': 'add'}, 'module_type': choice('design', 'development', 'core'), 'name': {**TEXT, 'maxLength': 120},
+             'description': {**TEXT, 'maxLength': 400}, 'reason': {**TEXT, 'maxLength': 2000},
+             'requested_by': choice('Client', 'Internal'), 'evidence_id': ID}, optional=('evidence_id',)),
+        obj({'mode': {'const': 'change'}, 'module_id': ID, 'name': {**TEXT, 'maxLength': 120}, 'description': {**TEXT, 'maxLength': 400},
+             'reason': {**TEXT, 'maxLength': 2000}, 'requested_by': choice('Client', 'Internal'), 'evidence_id': ID},
+            optional=('name', 'description', 'evidence_id')),
+    ]}),
     'rfp-response/v1': (factory_rfp.start, obj({'payload': RFP_PAYLOAD})),
     'finance-accounts/v1': (factory_accounting.start, obj({'source_id': ID, 'adjustment_ids': IDS})),
     'pmo-finance/v1': (invoice_start, {'oneOf': [
@@ -112,7 +120,7 @@ STARTS = {
 INTAKE_GRANTS = {key: grants for key, _, _, grants in factory_views.INTAKES}
 # Every line derives its reference from the project; engagement's schema keeps an optional `reference` that the server ignores.
 TYPED_REFERENCES = {'engagement/v1'}
-DERIVED_REFERENCES = {'pmo-issues/v1', 'finance-ledger/v1'}
+DERIVED_REFERENCES = {'pmo-issues/v1', 'finance-ledger/v1', 'pmo-change/v1'}
 OPTIONAL_REFERENCE_LINES = {
     MINUTES, 'engagement/v1', 'planning/v1', LEADERSHIP, 'pmo-emergency/v1', 'pmo-weekly-report/v1',
     'delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1',

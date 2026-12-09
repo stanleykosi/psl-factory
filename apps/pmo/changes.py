@@ -23,11 +23,13 @@ def current_change(case, pk, adopted_manifest=None):
 
 
 @transaction.atomic
-def log_change(actor, case_id, reference, category, module, description, reason, evidence_id, expected, incident_id=None):
+def log_change(actor, case_id, reference, category, module, description, reason, evidence_id, expected, incident_id=None, **module_change):
     from .commercial import note_required
     case = lock_case(actor, case_id, 'change.manage', expected)
     from apps.policy.services import role_policy
-    role_policy(actor, case, 'PM')  # Classification ownership, not an approval.
+    from . import change_deciders
+    if not change_deciders.is_pmo_lead(actor, case):  # 9 Dec 2026: the project's PM, or any PMO Lead, can log a change
+        role_policy(actor, case, 'PM')  # Classification ownership, not an approval.
     if case.kind != 'project' or category not in ['Standard', 'Normal', 'Emergency'] or not reference.strip() or len(reference)>160 or not module.strip() or len(module)>160:
         raise ValidationError('A project, unique reference, affected module and exact change category are required')
     note_required(description); note_required(reason)
@@ -37,7 +39,8 @@ def log_change(actor, case_id, reference, category, module, description, reason,
         raise ValidationError('Emergency intake requires the external incident evidence reference')
     change, _ = ChangeRequest.objects.get_or_create(case=case, reference=reference)
     version = ChangeVersion.objects.create(change=change, number=change.versions.count()+1, category=category, module=module,
-        description=description, reason=reason, evidence=evidence, incident=incident, base_manifest=baseline_manifest(case), actor=actor)
+        description=description, reason=reason, evidence=evidence, incident=incident, base_manifest=baseline_manifest(case), actor=actor,
+        **module_change)
     change.current = version; change.save(update_fields=['current'])
     event(actor, case, 'change.logged', change=change.pk, version=version.pk, category=category)
     bump(case)
@@ -104,7 +107,8 @@ def require_current_decision_authority(case, decision):
         # Recorded on a no-login role's behalf: checks the recorder's own PM authority, never the role's.
         staff_records.require_current(case, decision)
         return
-    if decision_authority(decision.actor, case, decision.role, decision.verdict) != decision.authority:
+    from . import change_deciders
+    if change_deciders.authority(decision.actor, case, decision.role, decision.verdict) != decision.authority:
         raise ValidationError('Change decision authority changed')
 
 
@@ -141,7 +145,8 @@ def decide_change(actor, case_id, version_id, role, verdict, evidence_id, note, 
         raise ValidationError('Choose a source-prescribed change role and decision')
     note_required(note)
     ids, _ = impact(version)
-    authority = decision_authority(actor, case, role, verdict)
+    from . import change_deciders
+    authority = change_deciders.authority(actor, case, role, verdict)
     decision = ChangeDecision.objects.create(version=version, role=role, verdict=verdict, assessment_ids=ids,
         authority=authority, evidence=subject(case,evidence_id), note=note, actor=actor)
     event(actor, case, 'change.decision', decision=decision.pk, version=version.pk)

@@ -121,7 +121,8 @@ def detail(request,work):
                 role = decision['role']
                 for verdict, label in [('approve', 'Approve'), ('return', 'Return'), ('reject', 'Reject')]:
                     try:
-                        decision_authority(request.user, work.case, role, verdict)
+                        from apps.pmo import change_deciders
+                        change_deciders.authority(request.user, work.case, role, verdict)
                     except (PermissionDenied, ValidationError):
                         continue
                     actions.append((f'{role}:{verdict}', f'{role} · {label}'))

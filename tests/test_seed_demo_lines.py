@@ -209,7 +209,7 @@ class SeedDemoLinesTests(TestCase):
             fields[field] = client.get(source, {'line': line, 'field': field}).json()['items']
         body = {'line': line, 'case_id': str(case.pk), 'case_revision': case.revision, 'idempotency_key': 'seed-' + line.split('/')[0],
                 'intake': build(case, {key: rows[0]['id'] for key, rows in fields.items() if rows}), 'background': False}
-        if line != 'finance-ledger/v1':
+        if line not in ('finance-ledger/v1', 'pmo-change/v1'):  # the server derives these references
             body['reference'] = reference
         return client.post('/api/v1/work', body, content_type='application/json')
 
@@ -378,8 +378,8 @@ class SeedDemoLinesTests(TestCase):
 
     def test_lagoon_change_waits_for_the_assessments(self):
         work = self.run_line('tunde', 'pmo-change/v1', 'Lagoon Health \u00b7 patient app', lambda c, f: {
-            'version_id': f['version_id'], 'inputs': {'template_id': f['inputs.template_id'], 'authorization_id': None}},
-            'CHECK-CHANGE')
+            'mode': 'add', 'module_type': 'core', 'name': 'Reminders', 'description': 'Patients get appointment reminders.',
+            'reason': 'The client asked for it on a call.', 'requested_by': 'Client'}, 'CHECK-CHANGE')
         self.assertEqual(work.status, 'waiting', work.finding)
         self.assertIn('assessments required', work.finding)
 

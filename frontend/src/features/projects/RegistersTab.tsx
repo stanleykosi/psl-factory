@@ -5,9 +5,8 @@
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { Button, ListToolbar, PriorityTag, Table, Tabs, Tag, useIsPhone, type Column } from '@/components';
-
-import { LogChangeDrawer } from '@/features/change-request/LogChangeDrawer';
+import { Button, Link, ListToolbar, PriorityTag, Table, Tabs, Tag, useIsPhone, type Column } from '@/components';
+import { StartWorkDrawer } from '@/features/start-work/StartWorkDrawer';
 
 import { ImportIssueWorkbookDrawer } from './ImportIssueWorkbookDrawer';
 import { IssueWorkbookCard } from './IssueWorkbookCard';
@@ -34,6 +33,18 @@ function Owner({ value, issues }: { value: string | null; issues: boolean }) {
 
 const rowKey = (row: SectionItem) => `${row.api_url ?? ''}|${row.record_id}`;
 
+const dayOf = (at: string | null) => (at ? new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+
+/** 8 Dec 2026, Request a change: one row per change: its number, whether it adds or changes a module, who asked, when, the station it is at and its work. */
+const changeColumns: Column<SectionItem>[] = [
+  { key: 'reference', header: 'CHANGE', mono: true, cell: (row) => row.title },
+  { key: 'what', header: 'WHAT', cell: (row) => row.detail ?? NONE },
+  { key: 'by', header: 'LOGGED BY', cell: (row) => row.owner ?? NONE },
+  { key: 'date', header: 'DATE', cell: (row) => dayOf(row.at) },
+  { key: 'state', header: 'STAGE', cell: (row) => row.state },
+  { key: 'work', header: 'WORK', cell: (row) => (row.work_id ? <Link href={`/work/${row.work_id}`}>Open the work</Link> : NONE) },
+];
+
 const columnsOf = (issues: boolean): Column<SectionItem>[] => [
   { key: 'reference', header: 'ISSUE', mono: true, cell: (row) => row.title },
   { key: 'what', header: 'WHAT', cell: (row) => row.detail ?? NONE },
@@ -45,12 +56,24 @@ const columnsOf = (issues: boolean): Column<SectionItem>[] => [
 ];
 
 /** SCR-11 phone: reference and severity, the WHAT text (else the reference), then "state · owner · age" without a part that reads "—". */
-function RegisterCards({ rows, issues }: { rows: SectionItem[]; issues: boolean }) {
+function RegisterCards({ rows, issues, changes }: { rows: SectionItem[]; issues: boolean; changes: boolean }) {
   return (
     <div role="list" className="ptabs__cards">
       {rows.map((row) => {
         const owner = row.owner ?? (issues ? NO_OWNER : null);
         const age = ageText(row.age_days);
+        if (changes)
+          return (
+            <div key={rowKey(row)} role="listitem" className="ptabs__card">
+              <span className="ptabs__cardhead">
+                <span className="psl-mono ptabs__ref">{row.title}</span>
+                <Tag tone="neutral">{row.state}</Tag>
+              </span>
+              <span className="ptabs__cardtitle">{row.detail ?? row.title}</span>
+              <span className="ptabs__cardhint">{[row.owner ? `Asked by ${row.owner}` : null, row.at ? dayOf(row.at) : null].filter(Boolean).join(' · ')}</span>
+              {row.work_id && <Link href={`/work/${row.work_id}`}>Open the work</Link>}
+            </div>
+          );
         return (
           <div key={rowKey(row)} role="listitem" className="ptabs__card">
             <span className="ptabs__cardhead">
@@ -99,12 +122,12 @@ export function RegistersTab({ caseId, base }: { caseId: string; base: string })
     setImporting(false);
     requestAnimationFrame(() => recordRef.current?.focus());
   }, []);
-  // F-112: "Log a change" opens its drawer on the Changes register; focus returns to the button when it closes.
-  const [logging, setLogging] = useState(false);
-  const logRef = useRef<HTMLButtonElement>(null);
-  const closeLog = useCallback(() => {
-    setLogging(false);
-    requestAnimationFrame(() => logRef.current?.focus());
+  // 8 Dec 2026: a change is requested from Start work, with this project's change line open; focus returns to the button when it closes.
+  const [requesting, setRequesting] = useState(false);
+  const requestRef = useRef<HTMLButtonElement>(null);
+  const closeRequest = useCallback(() => {
+    setRequesting(false);
+    requestAnimationFrame(() => requestRef.current?.focus());
   }, []);
 
   const navigate = useCallback((next: Partial<SectionView>) => router.replace(`${path}${sectionSearch({ ...viewRef.current, ...next })}`, { scroll: false }), [router, path]);
@@ -141,6 +164,16 @@ export function RegistersTab({ caseId, base }: { caseId: string; base: string })
         >
           No {word} match &ldquo;{view.q}&rdquo;.
         </TabEmpty>
+      ) : selected?.id === 'changes' ? (
+        <TabEmpty
+          action={
+            <Button kind="secondary" onClick={() => setRequesting(true)}>
+              Request a change
+            </Button>
+          }
+        >
+          No changes on this project yet.
+        </TabEmpty>
       ) : (
         <TabEmpty>No {word} on this project yet.</TabEmpty>
       );
@@ -148,7 +181,7 @@ export function RegistersTab({ caseId, base }: { caseId: string; base: string })
       body = (
         <>
           <div ref={rowsRef} className="ptabs__rows">
-            {phone ? <RegisterCards rows={rows} issues={issues} /> : <Table className="ptabs__table" tableClassName="ptabs__registers-table" caption={selected.label} columns={columnsOf(issues)} rows={rows} rowKey={rowKey} empty="" />}
+            {phone ? <RegisterCards rows={rows} issues={issues} changes={selected.id === 'changes'} /> : <Table className="ptabs__table" tableClassName="ptabs__registers-table" caption={selected.label} columns={selected.id === 'changes' ? changeColumns : columnsOf(issues)} rows={rows} rowKey={rowKey} empty="" />}
           </div>
           <MoreFooter hasMore={section.has_more} busy={more === 'loading'} failed={more === 'error'} onMore={showMore} />
           <AsOf value={ready.asOf} />
@@ -170,14 +203,14 @@ export function RegistersTab({ caseId, base }: { caseId: string; base: string })
           </Button>
         </div>
       )}
-      {selected?.id === 'changes' && (
+      {selected?.id === 'changes' && (rows.length > 0 || view.q) && (
         <div className="ptabs__record">
-          <Button ref={logRef} kind="secondary" size={phone ? 'lg' : 'sm'} icon="plus" onClick={() => setLogging(true)}>
-            Log a change
+          <Button ref={requestRef} kind="secondary" size={phone ? 'lg' : 'sm'} icon="plus" onClick={() => setRequesting(true)}>
+            Request a change
           </Button>
         </div>
       )}
-      {logging && <LogChangeDrawer caseId={caseId} reloadList={retry} onClose={closeLog} pathname={`${path}${sectionSearch(view)}`} />}
+      {requesting && <StartWorkDrawer prefill={{ line_key: 'pmo-change/v1', intake: {} }} caseId={caseId} onClose={closeRequest} />}
       {recording && <RecordIssueDrawer caseId={caseId} reloadList={retry} onClose={closeRecord} pathname={`${path}${sectionSearch(view)}`} />}
       {importing && <ImportIssueWorkbookDrawer caseId={caseId} reloadList={retry} onClose={closeImport} pathname={`${path}${sectionSearch(view)}`} />}
       <div role="search">

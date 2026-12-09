@@ -107,19 +107,15 @@ describe('escalation', () => {
 });
 
 describe('dependent pickers (AC6)', () => {
-  it('Authorisation waits for the change version, asks with its id as parent_id, and clears when it changes or the project does', async () => {
-    const dialog = await openLine('Start a change', 'Start a change');
-    expect(within(dialog).getByText('Choose a project first.', { selector: '#sw-field-version_id *' })).toBeTruthy();
+  it('Module to change waits for the project and the Change a module choice, and reads the project modules', async () => {
+    const dialog = await openLine('Request a change', 'Request a change');
+    expect(within(dialog).queryByRole('combobox', { name: /^Module to change/ })).toBeNull();
     await choose(dialog, 'Project', 'Project 01');
-    expect(within(dialog).getByText('Choose change version first.')).toBeTruthy();
-    expect(within(dialog).queryByRole('combobox', { name: /^Authorisation/ })).toBeNull();
-    await choose(dialog, 'Change version', 'CHG-0011 · Normal · 2');
-    await choose(dialog, 'Authorisation', 'CHG-0011 authorised');
-    expect(sourceReads('inputs.authorization_id').map((u) => u.searchParams.get('parent_id'))).toEqual(['72']);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Start change' }));
-    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/4102'));
-    const [sent] = await bodies();
-    expect(sent.intake).toEqual({ version_id: 72, inputs: { template_id: null, authorization_id: 82 } });
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Change a module' }));
+    await choose(dialog, 'Module to change', 'Reports (Core functional module)');
+    expect(sourceReads('module_id').length).toBeGreaterThan(0);
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Add a module' }));
+    expect(within(dialog).queryByRole('combobox', { name: /^Module to change/ })).toBeNull();
   });
 });
 
@@ -232,8 +228,12 @@ describe('a JSON engine line answers like F-86 (AC10, AC12)', () => {
     const hook = renderHook(() => useStart(pmoChange, started, conflict, line()));
     act(() => {
       hook.result.current.chooseProject(PROJECT);
-      hook.result.current.setValue('version_id', { value: '72', label: 'CHG' } as never);
-      hook.result.current.setValue('reference', 'Change');
+      hook.result.current.setValue('mode', 'add' as never);
+      hook.result.current.setValue('module_type', 'core' as never);
+      hook.result.current.setValue('name', 'Land survey map');
+      hook.result.current.setValue('description', 'Show each estate on a map.');
+      hook.result.current.setValue('reason', 'The client asked for it.');
+      hook.result.current.setValue('requested_by', 'Client' as never);
     });
     return hook;
   }

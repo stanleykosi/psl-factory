@@ -6,7 +6,7 @@ from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
-from apps.core.models import Evidence,Audit
+from apps.core.models import Evidence,Audit,Case
 from apps.core.services import lock_case,add_evidence,event
 from apps.core.evidence_access import public_evidence
 from apps.core.read_observation import observed_fact,read_observation
@@ -188,7 +188,7 @@ def act(work,choice,value,latest,missing,tasks,jobs):
         task=None;waiting=None
         if not HumanTask.objects.filter(version=v).exists():
             try:current_version(case,v.pk)
-            except (ValidationError,PermissionDenied):waiting='Draft retained; complete native source and recipient requirements before review'
+            except (ValidationError,PermissionDenied):waiting='The change notice needs a sending setup before it can go out: ask the PMO Lead'
             else:case.refresh_from_db();task=request_review(u,case.pk,v.pk,case.revision)
         result={'head':work.source_head_id,'purpose':purpose,'document_version':v.pk,'native_review_task':task.pk if task else None}
         if waiting:result['waiting']=waiting
@@ -396,7 +396,12 @@ def human_action(actor,work_id,expected,case_expected,version_id,action,values):
     if type(expected) is not int or w.revision!=expected or v.pk!=version_id or w.cancel_requested or w.lease_until and w.lease_until>timezone.now():raise ValidationError('STALE_VERSION: refresh exact change work')
     if v.category=='Emergency':raise ValidationError('Use the separate native Emergency preauthorization and retrospective route')
     if action=='assess':result=changes.assess_change(actor,w.case_id,v.pk,values['contributor'],values['cost_impact'],values['timeline_impact'],values['client_facing'],values['evidence'],values['note'],case_expected,**{k:values.get(k) for k in ['outputs','production_impact','scope_items','effort_person_days','proof_upload']})
-    elif action=='decide':result=changes.decide_change(actor,w.case_id,v.pk,values['role'],values['verdict'],values['evidence'],values['note'],case_expected)
+    elif action=='decide':
+        from apps.pmo import change_deciders
+        _,flags=changes.impact(v)
+        for role in change_deciders.roles_to_record(actor,w.case,values['role'],values['verdict'],changes.required_roles(flags)):
+            result=changes.decide_change(actor,w.case_id,v.pk,role,values['verdict'],values['evidence'],values['note'],case_expected)
+            case_expected=Case.objects.values_list('revision',flat=True).get(pk=w.case_id)
     elif action=='staff_record':
         from apps.pmo.staff_records import record_change_decision
         result=record_change_decision(actor,w.case_id,v.pk,values['role'],values['verdict'],values['reported_by'],values['reported_at'],values['received_via'],values['evidence_id'],values['note'],case_expected)

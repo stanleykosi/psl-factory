@@ -3,7 +3,7 @@ from django.db import migrations
 
 class Migration(migrations.Migration):
     """Readiness drafted from the approved Costing proposal needs the PM's confirmation, not the five department inputs (D-243)."""
-    dependencies = [('pmo', '0104_weekly_sent_record')]
+    dependencies = [('pmo', '0105_change_request_module')]
     operations = [migrations.RunSQL("""
         CREATE OR REPLACE FUNCTION psl_pmo_agreed_plan_guard() RETURNS trigger LANGUAGE plpgsql AS $$
         DECLARE ready jsonb; pin jsonb;

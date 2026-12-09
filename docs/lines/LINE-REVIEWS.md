@@ -70,6 +70,13 @@ Each line gets a section written with [LINE-REVIEW-PLAYBOOK.md](LINE-REVIEW-PLAY
   - The project's module list updates only when the change is closed with signatures, and history is kept.
   - The Changes tab is a list only.
   - **PSL to confirm:** how a change with a price or timeline impact is re-priced.
+- **Dry run on a copy of live (AMG, 9 Dec, round 3), as the real staff users, with the real background worker:**
+  - Start before the plan is agreed is refused: "This project's plan isn't agreed yet. Finish Planning first, then request changes." with a link to start Planning. The baseline will come from the Planning line (line 5); until it exists the copy was given an unsigned stand-in baseline (plan, costing, SOW).
+  - Assess impact (PM): passed.
+  - Decide: one decision by the project's PM or any PMO Lead (design engineer, 9 Dec, company-wide, PSL to confirm); no Product, Engineering or CTO deciders and no per-project set-up. Run twice on the copy with no stand-ins for deciders: chealsea logged and decided as PM (shown "Logged by Camala Chelsea · PM"), and kosisochukwu-alimba logged and decided as PMO Lead ("Logged by Kosisochukwu Alimba · PMO Lead"). Assessment and Authorise stay with the PM.
+  - Authorise (PM) and Change notice: the notice layout, recipients and storage need no per-project set-up any more. A plain organisation template ("Demo template — PSL to replace") is copied to the project and chosen automatically; the PM who starts receives the notice and the go-live note in the internal inbox, stored internally for 30 days. The PMO Lead reviews the notice; the worker then carried on by itself, with no Continue.
+  - Execution evidence (PM), Go-live note (PMO Lead reviews), Close with signatures (PM) and Verify closure ran to verified; the module list showed "Added by CR-001".
+  - Sending to the client by a PM record, as for the SOW and minutes, is **not built** for this line: the signed closure, its signature binding and the applicability record all require a delivery receipt, so removing the receipt is a change to the signed-closure model. Held until PSL names client recipients.
 
 ## 11. Internal Tuesday and monthly leadership report
 - **Starts:** weekly on Tuesday (internal PMO update, no separate review) or monthly (executive leadership report, requires review), started by the PMO Lead or Finance Lead.
