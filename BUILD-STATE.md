@@ -1,6 +1,6 @@
 # PSL Operations Factory build state
 
-## 8 December 2026 · Request a change: one Start work line, module list follows closure (D-238, API 1.82.0)
+## 8 December 2026 · Request a change: one Start work line, module list follows closure (D-239, API 1.84.0)
 - **Works (tests ran, see BUILD-TESTS.md):** Start work > Request a change records the change and starts the `pmo-change/v1` work in one call (add or change a module, automatic CR number); the line runs every station (Assess impact, Decide, Authorise, Change notice, Execution evidence, Go-live note, Close with signatures, Verify closure) through the API; only a closed-and-verified change appends to or replaces a module in the project's current module list (`GET /projects/{case}/modules`, Start work "Module to change" list); refused changes leave it unchanged; the Changes tab lists number, Add/Change, module, requested by, date, stage and a link to the work; "Log a change" is gone.
 - **Awaiting PSL:** how a price or timeline impact is re-priced (shown, not computed); who may refuse a change (D05 decision action matrix).
 - **Not done here:** uploading a new file inside the form (the optional file is one already on the project); the Costing scope is not rewritten by closed changes (by design).

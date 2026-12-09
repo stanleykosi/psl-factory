@@ -1,6 +1,6 @@
 # Actual test execution ledger
 
-## 8 December 2026 · Request a change (D-238, API 1.82.0): local runs
+## 8 December 2026 · Request a change (D-239, API 1.84.0): local runs
 - 9 Dec: live-shaped dry run on a copy of live (AMG, real staff users) and a plain refusal test (test_a_project_without_an_agreed_plan_and_cost_baseline_is_refused...). tests.test_seed_demo_changes, test_seed_demo_lines setUpClass and two test_factory_intake text assertions fail identically on origin/main 8a4ac9d2 (not caused by this PR).
 - Backend, PostgreSQL 16 (127.0.0.1:55433, own test database `test_psl_changeline`): `tests.test_request_a_change` (add a module end to end through all eight stations to verified closure; change a module with a refused change first; form checks and idempotent start; a member without the role refused; price or timeline impact note), `tests.test_factory_change`, plus the updated `tests.test_seed_demo_changes`, `tests.test_lines_by_role`, `tests.test_seed_demo_lines`, `tests.test_factory_api.ContractTests`. Results are in the PR description.
 - Frontend: `npx tsc --noEmit` clean; `eslint` on the changed folders 0 warnings; `vitest run` 271 files, 5944 tests passed (before the final fixture tweak; the changed files re-run green).
