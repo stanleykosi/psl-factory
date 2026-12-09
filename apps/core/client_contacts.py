@@ -1,4 +1,5 @@
 """Contact records scoped to projects and exact native billing customers."""
+import json
 import re
 
 from django import forms
@@ -6,6 +7,8 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models.functions import Substr
+from django.utils import timezone
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
@@ -28,6 +31,46 @@ from .services import bump, event, lock_case
 READ = {'project': 'engagement.read', 'billing': 'finance.read'}
 WRITE = {'project': 'engagement.capture', 'billing': 'finance.billing.register'}
 PROOFS = {'project': ('engagement_source', 'rfp_outcome', 'policy_decision'), 'billing': ('billing_coverage', 'policy_decision')}
+PROOF_WINDOW = 100
+PROOF_LIMIT = 30
+KIND_TITLES = {'engagement_source': 'Original client request', 'rfp_outcome': 'Bid outcome', 'policy_decision': 'Recorded decision',
+               'billing_coverage': 'Billing coverage'}
+SOW_WORDS = re.compile(r'\bSOW\b|statement of work', re.I)
+
+
+def proof_title(kind, body):
+    """A plain title built only from what the record itself says: the bid result, a decision reference, or its first line."""
+    base = KIND_TITLES.get(kind, 'Project record')
+    try:
+        data = json.loads(body)
+    except ValueError:
+        data = None
+    if isinstance(data, dict):
+        outcome = data.get('outcome')
+        if kind == 'rfp_outcome' and isinstance(outcome, str) and outcome.strip():
+            return f'{base} · {outcome.strip().capitalize()}'
+        reference = data.get('decision_reference')
+        if isinstance(reference, str) and reference.strip():
+            return f'{base} · {reference.strip()[:80]}'
+        return base
+    line = next((row.strip() for row in body.splitlines() if row.strip()), '')
+    if kind == 'policy_decision' and line:
+        return line.rstrip('.') if len(line) <= 80 else line[:77].rstrip() + '…'
+    return base
+
+
+def proof_choices(case, purpose):
+    """The selectable proofs with a title and date: a won bid and a signed or approved SOW first, then newest first."""
+    rows = ContactForm(case, purpose).fields['evidence'].queryset.annotate(head=Substr('body', 1, 400))
+    out = []
+    for row in rows:
+        title = proof_title(row.kind, row.head)
+        won = row.kind == 'rfp_outcome' and title.endswith('· Won')
+        rank = 0 if won else 1 if SOW_WORDS.search(title) else 2
+        day = timezone.localtime(row.created_at)
+        out.append((rank, -row.pk, {'id': row.pk, 'kind': row.kind, 'version': row.version,
+                                    'title': f'{title} · {day.day} {day:%b %Y}'}))
+    return [item for _, _, item in sorted(out, key=lambda entry: entry[:2])[:PROOF_LIMIT]]
 
 
 def customers(case):
@@ -59,7 +102,7 @@ class ContactForm(forms.Form):
         else:
             self.fields['customer'].widget = forms.HiddenInput()
         choices = public_evidence(case.evidence.filter(kind__in=PROOFS[purpose])).defer('body')
-        self.fields['evidence'].queryset = choices.filter(pk__in=choices.order_by('-pk').values('pk')[:25]).order_by('-pk')
+        self.fields['evidence'].queryset = choices.filter(pk__in=choices.order_by('-pk').values('pk')[:PROOF_WINDOW]).order_by('-pk')
 
 
 @transaction.atomic

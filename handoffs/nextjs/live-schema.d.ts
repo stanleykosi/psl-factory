@@ -36320,6 +36320,7 @@ export interface operations {
                             id: number;
                             kind: string;
                             version: number;
+                            title: string;
                         }[];
                     };
                 };

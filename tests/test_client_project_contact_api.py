@@ -1,8 +1,11 @@
 """The client page records the project (primary) contact through the existing contacts endpoints, on the server's own permissions."""
 
+import json
+
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
+from django.utils import timezone
 
 from apps.core.models import ClientContactRevision
 from apps.core.services import add_evidence
@@ -50,3 +53,37 @@ class ClientProjectContactApiTests(TestCase):
         missing = self.client.post(url, {**body, 'expected_revision': rev(case), 'evidence_id': 999999999}, content_type='application/json')
         self.assertEqual(missing.status_code, 422, missing.content)
         self.assertEqual(ClientContactRevision.objects.filter(case=case, purpose='project').count(), 1)
+
+    def test_options_titles_come_from_the_records_and_a_won_bid_and_sow_come_first(self):
+        owner, case = setup_case()
+        for index in range(13):
+            add_evidence(owner, case.pk, 'policy_decision', f'Synthetic setting number {index} recorded.', 'synthetic:titles')
+        add_evidence(owner, case.pk, 'policy_decision', 'Statement of work approved by the PMO Lead.\n\nMore detail.', 'synthetic:titles')
+        add_evidence(owner, case.pk, 'policy_decision', json.dumps({'decision_reference': 'PD-77', 'checked': True}), 'synthetic:titles')
+        add_evidence(owner, case.pk, 'policy_decision', 'x' * 200, 'synthetic:titles')
+        lost = add_evidence(owner, case.pk, 'rfp_outcome', json.dumps({'outcome': 'lost'}), 'synthetic:titles')
+        won = add_evidence(owner, case.pk, 'rfp_outcome', json.dumps({'outcome': 'won'}), 'synthetic:titles')
+        plain = add_evidence(owner, case.pk, 'engagement_source', 'Original request text', 'synthetic:titles')
+        add_evidence(owner, case.pk, 'policy_decision', json.dumps({'unrelated': 1}), 'synthetic:titles')
+        self.client.force_login(owner)
+        response = self.client.get(f'/api/v1/clients/{case.pk}/contacts/options', {'purpose': 'project'})
+        self.assertEqual(response.status_code, 200, response.content)
+        proofs = response.json()['proofs']
+        day = f'{timezone.localtime().day} {timezone.localtime():%b %Y}'
+        titles = [row['title'] for row in proofs]
+        self.assertEqual(titles[:2], [f'Bid outcome · Won · {day}', f'Statement of work approved by the PMO Lead · {day}'])
+        self.assertEqual(proofs[0]['id'], won.pk)
+        self.assertIn(f'Bid outcome · Lost · {day}', titles)
+        self.assertIn(f'Recorded decision · PD-77 · {day}', titles)
+        self.assertIn(f'Recorded decision · {day}', titles)
+        self.assertIn(f'Original client request · {day}', titles)
+        self.assertIn('x' * 77 + f'… · {day}', titles)
+        self.assertEqual(len(titles), 20)
+        rest = [row['id'] for row in proofs[2:]]
+        self.assertEqual(rest, sorted(rest, reverse=True))
+        self.assertTrue({lost.pk, plain.pk} <= set(rest))
+        # Saving accepts any listed proof, and the won bid is among those the server will take.
+        saved = self.client.post(f'/api/v1/clients/{case.pk}/contacts', {
+            'purpose': 'project', 'customer': '', 'client_name': 'Sample', 'name': 'A. Contact', 'email': '', 'role': '',
+            'evidence_id': won.pk, 'expected_revision': response.json()['revision']}, content_type='application/json')
+        self.assertEqual(saved.status_code, 200, saved.content)
