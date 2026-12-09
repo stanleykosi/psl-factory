@@ -7,14 +7,18 @@ the PRD were signed; the existing adoption (`commercial.adopt_signed`) then make
 set who may sign for the client and how, the step holds in plain words and nothing is invented.
 """
 import json
+from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.utils.dateparse import parse_datetime
 
 from apps.core.models import Case, Evidence
 from apps.core.services import add_evidence, lock_case
 from apps.identity.services import can, require
 from apps.policy.services import PolicyHold, active_component, reference_values
+
+from apps.policy import client_signature
 
 from . import commercial, commercial_client_response as client_response, signatures
 from .models import Baseline, CommercialCase
@@ -69,22 +73,40 @@ def read(actor, case):
     steps.append(_step('signed', 'Client signed the SOW', DONE if signed else WAITING,
                        'The client’s signed response is recorded.' if signed else 'The client has not signed this statement of work yet; record their response in Costing.'))
     rules, held = _rules(case)
-    signer, methods = None, []
-    if rules is None:
-        steps.append(_step('rules', 'Client signature rules', HELD, held))
-    elif signed:
+    signer, methods, named = None, [], False
+    metadata = value = None
+    if signed:
         try:
             metadata = client_response.current_for_signature(actor, case, response.evidence, revision.pk)
             value = client_response.read(actor, case, metadata)[0] if metadata is not None else None
-            party = next((p for p in rules['parties'] if value and p['party_ref'] == value.get('party_ref') and 'sow' in p['documents'] and 'prd' in p['documents']), None)
-            if party is None:
-                raise ValidationError('The client’s signed response does not name an owner-confirmed signer of both the SOW and the PRD. Correct the response in Costing.')
-            signer, methods = party['display_name'], list(rules['methods'])
-            steps.append(_step('rules', 'Client signature rules', DONE, f'{signer} is the owner-confirmed signer.'))
         except (ValidationError, PermissionDenied) as exc:
-            steps.append(_step('rules', 'Client signature rules', HELD, '; '.join(exc.messages) if isinstance(exc, ValidationError) else 'The signed response is outside your access.'))
+            steps.append(_step('rules', 'Who signed for the client', HELD, '; '.join(exc.messages) if isinstance(exc, ValidationError) else 'The signed response is outside your access.'))
+            value = False
+    if value is False:
+        pass
+    elif not signed:
+        if rules is None and not client_signature.available(case):
+            steps.append(_step('rules', 'Who signed for the client', HELD, held))
+        else:
+            steps.append(_step('rules', 'Who signed for the client', WAITING, 'Checked once the client has signed.'))
+    elif value is None:
+        steps.append(_step('rules', 'Who signed for the client', HELD, 'The client’s signed response is not recorded in the current form. Record it again in Costing.'))
     else:
-        steps.append(_step('rules', 'Client signature rules', WAITING, 'Checked once the client has signed.'))
+        signer = value['client_name']
+        if rules is None and client_signature.available(case):
+            methods = list(client_signature.METHODS)
+            steps.append(_step('rules', 'Who signed for the client', DONE, f'{signer}, as you recorded on Costing. The company rule: the signer you name, by email or signed PDF.'))
+        elif rules is None:
+            steps.append(_step('rules', 'Who signed for the client', HELD, held))
+        else:
+            party = next((p for p in rules['parties'] if 'sow' in p['documents'] and 'prd' in p['documents']
+                          and (p['party_ref'] == value.get('party_ref') or p['party_ref'] == client_signature.SIGNER_REF)), None)
+            if party is None:
+                steps.append(_step('rules', 'Who signed for the client', HELD,
+                                   'The client’s signed response does not name an owner-confirmed signer of both the SOW and the PRD. Correct the response in Costing.'))
+            else:
+                methods, named = list(rules['methods']), value.get('party_ref') == party['party_ref']
+                steps.append(_step('rules', 'Who signed for the client', DONE, f'{signer}, as you recorded on Costing.'))
     prd = _prd(case)
     requirements = case.evidence.filter(pk=revision.sources.get('requirements')).first()
     if prd is not None:
@@ -99,11 +121,11 @@ def read(actor, case):
     held_message = next((s['detail'] for s in steps if s['state'] == HELD), '')
     return {'state': 'ready' if ready else 'held' if held_message else 'not_ready', 'revision': revision.number, 'steps': steps,
             'sources': sources, 'can_agree': bool(ready and can(actor, case, 'baseline.sign')), 'methods': methods,
-            'signer': signer, 'held': held_message}
+            'signer': signer, 'signer_named': named, 'held': held_message}
 
 
 @transaction.atomic
-def agree(actor, case_id, expected, method, sow_locator, prd_locator):
+def agree(actor, case_id, expected, method, sow_locator, prd_locator, signer_name=None):
     """The PM confirms Tola's proposal: the signed SOW becomes the project's agreed baseline."""
     case = lock_case(actor, case_id, 'baseline.sign', expected)
     require(actor, case, 'baseline.sign')
@@ -118,17 +140,32 @@ def agree(actor, case_id, expected, method, sow_locator, prd_locator):
     sow_locator, prd_locator = (sow_locator or '').strip(), (prd_locator or '').strip()
     if not sow_locator or not prd_locator or sow_locator == prd_locator:
         raise ValidationError('Say where in the signed document the SOW and the PRD were each signed; the two places must differ.')
+    name = (signer_name or '').strip() or view['signer']
+    if not name or len(name) > 160:
+        raise ValidationError('Name the person who signed for the client.')
     revision = _current(case)
     response = revision.responses.order_by('-pk').first()
     rules, _ = _rules(case)
+    if rules is None:
+        client_signature.put_in_force(case)
+        rules, _ = _rules(case)
+    fresh = lambda: Case.objects.get(pk=case.pk).revision
     metadata = client_response.current_for_signature(actor, case, response.evidence, revision.pk)
-    party_ref = client_response.read(actor, case, metadata)[0]['party_ref']
+    value = client_response.read(actor, case, metadata)[0]
+    slot = next(p for p in rules['parties'] if 'sow' in p['documents'] and 'prd' in p['documents']
+                and (p['party_ref'] == value.get('party_ref') or p['party_ref'] == client_signature.SIGNER_REF))
+    if value.get('party_ref') != slot['party_ref'] or value['client_name'] != name:
+        # The same client response, recorded again with the signer the PM names; its proof files and send stay as they were.
+        _, response = client_response.record(
+            actor, case.pk, revision.pk, value['receipt'], name, parse_datetime(value['responded_at']), 'signed', True,
+            [pin['id'] for pin in value['proofs']], 'The PM named the client signer when agreeing the baseline.', uuid4(), fresh(),
+            predecessor=metadata.pk, party_ref=slot['party_ref'], client_title=value.get('client_title'), sent_id=value.get('sent_record'))
+        metadata = client_response.current_for_signature(actor, case, response.evidence, revision.pk)
+    party_ref = slot['party_ref']
     prd = _prd(case)
     if prd is None:
         requirements = case.evidence.get(pk=revision.sources['requirements'])
         prd = add_evidence(actor, case.pk, 'prd', requirements.body, f'psl:prd-from-requirements:{requirements.pk}')
-    def fresh():
-        return Case.objects.get(pk=case.pk).revision
     one = lambda locator: {'evidence_id': response.evidence_id, 'party_ref': party_ref, 'method': method, 'locator': locator, 'human_verified': True}
     previous = signatures.latest(case)
     note = ('Baseline agreed from the costing the PM, PMO Lead, Finance and CEO approved and the SOW the client signed; '

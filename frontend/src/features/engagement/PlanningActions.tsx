@@ -23,6 +23,8 @@ export function PlanningActions({ readback, ctx, commands, reload, onAccessLost 
   const [method, setMethod] = useState('');
   const [sowAt, setSowAt] = useState('');
   const [prdAt, setPrdAt] = useState('');
+  const [signer, setSigner] = useState<string | null>(null);
+  const confirmation = plan?.plan_confirmation ?? null;
   const how = method || (baseline?.methods.length === 1 ? baseline.methods[0] : '');
   const agree = async () => {
     if (!plan || !baseline || !how || !sowAt.trim() || !prdAt.trim() || busy) return;
@@ -31,10 +33,23 @@ export function PlanningActions({ readback, ctx, commands, reload, onAccessLost 
     try {
       await call(liveApi.POST('/api/v1/projects/{case_id}/planning', {
         params: { path: { case_id: ctx.caseId }, ...csrfHeader },
-        body: { action: 'agree_baseline', revision: plan.revision, method: how, sow_locator: sowAt.trim(), prd_locator: prdAt.trim() },
+        body: { action: 'agree_baseline', revision: plan.revision, method: how, sow_locator: sowAt.trim(), prd_locator: prdAt.trim(), signer_name: (signer ?? baseline.signer ?? '').trim() || undefined },
       }));
       await reload();
     } catch (problem) { setError(problem instanceof Error ? problem.message : 'Check the baseline details.'); }
+    finally { setBusy(false); }
+  };
+  const confirmPlan = async () => {
+    if (!plan?.packet_id || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await call(liveApi.POST('/api/v1/projects/{case_id}/planning', {
+        params: { path: { case_id: ctx.caseId }, ...csrfHeader },
+        body: { action: 'confirm_plan', packet_id: plan.packet_id, revision: plan.revision },
+      }));
+      await reload();
+    } catch (problem) { setError(problem instanceof Error ? problem.message : 'Check the plan and try again.'); }
     finally { setBusy(false); }
   };
   const save = async () => {
@@ -52,11 +67,17 @@ export function PlanningActions({ readback, ctx, commands, reload, onAccessLost 
     finally { setBusy(false); }
   };
   return <>
+    {confirmation?.can_confirm && <section className="wr-block">
+      <p>Tola drafted this plan from the approved Costing proposal. Costing’s department approvals stand; confirm it, or correct the plan and Tola drafts it again.</p>
+      <Button disabled={busy} onClick={() => void confirmPlan()}>Confirm Tola’s plan</Button>
+      {error && <p role="alert">{error}</p>}
+    </section>}
     {baseline && baseline.state !== 'adopted' && <section className="wr-block">
       {baseline.state === 'held' && <p role="status">{baseline.held}</p>}
       {baseline.can_agree && <>
         <p>Tola proposes the signed statement of work as the project baseline. Costing’s approvals stand; say where each document was signed.</p>
         {baseline.methods.length > 1 && <Select label="How the client signed" placeholder="Choose how" options={baseline.methods.map((m) => ({ value: m, label: m }))} value={how || undefined} onChange={setMethod} />}
+        <TextField label="Who signed for the client" hint="Tola took the name from your Costing response" value={signer ?? baseline.signer ?? ''} onChange={(e) => setSigner(e.target.value)} />
         <TextField label="Where the SOW was signed" hint="For example: SOW, page 9" value={sowAt} onChange={(e) => setSowAt(e.target.value)} />
         <TextField label="Where the PRD was signed" hint="For example: PRD, page 14" value={prdAt} onChange={(e) => setPrdAt(e.target.value)} />
         <Button disabled={!how || !sowAt.trim() || !prdAt.trim() || busy} onClick={() => void agree()}>Agree the baseline</Button>

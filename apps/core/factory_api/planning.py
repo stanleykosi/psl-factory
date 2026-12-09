@@ -32,10 +32,11 @@ EMPTY_TEXT = {'type': 'string'}
 FACT = obj({'id': ID, 'version': REVISION, 'source_id': ID, 'source_party': TEXT, 'received_at': DATETIME,
     'summary': TEXT, 'effort_state': EFFORT, 'person_days': nullable(DAYS), 'changed_effort': BOOLEAN})
 RECORDED = obj({'revision': REVISION, 'record_id': ID})
+CONFIRMATION = obj({'confirmed': BOOLEAN, 'can_confirm': BOOLEAN})
 BASELINE = obj({'state': choice('adopted', 'ready', 'held', 'not_ready'), 'revision': nullable(REVISION), 'held': EMPTY_TEXT,
     'steps': array(obj({'key': TEXT, 'label': TEXT, 'state': choice('done', 'waiting', 'held'), 'detail': TEXT}), limit=10),
     'sources': array(obj({'label': TEXT, 'evidence_id': ID}), limit=10), 'can_agree': BOOLEAN,
-    'methods': array(TEXT, limit=20), 'signer': nullable(TEXT)})
+    'methods': array(TEXT, limit=20), 'signer': nullable(TEXT), 'signer_named': BOOLEAN}, optional=('signer_named',))
 
 
 @endpoint(response=obj({
@@ -44,8 +45,8 @@ BASELINE = obj({'state': choice('adopted', 'ready', 'held', 'not_ready'), 'revis
     'departments': array(obj({'department': DEPARTMENT, 'input': nullable(FACT)})),
     'readiness': nullable(obj({'evidence_id': ID, 'delivery_dossiers': array(obj({'id': ID, 'label': TEXT}), limit=25),
         'source_ids': array(ID, limit=25)})),
-    'can_attach_plan': BOOLEAN, 'agreed_plan_id': nullable(ID), 'baseline': nullable(BASELINE),
-}, optional=('can_attach_plan','agreed_plan_id','baseline')), summary='Read the current Planning packet, received department input, readiness and exact Delivery handoff')
+    'can_attach_plan': BOOLEAN, 'agreed_plan_id': nullable(ID), 'baseline': nullable(BASELINE), 'plan_confirmation': nullable(CONFIRMATION),
+}, optional=('can_attach_plan','agreed_plan_id','baseline','plan_confirmation')), summary='Read the current Planning packet, received department input, readiness and exact Delivery handoff')
 @read_observation
 def detail(request, case_id):
     from apps.identity.factory_access import readable_cases
@@ -105,7 +106,12 @@ def detail(request, case_id):
         baseline = planning_baseline.read(actor, case) if packet_value is not None else None
     except (ValidationError, PermissionDenied):
         baseline = None
-    return {'baseline': baseline, 'can_attach_plan': bool(head and packet_value is not None and planning_agreement.may_attach(actor, case)),
+    from apps.pmo import planning_costing
+    try:
+        confirmation = (planning_costing.state(actor, case, head) if head and packet_value is not None and packet_value.get('costing_backed') else None)
+    except (ValidationError, PermissionDenied):
+        confirmation = None
+    return {'baseline': baseline, 'plan_confirmation': confirmation, 'can_attach_plan': bool(head and packet_value is not None and planning_agreement.may_attach(actor, case)),
             'agreed_plan_id': agreed.pk if agreed else None,
             'revision': case.revision, 'packet_id': head.pk if head else None, 'packet': packet_value,
             'finding': finding or collection.get('finding') or '', 'review_roles': review_roles,
@@ -120,8 +126,10 @@ COMMAND = {'oneOf': [
     obj({'action': {'const': 'align'}, 'revision': REVISION, 'packet_id': ID,
          'purpose': choice(*PURPOSES), 'meeting_version_id': ID}),
     obj({'action': {'const': 'attach_agreed_plan'}, 'revision': REVISION, 'packet_id': ID, 'upload_id': ID}),
+    obj({'action': {'const': 'confirm_plan'}, 'revision': REVISION, 'packet_id': ID}),
     obj({'action': {'const': 'agree_baseline'}, 'revision': REVISION, 'method': {**TEXT, 'maxLength': 200},
-         'sow_locator': {**TEXT, 'maxLength': 500}, 'prd_locator': {**TEXT, 'maxLength': 500}}),
+         'sow_locator': {**TEXT, 'maxLength': 500}, 'prd_locator': {**TEXT, 'maxLength': 500},
+         'signer_name': {**TEXT, 'maxLength': 160}}, optional=('signer_name',)),
     obj({'action': {'const': 'prepare_readiness'}, 'revision': REVISION, 'packet_id': ID}),
     obj({'action': {'const': 'handoff'}, 'revision': REVISION, 'readiness_id': ID, 'dossier_id': ID}),
 ]}
@@ -133,11 +141,20 @@ COMMAND = {'oneOf': [
 def command(request, case_id, *, body):
     actor = request.user
     action = body['action']
+    if action == 'confirm_plan':
+        # The PM's confirmation of Tola's plan from Costing; Planning's own permissions are checked inside.
+        from apps.pmo import planning_costing
+        from apps.workflows.models import FactoryWork
+        from apps.core.models import Case
+        planning_costing.confirm(actor, case_id, body['packet_id'], body['revision'])
+        pks = list(FactoryWork.objects.filter(case_id=case_id, definition=factory_planning.DEFINITION).values_list('pk', flat=True)[:20])
+        transaction.on_commit(lambda: [wake_waiting(pk) for pk in pks])
+        return {'revision': Case.objects.get(pk=case_id).revision, 'record_id': body['packet_id']}
     if action == 'agree_baseline':
         # The project's baseline is its own record (Costing's approved, client-signed SOW); no Planning permission is borrowed for it.
         from apps.pmo import planning_baseline
         from apps.workflows.models import FactoryWork
-        adopted = planning_baseline.agree(actor, case_id, body['revision'], body['method'], body['sow_locator'], body['prd_locator'])
+        adopted = planning_baseline.agree(actor, case_id, body['revision'], body['method'], body['sow_locator'], body['prd_locator'], body.get('signer_name'))
         from apps.core.models import Case
         pks = list(FactoryWork.objects.filter(case_id=case_id, definition=factory_planning.DEFINITION).values_list('pk', flat=True)[:20])
         transaction.on_commit(lambda: [wake_waiting(pk) for pk in pks])

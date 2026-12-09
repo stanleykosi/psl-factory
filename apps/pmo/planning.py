@@ -116,16 +116,20 @@ def align(a,case_id,packet_id,purpose,meeting_version_id):
         except (ValidationError,PermissionDenied):pass
     return write(a,c,purpose,value)
 
+def costing_backed(c,e):
+    """Packet drafted from the approved Costing proposal: its departmental approvals stand; the PM confirms the plan."""
+    _,v=packet(c,e.pk);return bool(v['payload'].get('costing_backed'))
+
 @transaction.atomic
 def open_requests(a,case_id,packet_id):
-    c=locked(a,case_id,'route');e,_=packet(c,packet_id)
+    c=locked(a,case_id,'route');e,v=packet(c,packet_id)
     marker=Audit.objects.filter(case=c,action='planning.requests_opened',data__packet_id=e.pk).order_by('-pk').first()
     if marker:return marker.data
     from .gates import register_candidate
     wrapper=add_evidence(a,c.pk,'requirements',json.dumps({'planning_packet_id':e.pk,'planning_packet_sha256':e.sha256},sort_keys=True),'psl:planning-request-subject-v1')
     candidate=register_candidate(a,c.pk,'planning-packet-'+str(e.pk),wrapper.pk,None)
     ids={}
-    for key,kind in SUBJECTS.items():
+    for key,kind in ({} if v['payload'].get('costing_backed') else SUBJECTS).items():
         request_source=add_evidence(a,c.pk,'approval_request',json.dumps({'planning_packet_id':e.pk,'planning_packet_sha256':e.sha256,'purpose':kind},sort_keys=True),'psl:planning-department-request-v1')
         r=approvals.create_request(a,c.pk,kind+'-'+str(e.pk),candidate.pk,kind,None,None,request_source.pk)
         ids[key]=r.pk
@@ -137,6 +141,7 @@ def requests(c,e,reader):
     marker=Audit.objects.filter(case=c,action='planning.requests_opened',data__packet_id=e.pk).order_by('-pk').first()
     if not marker:raise ValidationError('Open the separate department-owned scope/estimate requests')
     readable(marker.actor,c);require(marker.actor,c,'planning.route');value=marker.data;observations={}
+    if costing_backed(c,e):return value,observations
     for key,kind in SUBJECTS.items():
         r=ApprovalRequest.objects.select_related('case','candidate__requirements').filter(pk=value['requests'][key],case=c,candidate_id=value['candidate_id'],kind=kind).first()
         if not r or r.candidate.case_id!=c.pk or r.candidate.requirements.case_id!=c.pk or PlanningPacketAdapter.parse(r.candidate.requirements)!={'planning_packet_id':e.pk,'planning_packet_sha256':e.sha256}:raise ValidationError('Exact packet-correlated department subject required')
@@ -183,6 +188,9 @@ def inputs(c,e,comparison_required,reader,*,agreed_plan=None):
     from .planning_sources import require_complete
     if v['protocol']!='planning-packet/v2':raise ValidationError('Legacy packet retains history only; capture explicit source bindings in a successor for current readiness')
     correlation=require_complete(c,payload)
+    if payload.get('costing_backed'):
+        from .planning_costing import inputs as costing_inputs
+        return costing_inputs(c,e,payload,correlation,reader)
     p,rules=criteria(c)
     if any(payload[k] is None for k in SOURCE_KINDS):raise ValidationError('PRD, scope and owning-team estimate sources remain unknown')
     for row in payload['stakeholders']:

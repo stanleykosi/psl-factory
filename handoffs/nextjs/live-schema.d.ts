@@ -33932,6 +33932,7 @@ export interface operations {
                                 resolution_id: number | null;
                             }[];
                             collect_department_inputs?: boolean;
+                            costing_backed?: boolean;
                         } | null;
                         finding: string;
                         can_record_input: boolean;
@@ -33983,6 +33984,11 @@ export interface operations {
                             can_agree: boolean;
                             methods: string[];
                             signer: string | null;
+                            signer_named?: boolean;
+                        } | null;
+                        plan_confirmation?: {
+                            confirmed: boolean;
+                            can_confirm: boolean;
                         } | null;
                     };
                 };
@@ -34059,6 +34065,7 @@ export interface operations {
                             resolution_id: number | null;
                         }[];
                         collect_department_inputs?: boolean;
+                        costing_backed?: boolean;
                     };
                 } | {
                     /** @constant */
@@ -34076,11 +34083,17 @@ export interface operations {
                     upload_id: number;
                 } | {
                     /** @constant */
+                    action: "confirm_plan";
+                    revision: number;
+                    packet_id: number;
+                } | {
+                    /** @constant */
                     action: "agree_baseline";
                     revision: number;
                     method: string;
                     sow_locator: string;
                     prd_locator: string;
+                    signer_name?: string;
                 } | {
                     /** @constant */
                     action: "prepare_readiness";

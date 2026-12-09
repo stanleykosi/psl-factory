@@ -149,7 +149,8 @@ def eligible(work,value,observed,latest,missing,stale,tasks,jobs):
     if not Activity.objects.filter(work=work,key=key,status='succeeded').exists():return ['ACT04'],'Investigate planning evidence and dependencies'
     correlation=observed['report'].get('source_correlation')
     if correlation and not correlation['complete']:return [],observed['report'].get('finding','Resolve exact source correlation with the internal owner')
-    if observed['requests'] is None:return ['ACT10'],'Open separate department-owned scope and estimate decisions'
+    costing=(observed['report'].get('payload') or {}).get('costing_backed')
+    if observed['requests'] is None:return ['ACT10'],'Prepare the delivery candidate from the approved Costing proposal' if costing else 'Open separate department-owned scope and estimate decisions'
     routed={j.request_id for j in jobs}
     if set(observed['requests']['requests'].values())-routed:return ['ACT10'],'Route each exact request to its current department owner'
     if any(j.status=='held' for j in jobs):return [],'Department request routing needs controlled operator recovery'
@@ -191,7 +192,7 @@ def act(work,choice,value,latest,missing,tasks,jobs):
         from apps.pmo import approval_routing
         marker=Audit.objects.filter(case=work.case,action='planning.requests_opened',data__packet_id=work.source_head_id).order_by('-pk').first()
         pair=adapter.route(work)
-        if marker is None:return {'department_requests':pair,'decisions_created':False}
+        if marker is None or not pair['requests']:return {'department_requests':pair,'decisions_created':False}
         from apps.policy.services import active_component,reference_values
         from apps.policy.approval_validators import ROUTES,CONTRACTS
         try:

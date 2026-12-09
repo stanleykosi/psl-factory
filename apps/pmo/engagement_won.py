@@ -126,7 +126,7 @@ def adopt(actor,case_id,predecessor=None):
         payload[field]=supplied
     if costing:
         if not payload.get('source_correlations'):payload['source_correlations']=costing['correlations']
-        payload['collect_department_inputs']=True
+        payload['costing_backed']=True
     if original and payload==value['payload']:packet=original
     else:packet=planning.capture(actor,case.pk,payload,predecessor)
     marker={'packet':packet.pk,'capture':selected['capture'],'disposition':selected['disposition'],

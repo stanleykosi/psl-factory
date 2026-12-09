@@ -123,6 +123,13 @@ function requests(r: OwnerRequests): Section[] {
   ];
 }
 
+/** 9 Dec 2026 (Line 5): a plan drafted from the approved Costing proposal needs the PM's confirmation, not department decisions. */
+function confirmation(p: Planning): Section[] {
+  const c = p.plan_confirmation;
+  if (!c) return [];
+  return [{ key: 'plan-confirmation', kind: 'facts', title: 'Tola’s plan from Costing', items: [{ id: 'confirmed', label: 'PM confirmation', tag: c.confirmed ? { label: 'Confirmed', tone: 'verified' } : { label: 'Waiting for the PM', tone: 'neutral' } }] }];
+}
+
 function readiness(p: Planning): Section[] {
   if (!p.readiness) return [{ key: 'readiness', kind: 'facts', title: 'Readiness', items: [{ id: 'state', label: 'Readiness', value: 'Not prepared yet' }] }];
   const out: Section[] = [{ key: 'readiness', kind: 'facts', title: 'Readiness', items: [{ id: 'state', label: 'Readiness', tag: { label: 'Prepared', tone: 'verified' } }] }];
@@ -159,7 +166,7 @@ function baseline(p: Planning): Section[] {
 export function planningSections({ requests: r, planning, sources }: PlanningReadback): Section[] {
   const out: Section[] = [];
   if (failed(planning)) out.push({ key: 'unavailable', kind: 'text', title: 'Departments', items: [{ id: 'planning', text: unreadable('The planning packet', planning.error) }] });
-  else out.push(...departments(planning), ...held(planning, sources), ...requests(r), ...baseline(planning), ...readiness(planning));
+  else out.push(...departments(planning), ...held(planning, sources), ...requests(r), ...confirmation(planning), ...baseline(planning), ...readiness(planning));
   if (failed(planning)) out.push(...requests(r));
   if (failed(sources)) out.push({ key: 'sources-unavailable', kind: 'text', items: [{ id: 'sources', text: unreadable('The list of who receives each request', sources.error) }] });
   else out.push(...clarifications(sources));

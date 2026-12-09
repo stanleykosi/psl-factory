@@ -6,8 +6,11 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 
 from apps.core.models import Evidence
+from apps.core.services import add_evidence
 from apps.pmo import engagement_won, planning_baseline, planning_sources
 from apps.pmo.models import Baseline, BaselineAdoption
+from apps.policy import client_signature
+from tests.document_helpers import artifact
 from tests.helpers import rev
 from tests.test_commercial_client_response import CommercialClientFixture
 
@@ -89,3 +92,17 @@ class PlanningBaselineTests(CommercialClientFixture, TestCase):
         # A direct engagement (not from a won bid) draws nothing from costing.
         with patch('apps.pmo.engagement_won.engagement.current_capture', return_value=SimpleNamespace(pk=7, data={'route': 'B', 'rfp_disposition': None})):
             self.assertIsNone(engagement_won.costing_sources(self.actor, self.case))
+
+    def test_the_pm_names_the_signer_here_and_the_company_rule_is_not_a_fixed_person(self):
+        # The company rule: one signer slot that stands for whoever the PM records, by email or signed PDF.
+        identity = add_evidence(self.actor, self.case.pk, 'client_identity', 'Synthetic signer slot', 'synthetic:slot')
+        artifact(self.actor, self.case, client_signature.COMPONENT, 'schema:psl/client-signature-contract/v1',
+                 {**client_signature.value(identity.pk), 'allow_synthetic': True}, self.e['policy_decision'])
+        self.record()  # signed, signer eligibility undecided
+        view = planning_baseline.read(self.actor, self.case)
+        self.assertEqual((view['state'], view['signer'], view['methods']), ('ready', 'Synthetic client representative', ['email', 'signed_pdf']))
+        self.assertFalse(view['signer_named'])
+        self.assertEqual(self.agree(method='email', signer_name='Ada Client').status_code, 200)
+        baseline = Baseline.objects.get(case=self.case)
+        self.assertIsNotNone(baseline.signed_id)
+        self.assertEqual(planning_baseline.read(self.actor, self.case)['state'], 'adopted')

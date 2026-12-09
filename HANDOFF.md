@@ -7,8 +7,10 @@
 
 - Planning starts by itself from Engagement; Start work needs no typed reference. Tola drafts the packet from the costing proposal (`engagement_won.costing_sources`); the PM can still correct it.
 - The project baseline is agreed from Costing's approved, client-signed SOW (`apps/pmo/planning_baseline.py`, `POST /projects/{id}/planning` action `agree_baseline`; read in the planning GET as `baseline`). No second approval. Operational Planning waits for it before verifying.
-- **Held for PSL:** client signature rules (`D11.client_signature_contract`) and the signer named on the Costing response; department routes and source contracts for the Product Owner (scope) and Engineering Lead (estimate) decisions; planning criteria (`D11.planning_alignment`, v2 with department inputs). Live Planning stops at the department requests until they exist.
-- Dry run: `psl_check_l05` (fresh copy of live) as `chealsea`: Engagement verified, Planning ran Tola's investigation and opened the department requests, then `owner_needed`; the baseline was proven on the same copy with a demo signature rule that exists only on the copy.
+- **Update (design engineer "yes to both"):** the department steps are gone for a plan from Costing. Flow: Engagement verified, Planning auto-starts, Tola drafts, the PM confirms (`confirm_plan`), the PM agrees the baseline (signer in one field), Planning verified, delivery hand-off. Client signer = whoever the PM records, by email or signed PDF (Demo value: PSL to confirm). Migration pmo 0106 (readiness guard) depends on pmo 0104; if Request a change (pmo 0105) merges first, point 0106 at 0105.
+- **Commands to run on live after the merge** (organisation set-up account, in this order): `manage.py migrate`, then `manage.py apply_client_signature_rules --tenant psl` (lists), then the same with `--apply`. Nothing else: no planning rule is needed for a plan from Costing.
+- **Held for PSL:** confirm the two Demo values (signer by the PM's record; email or signed PDF). `D11.planning_alignment` still governs a packet that did not come from Costing.
+- Dry run: `psl_check_l05` (fresh copy of live, main 2a211485) as `chealsea`: reached verified with the delivery hand-off (see BUILD-LOG).
 
 ## 9 December 2026 · PMO Lines 11–18 end-to-end completion & API 1.83.0 (D-238)
 

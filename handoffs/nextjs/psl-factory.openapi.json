@@ -102317,6 +102317,9 @@
                             },
                             "collect_department_inputs": {
                               "type": "boolean"
+                            },
+                            "costing_backed": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -102625,6 +102628,9 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "signer_named": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -102636,6 +102642,29 @@
                             "can_agree",
                             "methods",
                             "signer"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "plan_confirmation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "confirmed": {
+                              "type": "boolean"
+                            },
+                            "can_confirm": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "confirmed",
+                            "can_confirm"
                           ],
                           "additionalProperties": false
                         },
@@ -103084,6 +103113,9 @@
                           },
                           "collect_department_inputs": {
                             "type": "boolean"
+                          },
+                          "costing_backed": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -103177,6 +103209,30 @@
                     "type": "object",
                     "properties": {
                       "action": {
+                        "const": "confirm_plan"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "packet_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "revision",
+                      "packet_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
                         "const": "agree_baseline"
                       },
                       "revision": {
@@ -103198,6 +103254,11 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 500
+                      },
+                      "signer_name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
                       }
                     },
                     "required": [
