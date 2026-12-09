@@ -1,0 +1,59 @@
+"""Builds project/canvas.json for the PM line stations canvas from the board files present.
+
+Each line gets its own page; its station boards sit in one row in station order. Run after adding boards.
+"""
+import json, re, pathlib, datetime
+
+ROOT = pathlib.Path(__file__).parent / 'project'
+LINES = {
+    'L01': 'Log a received bid', 'L04': 'Engagement', 'L05': 'Planning', 'L06': 'Log an issue',
+    'L07': 'Request a change', 'L08': 'Minutes', 'L09': 'Escalation', 'L10': 'Weekly report',
+    'L11': 'Leadership report', 'L12': 'Emergency production fix', 'L13': 'Release readiness',
+    'L14': 'Go-live acceptance', 'L15': 'Hypercare', 'L16': 'Support handover', 'L17': 'Project archive',
+    'L18': 'Project closure',
+}
+
+
+def preview(path):
+    m = re.search(r'"\$preview"\s*:\s*\{\s*"width"\s*:\s*(\d+)\s*,\s*"height"\s*:\s*(\d+)', path.read_text())
+    return (int(m.group(1)), int(m.group(2))) if m else (1440, 1200)
+
+
+def title(path):
+    m = re.search(r'<title>(.*?)</title>', path.read_text(), re.S)
+    return m.group(1).strip() if m else path.stem
+
+
+def main():
+    old = json.loads((ROOT / 'canvas.json').read_text()) if (ROOT / 'canvas.json').exists() else {}
+    pages = [{'id': 'overview', 'name': 'Overview'}]
+    boards, order = {}, []
+    w, h = preview(ROOT / 'Main.dc.html')
+    boards['Main.dc.html'] = {'x': 0, 'y': 0, 'w': w, 'h': h, 'page': 'overview', 'title': 'Overview', 'expand': 'fill'}
+    order.append('Main.dc.html')
+    for code, name in LINES.items():
+        files = sorted(ROOT.glob(f'{code}-*.dc.html'), key=lambda p: (int(re.match(rf'{code}-[a-z]+-(\d+)', p.name).group(1)) if re.match(rf'{code}-[a-z]+-(\d+)', p.name) else 99, p.name))
+        if not files:
+            continue
+        pid = code.lower()
+        pages.append({'id': pid, 'name': f'{code[1:]} · {name}'})
+        x = 0
+        for f in files:
+            w, h = preview(f)
+            boards[f.name] = {'x': x, 'y': 0, 'w': w, 'h': h, 'page': pid, 'title': title(f), 'expand': 'fill'}
+            order.append(f.name)
+            x += w + 80
+    canvas = {
+        'v': 3,
+        'createdOnFiles': old.get('createdOnFiles', {'v': 1, 'at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}),
+        'title': 'PSL Factory · PM line stations',
+        'launch': {'view': 'canvas', 'page': 'overview'},
+        'pages': pages, 'boards': boards, 'order': order, 'notes': old.get('notes', {}),
+        'designSystems': [{'title': 'PSL Factory', 'namespace': 'pslfactory', 'artifact': 'https://claude.ai/artifact/ALgwhfGiFdPVHCgfUQWNP6', 'version': '1794451525-fa9e', 'copiedAt': '2026-12-09T22:30:00Z'}],
+    }
+    (ROOT / 'canvas.json').write_text(json.dumps(canvas, indent=1, ensure_ascii=False))
+    print(len(boards), 'boards on', len(pages), 'pages')
+
+
+if __name__ == '__main__':
+    main()
