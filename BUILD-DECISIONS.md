@@ -1,5 +1,24 @@
 # Build decisions
 
+## 8 December 2026 · One reference per project; automatic issue numbers; Log an issue is record plus follow-up; the project's workbook feeds the register (D-235)
+**Design engineer decisions (8 December 2026):**
+1. **No typed references on Start work.** The server derives a work's reference from the project: its bid reference (the one it was born with, `RFPCase.reference`, e.g. AMG-RFP-2026-015). Lines that run more than once on a project add the source record's own number so two works never collide. Where a source record already has a natural reference (an existing meeting for minutes, an existing invoice) it is kept. Engagement alone still takes a typed reference until its own branch merges.
+2. **Issue numbers are the server's.** The next number in the project's register, `<project reference>-ISS-001`, `-002` … Imported workbook IDs are never renamed.
+3. **Date opened** uses the shared date component, defaults to today, and is refused in the future.
+4. **Log an issue** replaces both "Record an issue" and "Chase an open issue": one action records the issue and starts its Issues follow-up. A person who may record but not start still gets the issue, with the plain reason. There is no per-row Chase button.
+5. **The project's Issues tab is the issue home.** A workbook card (linked: name and when it was checked, Check now, Change; not linked: Link a workbook, Upload a copy). A workbook's new rows become issues and start their follow-up automatically.
+
+**Engineering defaults (PSL to confirm):**
+- The issue number carries the project reference as a prefix because an issue ID is unique across the organisation (`authoritative_issue_identity`); a bare `ISS-001` would collide between two projects.
+- A row whose status is Resolved or Closed is recorded but not followed up. A removed workbook row is flagged "removed from the workbook", never deleted; it comes back if it reappears.
+- A workbook row whose engineer is blank or is not a PSL user who may own issues is recorded with the linking PM as interim owner and waits ("Waiting for an owner to be assigned"); nothing is started for it.
+- Linking a workbook: the project's PM (PM decision authority with issue.manage) or a PMO lead. The Microsoft credential stays in server configuration (`PSL_WORKBOOK_CONNECTIONS`, one entry per organisation, naming a `PSL_PMO_FEED_AUTH_*` variable); the UI never asks for a secret.
+- The scheduled read uses the existing tracker interval, 5 minutes (`sync_pmo_trackers`); Check now uses the same code path.
+- A sync is all or nothing: a failed read or a failure part-way leaves the register as it was and the card says so; the next run starts clean. One workbook ID is one issue and so never starts two follow-ups (the follow-up is keyed on the issue).
+- Naming an owner for a workbook row that waited for one (the register's own manage action) starts its follow-up, so that wait is a person wait with an exit, not a dead end.
+- Following up is not closing: the Issues line is verified when the owner has acknowledged and reported progress; closing the issue stays with the issue's own QA and PM log.
+- A new meeting's minutes get `<project reference>-MTG-<n>`; a retry of the same start keeps its number.
+
 ## 8 December 2026 · Unified PSL Issue & Incident Tracker template across Factory entry, Excel import/sync & future Jira (D-234)
 **PSL decisions (8 December 2026):**
 1. **Dual live Excel structure:** Support both (a) one dedicated multi-tab workbook per project (plain worksheets per module/feature stream such as `General` / `Joint Account`, no `Project` column or Excel Table required) AND (b) a shared multi-project workbook table with a compulsory `Project` column.

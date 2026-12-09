@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 8 December 2026 · One reference per project and Log an issue
+Ran with real services and PostgreSQL (only the Microsoft Graph read is replaced): `tests.test_one_reference` (17), `tests.test_issue_follow_up` (9) and `tests.test_issue_line_end_to_end`: an issue logged the way Start work does, and one created by a workbook sync, each run through every station of the Issues line (investigate, owner decision by the named owner, verified); a PM cannot answer for the owner; a row with an unknown engineer waits, then runs once the PM names an owner. Frontend: vitest `issue-workbook-card`, `record-issue`, the Start work suites, `project-sections`.
+
+
 ## 8 December 2026 · Unified PSL Issue & Incident Tracker template, .xlsx import, live sync & Jira linking (GitHub Actions CI — PostgreSQL 16 & Node 24)
 - **Backend CI (`backend-checks` run `48089239565`, PostgreSQL 16, Python 3.13):** **PASS** (10m 21s, exit 0):
   - `python manage.py makemigrations --check --dry-run` → **No changes detected** (includes `pmo.0098_issue_tracker_template_fields`).
