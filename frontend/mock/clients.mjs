@@ -143,7 +143,7 @@ function history(caseId, url, cookies) {
 function options(caseId, cookies) {
   if (!UUID.test(caseId) || !workspaceOf(caseId, cookies)) return { status: 404, body: NOT_FOUND };
   if (cookies.psl_mock_contact !== 'add') return { status: 403, body: FORBIDDEN };
-  return { status: 200, body: { revision: 3, customers: [], proofs: [{ id: 41, kind: 'rfp_outcome', version: 1 }, { id: 40, kind: 'engagement_source', version: 1 }] } };
+  return { status: 200, body: { revision: 3, customers: [], proofs: [{ id: 41, kind: 'rfp_outcome', version: 1, title: 'Bid outcome · Won · 9 Dec 2026' }, { id: 40, kind: 'policy_decision', version: 2, title: 'Statement of work approved · 9 Dec 2026' }, { id: 39, kind: 'engagement_source', version: 1, title: 'Original client request · 8 Dec 2026' }] } };
 }
 
 const decode = (value) => {

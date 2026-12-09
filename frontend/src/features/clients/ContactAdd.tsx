@@ -2,31 +2,12 @@
 
 // SCR-35 project contact: the person the client page offers to record as the primary client contact (the one Engagement
 // needs to register a project). Shown only when the server answers the options read, which it does for exactly the people
-// allowed to record project contacts. The proof is picked from the project's own records in plain words.
+// allowed to record project contacts. The proof is picked from the project's own records by their titles and dates.
 import { useState } from 'react';
 
 import { Button, Select, TextField, ValidationSummary, type FieldProblem } from '@/components';
 
-import type { ContactProof } from './api';
 import { useContactAdd } from './useContactAdd';
-
-const KIND_WORDS: Record<string, string> = {
-  engagement_source: 'Original client request',
-  rfp_outcome: 'Bid outcome',
-  policy_decision: 'Recorded decision',
-};
-
-/** "Bid outcome" or, when the project has several of one kind, "Bid outcome (2 of 3, newest first)". */
-export function proofLabels(proofs: ContactProof[]): { value: string; label: string }[] {
-  const total: Record<string, number> = {};
-  for (const p of proofs) total[p.kind] = (total[p.kind] ?? 0) + 1;
-  const seen: Record<string, number> = {};
-  return proofs.map((p) => {
-    seen[p.kind] = (seen[p.kind] ?? 0) + 1;
-    const word = KIND_WORDS[p.kind] ?? 'Project record';
-    return { value: String(p.id), label: total[p.kind] > 1 ? `${word} (${seen[p.kind]} of ${total[p.kind]}, newest first)` : word };
-  });
-}
 
 export function ContactAdd({ caseId, clientName, onSaved }: { caseId: string; clientName: string; onSaved: () => void }) {
   const { state, save, submit, reset } = useContactAdd(caseId, onSaved);
@@ -36,7 +17,8 @@ export function ContactAdd({ caseId, clientName, onSaved }: { caseId: string; cl
   const [entries, setEntries] = useState(blank);
   if (state.status !== 'ready') return null;
   const set = (key: keyof typeof entries) => (value: string) => setEntries((prev) => ({ ...prev, [key]: value }));
-  const proofs = proofLabels(state.options.proofs);
+  // The server titles each record from what it says and dates it, with a won bid and a signed SOW first.
+  const proofs = state.options.proofs.map((p) => ({ value: String(p.id), label: p.title }));
   const busy = save.status === 'saving';
 
   if (!open) {
