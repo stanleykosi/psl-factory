@@ -18,8 +18,9 @@ def validate_reference(component,target,case,runtime=False):
     if component == 'D11.recipient_grant_refs':
         content=typed(target,'schema:psl/document-recipient/v1',{'type':'object','properties':{
             'audience':{'enum':AUDIENCES},'user_id':{'type':'integer','minimum':1}},'required':['audience','user_id'],'additionalProperties':False})
-        from apps.identity.models import Grant
-        if not runtime and (not get_user_model().objects.filter(pk=content['user_id'],is_active=True).exists() or not Grant.objects.filter(case=case,user_id=content['user_id'],action='document.receive:'+content['audience'],active=True).exists()):
+        from apps.identity.services import can
+        recipient = get_user_model().objects.filter(pk=content['user_id'], is_active=True).first()
+        if not runtime and (recipient is None or not can(recipient, case, 'document.receive:' + content['audience'])):
             raise ValidationError('Recipient needs an active authenticated principal and explicit audience receive grant')
     elif component == 'D11.template_storage_retention_rules':
         extra={}

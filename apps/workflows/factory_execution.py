@@ -44,7 +44,7 @@ def execution_actor(work):
             from .factory_leadership import automatic_scope, principal
             if automatic_scope(work):
                 from .factory import profile
-                _, settings = profile(work)
+                _, settings = profile(work, recovery=True)
                 return principal(work, settings, 'preparer_id')
         # A department preparation handoff (factory_preparers): the named Finance or HR person runs the work.
         return work.preparer if work.preparer_id else work.actor
