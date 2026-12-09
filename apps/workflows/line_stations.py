@@ -260,7 +260,7 @@ def _weekly(work, row):
             'write': bool(inputs.get('content_id')) or version is not None, 'assemble': version is not None,
             'review': approved(version) or bool(panel['receipts']),
             # 9 Dec 2026: where sending is not set up the PM records the send; that record is the 'publish' step and there is no delivery check
-            **({'publish': panel['sent_record'] is not None, 'check': SKIP} if panel['record_mode'] else sending(panel['jobs'], panel['receipts']))}
+            **({'publish': panel.get('sent_record') is not None, 'check': SKIP} if panel.get('record_mode') else sending(panel['jobs'], panel['receipts']))}
 
 
 # Leadership report (pmo-leadership-report/v1). Board: LINE-pmo-leadership-report (6 steps; the review is monthly only).
