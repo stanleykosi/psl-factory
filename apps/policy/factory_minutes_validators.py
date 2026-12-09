@@ -7,7 +7,7 @@ from .factory_provider_profiles import shape_for,scope
 COMPONENT='OPS.factory_minutes_execution'
 SCHEMA='schema:psl/factory-minutes-execution/v1'
 VALUE=deepcopy(COMMERCIAL_VALUE)
-VALUE['properties'].update(definition={'const':'pmo-minutes/v1'},extraction_provider={'enum':[None,'synthetic_meeting_v1']})
+VALUE['properties'].update(definition={'const':'pmo-minutes/v1'},extraction_provider={'enum':[None,'synthetic_meeting_v1','tola_notes_v1']})
 VALUE['required'].append('extraction_provider')
 def validate_reference(component,target,case,runtime=False):
     v=typed(target,*shape_for(target,SCHEMA,VALUE));scope(case,v)

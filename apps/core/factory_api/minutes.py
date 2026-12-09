@@ -25,6 +25,19 @@ def name(person):
     return person.get_full_name() or person.username
 
 
+def tola_reading(work, extraction):
+    """Where Tola's reading of the notes stands, in plain words (9 Dec 2026): reading, ready, or why the PM types instead."""
+    if extraction is not None:
+        result = extraction.result
+        return {'state': 'ready', 'message': None, 'summary': result.get('summary') or None, 'purpose': result.get('purpose') or None,
+                'held_at': result.get('held_at') or None}
+    if work.activities.filter(kind='ACT04', status='succeeded').exists():
+        why = factory_minutes.observed(work, 'finding') or 'Tola has nothing to suggest from these notes. Type the summary, decisions and actions.'
+        return {'state': 'unavailable', 'message': why, 'summary': None, 'purpose': None, 'held_at': None}
+    return {'state': 'reading', 'message': 'Tola is reading the notes. You can type the minutes now if you prefer.', 'summary': None,
+            'purpose': None, 'held_at': None}
+
+
 def context(work, actor, grants, confirmation, data, binding):
     """Where the minutes stand, who reviews, what was sent, the actions and what a returned draft changes (9 Dec 2026)."""
     meeting = Meeting.objects.filter(case=work.case, reference=work.request['reference']).select_related('current').first()
@@ -56,7 +69,7 @@ def context(work, actor, grants, confirmation, data, binding):
                 sending['sent'] = {'to': record.sent_to, 'how': record.get_how_display(), 'where': record.where or None,
                                    'sent_on': record.sent_on.isoformat(), 'by': name(record.actor), 'recorded_at': record.created_at}
     actions = [{'id': a.pk, 'reference': a.reference, 'description': a.current.description,
-                'owner': name(a.current.owner) if a.current.owner_id else None, 'due_at': a.current.due_at, 'status': a.current.status}
+                'owner': name(a.current.owner) if a.current.owner_id else f'{a.current.client_owner} (client)' if a.current.client_owner else None, 'due_at': a.current.due_at, 'status': a.current.status}
                for a in (meetings.meeting_actions(meeting).select_related('current__owner') if meeting else [])]
     returned = Audit.objects.filter(case=work.case, action='factory.minutes_returned', data__work=work.pk).select_related('actor').order_by('-pk').first()
     earlier = None
@@ -75,7 +88,10 @@ def context(work, actor, grants, confirmation, data, binding):
     **VERSIONS, 'source_head_id': ID, 'notes_evidence_id': ID, 'predecessor_id': nullable(ID),
     'extraction_id': nullable(ID), 'can_confirm': BOOLEAN, 'confirmed_meeting_version_id': nullable(ID),
     'suggestions': array(obj({'key': TEXT, 'kind': choice('decision', 'action'), 'quote': TEXT, 'evidence_id': ID,
-        'proposed_title': TEXT, 'proposed_owner_id': nullable(ID), 'proposed_due_at': nullable(DATETIME)})),
+        'proposed_title': TEXT, 'proposed_owner_id': nullable(ID), 'proposed_client_owner': nullable(TEXT),
+        'proposed_due_on': nullable(TEXT)})),
+    'tola': obj({'state': choice('reading', 'ready', 'unavailable'), 'message': nullable(TEXT), 'summary': nullable(TEXT),
+                 'purpose': nullable(TEXT), 'held_at': nullable(TEXT)}),
     'document': nullable(obj({'version_id': ID, 'audience': choice('internal', 'client'),
         'can_request_review': BOOLEAN,
         'preview': array(obj({'heading': TEXT, 'text': {'type': 'string'}}))})),
@@ -111,8 +127,12 @@ def detail(request, work_id):
                   'can_confirm': active and not confirmation and 'meeting.record' in grants,
                   'confirmed_meeting_version_id': confirmation.data['meeting_version'] if confirmation else None,
                   'suggestions': [{'key': row['key'], 'kind': row['label'].lower(), 'quote': row['quote'],
-                                   'proposed_title': row['quote'], 'proposed_owner_id': None, 'proposed_due_at': None,
+                                   'proposed_title': row['item'].get('text') or row['item'].get('description') or row['quote'],
+                                   'proposed_owner_id': row['item'].get('owner_id'),
+                                   'proposed_client_owner': row['item'].get('client_owner') or None,
+                                   'proposed_due_on': row['item'].get('due_on'),
                                    'evidence_id': notes.pk} for row in suggestion_rows(extraction, notes.pk)],
+                  'tola': tola_reading(work, extraction),
                   'document': None, 'delivery': None}
         binding = None
         if 'document.read' in grants:

@@ -311,7 +311,7 @@ def _minutes(work, row):
     version = binding.version if binding else None
     client = _minutes_audience(work, version) == 'client'
     confirmed = stage != 'confirmation' or bool(panel['confirmation'])
-    return {'suggest': bool(panel.get('extraction')) or confirmed, 'confirm': confirmed, 'draft': stage in ('publication', 'complete'),
+    return {'suggest': bool(panel.get('extraction')) or investigated(work) or confirmed, 'confirm': confirmed, 'draft': stage in ('publication', 'complete'),
             'review': (stage == 'complete' or approved(version) or bool(panel['jobs'])) if client else SKIP,
             'publish': (stage == 'complete' or any(job.status == 'confirmed' for job in panel['jobs']))
             if client else SKIP}

@@ -132,6 +132,8 @@ class ActionState(AppendOnly):
     number = models.PositiveIntegerField()
     description = models.CharField(max_length=1000)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL,null=True,on_delete=models.PROTECT,related_name='+')
+    # 9 Dec 2026: an action a client attendee owns. The name is as recorded in the minutes; the PM follows it up. Never with `owner`.
+    client_owner = models.CharField(max_length=160,blank=True,default='')
     due_at = models.DateTimeField(null=True)
     due_basis = models.CharField(max_length=30,default='explicit')
     clock_meta = models.JSONField(default=dict)
@@ -144,7 +146,8 @@ class ActionState(AppendOnly):
     actor = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
-        constraints=[models.UniqueConstraint(fields=['item','number'],name='action_revision')]
+        constraints=[models.UniqueConstraint(fields=['item','number'],name='action_revision'),
+                     models.CheckConstraint(condition=models.Q(owner__isnull=True)|models.Q(client_owner=''),name='action_one_owner_kind')]
 
 
 class PeriodReport(models.Model):

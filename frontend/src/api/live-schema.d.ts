@@ -24654,8 +24654,17 @@ export interface operations {
                             evidence_id: number;
                             proposed_title: string;
                             proposed_owner_id: number | null;
-                            proposed_due_at: string | null;
+                            proposed_client_owner: string | null;
+                            proposed_due_on: string | null;
                         }[];
+                        tola: {
+                            /** @enum {string} */
+                            state: "reading" | "ready" | "unavailable";
+                            message: string | null;
+                            summary: string | null;
+                            purpose: string | null;
+                            held_at: string | null;
+                        };
                         document: {
                             version_id: number;
                             /** @enum {string} */
@@ -24803,6 +24812,7 @@ export interface operations {
                                     id: number;
                                     label: string;
                                 } | null;
+                                client_owner: string | null;
                                 deadline: string | null;
                                 /** @enum {string} */
                                 timing: "CLOSED" | "UNKNOWN" | "PAUSED" | "OVERDUE" | "NOT_DUE";
@@ -27143,6 +27153,7 @@ export interface operations {
                             reference?: string;
                             description: string;
                             owner_id: number | null;
+                            client_owner?: string;
                             due_at: string | null;
                             evidence_id: number;
                             change_evidence_id?: number | null;
@@ -33332,6 +33343,7 @@ export interface operations {
                                     id: number;
                                     label: string;
                                 } | null;
+                                client_owner: string | null;
                                 deadline: string | null;
                                 /** @enum {string} */
                                 timing: "CLOSED" | "UNKNOWN" | "PAUSED" | "OVERDUE" | "NOT_DUE";
@@ -33471,6 +33483,7 @@ export interface operations {
                                 id: number;
                                 label: string;
                             } | null;
+                            client_owner: string | null;
                             deadline: string | null;
                             /** @enum {string} */
                             timing: "CLOSED" | "UNKNOWN" | "PAUSED" | "OVERDUE" | "NOT_DUE";
@@ -33541,6 +33554,7 @@ export interface operations {
                                 id: number;
                                 label: string;
                             } | null;
+                            client_owner: string | null;
                             deadline: string | null;
                             /** @enum {string} */
                             timing: "CLOSED" | "UNKNOWN" | "PAUSED" | "OVERDUE" | "NOT_DUE";
@@ -33568,6 +33582,7 @@ export interface operations {
                                 id: number;
                                 label: string;
                             } | null;
+                            client_owner: string | null;
                             deadline: string | null;
                             /** @enum {string} */
                             timing: "CLOSED" | "UNKNOWN" | "PAUSED" | "OVERDUE" | "NOT_DUE";
@@ -33659,6 +33674,7 @@ export interface operations {
                                 id: number;
                                 label: string;
                             } | null;
+                            client_owner: string | null;
                             deadline: string | null;
                             /** @enum {string} */
                             timing: "CLOSED" | "UNKNOWN" | "PAUSED" | "OVERDUE" | "NOT_DUE";

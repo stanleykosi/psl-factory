@@ -57,7 +57,7 @@ def record_meeting(actor,case_id,reference,kind,occurred_at,purpose,summary,part
 
 
 @transaction.atomic
-def create_action(actor,case_id,reference,description,owner_id,due_at,evidence_id,reason,expected,meeting_id=None,calculated=False,change_evidence_id=None):
+def create_action(actor,case_id,reference,description,owner_id,due_at,evidence_id,reason,expected,meeting_id=None,calculated=False,change_evidence_id=None,client_owner=''):
     case=lock_case(actor,case_id,'action.manage',expected)
     if not reference.strip() or len(reference)>160 or not description.strip() or len(description)>1000 or not reason.strip() or len(reason)>4000:
         raise ValidationError('Action needs a bounded reference, description and source rationale')
@@ -65,6 +65,9 @@ def create_action(actor,case_id,reference,description,owner_id,due_at,evidence_i
     meeting=Meeting.objects.filter(case=case,pk=meeting_id).first() if meeting_id else None
     if meeting_id and not meeting:raise ValidationError('Meeting is outside this project')
     owner=scoped_person(case,owner_id,'action.own');evidence=subject(case,evidence_id)
+    client_owner=' '.join(client_owner.split()) if isinstance(client_owner,str) else ''
+    if len(client_owner)>160:raise ValidationError('A client owner’s name can be up to 160 characters')
+    if owner and client_owner:raise ValidationError('An action has either a PSL owner or a client owner, not both')
     change=subject(case,change_evidence_id,'change_request') if change_evidence_id else None
     policies={};clock_meta={};basis='explicit'
     if calculated:
@@ -73,11 +76,11 @@ def create_action(actor,case_id,reference,description,owner_id,due_at,evidence_i
         clock_meta['meeting_version']=meeting.current_id if meeting else None
     elif due_at is not None:due_at=aware(due_at,'Action deadline')
     item=ActionItem.objects.create(case=case,meeting=meeting,reference=reference)
-    state=ActionState.objects.create(item=item,number=1,description=description,owner=owner,due_at=due_at,due_basis=basis,clock_meta=clock_meta,
+    state=ActionState.objects.create(item=item,number=1,description=description,owner=owner,client_owner=client_owner,due_at=due_at,due_basis=basis,clock_meta=clock_meta,
         policies=policies,evidence=evidence,change_evidence=change,reason=reason,actor=actor)
     item.current=state;item.save(update_fields=['current'])
     if meeting:MeetingActionLink.objects.create(meeting=meeting,item=item,evidence=evidence,actor=actor)
-    event(actor,case,'action.recorded',item=item.pk,state=state.pk,owner=owner_id,due_at=due_at.isoformat() if due_at else None,policies=policies,scope_changed=False)
+    event(actor,case,'action.recorded',item=item.pk,state=state.pk,owner=owner_id,client_owner=client_owner or None,due_at=due_at.isoformat() if due_at else None,policies=policies,scope_changed=False)
     bump(case)
     return item
 
@@ -93,12 +96,12 @@ def change_action(actor,case_id,item_id,operation,evidence_id,reason,expected,ex
     if not management:
         if old.owner_id!=actor.pk:raise PermissionDenied('Only the current action owner can perform this work transition')
         require(actor,case,'action.own')
-    data={key:getattr(old,key) for key in ['description','owner','due_at','due_basis','clock_meta','status','paused_at','policies','change_evidence']}
+    data={key:getattr(old,key) for key in ['description','owner','client_owner','due_at','due_basis','clock_meta','status','paused_at','policies','change_evidence']}
     if operation=='assign' and old.status not in ['completed','cancelled']:
-        data.update(owner=scoped_person(case,owner_id,'action.own'),due_at=aware(due_at,'Action deadline') if due_at is not None else None,
+        data.update(owner=scoped_person(case,owner_id,'action.own'),client_owner='',due_at=aware(due_at,'Action deadline') if due_at is not None else None,
             due_basis='explicit',status='open',paused_at=None,policies={},clock_meta={})
     elif operation=='reassign' and old.status not in ['completed','cancelled']:
-        data.update(owner=scoped_person(case,owner_id,'action.own'))
+        data.update(owner=scoped_person(case,owner_id,'action.own'),client_owner='')
     elif operation=='start' and old.status=='open':data['status']='in_progress'
     elif operation=='complete' and old.status in ['open','in_progress']:
         data.update(status='completed',paused_at=None)

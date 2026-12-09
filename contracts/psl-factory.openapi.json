@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.94.0",
+    "version": "1.96.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -68168,11 +68168,22 @@
                               }
                             ]
                           },
-                          "proposed_due_at": {
+                          "proposed_client_owner": {
                             "anyOf": [
                               {
                                 "type": "string",
-                                "format": "date-time"
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "proposed_due_on": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
                               },
                               {
                                 "type": "null"
@@ -68187,10 +68198,76 @@
                           "evidence_id",
                           "proposed_title",
                           "proposed_owner_id",
-                          "proposed_due_at"
+                          "proposed_client_owner",
+                          "proposed_due_on"
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "tola": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "reading",
+                            "ready",
+                            "unavailable"
+                          ]
+                        },
+                        "message": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "summary": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "purpose": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "held_at": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "message",
+                        "summary",
+                        "purpose",
+                        "held_at"
+                      ],
+                      "additionalProperties": false
                     },
                     "document": {
                       "anyOf": [
@@ -68687,6 +68764,7 @@
                     "can_confirm",
                     "confirmed_meeting_version_id",
                     "suggestions",
+                    "tola",
                     "document",
                     "delivery",
                     "stage",
@@ -68862,6 +68940,17 @@
                                   }
                                 ]
                               },
+                              "client_owner": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "deadline": {
                                 "anyOf": [
                                   {
@@ -68894,6 +68983,7 @@
                               "status",
                               "description",
                               "owner",
+                              "client_owner",
                               "deadline",
                               "timing",
                               "recorded_at"
@@ -78522,6 +78612,11 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "client_owner": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160
                             },
                             "due_at": {
                               "anyOf": [
@@ -100192,6 +100287,17 @@
                                   }
                                 ]
                               },
+                              "client_owner": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "deadline": {
                                 "anyOf": [
                                   {
@@ -100224,6 +100330,7 @@
                               "status",
                               "description",
                               "owner",
+                              "client_owner",
                               "deadline",
                               "timing",
                               "recorded_at"
@@ -100565,6 +100672,17 @@
                             }
                           ]
                         },
+                        "client_owner": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "deadline": {
                           "anyOf": [
                             {
@@ -100597,6 +100715,7 @@
                         "status",
                         "description",
                         "owner",
+                        "client_owner",
                         "deadline",
                         "timing",
                         "recorded_at"
@@ -100892,6 +101011,17 @@
                             }
                           ]
                         },
+                        "client_owner": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "deadline": {
                           "anyOf": [
                             {
@@ -100924,6 +101054,7 @@
                         "status",
                         "description",
                         "owner",
+                        "client_owner",
                         "deadline",
                         "timing",
                         "recorded_at"
@@ -101068,6 +101199,17 @@
                               }
                             ]
                           },
+                          "client_owner": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "deadline": {
                             "anyOf": [
                               {
@@ -101100,6 +101242,7 @@
                           "status",
                           "description",
                           "owner",
+                          "client_owner",
                           "deadline",
                           "timing",
                           "recorded_at"
@@ -101293,6 +101436,17 @@
                             }
                           ]
                         },
+                        "client_owner": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "deadline": {
                           "anyOf": [
                             {
@@ -101325,6 +101479,7 @@
                         "status",
                         "description",
                         "owner",
+                        "client_owner",
                         "deadline",
                         "timing",
                         "recorded_at"

@@ -25,6 +25,7 @@ from .factory_delivery import investigation_key
 from .factory_handover import pending_job
 
 DEFINITION='pmo-minutes/v1'
+TOLA_READING='tola_notes_v1'  # the minutes setting's `extraction_provider` once PSL allows Tola to read notes (D-250)
 KIND='agent_private_minutes_intake'
 PROTOCOL='factory-minutes-intake/v1'
 UPLOADED_NOTES='psl:minutes-notes-upload:'
@@ -39,7 +40,7 @@ def obj_optional(properties,optional):
     return {'type':'object','properties':properties,'required':[k for k in properties if k not in optional],'additionalProperties':False}
 FIELDS=obj_optional({'kind':{'enum':meetings.MEETING_KINDS},'occurred_at':text(80),'purpose':text(240),'summary':text(16000),'participant_ids':{'type':'array','maxItems':50,'uniqueItems':True,'items':ID},
  'decisions':{'type':'array','maxItems':50,'items':obj({'text':text(2000),'evidence_id':ID,'change_evidence_id':NULLID})},
- 'actions':{'type':'array','maxItems':50,'items':obj_optional({'reference':text(160),'description':text(1000),'owner_id':NULLID,'due_at':{'anyOf':[text(80),{'type':'null'}]},'evidence_id':ID,'change_evidence_id':NULLID,'reason':text(4000)},('reference','reason','change_evidence_id'))},
+ 'actions':{'type':'array','maxItems':50,'items':obj_optional({'reference':text(160),'description':text(1000),'owner_id':NULLID,'client_owner':text(160),'due_at':{'anyOf':[text(80),{'type':'null'}]},'evidence_id':ID,'change_evidence_id':NULLID,'reason':text(4000)},('reference','reason','change_evidence_id','client_owner'))},
  'existing_action_ids':{'type':'array','maxItems':50,'uniqueItems':True,'items':ID},'note':text(2000)},('note','existing_action_ids'))
 DEFAULT_REASON='Recorded by the project manager from the meeting.'
 DEFAULT_NOTE='Confirmed by the project manager against the meeting notes.'
@@ -55,7 +56,7 @@ def with_defaults(case,fields):
             while f'ACT-{number:03d}' in taken:number+=1
             item['reference']=f'ACT-{number:03d}';taken.add(item['reference'])
         item['reason']=(item.get('reason') or '').strip() or DEFAULT_REASON
-        item.setdefault('change_evidence_id',None);rows.append(item)
+        item.setdefault('change_evidence_id',None);item['client_owner']=' '.join((item.get('client_owner') or '').split());rows.append(item)
     if 'actions' in fields:fields['actions']=rows
     return fields
 
@@ -226,12 +227,13 @@ def confirm(actor,work_id,expected,case_expected,fields,extraction_id):
         if d['evidence_id']!=note.pk:raise ValidationError('Confirmed decisions must cite selected meeting notes')
     for a in fields['actions']:
         if a['evidence_id']!=note.pk:raise ValidationError('Confirmed actions must cite selected meeting notes')
+        if a['owner_id'] is not None and a['client_owner']:raise ValidationError('An action has either a PSL owner or a client owner, not both.')
     m=meeting_intent(w.case,w.request['reference'],data)
     duplicate=ActionItem.objects.filter(case=w.case,reference__in=[a['reference'] for a in fields['actions']]).order_by('pk').first()
     if duplicate:raise ValidationError('Action reference '+duplicate.reference+' already exists. Retain existing action ID '+str(duplicate.pk)+'; use native action management for owner or deadline changes.')
     v=meetings.record_meeting(actor,w.case_id,w.request['reference'],fields['kind'],fields['occurred_at'],fields['purpose'],fields['summary'],fields['participant_ids'],fields['decisions'],note.pk,w.case.revision,m.pk if m else None)
     for item in fields['actions']:
-        w.case.refresh_from_db();meetings.create_action(actor,w.case_id,item['reference'],item['description'],item['owner_id'],item['due_at'],note.pk,item['reason'],w.case.revision,v.meeting_id,change_evidence_id=item['change_evidence_id'])
+        w.case.refresh_from_db();meetings.create_action(actor,w.case_id,item['reference'],item['description'],item['owner_id'],item['due_at'],note.pk,item['reason'],w.case.revision,v.meeting_id,change_evidence_id=item['change_evidence_id'],client_owner=item['client_owner'])
     linked=set(meetings.meeting_actions(v.meeting).values_list('pk',flat=True))
     for pk in fields['existing_action_ids']:
         if not ActionItem.objects.filter(pk=pk,case=w.case).exists():raise ValidationError('Same-project existing action required')
@@ -446,10 +448,15 @@ def act(work,choice,value,latest,missing,tasks,jobs):
     if kind=='ACT04':
         r=extraction(work)
         if not r and not confirmation(work):
-            if value['extraction_provider'] is None:return {'head':work.source_head_id,'extraction':None,'finding':'No approved extraction provider selected; authenticated human capture remains available','human_confirmation_required':True}
-            if value['extraction_provider']!='synthetic_meeting_v1' or not c.synthetic:raise ValidationError('Operational meeting interpretation requires an approved provider; human capture remains available')
-            from apps.agents.meetings import suggest_commitments
-            r=suggest_commitments(work.execution_actor,c.pk,note.pk,c.revision)
+            if value['extraction_provider'] is None:return {'head':work.source_head_id,'extraction':None,'finding':'Tola is not set up to read notes for this project yet. Type the summary, decisions and actions from the notes.','human_confirmation_required':True}
+            if value['extraction_provider']==TOLA_READING:
+                from apps.agents import meeting_writer
+                try:r=meeting_writer.suggest(work.execution_actor,c.pk,note.pk,c.revision)
+                except ValidationError as exc:return {'head':work.source_head_id,'extraction':None,'finding':finding(exc),'human_confirmation_required':True}
+            else:
+                if value['extraction_provider']!='synthetic_meeting_v1' or not c.synthetic:raise ValidationError('Operational meeting interpretation requires an approved provider; human capture remains available')
+                from apps.agents.meetings import suggest_commitments
+                r=suggest_commitments(work.execution_actor,c.pk,note.pk,c.revision)
         return {'head':work.source_head_id,'extraction':r.pk if r else None,'human_confirmation_required':True,'scope_changed':False,'commitments_assigned':False}
     if kind=='ACT09':
         m=confirmed_meeting(work,work.execution_actor);b=reporting.draft_minutes(work.execution_actor,c.pk,m.pk,data['template_id'],data['audience'],c.revision)

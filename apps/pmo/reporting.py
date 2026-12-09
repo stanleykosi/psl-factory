@@ -36,13 +36,19 @@ def person_name(pk):
     return (user.get_full_name() or user.username) if user else 'Unknown person'
 
 
+def owner_text(state,unassigned):
+    """Who owns an action for a document: a PSL person, or the client attendee's name (9 Dec 2026), else `unassigned`."""
+    if state.owner_id:return person_name(state.owner_id)
+    return f'{state.client_owner} (client)' if state.client_owner else unassigned
+
+
 def day_text(value):
     return f'{value.day} {value:%b %Y}'
 
 
 def action_line(item):
     state=item.current
-    owner=f'Owner: {person_name(state.owner_id)}' if state.owner_id else 'Owner unassigned'
+    owner='Owner: '+owner_text(state,'unassigned') if state.owner_id or state.client_owner else 'Owner unassigned'
     due=day_text(state.due_at) if state.due_at else 'Deadline unknown'
     return f'{item.reference}: {state.description} · {state.status} · {owner} · {due}'
 
@@ -71,7 +77,7 @@ def draft_minutes(actor,case_id,meeting_id,template_id,audience,expected):
     values={'executive_summary':'Purpose: '+current.purpose+'\n'+current.summary,'scope':'Meeting statements and change references do not amend the signed baseline.',
         'status':f'Meeting {meeting.reference}, revision {current.number}, held {day_text(current.occurred_at)}',
         'participants':', '.join(person_name(pk) for pk in current.participant_ids) or 'Participants not yet mapped',
-        'decisions':decisions,'actions':lines,'owners':'\n'.join(f'{a.reference}: '+(person_name(a.current.owner_id) if a.current.owner_id else 'Unassigned') for a in actions) or 'No action owners recorded',
+        'decisions':decisions,'actions':lines,'owners':'\n'.join(f'{a.reference}: '+owner_text(a.current,'Unassigned') for a in actions) or 'No action owners recorded',
         'deadlines':'\n'.join(f'{a.reference}: '+(day_text(a.current.due_at) if a.current.due_at else 'Unknown') for a in actions) or 'No action deadlines recorded'}
     source_text='Formal minutes source: '+str(current.evidence_id)+'\n'+'\n'.join(key+': '+value for key,value in values.items())
     evidence=add_evidence(actor,case.pk,'minutes_snapshot',source_text,'psl:minutes:'+str(meeting.pk),expected)
@@ -120,7 +126,7 @@ def draft_period_report(actor,case_id,kind,start_at,end_at,template_id,audience,
         values={'executive_summary':f'{kind.replace("_"," ").capitalize()} · {start_at.isoformat()} to {end_at.isoformat()} · Snapshot as of {as_of.isoformat()}. Coverage is local recorded PMO evidence; external systems and financial reporting are not represented as complete.',
             'status':f'{len(snapshot["meetings"])} meetings in the selected period; {len(snapshot["milestones"])} PMO milestones; {len(open_actions)} open commitments across this case.',
             'actions':'\n'.join(action_line(a) for a in actions) or 'No action commitments recorded',
-            'owners':'\n'.join(f'{a.reference}: '+(person_name(a.current.owner_id) if a.current.owner_id else 'Unassigned') for a in open_actions) or 'No open commitments',
+            'owners':'\n'.join(f'{a.reference}: '+owner_text(a.current,'Unassigned') for a in open_actions) or 'No open commitments',
             'deadlines':'\n'.join(f'{a.reference}: '+(day_text(a.current.due_at) if a.current.due_at else 'Unknown') for a in open_actions) or 'No open commitments',
             'risks':'\n'.join(f'{a.reference}: deadline overdue at snapshot' for a in open_actions if snapshot['timings'][a.pk]=='OVERDUE') or 'No overdue explicit deadlines in the captured action set; this is not a complete risk assessment.',
             'next_steps':'Follow up on recorded commitments and collect missing owner/deadline evidence. Publication remains a human-controlled action.',
@@ -175,7 +181,7 @@ def client_safe_values(snapshot,start_at,end_at,as_of):
     """Bounded local facts only: raw notes, identities and references never enter this projection."""
     actions=snapshot['actions'];opened=[a for a in actions if a.current.status not in ['completed','cancelled']]
     overdue=sum(snapshot['timings'][a.pk]=='OVERDUE' for a in opened)
-    unassigned=sum(a.current.owner_id is None for a in opened);undated=sum(a.current.due_at is None for a in opened)
+    unassigned=sum(a.current.owner_id is None and not a.current.client_owner for a in opened);undated=sum(a.current.due_at is None for a in opened)
     issues=snapshot['issues'];unresolved=sum(i.current.status in ['Open','In Progress'] for i in issues)
     return {
         'scope': CLIENT_SCOPE_COVERAGE,

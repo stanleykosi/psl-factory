@@ -1,33 +1,37 @@
 'use client';
 
-// Line 8: the minutes page's own controls (the adapter's `Actions` slot). The PM confirms the meeting's decisions and actions here
-// (owners are picked from the project's people, dates use DateField, the action reference is automatic), sends client minutes for
+// Line 8: the minutes page's own controls (the adapter's `Actions` slot). Tola reads the notes and suggests the summary, decisions and
+// actions (9 Dec 2026); the PM keeps, edits or removes each one, adds more by hand (or types them all when the client sent the actions)
+// and confirms: nothing is recorded before that. Owners are picked from the project's people or named as a client attendee, dates use
+// DateField, the action reference is automatic. The PM sends client minutes for
 // review, and, where sending is not set up, records that they were sent and any answer. The PMO Lead approves or returns.
 // Which control is drawn is only what the read lists; the server decides who may act.
 import { useEffect, useState } from 'react';
 
 import { call, liveApi } from '@/api/client';
-import { Button, Callout, Checkbox, DateField, Select, TextArea, TextField, useToastWhen } from '@/components';
+import { AgentAvatar, Button, Callout, Checkbox, DateField, Select, TextArea, TextField, useToastWhen } from '@/components';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
-import { dueInstant, HOW, IDS, instant, KINDS, NOTE_LIMIT, TOLA_NOTE, type Readback } from './minutesModel';
+import { CLIENT_OWNER, CLIENT_OWNER_LABEL, dueInstant, heldReason, HOW, IDS, instant, KINDS, NOTE_LIMIT, openingRows, tolaLine, type ActionRow, type DecisionRow, type Readback } from './minutesModel';
 
 type Person = { id: number; label: string };
-type DecisionRow = { text: string };
-type ActionRow = { description: string; owner: string; due: string };
 const today = () => new Date().toISOString().slice(0, 10);
+const set = <T,>(rows: T[], i: number, change: Partial<T>) => rows.map((r, j) => (j === i ? { ...r, ...change } : r));
+const without = <T,>(rows: T[], i: number) => rows.filter((_, j) => j !== i);
 
 function ConfirmForm({ readback, ctx, commands, send }: Pick<LineActionsProps<Readback>, 'readback' | 'ctx' | 'commands'> & { send: ReturnType<typeof useWorkCommand> }) {
   const earlier = readback.earlier;
+  const tola = readback.tola;
+  const opening = openingRows(readback);
   const [people, setPeople] = useState<{ participants: Person[]; owners: Person[] } | null>(null);
   const [kind, setKind] = useState(earlier?.kind ?? 'status');
-  const [when, setWhen] = useState('');
-  const [purpose, setPurpose] = useState(earlier?.purpose ?? '');
-  const [summary, setSummary] = useState(earlier?.summary ?? '');
+  const [when, setWhen] = useState(tola.held_at ?? '');
+  const [purpose, setPurpose] = useState(earlier?.purpose ?? tola.purpose ?? '');
+  const [summary, setSummary] = useState(earlier?.summary ?? tola.summary ?? '');
   const [present, setPresent] = useState<number[]>(earlier?.participant_ids ?? []);
-  const [decisions, setDecisions] = useState<DecisionRow[]>(earlier && earlier.decisions.length > 0 ? earlier.decisions.map((d) => ({ text: d })) : [{ text: '' }]);
-  const [actions, setActions] = useState<ActionRow[]>([]);
+  const [decisions, setDecisions] = useState<DecisionRow[]>(opening.decisions);
+  const [actions, setActions] = useState<ActionRow[]>(opening.actions);
   const confirm = commands.find((c) => c.id === IDS.confirm);
 
   useEffect(() => {
@@ -42,7 +46,7 @@ function ConfirmForm({ readback, ctx, commands, send }: Pick<LineActionsProps<Re
 
   const usable = decisions.filter((d) => d.text.trim() !== '');
   const doneActions = actions.filter((a) => a.description.trim() !== '');
-  const held = when === '' ? 'Say when the meeting was held' : purpose.trim() === '' ? 'Say what the meeting was about' : summary.trim() === '' ? 'Add a short summary' : usable.length === 0 && doneActions.length === 0 ? 'Add at least one decision or action' : null;
+  const held = heldReason({ when, purpose, summary, decisions, actions });
 
   const submit = () => {
     if (!confirm || held) return;
@@ -54,26 +58,26 @@ function ConfirmForm({ readback, ctx, commands, send }: Pick<LineActionsProps<Re
         summary: summary.trim(),
         participant_ids: present,
         decisions: usable.map((d) => ({ text: d.text.trim(), evidence_id: readback.notes_evidence_id, change_evidence_id: null })),
-        actions: doneActions.map((a) => ({ description: a.description.trim(), owner_id: a.owner ? Number(a.owner) : null, due_at: a.due ? dueInstant(a.due) : null, evidence_id: readback.notes_evidence_id })),
+        actions: doneActions.map((a) => ({
+          description: a.description.trim(),
+          owner_id: a.owner && a.owner !== CLIENT_OWNER ? Number(a.owner) : null,
+          ...(a.owner === CLIENT_OWNER ? { client_owner: a.client.trim() } : {}),
+          due_at: a.due ? dueInstant(a.due) : null,
+          evidence_id: readback.notes_evidence_id,
+        })),
       },
     });
   };
-  const peopleOptions = (people?.owners ?? []).map((p) => ({ value: String(p.id), label: p.label }));
+  const ownerOptions = [...(people?.owners ?? []).map((p) => ({ value: String(p.id), label: p.label })), { value: CLIENT_OWNER, label: CLIENT_OWNER_LABEL }];
   const existing = readback.actions.length;
+  const quoted = (quote?: string) => quote && <p className="wr-line">Tola suggested this. From the notes: “{quote}”</p>;
 
   return (
     <section className="wr-block" aria-label="Confirm the minutes" id="station-minutes">
       <h3 className="wr-head">Confirm the decisions and actions</h3>
-      <p className="wr-line">{TOLA_NOTE}</p>
-      {readback.suggestions.length > 0 && (
-        <ul className="wr-line">
-          {readback.suggestions.map((s) => (
-            <li key={s.key}>
-              {s.kind === 'decision' ? 'Decision' : 'Action'}: {s.quote}
-            </li>
-          ))}
-        </ul>
-      )}
+      <p className="wr-line">
+        {tola.state === 'ready' && <AgentAvatar agent="tola" size={20} />} {tolaLine(tola)}
+      </p>
       <Select label="Kind of meeting" options={KINDS} value={kind} onChange={setKind} placeholder="Choose" />
       <DateField label="When it was held" time value={when} onChange={setWhen} />
       <TextField label="What the meeting was about" value={purpose} maxLength={240} onChange={(e) => setPurpose(e.target.value)} />
@@ -88,7 +92,15 @@ function ConfirmForm({ readback, ctx, commands, send }: Pick<LineActionsProps<Re
       )}
       <h4 className="wr-head">Decisions</h4>
       {decisions.map((d, i) => (
-        <TextArea key={i} label={`Decision ${i + 1}`} limit={2000} value={d.text} onChange={(e) => setDecisions((rows) => rows.map((r, j) => (j === i ? { text: e.target.value } : r)))} />
+        <div key={i} className="wr-block">
+          <TextArea label={`Decision ${i + 1}`} limit={2000} value={d.text} onChange={(e) => setDecisions((rows) => set(rows, i, { text: e.target.value }))} />
+          {quoted(d.quote)}
+          <div className="wr-buttons">
+            <Button kind="secondary" aria-label={`Remove decision ${i + 1}`} onClick={() => setDecisions((rows) => without(rows, i))}>
+              Remove
+            </Button>
+          </div>
+        </div>
       ))}
       <div className="wr-buttons">
         <Button kind="secondary" onClick={() => setDecisions((rows) => [...rows, { text: '' }])}>
@@ -96,15 +108,23 @@ function ConfirmForm({ readback, ctx, commands, send }: Pick<LineActionsProps<Re
         </Button>
       </div>
       <h4 className="wr-head">Actions{existing > 0 ? ` (${existing} already in the action list)` : ''}</h4>
+      <p className="wr-line">If the client sent you the actions, add them here yourself.</p>
       {actions.map((a, i) => (
         <div key={i} className="wr-block">
-          <TextField label={`Action ${i + 1}`} value={a.description} maxLength={1000} onChange={(e) => setActions((rows) => rows.map((r, j) => (j === i ? { ...r, description: e.target.value } : r)))} />
-          <Select label="Owner" optional options={peopleOptions} value={a.owner || undefined} onChange={(v) => setActions((rows) => rows.map((r, j) => (j === i ? { ...r, owner: v } : r)))} placeholder={peopleOptions.length ? 'Choose the owner' : 'No one on this project can own an action yet'} />
-          <DateField label="Due" optional value={a.due} today={today()} onChange={(v) => setActions((rows) => rows.map((r, j) => (j === i ? { ...r, due: v } : r)))} />
+          <TextField label={`Action ${i + 1}`} value={a.description} maxLength={1000} onChange={(e) => setActions((rows) => set(rows, i, { description: e.target.value }))} />
+          <Select label="Owner" optional options={ownerOptions} value={a.owner || undefined} onChange={(v) => setActions((rows) => set(rows, i, { owner: v }))} placeholder="Choose the owner" />
+          {a.owner === CLIENT_OWNER && <TextField label="Client attendee’s name" value={a.client} maxLength={160} onChange={(e) => setActions((rows) => set(rows, i, { client: e.target.value }))} />}
+          <DateField label="Due" optional value={a.due} today={today()} onChange={(v) => setActions((rows) => set(rows, i, { due: v }))} />
+          {quoted(a.quote)}
+          <div className="wr-buttons">
+            <Button kind="secondary" aria-label={`Remove action ${i + 1}`} onClick={() => setActions((rows) => without(rows, i))}>
+              Remove
+            </Button>
+          </div>
         </div>
       ))}
       <div className="wr-buttons">
-        <Button kind="secondary" onClick={() => setActions((rows) => [...rows, { description: '', owner: '', due: '' }])}>
+        <Button kind="secondary" onClick={() => setActions((rows) => [...rows, { description: '', owner: '', client: '', due: '' }])}>
           Add an action
         </Button>
       </div>
@@ -136,7 +156,7 @@ export function MinutesActions({ readback, ctx, commands, reload, onAccessLost }
 
   return (
     <div className="wr-actions">
-      {readback.can_confirm && <ConfirmForm readback={readback} ctx={ctx} commands={commands} send={send} />}
+      {readback.can_confirm && <ConfirmForm key={readback.extraction_id ?? 'typed'} readback={readback} ctx={ctx} commands={commands} send={send} />}
       {requestReview && readback.document?.can_request_review && (
         <div className="wr-buttons">
           <Button kind="primary" disabled={send.busy || !!requestReview.disabledReason} reason={requestReview.disabledReason ?? send.lockedReason(requestReview.id)} busy={send.pending === requestReview.id} busyLabel="Working…" onClick={() => void send.run(requestReview)}>
