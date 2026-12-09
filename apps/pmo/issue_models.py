@@ -96,3 +96,30 @@ class IssueReferenceRevision(AppendOnly):
     created_at=models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints=[models.UniqueConstraint(fields=['issue','number'],name='issue_reference_revision_number')]
+
+
+class IssueFollowUp(models.Model):
+    """Where an issue's Issues-line follow-up stands, in the words the register shows. One row per issue."""
+    STATES = [('investigating', 'Investigating'), ('waiting_owner', 'Waiting for an owner'), ('not_followed', 'Not followed up'),
+              ('held', 'Not started')]
+    issue=models.OneToOneField(Issue,on_delete=models.CASCADE,related_name='follow_up')
+    state=models.CharField(max_length=20,choices=STATES)
+    work=models.ForeignKey('workflows.FactoryWork',null=True,on_delete=models.PROTECT,related_name='+')
+    reason=models.CharField(max_length=300,blank=True,default='')
+    from_workbook=models.BooleanField(default=False)
+    removed_from_workbook=models.BooleanField(default=False)
+    updated_at=models.DateTimeField(auto_now=True)
+
+
+class IssueWorkbookLink(models.Model):
+    """The project's linked Microsoft 365 issue workbook. Credentials stay in server configuration (auth_env), never here."""
+    case=models.OneToOneField('core.Case',on_delete=models.PROTECT,related_name='+')
+    name=models.CharField(max_length=240)
+    drive=models.CharField(max_length=200)
+    item=models.CharField(max_length=200)
+    sheets=models.JSONField(null=True)
+    linked_by=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name='+')
+    linked_at=models.DateTimeField(auto_now_add=True)
+    checked_at=models.DateTimeField(null=True)
+    last_ok=models.BooleanField(default=False)
+    last_message=models.CharField(max_length=300,blank=True,default='')

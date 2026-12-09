@@ -18,7 +18,7 @@ from .delivery_models import DeliveryDossier,DeliverySource,DeliverySourceVerifi
 from .client_uat_models import ClientUATGateBinding
 from .recovery_models import AuthorityRecoveryRequest, AuthorityRecoveryDecision, AuthorityRecoveryRecord, EmergencyFollowup, EmergencyFollowupCompletion
 from .emergency_models import EmergencyProfile, EmergencyDecision, EmergencyAuthorization, EmergencyOutcome, EmergencyReview, EmergencyRetrospectiveDecision, EmergencyRetrospectiveRecord, EmergencyDocumentBinding, EmergencyDeadlineSignal, EmergencyScanCursor
-from .issue_models import Issue, IssueState, IssueClosureEntry
+from .issue_models import Issue, IssueState, IssueClosureEntry, IssueFollowUp, IssueWorkbookLink
 from .escalation_models import EscalationProfile, EscalationRequest, EscalationDecision, EscalationDocumentBinding, EscalationSignal, EscalationScanCursor
 
 
