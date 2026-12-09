@@ -210,7 +210,7 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
     if not state['document']:return ['ACT09'],'Tola is drafting the note from the issue’s record.'
     if state['review']['status']=='returned':
         if state['review']['redraft'] is not None:return ['ACT09'],'Tola is writing the note again with your changes.'
-        return [],'The PMO Lead sent the note back: '+(state['review']['note'] or 'no comment given')+'. Change the wording and ask Tola to write it again.'
+        return [],'The PMO Lead sent the note back: '+(state['review']['note'] or 'no comment given').rstrip('. ')+'. Change the wording and ask Tola to write it again.'
     if state['review']['status']=='request_needed':return [],'Send the note to the PMO Lead for review.'
     if state['review']['status']!='ready':return [],'Waiting for the PMO Lead to review the note.'
     from .factory_escalation_sent import uses_record
