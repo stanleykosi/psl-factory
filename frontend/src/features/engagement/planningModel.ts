@@ -130,10 +130,36 @@ function readiness(p: Planning): Section[] {
   return out;
 }
 
+const BASELINE_STATE = { done: { label: 'Done', tone: 'verified' }, waiting: { label: 'Waiting', tone: 'neutral' }, held: { label: 'Held', tone: 'uncertain' } } as const;
+
+/** 9 Dec 2026 (Line 5): Tola's baseline proposal from Costing's own records, step by step, with what each rests on. */
+function baseline(p: Planning): Section[] {
+  const b = p.baseline;
+  if (!b) return [];
+  if (b.state === 'adopted') return [{ key: 'baseline', kind: 'facts', title: 'Project baseline', items: [{ id: 'adopted', label: 'Baseline', tag: { label: 'Agreed', tone: 'verified' } }] }];
+  const out: Section[] = [
+    {
+      key: 'baseline',
+      kind: 'table',
+      title: 'Project baseline',
+      columns: [
+        { key: 'step', label: 'Step', kind: 'text' },
+        { key: 'state', label: 'Status', kind: 'tag' },
+        { key: 'detail', label: 'Detail', kind: 'text' },
+      ],
+      items: b.steps.map((step): Item => ({ id: step.key, cells: [cell('step', step.label), { column: 'state', tag: BASELINE_STATE[step.state] }, cell('detail', step.detail)] })),
+    },
+  ];
+  if (b.sources.length > 0) {
+    out.push({ key: 'baseline-why', kind: 'text', title: 'Why Tola proposes this baseline', items: b.sources.map((source): Item => ({ id: `${source.label}-${source.evidence_id}`, label: source.label, text: `Record ${source.evidence_id}` })) });
+  }
+  return out;
+}
+
 export function planningSections({ requests: r, planning, sources }: PlanningReadback): Section[] {
   const out: Section[] = [];
   if (failed(planning)) out.push({ key: 'unavailable', kind: 'text', title: 'Departments', items: [{ id: 'planning', text: unreadable('The planning packet', planning.error) }] });
-  else out.push(...departments(planning), ...held(planning, sources), ...requests(r), ...readiness(planning));
+  else out.push(...departments(planning), ...held(planning, sources), ...requests(r), ...baseline(planning), ...readiness(planning));
   if (failed(planning)) out.push(...requests(r));
   if (failed(sources)) out.push({ key: 'sources-unavailable', kind: 'text', items: [{ id: 'sources', text: unreadable('The list of who receives each request', sources.error) }] });
   else out.push(...clarifications(sources));

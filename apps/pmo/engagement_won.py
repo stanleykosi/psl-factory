@@ -9,7 +9,7 @@ from apps.documents.contracts import digest
 from apps.identity.services import require
 from adapters.won_planning import PROTOCOL,checked,INPUTS
 from . import engagement,planning
-from .models import RFPDisposition
+from .models import RFPDisposition,CommercialCase
 from .rfp_outcomes import historical_submission,assert_public_submission_sources
 from .rfp import public_terms_for
 from .rfp_pricing import read as price,QUOTE
@@ -66,12 +66,50 @@ def projection(actor,case):
     except ValidationError:return {'held':True,'finding':'Winning-proposal evidence needs source review before reuse.'}
 
 
+def costing_sources(actor,case):
+    """9 Dec 2026 (Line 5): Tola's draft of the Planning sources for a project won on the Costing line.
+
+    The current costing proposal already pins one PRD (requirements), scope (plan) and the two owning-team estimates together, and
+    each was confirmed by the PM at a Costing station. They are carried here as supplied references, with their agreement recorded
+    as the exact costing proposal that pinned them. Nothing is approved and nothing unknown becomes a value: a source the proposal
+    does not hold stays unknown, and the PM confirms or changes the draft in Planning. Returns None when there is no proposal.
+    """
+    from adapters.planning_packet import SOURCE_KINDS
+    active(actor)
+    for action in ['case.read','engagement.read','planning.read']:require(actor,case,action)
+    capture=engagement.current_capture(case)
+    if capture.data['route']!='A' or capture.data.get('rfp_disposition') is None:return None
+    dossier=CommercialCase.objects.filter(case=case).select_related('current').first()
+    revision=dossier.current if dossier else None
+    if revision is None:return None
+    keys={'prd_id':'requirements','scope_id':'plan','engineering_estimate_id':'engineering_estimate','security_estimate_id':'security_estimate'}
+    ids={field:revision.sources.get(key) for field,key in keys.items()}
+    if any(type(pk) is not int for pk in ids.values()):return None
+    pinned={}
+    for field,pk in ids.items():
+        row=planning.proof(case,pk,SOURCE_KINDS[field],metadata_only=True)
+        pinned[field]={'id':row.pk,'kind':row.kind,'version':row.version,'sha256':row.sha256}
+    interpretation=planning.proof(case,revision.sources['costing'],('costing',),metadata_only=True)
+    # Each estimate and the scope were pinned with the PRD in one costing proposal: that proposal is the declared agreement.
+    rows=[{'key':field,'source_field':field,'source_id':pinned[field]['id'],
+           'document_version':'Costing proposal '+str(revision.number),'target_prd_id':pinned['prd_id']['id'],
+           'target_scope_id':pinned['scope_id']['id'],'evidence_id':interpretation.pk,'state':'current',
+           'detail':'Pinned together with the PRD and scope in costing proposal '+str(revision.number)+'; not inferred from dates.',
+           'resolution_id':None} for field in ['scope_id','engineering_estimate_id','security_estimate_id']]
+    return {'format':'psl.costing-planning-sources/v1','capture':capture.pk,'disposition':capture.data['rfp_disposition'],
+            'proposal':revision.number,'inputs':pinned,'interpretation':interpretation.pk,'correlations':rows,
+            'historical_authority_reused':False,'planning_approval_granted':False}
+
+
 @transaction.atomic
 def adopt(actor,case_id,predecessor=None):
     case=planning.locked(actor,case_id,'coordinate')
     original=planning.latest(case,'packet')
     if (original.pk if original else None)!=predecessor:raise ValidationError('Planning inputs changed; review the current version first.')
     selected=read(actor,case)
+    costing=None
+    if selected is None:
+        selected=costing=costing_sources(actor,case)
     if selected is None:raise ValidationError('Only a recorded winning proposal supplies these inputs.')
     if original:
         _,value=planning.packet(case,original.pk)
@@ -86,6 +124,9 @@ def adopt(actor,case_id,predecessor=None):
         if payload[field] is not None and payload[field]!=supplied:
             raise ValidationError('Existing Planning sources differ from the winning proposal. Review the difference; no input was replaced.')
         payload[field]=supplied
+    if costing:
+        if not payload.get('source_correlations'):payload['source_correlations']=costing['correlations']
+        payload['collect_department_inputs']=True
     if original and payload==value['payload']:packet=original
     else:packet=planning.capture(actor,case.pk,payload,predecessor)
     marker={'packet':packet.pk,'capture':selected['capture'],'disposition':selected['disposition'],

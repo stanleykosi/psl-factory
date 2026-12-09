@@ -3,6 +3,12 @@
 - Migrations: pmo 0104 (`WeeklySentRecord`), workflows 0125 (weekly verified guard accepts the PM's recorded send); set to depend on pmo 0101 and workflows 0124 at push; the coordinator sequences against other open lines.
 - Dry run on a copy of live (AMG) reached verified with a recorded send and a client answer. Tola used the repo's mock completion; a real OpenRouter run is still to do. Backend tests (`tests/test_weekly_line.py`) were written but not run locally because the machine was overloaded; CI must run them. Frontend: tsc, eslint and vitest (191 + 3) passed.
 - Next: PSL to confirm the cadence and scheduler, the template wording and the sending owner; turn on `start_weekly_reports` if wanted.
+## 9 December 2026 · Line 5 Planning and delivery handoff (D-243, API 1.88.0)
+
+- Planning starts by itself from Engagement; Start work needs no typed reference. Tola drafts the packet from the costing proposal (`engagement_won.costing_sources`); the PM can still correct it.
+- The project baseline is agreed from Costing's approved, client-signed SOW (`apps/pmo/planning_baseline.py`, `POST /projects/{id}/planning` action `agree_baseline`; read in the planning GET as `baseline`). No second approval. Operational Planning waits for it before verifying.
+- **Held for PSL:** client signature rules (`D11.client_signature_contract`) and the signer named on the Costing response; department routes and source contracts for the Product Owner (scope) and Engineering Lead (estimate) decisions; planning criteria (`D11.planning_alignment`, v2 with department inputs). Live Planning stops at the department requests until they exist.
+- Dry run: `psl_check_l05` (fresh copy of live) as `chealsea`: Engagement verified, Planning ran Tola's investigation and opened the department requests, then `owner_needed`; the baseline was proven on the same copy with a demo signature rule that exists only on the copy.
 
 ## 9 December 2026 · PMO Lines 11–18 end-to-end completion & API 1.83.0 (D-238)
 

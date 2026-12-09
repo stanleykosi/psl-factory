@@ -4,7 +4,7 @@
 // sign-in). Who may record, and why a step is held, are the staff-records read's answers.
 import { useState } from 'react';
 import { call, csrfHeader, liveApi } from '@/api/client';
-import { Button } from '@/components';
+import { Button, Select, TextField } from '@/components';
 import { EvidencePicker } from '@/features/workspace/EvidencePicker';
 import type { UploadedFile } from '@/features/workspace/evidence';
 import { StaffRecordsSteps } from '@/features/staff-records/StaffRecordsSteps';
@@ -19,6 +19,24 @@ export function PlanningActions({ readback, ctx, commands, reload, onAccessLost 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const plan = 'error' in readback.planning ? null : readback.planning;
+  const baseline = plan?.baseline ?? null;
+  const [method, setMethod] = useState('');
+  const [sowAt, setSowAt] = useState('');
+  const [prdAt, setPrdAt] = useState('');
+  const how = method || (baseline?.methods.length === 1 ? baseline.methods[0] : '');
+  const agree = async () => {
+    if (!plan || !baseline || !how || !sowAt.trim() || !prdAt.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await call(liveApi.POST('/api/v1/projects/{case_id}/planning', {
+        params: { path: { case_id: ctx.caseId }, ...csrfHeader },
+        body: { action: 'agree_baseline', revision: plan.revision, method: how, sow_locator: sowAt.trim(), prd_locator: prdAt.trim() },
+      }));
+      await reload();
+    } catch (problem) { setError(problem instanceof Error ? problem.message : 'Check the baseline details.'); }
+    finally { setBusy(false); }
+  };
   const save = async () => {
     if (!plan?.packet_id || !file || busy) return;
     setBusy(true);
@@ -34,6 +52,16 @@ export function PlanningActions({ readback, ctx, commands, reload, onAccessLost 
     finally { setBusy(false); }
   };
   return <>
+    {baseline && baseline.state !== 'adopted' && <section className="wr-block">
+      {baseline.state === 'held' && <p role="status">{baseline.held}</p>}
+      {baseline.can_agree && <>
+        <p>Tola proposes the signed statement of work as the project baseline. Costing’s approvals stand; say where each document was signed.</p>
+        {baseline.methods.length > 1 && <Select label="How the client signed" placeholder="Choose how" options={baseline.methods.map((m) => ({ value: m, label: m }))} value={how || undefined} onChange={setMethod} />}
+        <TextField label="Where the SOW was signed" hint="For example: SOW, page 9" value={sowAt} onChange={(e) => setSowAt(e.target.value)} />
+        <TextField label="Where the PRD was signed" hint="For example: PRD, page 14" value={prdAt} onChange={(e) => setPrdAt(e.target.value)} />
+        <Button disabled={!how || !sowAt.trim() || !prdAt.trim() || busy} onClick={() => void agree()}>Agree the baseline</Button>
+      </>}
+    </section>}
     {plan?.agreed_plan_id && <p>Agreed project plan recorded · reference {plan.agreed_plan_id}</p>}
     {plan?.can_attach_plan && <section className="wr-block">
       <EvidencePicker caseId={ctx.caseId} value={file} onChange={setFile} label="Agreed project plan" accept={['.xlsx','.pdf','.docx']} />

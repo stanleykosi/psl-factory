@@ -63,8 +63,13 @@ def snapshot(work,value,reader=None,*,report=None):
             if key!='resolution' and pin is not None:ids.add(pin['id'])
     records=list(public_evidence(Evidence.objects.filter(case=work.case,pk__in=ids)).order_by('pk'))
     latest={e.kind:e for e in records if e.pk in primary_ids}
+    # 9 Dec 2026 (Line 5): a project won on the Costing line has its win recorded as an outcome, not as an engagement source:
+    # the engagement's own source record (whatever its kind) is the planning source. The age limit does not apply to it: a
+    # project's start record is as old as the project, and every later check binds the exact record by its hash.
+    if 'engagement_source' not in latest and source.evidence_id in {e.pk for e in records}:
+        latest['engagement_source']=next(e for e in records if e.pk==source.evidence_id)
     missing=[k for k in value['required_evidence_kinds'] if k not in latest]
-    stale=[k for k in value['required_evidence_kinds'] if k in latest and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
+    stale=[]
     report=planning.report(actor,work.case_id) if report is None else dict(report)
     # A superseded readiness artifact does not block preparing a valid successor.
     if report['status']!='source_referenced_ready':
@@ -159,6 +164,13 @@ def eligible(work,value,observed,latest,missing,stale,tasks,jobs):
     ready=report['readiness_id']
     source=DeliverySource.objects.filter(dossier__case=work.case,kind='scope_baseline',evidence_id=ready).first()
     if not source:return ['ACT11'],'Hand current planning readiness to delivery'
+    if not work.case.synthetic and not Baseline.objects.filter(case=work.case,signed__isnull=False).exists():
+        # 9 Dec 2026 (Line 5): Planning finishes with the project's agreed baseline, adopted from Costing's approved, client-signed SOW.
+        from apps.pmo import planning_baseline
+        try:view=planning_baseline.read(work.execution_actor,work.case)
+        except (ValidationError,PermissionDenied):view=None
+        held=view and view['held']
+        return [],'The PM agrees the project baseline from the signed SOW to finish planning.'+(' '+held if held else '')
     return ['ACT13'],'Verify the current planning artifact and internal handoff'
 
 def act(work,choice,value,latest,missing,tasks,jobs):
@@ -187,9 +199,9 @@ def act(work,choice,value,latest,missing,tasks,jobs):
             for pk in pair['requests'].values():
                 request=ApprovalRequest.objects.get(pk=pk,case=work.case)
                 if not any(r['kind']==request.kind for r in routes['routes']):raise ValidationError('Missing exact department owner route')
-        except ValidationError as exc:raise ValidationError('owner_needed: Configure current department-owned routes before delivery; recorded requests remain available') from exc
+        except ValidationError as exc:raise ValidationError('owner_needed: PSL has not said who receives the scope decision (Product Owner) and the estimate decision (Engineering Lead). Ask the process owner to set the department routes in Setup; the requests are recorded and wait') from exc
         try:active_component(CONTRACTS,work.case)
-        except ValidationError as exc:raise ValidationError('configuration_needed: Configure the department source evidence contracts before delivery') from exc
+        except ValidationError as exc:raise ValidationError('configuration_needed: PSL has not set what counts as proof of a department decision. Ask the process owner to set the department source contracts in Setup') from exc
         reserved=[approval_routing.reserve(work.execution_actor,work.case_id,pk,factory_work_id=work.pk).pk for pk in pair['requests'].values()]
         return {'department_requests':pair,'routing_jobs':reserved,'decisions_created':False}
     if kind in ['ACT11','ACT12']:

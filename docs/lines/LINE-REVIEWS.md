@@ -25,6 +25,25 @@ Each line gets a section written with [LINE-REVIEW-PLAYBOOK.md](LINE-REVIEW-PLAY
 - **Asked one at a time:** start date, then client contact, then brief. These become one form with everything shown up front.
 - **Factory stop found on a copy of live:** the final verify was refused by a database check. Fix in progress (round 2).
 
+## 5. Planning and delivery handoff
+- **Starts:** automatically. Engagement verifies and creates the Planning work on the same project; the PM does not press Start work. Start work only serves projects that had no hand-off. Checked on a copy of live: the hand-off work exists as soon as the PM registers the project.
+- **What it asked for, and what the project already knew:**
+  - The planning packet (PRD, scope, the two team estimates, and the statement that they agree) was captured empty for a Costing win, so the PM faced "PRD source is missing", "Scope source is missing" and so on, although Costing had pinned all four together in the approved proposal.
+  - **Decision (design engineer, PSL to confirm):** Tola drafts the packet from the current costing proposal (requirements, plan, engineering and security estimates), records the proposal as the agreement between them, and turns the department-input checklist on. Nothing is approved and no unknown becomes a value; the PM can still change it.
+  - Not repeated any more: the project reference, the PM, the client contact, the planned start (all Engagement's).
+- **Stalls found on a copy of live (AMG, as the PM):**
+  - The work waited for "engagement_source" evidence. A Costing win records its engagement as a bid outcome, so the check never passed; the evidence age limit would also have stopped it a day later. Fixed: the engagement's own source record counts, and the age limit does not apply to a project's start record (the exact record is still pinned by its hash).
+  - A long reason crashed the work (the stop message is limited to 300 characters). Fixed.
+  - Stop messages read "owner_needed: ..." and "No eligible owner is configured for the dependent action." Now they say what PSL has not set and who sets it.
+- **Baseline gap (found overnight):** nothing in the new app made the project's agreed baseline (plan + costing + client-signed SOW), so Request a change, milestones and delivery had none.
+  - **Decision (design engineer, PSL to confirm):** Planning finishes with it. Tola proposes the baseline from Costing's own records and shows what each part rests on. Costing's PM, PMO Lead, Finance and CEO approvals already cover the exact proposal, so nobody approves it a second time. The PM confirms the two places in the client's signed document where the SOW and the PRD were signed; the existing adoption (`adopt_signed`) then makes it the baseline. The PRD is the requirements Costing priced, recorded as the PRD at that moment.
+  - It is available as soon as Costing has the client's signed response; it does not wait for the department steps. Planning only verifies (for operational projects) once the baseline is agreed.
+- **Duplicates found:** none to merge. The department decisions (scope, estimates) are recorded once by the PM from what the owners reported (staff records, D-233 pattern).
+- **Held for PSL (nothing invented):**
+  - Who receives the scope decision (Product Owner) and the estimate decision (Engineering Lead), and what counts as proof: the department routes and source contracts. Nobody holds those roles on a live project today.
+  - The planning criteria (how long an alignment meeting counts, which departments must estimate, who reviews changed effort).
+  - The client signature rules: who may sign for the client and how a signature is recorded. Until they are set the baseline holds in plain words. The Costing response must also name the signer (a correction in Costing, not retyped here).
+
 ## 6. Log an issue
 - **Duplication found:**
   - "Record an issue" on the project tab and "Chase an open issue" in Start work were two steps for one job.

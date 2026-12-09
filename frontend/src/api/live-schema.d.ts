@@ -10616,6 +10616,7 @@ export interface operations {
                     intake: {
                         packet_id: number;
                     };
+                    reference?: string;
                 } | {
                     /** @constant */
                     line: "commercial/v1";
@@ -33963,6 +33964,26 @@ export interface operations {
                         } | null;
                         can_attach_plan?: boolean;
                         agreed_plan_id?: number | null;
+                        baseline?: {
+                            /** @enum {string} */
+                            state: "adopted" | "ready" | "held" | "not_ready";
+                            revision: number | null;
+                            held: string;
+                            steps: {
+                                key: string;
+                                label: string;
+                                /** @enum {string} */
+                                state: "done" | "waiting" | "held";
+                                detail: string;
+                            }[];
+                            sources: {
+                                label: string;
+                                evidence_id: number;
+                            }[];
+                            can_agree: boolean;
+                            methods: string[];
+                            signer: string | null;
+                        } | null;
                     };
                 };
             };
@@ -34053,6 +34074,13 @@ export interface operations {
                     revision: number;
                     packet_id: number;
                     upload_id: number;
+                } | {
+                    /** @constant */
+                    action: "agree_baseline";
+                    revision: number;
+                    method: string;
+                    sow_locator: string;
+                    prd_locator: string;
                 } | {
                     /** @constant */
                     action: "prepare_readiness";

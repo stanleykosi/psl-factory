@@ -110,6 +110,17 @@ const PLANNING = {
       { department: 'Infrastructure', input: input(5, 2, 'Folake Bello', 'Two environments and a pipeline.', 'known', '8.0') },
     ],
     readiness: { evidence_id: 65, delivery_dossiers: [{ id: 7, label: 'Kora delivery dossier, version 1' }], source_ids: [22, 23] },
+    // 9 Dec 2026 (Line 5): Tola's baseline proposal from Costing's own records; the PM confirms where each document was signed.
+    baseline: {
+      state: 'ready', revision: 3, held: '', can_agree: true, methods: ['Signed PDF returned by email'], signer: 'Dominion Obafemi',
+      steps: [
+        { key: 'approved', label: 'Costing and SOW approved', state: 'done', detail: 'The PM, PMO Lead, Finance and CEO approved this exact proposal in Costing.' },
+        { key: 'signed', label: 'Client signed the SOW', state: 'done', detail: 'The client’s signed response is recorded.' },
+        { key: 'rules', label: 'Client signature rules', state: 'done', detail: 'Dominion Obafemi is the owner-confirmed signer.' },
+        { key: 'prd', label: 'Product requirements (PRD)', state: 'done', detail: 'The requirements that Costing priced are recorded as the PRD when you confirm.' },
+      ],
+      sources: [{ label: 'Plan', evidence_id: 125 }, { label: 'Costing', evidence_id: 131 }, { label: 'Statement of work', evidence_id: 129 }, { label: 'Requirements (becomes the PRD)', evidence_id: 128 }],
+    },
   },
   4657: { revision: 89, packet_id: 55, packet: null, finding: '', can_record_input: false, review_roles: [], effort_reviewed: false, departments: [], readiness: null },
 };

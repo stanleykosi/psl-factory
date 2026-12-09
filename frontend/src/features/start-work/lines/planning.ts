@@ -1,4 +1,6 @@
-// F-139: Plan a project. The one record it starts from is the project's current planning packet.
+// F-139: Plan a project. The one record it starts from is the project's current planning packet. Planning starts by itself when
+// Engagement is registered (9 Dec 2026, Line 5); this form is only for a project without that hand-off. No reference is typed:
+// it is the project's own.
 import { engineForm } from '../engine/engine';
 
 export const planning = engineForm({

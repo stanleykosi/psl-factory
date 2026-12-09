@@ -114,7 +114,7 @@ INTAKE_GRANTS = {key: grants for key, _, _, grants in factory_views.INTAKES}
 TYPED_REFERENCES = {'engagement/v1'}
 DERIVED_REFERENCES = {'pmo-issues/v1', 'finance-ledger/v1'}
 OPTIONAL_REFERENCE_LINES = {
-    MINUTES, 'engagement/v1', LEADERSHIP, 'pmo-emergency/v1', 'pmo-weekly-report/v1',
+    MINUTES, 'engagement/v1', 'planning/v1', LEADERSHIP, 'pmo-emergency/v1', 'pmo-weekly-report/v1',
     'delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1',
     'delivery-handover/v1', 'delivery-archive/v1', 'delivery-closure/v1',
 }
@@ -131,6 +131,9 @@ DELIVERY_PREFIXES = {
 def derived_line_reference(case, line, inputs):
     if line == MINUTES:
         return minutes_reference(case, inputs['data'])
+    if line == 'planning/v1':
+        # 9 Dec 2026 (Line 5): one project has one reference; Planning uses the project's own, as Engagement does.
+        return engagement_reference(case)
     if line == LEADERSHIP:
         kind = inputs.get('inputs', {}).get('kind')
         label = 'Tuesday leadership update' if kind == 'internal_tuesday' else 'Monthly leadership report'

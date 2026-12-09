@@ -708,7 +708,7 @@ def run_once(work_id,provider=None,adapter=None):
                 if stale and work.definition=='commercial/v1':
                     from .factory_commercial import approved_inputs
                     if approved_inputs(work):stale=[]
-                work.status='blocked' if stale or any(j.status=='held' for j in jobs) else 'waiting';work.finding=finding;work.lease_until=None;work.save();return False
+                work.status='blocked' if stale or any(j.status=='held' for j in jobs) else 'waiting';work.finding=finding[:297]+'...' if len(finding)>300 else finding;work.lease_until=None;work.save();return False
             if options==['ACT12'] and work.observation_hash==observed['hash']:
                 work.status='waiting_effect';work.finding='Provider result is still unknown. Reconcile the original operation when another observation is available.';work.lease_until=None;work.save();return False
             if not latest:raise ValidationError('Missing initial source evidence; no invented AgentRun source')
