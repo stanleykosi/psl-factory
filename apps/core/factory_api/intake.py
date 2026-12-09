@@ -376,10 +376,17 @@ def start(request, *, body):
                 from apps.policy import return_rule
                 return_rule.ensure(case)   # the PMO Lead may return the report for rework (company-wide rule)
                 fresh = factory_reporting.derive_start(case, inputs['inputs'])
+                from apps.pmo import change_documents
+                change_documents.ensure_report_delivery(case, request.user, fresh['template_id'])   # PM inbox stand-in
                 inputs['inputs'] = fresh
                 inputs['reference'] = body.get('reference') or 'Weekly report, ' + factory_reporting.week_label(
                     fresh['start_at'], fresh['end_at'])
                 case.refresh_from_db(fields=['revision'])
+                expected = case.revision if current else expected
+            elif body['line'] == MINUTES and inputs['data']['publish']:
+                current = case.revision == expected
+                from apps.pmo import change_documents
+                change_documents.ensure_report_delivery(case, request.user, inputs['data']['template_id'])   # PM inbox stand-in
                 expected = case.revision if current else expected
             work = starter(request.user, case_id=case.pk, key=body['idempotency_key'], expected=expected, **inputs)
             return progress_result(request.user, work, body.get('background', True))
@@ -450,6 +457,9 @@ def upload_minutes(request, case_id):
         template_id = values['template_id'] or (template or minutes_template.ensure(case)).pk
     except ValidationError as exc:
         raise Problem(422, 'setup_required', ' '.join(exc.messages))
+    if values['audience'] == 'client':
+        from apps.pmo import change_documents
+        change_documents.ensure_report_delivery(case, actor, template_id)   # PM inbox stand-in
     case.refresh_from_db(fields=['revision'])
     if case.revision != seen:   # our own set-up (template copied) moved the project on; the PM's form is still current
         values['case_revision'] = case.revision

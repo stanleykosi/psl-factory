@@ -65,6 +65,8 @@ class Command(BaseCommand):
                     return_rule.ensure(case)
                     case.refresh_from_db()
                     inputs = reporting.derive_start(case, {})
+                    from apps.pmo import change_documents
+                    change_documents.ensure_report_delivery(case, pm, inputs['template_id'])
                     case.refresh_from_db()
                     work = reporting.start(pm, case.pk, f'weekly-{case.pk.hex}-{start_at[:10]}', inputs, f'Weekly report, {label}', case.revision)
                     try:
