@@ -340,7 +340,8 @@ function minutes({ url, rawBytes, contentType, scenario, csrfOk }) {
   if (!whole(fields.case_revision)) problem('case_revision', 'Enter a whole number.');
   if (!/^[A-Za-z0-9_.:-]{1,100}$/.test(fields.idempotency_key ?? '')) problem('idempotency_key', 'Enter a valid value.');
   if (fields.reference !== undefined && fields.reference.length > 160) problem('reference', 'Use 160 characters or fewer.');
-  if (!whole(fields.template_id)) problem('template_id', fields.template_id === undefined ? 'This field is required.' : 'Enter a whole number.');
+  // 9 Dec 2026: the template is the project's own, chosen by the server when it is not sent.
+  if (fields.template_id !== undefined && !whole(fields.template_id)) problem('template_id', 'Enter a whole number.');
   if (fields.meeting_version_id !== undefined && !whole(fields.meeting_version_id)) problem('meeting_version_id', 'Enter a whole number.');
   if (!['internal', 'client'].includes(fields.audience)) problem('audience', fields.audience === undefined ? 'This field is required.' : 'Select a valid choice.');
   if (!files.notes_file) problem('notes_file', 'This field is required.');

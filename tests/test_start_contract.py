@@ -157,7 +157,7 @@ class StartThroughTheApiTests(TestCase):
         started = self.post(base)
         self.assertEqual(started.status_code, 200, started.content)
         self.assertEqual(FactoryWork.objects.get(pk=started.json()['work_id']).request['reference'], 'STATUS-001')
-        fresh = self.post({**base, 'idempotency_key': 'MIN-2', 'intake': {'data': {**data, 'meeting_version_id': None}}})
+        fresh = self.post({**base, 'idempotency_key': 'MIN-2', 'intake': {'data': {**data, 'meeting_version_id': 999999999}}, 'case_revision': rev(case)})
         self.assertEqual((fresh.status_code, fresh.json()['code']), (422, 'reference_invalid'))
 
     def test_commercial_choice_offers_the_intake_record_the_start_accepts(self):

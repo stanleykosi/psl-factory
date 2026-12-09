@@ -11,7 +11,7 @@ class Migration(migrations.Migration):
         ('agents', '0025_specialist_reading_provenance'),
         ('core', '0009_phase2_audit_indexes'),
         ('documents', '0033_phase2_publication_job_index'),
-        ('pmo', '0099_engagement_contact_award_letter'),
+        ('pmo', '0100_minutes_sent_record'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

@@ -358,7 +358,7 @@ def backwards(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ('workflows', '0122_engagement_automatic_assignment'),
-        ('pmo', '0100_go_live_sent_record'),
+        ('workflows', '0123_minutes_verified_by_recorded_send'),
+        ('pmo', '0101_go_live_sent_record'),
     ]
     operations = [migrations.RunPython(forwards, backwards)]

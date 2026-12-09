@@ -3196,6 +3196,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/minutes/sent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the reviewed client minutes were sent to the client (sending is not set up) */
+        post: operations["commands_record_minutes_sent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/minutes/client-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record the client’s answer to the minutes (optional) */
+        post: operations["commands_record_minutes_answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/bid-pack": {
         parameters: {
             query?: never;
@@ -9214,7 +9248,7 @@ export interface operations {
                     case_revision: number;
                     idempotency_key: string;
                     reference?: string;
-                    template_id: number;
+                    template_id?: number;
                     meeting_version_id?: number;
                     /** @enum {string} */
                     audience: "internal" | "client";
@@ -24289,6 +24323,72 @@ export interface operations {
                                 recorded_at: string | null;
                             }[];
                         } | null;
+                        stage: string;
+                        next_step: string;
+                        reference: string;
+                        /** @enum {string} */
+                        audience: "internal" | "client";
+                        review: {
+                            can_review: boolean;
+                            verdicts: string[];
+                            reviewers: string[];
+                            history: {
+                                id: number;
+                                version_id: number;
+                                verdict: string;
+                                note: string;
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                            }[];
+                        };
+                        sending: {
+                            /** @enum {string} */
+                            mode: "none" | "factory" | "record";
+                            can_record_sent: boolean;
+                            record_reason: string | null;
+                            sent: {
+                                to: string;
+                                how: string;
+                                where: string | null;
+                                sent_on: string;
+                                by: string;
+                                /** Format: date-time */
+                                recorded_at: string;
+                            } | null;
+                            can_record_answer: boolean;
+                            answers: {
+                                id: number;
+                                text: string;
+                                answered_on: string;
+                                by: string;
+                                /** Format: date-time */
+                                recorded_at: string;
+                            }[];
+                        };
+                        actions: {
+                            id: number;
+                            reference: string;
+                            description: string;
+                            owner: string | null;
+                            due_at: string | null;
+                            status: string;
+                        }[];
+                        returned: {
+                            by: string;
+                            note: string;
+                            /** Format: date-time */
+                            at: string;
+                        } | null;
+                        earlier: {
+                            kind: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            purpose: string;
+                            summary: string;
+                            participant_ids: number[];
+                            decisions: string[];
+                        } | null;
                     };
                 };
             };
@@ -26538,16 +26638,16 @@ export interface operations {
                             change_evidence_id: number | null;
                         }[];
                         actions: {
-                            reference: string;
+                            reference?: string;
                             description: string;
                             owner_id: number | null;
                             due_at: string | null;
                             evidence_id: number;
-                            change_evidence_id: number | null;
-                            reason: string;
+                            change_evidence_id?: number | null;
+                            reason?: string;
                         }[];
-                        existing_action_ids: number[];
-                        note: string;
+                        existing_action_ids?: number[];
+                        note?: string;
                     };
                     extraction_id: number | null;
                 };
@@ -26608,6 +26708,131 @@ export interface operations {
                     expected_revision: number;
                     case_revision: number;
                     version_id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    commands_record_minutes_sent: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_revision: number;
+                    case_revision: number;
+                    sent_to: string;
+                    /** @enum {string} */
+                    how: "email" | "portal" | "by_hand" | "whatsapp" | "other";
+                    where?: string;
+                    /** Format: date */
+                    sent_on: string;
+                    /** Format: uuid */
+                    operation_key: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    commands_record_minutes_answer: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_revision: number;
+                    case_revision: number;
+                    answer: string;
+                    /** Format: date */
+                    answered_on: string;
                 };
             };
         };

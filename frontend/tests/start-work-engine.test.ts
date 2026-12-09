@@ -70,8 +70,8 @@ describe('fieldsOf: the served schema to controls (AC1)', () => {
     expect(pmoChange.missing({}, served('pmo-change/v1'))).toEqual([{ name: 'version_id', label: 'Change version' }, { name: 'reference', label: 'Reference' }]);
   });
 
-  it('minutes: template, audience and notes file required; reference and meeting optional (API 1.29)', () => {
-    expect(pmoMinutes.missing({}, served('pmo-minutes/v1')).map((m) => m.name)).toEqual(['template_id', 'audience', 'notes_file']);
+  it('minutes: audience and notes file required; the template and the meeting reference are the server\u2019s (9 Dec 2026)', () => {
+    expect(pmoMinutes.missing({}, served('pmo-minutes/v1')).map((m) => m.name)).toEqual(['audience', 'notes_file']);
   });
 
   it('the leadership schema (array and object leaves) is unsupported by the engine; its own form (F-122) makes the row startable', () => {
@@ -199,23 +199,21 @@ describe('minutes parts (AC7)', () => {
   const line = served('pmo-minutes/v1');
   const file = new File(['notes'], 'notes.txt', { type: 'text/plain' });
 
-  it('sends case_revision, idempotency_key, reference, template_id, audience and notes_file; the meeting only when chosen; never background', () => {
-    const without = pmoMinutes.buildBody({ template_id: pick(54), audience: 'internal', notes_file: file, reference: ' Minutes ' }, CTX, line) as { caseId: string; form: FormData };
-    expect([...without.form.keys()].sort()).toEqual(['audience', 'case_revision', 'idempotency_key', 'notes_file', 'reference', 'template_id']);
-    expect(without.form.get('reference')).toBe('Minutes');
-    expect(without.form.get('template_id')).toBe('54');
+  it('sends case_revision, idempotency_key, audience and notes_file; the meeting only when chosen; never background, reference or template', () => {
+    const without = pmoMinutes.buildBody({ audience: 'internal', notes_file: file }, CTX, line) as { caseId: string; form: FormData };
+    expect([...without.form.keys()].sort()).toEqual(['audience', 'case_revision', 'idempotency_key', 'notes_file']);
     expect(without.form.get('case_revision')).toBe('4');
-    const withMeeting = pmoMinutes.buildBody({ template_id: pick(54), meeting_version_id: pick(91), audience: 'client', notes_file: file, reference: 'm' }, CTX, line) as { form: FormData };
+    const withMeeting = pmoMinutes.buildBody({ meeting_version_id: pick(91), audience: 'client', notes_file: file }, CTX, line) as { form: FormData };
     expect(withMeeting.form.get('meeting_version_id')).toBe('91');
     expect(withMeeting.form.has('background')).toBe(false);
   });
 
   it('minutesParts reads the same plan the form draws', () => {
-    const plan = planOf({ key: 'm', drawerTitle: '', startLabel: '', strip: 'data.', skip: ['data.protocol', 'data.evidence_id', 'data.publish'], labels: { template_id: { label: 'T' }, meeting_version_id: { label: 'M' }, audience: { label: 'A' } }, sources: { template_id: { kind: 'sources', field: 'a' }, meeting_version_id: { kind: 'sources', field: 'b' } }, needs: [], upload: { name: 'notes_file', label: 'N' } }, line.request_schema);
+    const plan = planOf({ key: 'm', drawerTitle: '', startLabel: '', strip: 'data.', skip: ['data.protocol', 'data.evidence_id', 'data.publish', 'data.template_id'], labels: { meeting_version_id: { label: 'M' }, audience: { label: 'A' } }, sources: { meeting_version_id: { kind: 'sources', field: 'b' } }, needs: [], upload: { name: 'notes_file', label: 'N' } }, line.request_schema);
     expect(plan).not.toBe('unsupported');
     if (plan === 'unsupported') return;
-    expect(missingOf(plan, {}).map((m) => m.name)).toEqual(['template_id', 'audience', 'notes_file']);
-    expect([...minutesParts(plan, { template_id: pick(1), audience: 'internal', notes_file: file, reference: 'r' }, CTX).form.keys()]).toContain('notes_file');
+    expect(missingOf(plan, {}).map((m) => m.name)).toEqual(['audience', 'notes_file']);
+    expect([...minutesParts(plan, { audience: 'internal', notes_file: file }, CTX).form.keys()]).toContain('notes_file');
   });
 });
 

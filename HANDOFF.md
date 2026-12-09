@@ -1,10 +1,18 @@
-## 9 December 2026 · PMO Lines 11–18 end-to-end completion & API 1.82.0 (D-238)
+## 9 December 2026 · PMO Lines 11–18 end-to-end completion & API 1.83.0 (D-238)
 
-- **Implemented & CI-verified (`backend-checks` `48205239784` & `frontend-checks` `48205234894` both 100% green):**
-  - Migrations (reversible): `pmo.0100_go_live_sent_record` (`GoLiveSentRecord`) and `workflows.0123_lines_11_to_18_guards` (Leadership D-218/PMO Lead/CEO guards, Go-live D-233 `psl_gl_attestation()` & `psl_factory_identity()`, and extended `psl_schedules_grants` for PMO Lead, Finance Lead closure, and CTO).
+- **Implemented & CI-verified (re-verified post-merge with PR #291):**
+  - Migrations (reversible): `pmo.0101_go_live_sent_record` (`GoLiveSentRecord`) and `workflows.0124_lines_11_to_18_guards` (Leadership D-218/PMO Lead/CEO guards, Go-live D-233 `psl_gl_attestation()` & `psl_factory_identity()`, and extended `psl_schedules_grants` for PMO Lead, Finance Lead closure, and CTO).
   - Lines 11–18 marked `🟢 Ready to test` in `docs/lines/LINE-STATUS.md`; Lines 1–10 and 19–26 left untouched.
   - Key runtime fixes: one-step `/emergency-start`, `PreauthForm`, D-233 `POST /go-live-sent` + clean 200 pre-send `GET /go-live-signoff` + `LocalDeliveryAdapter._read` `sent_record_id` support, Delivery auto-handoffs and wake-ups, `delivery_closure.decide_closure` `binding.version.created_by_id` crash fix, Finance Lead 0-milestone optional-proof confirmation, `<DateField>` consistency, and no typed `Reference` on Lines 11–18.
-- **Next:** Merge to `main`, deploy to both Railway `design-acceptance` and `production` (auto-applying `pmo.0100` & `workflows.0123`), and execute multi-role live in-browser testing on `design-acceptance` across seeded PM, PMO Lead, Finance Lead, CTO, and CEO accounts.
+- **Next:** Merge to `main`, deploy to both Railway `design-acceptance` and `production` (auto-applying `pmo.0100`/`0101` & `workflows.0123`/`0124`), and execute multi-role live in-browser testing on `design-acceptance` across seeded PM, PMO Lead, Finance Lead, CTO, and CEO accounts.
+
+## 9 December 2026 · Formal minutes line ready to test (D-237, API 1.82.0)
+
+- Migrations: pmo 0100 (`MinutesSentRecord`, the PM's record that client minutes were sent) and workflows 0123 (guard counts that record as the send for client minutes). Applied on a fresh restore of live.
+- Behaviour (design engineer decisions, PSL to confirm): the PM holds `action.manage` on their own projects; meeting reference MTG-nnn and template are automatic (the template is a "Demo template - PSL to replace" until PSL supplies theirs); a PMO Lead return goes back to the PM's confirm station with history; client send is the PM's record plus an optional client answer.
+- Held for PSL: whether a model may read meeting notes (Tola suggesting decisions). Not done: minutes actions as issues (line 6 owns issues).
+- Pre-existing, not from this change: `tests.test_start_contract.ServedSchemaTests` expects API 1.29.0; `tests.test_minutes_migration` reverse hits irreversible `pmo.0050`.
+- Mock: `frontend/mock/line-stations-live.mjs` serves minutes fixtures 4740 (confirm, returned once) and 4741 (send record) for screenshots.
 
 ## 8 December 2026 · Engagement runs end to end on live (D-236, API 1.81.0)
 

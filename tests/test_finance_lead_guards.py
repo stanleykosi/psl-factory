@@ -20,7 +20,7 @@ from . import ppe_helpers, schedule_helpers
 from .helpers import admit_department, rev
 
 MIGRATION = import_module('apps.workflows.migrations.0105_finance_lead_role_guards')
-LATEST = import_module('apps.workflows.migrations.0123_lines_11_to_18_guards')
+LATEST = import_module('apps.workflows.migrations.0124_lines_11_to_18_guards')
 INVOICE = import_module('apps.workflows.migrations.0107_finance_lead_invoice_draft')
 APPS = Path(__file__).resolve().parent.parent / 'apps'
 CALL = re.compile(r'psl_(?:ppe|schedules)_grants\([^;]*?ARRAY\[([^\]]*)\]')
