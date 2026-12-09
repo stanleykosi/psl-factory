@@ -1,8 +1,8 @@
 'use client';
 
 // SCR-35 client detail. A group key opens the group (its projects, each with its billing tag, and what the group owes);
-// a case id opens one project's billing and project contacts. Everything is read only: recording a billing contact is
-// held until a proof can be recorded from here. Nothing on this page decides whether an invoice may start.
+// a case id opens one project's billing and project contacts. Recording a project contact is offered to the people the server
+// allows; recording a billing contact is held until a proof can be recorded from here. Nothing on this page decides whether an invoice may start.
 import type { ComponentProps } from 'react';
 import Link from 'next/link';
 
@@ -15,6 +15,7 @@ import { SampleLabel } from '@/shell/SampleLabel';
 
 import type { Contact, Debt, ProjectRow, Workspace } from './api';
 import { ClientNoAccess } from './ClientStates';
+import { ContactAdd } from './ContactAdd';
 import { clientPath, isCaseId, projectBilling, unknownProjectsText } from './labels';
 import { useGroup, useHistory, useWorkspace } from './useClient';
 
@@ -188,7 +189,7 @@ function HistoryBlock({ caseId, customer }: { caseId: string; customer?: string 
   );
 }
 
-function WorkspaceView({ workspace }: { workspace: Workspace }) {
+function WorkspaceView({ workspace, refresh }: { workspace: Workspace; refresh: () => void }) {
   usePhoneBack({ label: 'Clients', href: '/clients' });
   const billing = workspace.contacts.filter((c) => c.purpose === 'billing');
   const project = workspace.contacts.filter((c) => c.purpose === 'project');
@@ -215,13 +216,13 @@ function WorkspaceView({ workspace }: { workspace: Workspace }) {
             </Button>
             {billing.length > 0 && <HistoryBlock caseId={workspace.case_id} customer={billing[0].customer || undefined} />}
           </Panel>
-          {project.length > 0 && (
-            <Panel head="Project contacts" className="clients__panel" bodyClassName="clients__panelbody">
-              {project.map((c) => (
-                <ContactBlock key={c.contact_id} contact={c} />
-              ))}
-            </Panel>
-          )}
+          <Panel head="Project contacts" className="clients__panel" bodyClassName="clients__panelbody">
+            {project.length === 0 && <p className="clients__plain">No project contact recorded yet.</p>}
+            {project.map((c) => (
+              <ContactBlock key={c.contact_id} contact={c} />
+            ))}
+            <ContactAdd caseId={workspace.case_id} clientName={workspace.contacts[0]?.client_name ?? ''} onSaved={refresh} />
+          </Panel>
         </div>
         <aside className="clients__aside">
           <Panel head="Projects" className="clients__panel" bodyClassName="clients__panelbody">
@@ -248,10 +249,10 @@ function Failed({ error, retry, path }: { error: ApiError; retry: () => Promise<
 
 function WorkspacePage({ caseId }: { caseId: string }) {
   usePhoneBack({ label: 'Clients', href: '/clients' });
-  const { state, retry } = useWorkspace(caseId);
+  const { state, retry, refresh } = useWorkspace(caseId);
   if (state.status === 'loading') return <LoadingState />;
   if (state.status === 'error') return <Failed error={state.error} retry={retry} path={clientPath(caseId)} />;
-  return <WorkspaceView workspace={state.workspace} />;
+  return <WorkspaceView workspace={state.workspace} refresh={() => void refresh()} />;
 }
 
 /** /clients/<id>: a UUID is a project's workspace, anything else a client group key (a key can change if grouping changes; a stale one is "no access"). */

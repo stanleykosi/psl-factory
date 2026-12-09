@@ -3,7 +3,7 @@
 // F-97: the engagement's own controls (the adapter's `Actions` slot): confirm the project manager, record the details, register,
 // and check again. Which of them is offered is the response's `actions`; the choices (managers, roles, sources) are the response's
 // own lists. Sending, locking and error words are useWorkCommand's, and the result is told from the re-read, never the 201.
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { Button, Callout, Checkbox, DateField, Link, Select, TextArea, TextField, useToastWhen, type SelectOption } from '@/components';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
@@ -45,7 +45,7 @@ export function EngagementActions({ readback, ctx, commands, reload, onAccessLos
     setLast(command.id);
     await send.run(command, inputs);
   };
-  const button = (c: CommandDescriptor, label: string, onClick: () => void, held: string | null) => {
+  const button = (c: CommandDescriptor, label: string, onClick: () => void, held: ReactNode) => {
     const reason = held ?? c.disabledReason ?? send.lockedReason(c.id) ?? (locked ? LOCKED : null);
     return (
       <Button key={c.id} kind="primary" disabled={send.busy || reason !== null} busy={send.pending === c.id && !send.lockedReason(c.id)} busyLabel="Working…" reason={reason} onClick={onClick}>
@@ -53,7 +53,7 @@ export function EngagementActions({ readback, ctx, commands, reload, onAccessLos
       </Button>
     );
   };
-  const missing = (...pairs: [string, boolean][]) => {
+  const missing = (...pairs: [ReactNode, boolean][]): ReactNode => {
     const first = pairs.find(([, ok]) => !ok);
     return first ? first[0] : null;
   };
@@ -122,7 +122,7 @@ export function EngagementActions({ readback, ctx, commands, reload, onAccessLos
               if (!reference || !proofValue || !role || !checked || !e.capture || !e.request_source_id) return;
               if ((needs.planned_start && !field('start')) || (needs.brief && !field('brief').trim()) || (needs.client_contact && !e.project_contact_id)) return;
               void press(r, { role, value: reference, plan_id: e.request_source_id, details_id: null, evidence_id: Number(proofValue), details: { capture_id: e.capture.id, reference, plan_id: e.request_source_id, evidence_id: Number(proofValue), checked: true, planned_start: field('start') || null, contact_id: e.project_contact_id, brief: field('brief').trim() } });
-            }, missing(['There is no captured request to attach the details to.', e.capture !== null && e.request_source_id !== null], ['Add the primary client contact in the client record first.', !needs.client_contact || e.project_contact_id !== null]))}
+            }, missing(['There is no captured request to attach the details to.', e.capture !== null && e.request_source_id !== null], [caseId ? <>The primary client contact is missing. <Link href={`/clients/${caseId}`}>Add it in the client record</Link> first.</> : 'Add the primary client contact in the client record first.', !needs.client_contact || e.project_contact_id !== null]))}
           </div>
         </section>
       )}
