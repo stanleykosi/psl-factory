@@ -286,6 +286,11 @@ SIGNER = obj({
     **dict.fromkeys(('source_system', 'source_reference', 'decision_id', 'decision_version', 'signer_reference'),
                     {**TEXT, 'maxLength': 160}),
     'signed_at': DATETIME,
+})
+GO_LIVE_SIGNER = obj({
+    **dict.fromkeys(('source_system', 'source_reference', 'decision_id', 'decision_version', 'signer_reference'),
+                    {**TEXT, 'maxLength': 160}),
+    'signed_at': DATETIME,
 }, optional=('source_system', 'source_reference', 'decision_id', 'decision_version', 'signer_reference', 'signed_at'))
 
 
@@ -436,7 +441,7 @@ def go_live_proof(request, work_id, *, body):
 @endpoint(method='POST', request=obj({
     **VERSIONS, 'version_id': ID, 'receipt_id': nullable(ID), 'sent_record_id': nullable(ID),
     'pm_signature_id': nullable(ID), 'client_signature_id': nullable(ID),
-    'signers': obj({'PM': SIGNER, 'Client': SIGNER}, optional=('PM', 'Client')),
+    'signers': obj({'PM': GO_LIVE_SIGNER, 'Client': GO_LIVE_SIGNER}, optional=('PM', 'Client')),
     'mode': choice('fresh_signatures', 'metadata_binding'),
     'prior_acceptance_id': nullable(ID), 'note': NOTE,
 }, optional=('receipt_id', 'sent_record_id', 'pm_signature_id', 'client_signature_id', 'signers', 'mode', 'prior_acceptance_id')),

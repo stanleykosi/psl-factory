@@ -38,10 +38,10 @@ class Lines11To18RoleAndGuardTests(TestCase):
         fin_lead, fin_member = admit_department(f.actor, f.case, 'finance-lead', member=True)
         from apps.identity import staff
         _, cto_tok = staff.invite_person(f.actor, f.case.pk, 'cto-lines-11-18', 'CTO Test',
-                                         'cto@example.invalid', rev(f.case), role='cto', mode='standalone')
+                                         'cto@example.invalid', rev(f.case), role='cto', mode='standalone', team_id=None)
         cto = staff.accept(cto_tok, 'synthetic-cto-password')
         _, ceo_tok = staff.invite_person(f.actor, f.case.pk, 'ceo-lines-11-18', 'CEO Test',
-                                         'ceo@example.invalid', rev(f.case), role='ceo', mode='standalone')
+                                         'ceo@example.invalid', rev(f.case), role='ceo', mode='standalone', team_id=None)
         ceo = staff.accept(ceo_tok, 'synthetic-ceo-password')
         for u in (pmo_lead, pmo_member, fin_lead, fin_member, cto, ceo):
             Grant.objects.filter(user=u, case=f.case).delete()
@@ -169,8 +169,8 @@ class Line15GoLiveSentFallbackAndAutoHandoffTests(TestCase):
         self.assertEqual(rev_resp.status_code, 200, rev_resp.content)
 
         # Revoke D11 client recipients so factory sending is NOT set up (D-233 fallback path)
-        from apps.policy.models import PolicyConfiguration
-        for cfg in PolicyConfiguration.objects.filter(case=f.case, component='D11.recipient_grant_refs', status='active'):
+        from apps.policy.models import Configuration
+        for cfg in Configuration.objects.filter(case=f.case, component='D11.recipient_grant_refs', status='active'):
             transition(f.actor, cfg.pk, 'revoked')
 
         # Now PM records sent via D-233 fallback POST /go-live-sent (no factory publication needed!)
