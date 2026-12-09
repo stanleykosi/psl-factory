@@ -3,6 +3,12 @@
 ## 9 December 2026 · D-242 RFP response removed from Start work (design engineer decision, PSL to confirm; API 1.87.0)
 - `rfp-response/v1` is no longer a Start work choice for any role: dropped from `PRE_SALE_LINES`, listed in `REMOVED_LINES` (`apps/identity/factory_access.py`), skipped by the chooser and the Django intake page, and refused for every account (including unmanaged and superusers) by the API start (`start_projects`), the Django create view and Assistant drafts with "RFP response now happens on the Costing line." The Assistant no longer proposes it as next work.
 - Kept: the process ID, definition, models, existing works, read and history pages, and the work-record check (`require_line` is unchanged, so existing data and seeds still create such works). Bids go Log a received bid → Costing → Engagement. No migration. Frontend form and mock entries removed.
+## 9 December 2026 - Weekly client report line (D-241, API 1.86.0, design engineer decision, PSL to confirm)
+
+- Starting a weekly report asks only for the project. The week (last whole Monday to Sunday, Lagos time), the reference and the template (an organisation demo template, PSL to replace) are the server's. A command, `start_weekly_reports`, can start one report per active project per week from cron; it is not switched on until PSL decides the cadence.
+- Where sending is not set up, the PM records that the approved report was sent (who, how, where, when) and optionally the client's answer, as for the SOW and the minutes (D-233). Verification rests on that record and says delivery was not checked by the factory. Weekly has its own small append-only record (`pmo.0104`, `workflows.0125`); the go-live record has a different shape, so no shared table.
+- A PMO Lead return asks Tola to write the report again with the note; history is kept. The PMO Lead's review grant is stored from the role when they review. The optional six-section check shows "not run" and is audited when not set up.
+- Held for PSL: cadence and scheduler, client template wording, who sends when sending is set up, whether the model check is required.
 
 ## 8 December 2026 · One reference per project; automatic issue numbers; Log an issue is record plus follow-up; the project's workbook feeds the register (D-239)
 **Design engineer decisions (8 December 2026):**

@@ -205,6 +205,8 @@ ROUTES = (
     ('work/<int:work_id>/emergency', emergency.detail, emergency.command),
     ('work/<int:work_id>/weekly-report', weekly_reports.detail, weekly_reports.correction),
     ('work/<int:work_id>/weekly-report/prepare', weekly_reports.prepare),
+    ('work/<int:work_id>/weekly-report/sent', weekly_reports.record_sent),
+    ('work/<int:work_id>/weekly-report/client-answer', weekly_reports.record_answer),
     ('work/<int:work_id>/weekly-report/deck/<int:version_id>', weekly_reports.deck),
     ('work/<int:work_id>/leadership-report', leadership_reports.detail, leadership_reports.correct),
     ('work/<int:work_id>/escalation', escalations.detail, escalations.command),

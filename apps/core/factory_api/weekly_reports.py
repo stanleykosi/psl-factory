@@ -17,11 +17,12 @@ from apps.workflows.models import FactoryAttempt
 from apps.pmo.reporting import client_citation_ids, client_content, client_section_findings
 from apps.pmo.activity_feeds import review_sources
 from apps.pmo import weekly_client_sources as weekly_sources
-from apps.workflows import factory_reporting as reporting, factory_reporting_drafts as drafts
+from apps.identity.services import active_case_grants
+from apps.workflows import factory_reporting as reporting, factory_reporting_drafts as drafts, factory_reporting_sent as sent
 
 from .commands import require_line
 from .delivery import PROOF, proof_rows
-from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, Problem, array, choice, endpoint, nullable, obj
+from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 from .intake import KEY, REF, START_RESULT, progress_result, start_projects
 from .intake_sources import positive_id
 from .reviews import VERDICT, VERSIONS
@@ -53,6 +54,39 @@ TRACKERS = array(obj({
 INVENTORY = obj(dict.fromkeys(RECORD_GROUPS, obj({
     'count': {'type': 'integer', 'minimum': 0}, 'items': array(SOURCE_RECORD, limit=25),
 })))
+
+
+SENDING = obj({'mode': choice('none', 'factory', 'record'), 'can_record_sent': BOOLEAN, 'record_reason': nullable(TEXT),
+    'sent': nullable(obj({'to': TEXT, 'how': TEXT, 'where': nullable(TEXT), 'sent_on': TEXT, 'by': TEXT, 'recorded_at': DATETIME})),
+    'can_record_answer': BOOLEAN,
+    'answers': array(obj({'id': ID, 'text': TEXT, 'answered_on': TEXT, 'by': TEXT, 'recorded_at': DATETIME}))})
+DAY = {'type': 'string', 'format': 'date'}
+
+
+def name(person):
+    return person.get_full_name() or person.username
+
+
+def sending_state(actor, work, panel):
+    """Whether the factory sends the report, or the PM records the send (9 Dec 2026); what is recorded; who may record."""
+    out = {'mode': 'none', 'can_record_sent': False, 'record_reason': None, 'sent': None, 'can_record_answer': False, 'answers': []}
+    version = panel['document']
+    if not version:
+        return out
+    try:
+        require(actor, work.case, 'document.read')
+    except PermissionDenied:
+        return out
+    record = sent.sent_record(work, version)
+    reason = sent.why_not_record(actor, work, version) if sent.uses_record(work) or record else None
+    out.update(mode='record' if sent.uses_record(work) else 'factory', can_record_sent=sent.uses_record(work) and reason is None,
+               record_reason=reason if sent.uses_record(work) else None, answers=sent.client_answers(work, version),
+               can_record_answer=bool(record or panel['receipts']) and (work.case_id, 'document.publish') in active_case_grants(actor, [work.case_id])
+               and work.status != 'cancelled')
+    if record:
+        out['sent'] = {'to': record.sent_to, 'how': record.get_how_display(), 'where': record.where or None,
+                       'sent_on': record.sent_on.isoformat(), 'by': name(record.actor), 'recorded_at': record.created_at}
+    return out
 
 
 def draft_payload(row):
@@ -216,7 +250,7 @@ def review_context(actor, work, panel, return_id):
     'source_checks': nullable(obj({'token': nullable(TEXT), 'details': array(TEXT)})),
     'final_checks': array(obj({'state':choice('pending','failed','complete'), 'message':TEXT,
                                'checked_at':nullable(DATETIME), 'generation':nullable(TEXT)})),
-    'template_options': array(TEMPLATE), 'deck_url': nullable(TEXT)}, optional=('activity_sources','citations','template_options','deck_url','writing','source_checks','final_checks')),
+    'template_options': array(TEMPLATE), 'deck_url': nullable(TEXT), 'sending': SENDING}, optional=('activity_sources','citations','template_options','deck_url','writing','source_checks','final_checks','sending')),
     summary='Read sources, returned drafts, review and exact weekly report receipts')
 def detail(request, work_id):
     actor = request.user
@@ -255,6 +289,7 @@ def detail(request, work_id):
             'source_checks': {key: checks[key] for key in ('token', 'details')} if checks else None,
             'final_checks': weekly_draft_checks.final_checks(work, inputs['content_id']) if preview else [],
             'activity_sources': review_sources(actor, work.case) if preview or can_correct else [],
+            'sending': sending_state(actor, work, panel),
             'review_verdicts': panel['review_verdicts'], 'next_action': panel['next_action'], 'evidence': proofs,
             'recipients': [{'name': item['recipient'], 'status': item['status'], 'recorded_at': item['at'],
                             'receipt_id': item['receipt'].pk if item['receipt'] else None} for item in panel['delivery']]}
@@ -346,3 +381,27 @@ def deck(request, work_id, version_id):
         version_id=version_id, report__kind='weekly_client', version__audience='client')
     return HttpResponse(render(binding.version, binding.report), content_type=MIME,
         headers={'Content-Disposition': f'attachment; filename="weekly-report-{version_id}.pptx"', 'Cache-Control':'private, no-store'})
+
+
+@endpoint(method='POST', request=obj({**VERSIONS, 'sent_to': {**TEXT, 'maxLength': 160},
+    'how': choice(*[key for key, _ in sent.WeeklySentRecord.HOW]), 'where': {**TEXT, 'maxLength': 300}, 'sent_on': DAY, 'operation_key': UUID},
+    optional=('where',)), response=WORK_RESULT,
+    summary='Record that the approved weekly report was sent to the client (sending is not set up)')
+def record_sent(request, work_id, *, body):
+    from django.utils.dateparse import parse_date
+    work = require_line(request.user, work_id, reporting.DEFINITION)
+    sent.record_sent(request.user, work.pk, body['expected_revision'], body['case_revision'], body['sent_to'], body['how'],
+                     body.get('where', ''), parse_date(body['sent_on']), body['operation_key'])
+    work.refresh_from_db(fields=['status', 'revision', 'lease_until'])
+    return result(work)
+
+
+@endpoint(method='POST', request=obj({**VERSIONS, 'answer': {**TEXT, 'maxLength': 2000}, 'answered_on': DAY}), response=WORK_RESULT,
+    summary='Record the client’s answer to the weekly report (optional)')
+def record_answer(request, work_id, *, body):
+    from django.utils.dateparse import parse_date
+    work = require_line(request.user, work_id, reporting.DEFINITION)
+    sent.record_client_answer(request.user, work.pk, body['expected_revision'], body['case_revision'], body['answer'],
+                              parse_date(body['answered_on']))
+    work.refresh_from_db(fields=['status', 'revision', 'lease_until'])
+    return result(work)

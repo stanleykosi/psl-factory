@@ -56,7 +56,6 @@ afterEach(() => {
   setCsrfToken(null);
 });
 
-const WEEK = { from: '2026-11-16', to: '2026-11-22' };
 const PROJECT = { case_id: '00000000-0000-4000-8000-000000000001', title: 'Project 01', case_revision: 4, sample: false, django_url: '/', source_options_url: '/', workflow_intake_url: null };
 
 describe('chooser', () => {
@@ -102,7 +101,8 @@ describe('chooser', () => {
     expect(await screen.findByRole('dialog', { name: 'Weekly client report' })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Project' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Start report' })).toBeTruthy();
-    expect(screen.getByText('Week')).toBeTruthy();
+    expect(screen.getByText(/Tola writes this week’s report from the project’s meetings/)).toBeTruthy();
+    expect(screen.queryByText('Week')).toBeNull();
     expect(screen.queryByText('Reference')).toBeNull();
     expect(screen.queryByText(/Evidence file|up to 8/i)).toBeNull();
   });
@@ -113,8 +113,8 @@ describe('chooser', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Start report' }));
     const summary = await screen.findByRole('alert');
-    expect(summary.textContent).toContain('2 things to fix');
-    for (const text of ['Project is required.', 'Week is required.']) expect(within(summary).getByText(text)).toBeTruthy();
+    expect(summary.textContent).toContain('1 thing to fix');
+    expect(within(summary).getByText('Project is required.')).toBeTruthy();
     expect(await bodies()).toEqual([]);
   });
 
@@ -135,17 +135,11 @@ describe('chooser', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Weekly client report' });
     fireEvent.click(within(dialog).getByRole('combobox', { name: 'Project' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Project 01' }));
-    const week = dialog.querySelector('[data-field="week"]') as HTMLElement;
-    fireEvent.change(within(week).getByLabelText('From'), { target: { value: '16 Nov 2026' } });
-    fireEvent.blur(within(week).getByLabelText('From'));
-    fireEvent.change(within(week).getByLabelText('To'), { target: { value: '22 Nov 2026' } });
-    fireEvent.blur(within(week).getByLabelText('To'));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start report' }));
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith('4102'));
     expect(nav.push).not.toHaveBeenCalled();
     const [sent] = await bodies();
-    expect(sent.intake.inputs.start_at).toMatch(/^2026-11-16T00:00:00[+-]\d\d:\d\d$/);
-    expect(sent.intake.inputs.end_at).toMatch(/^2026-11-23T00:00:00[+-]\d\d:\d\d$/);
+    expect(sent.intake).toEqual({ inputs: {} });   // 9 Dec 2026: the server derives the week, the template and the name
   });
 
   it('a 401 on the lines read shows the signed-out state with the sign-in return', async () => {
@@ -227,9 +221,9 @@ describe('the period carries an explicit offset (QA-1-1)', () => {
     expect([at.getHours(), at.getMinutes(), at.getDate()]).toEqual([0, 0, 16]);
   });
 
-  it('the body ends the period at the midnight after the last day, so that day is included', () => {
-    const body = offsetMinutes([-60], () => weeklyReport.buildBody({ week: WEEK }, { caseId: PROJECT.case_id, caseRevision: 4, idempotencyKey: 'k' }) as WeeklyBody);
-    expect(body.intake).toEqual({ inputs: { template_id: null, content_id: null, start_at: '2026-11-16T00:00:00+01:00', end_at: '2026-11-23T00:00:00+01:00' } });
+  it('the weekly body sends no period: the server reads the last whole week', () => {
+    const body = weeklyReport.buildBody({}, { caseId: PROJECT.case_id, caseRevision: 4, idempotencyKey: 'k' }) as WeeklyBody;
+    expect(body.intake).toEqual({ inputs: {} });
   });
 
   const post = (inputs: Record<string, unknown>) =>
@@ -261,22 +255,13 @@ describe('the period carries an explicit offset (QA-1-1)', () => {
 });
 
 describe('the weekly body', () => {
-  it('is exactly the schema branch, with null template and content and no background (AC5)', () => {
-    const body = weeklyReport.buildBody({ week: WEEK }, { caseId: PROJECT.case_id, caseRevision: 4, idempotencyKey: 'k-1' });
-    expect(body).toEqual({
-      line: 'pmo-weekly-report/v1',
-      case_id: PROJECT.case_id,
-      case_revision: 4,
-      idempotency_key: 'k-1',
-      intake: { inputs: { template_id: null, content_id: null, start_at: localMidnight('2026-11-16'), end_at: localMidnight('2026-11-22', 1) } },
-    });
-    expect(Object.keys(body).sort()).toEqual(['case_id', 'case_revision', 'idempotency_key', 'intake', 'line']);
+  it('is exactly the schema branch: no week, no reference, no template, no background (AC5)', () => {
+    const body = weeklyReport.buildBody({}, { caseId: PROJECT.case_id, caseRevision: 4, idempotencyKey: 'k-1' });
+    expect(body).toEqual({ line: 'pmo-weekly-report/v1', case_id: PROJECT.case_id, case_revision: 4, idempotency_key: 'k-1', intake: { inputs: {} } });
   });
 
-  it('lists what is missing in the order drawn', () => {
-    expect(weeklyReport.missing({}).map((m) => m.name)).toEqual(['week']);
-    expect(weeklyReport.missing({ week: { from: '2026-11-16', to: '' } }).map((m) => m.name)).toEqual(['week']);
-    expect(weeklyReport.missing({ week: WEEK })).toEqual([]);
+  it('asks for nothing beyond the project', () => {
+    expect(weeklyReport.missing({})).toEqual([]);
   });
 });
 
@@ -317,7 +302,6 @@ describe('the start', () => {
     const hook = renderHook(() => useStart(weeklyReport, started, conflict));
     act(() => {
       hook.result.current.chooseProject(PROJECT);
-      hook.result.current.setValue('week', WEEK);
     });
     return hook;
   }
@@ -384,7 +368,7 @@ describe('the start', () => {
     await act(() => result.current.submit());
     expect(result.current.notice).toMatchObject({ kind: 'stale' });
     expect(conflict).toHaveBeenCalled();
-    expect(result.current.values).toEqual({ week: WEEK });
+    expect(result.current.values).toEqual({});
     expect(result.current.project?.case_revision).toBe(5);
     expect(reads(/^\/api\/v1\/work$/).filter((r) => r.method === 'POST')).toHaveLength(1);
     const projectReads = reads(/lines\/projects$/);
@@ -406,7 +390,6 @@ describe('the start', () => {
     await act(() => result.current.submit());
     expect(result.current.errors).toEqual({ week: 'End is before start.' });
     expect(result.current.notice).toEqual({ kind: 'invalid', unmatched: [{ name: 'zzz', message: 'Odd.' }], general: ['Wrong line.'] });
-    expect(result.current.values.week).toEqual(WEEK);
   });
 
   it('a 422 with no fields shows its message as the general text', async () => {
@@ -429,7 +412,6 @@ describe('the start', () => {
     await act(() => result.current.submit());
     expect(result.current.notice).toEqual({ kind: 'problem', message: 'Refresh your session and try again.' });
     expect(reads(/^\/api\/v1\/session$/)).toHaveLength(1);
-    expect(result.current.values.week).toEqual(WEEK);
   });
 
   it('any other 403 says the role does not let them start it', async () => {
@@ -484,7 +466,7 @@ describe('the start', () => {
   it('changing the project clears what is bound to the old case (none for the weekly line)', async () => {
     const { result } = await ready();
     act(() => result.current.chooseProject({ ...PROJECT, case_id: '00000000-0000-4000-8000-000000000002' }));
-    expect(result.current.values).toEqual({ week: WEEK });
+    expect(result.current.values).toEqual({});
   });
 });
 

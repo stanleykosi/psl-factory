@@ -4,6 +4,7 @@ import type { LiveWeeklyReport } from '@/api/types';
 import { formatDayTime } from '@/components';
 
 import { makeCommand, readPanel, type LineAdapter } from './adapter';
+import { formatDate } from '@/components';
 import type { Item, Section } from './labels';
 import { WeeklyReportActions } from './WeeklyReportActions';
 
@@ -68,6 +69,13 @@ function sections(report: LiveWeeklyReport): Section[] {
       }),
     ),
   });
+  if (report.sending?.sent) {
+    const sent = report.sending.sent;
+    out.push({ key: 'sent', kind: 'text', title: 'Sent to the client', items: [{ id: 'sent', text: `Sent to ${sent.to} by ${sent.how}${sent.where ? ` (${sent.where})` : ''} on ${formatDate(sent.sent_on)}`, detail: `Recorded by ${sent.by}` }] });
+  }
+  if (report.sending?.answers.length) {
+    out.push({ key: 'answers', kind: 'text', title: 'The client’s answer', items: report.sending.answers.map((a): Item => ({ id: `n${a.id}`, text: `“${a.text}”`, detail: `${formatDate(a.answered_on)} · recorded by ${a.by}` })) });
+  }
   if (report.next_action) out.push({ key: 'next', kind: 'text', title: 'Next', items: [{ id: 'next', text: report.next_action }] });
   return out;
 }
@@ -96,6 +104,16 @@ function commands(report: LiveWeeklyReport, ctx: { workId: number }) {
     }),
   ];
   if (report.document_version_id === null) return out;
+  if (report.sending?.mode === 'record') {
+    out.push(
+      makeCommand({ id: 'weekly-report.sent', label: 'Record that it was sent', url: `/api/v1/work/${ctx.workId}/weekly-report/sent`, tokens, action: null, keyField: 'operation_key', successStatuses: [200], ...(missing ? { disabledReason: NO_TOKEN } : {}) }),
+    );
+  }
+  if (report.sending?.can_record_answer) {
+    out.push(
+      makeCommand({ id: 'weekly-report.client_answer', label: 'Record the client’s answer', url: `/api/v1/work/${ctx.workId}/weekly-report/client-answer`, tokens, action: null, successStatuses: [200], ...(missing ? { disabledReason: NO_TOKEN } : {}) }),
+    );
+  }
   for (const [verdict, label] of VERDICTS) {
     if (!report.review_verdicts.includes(verdict)) continue;
     if (verdict === 'approve' && !reportTextShown(report)) continue;

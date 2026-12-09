@@ -28,7 +28,7 @@ class ServedSchemaTests(SimpleTestCase):
 
     def test_minutes_reference_is_optional_and_other_lines_still_require_it(self):
         self.assertNotIn('reference', self.schema('pmo-minutes/v1')['required'])
-        self.assertIn('reference', self.schema('pmo-weekly-report/v1')['required'])
+        self.assertNotIn('reference', self.schema('pmo-weekly-report/v1')['required'])   # 9 Dec 2026: the week names the work
 
     def test_leadership_schema_requires_only_what_the_start_reads(self):
         inputs = self.schema('pmo-leadership-report/v1')['properties']['intake']['properties']['inputs']
