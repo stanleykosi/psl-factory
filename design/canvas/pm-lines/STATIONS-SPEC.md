@@ -75,3 +75,4 @@ Links between a line's stations: each station chip in the station row links to t
 - A removed row shows struck through with "Put back" in the last column.
 - The summary panel on the right is only as tall as its content and sticky while scrolling.
 - A change marker never moves the layout: one small "Changed · was …" tag floats on the field's top-right edge.
+- Toggles, steppers and tags are only as wide as their contents: never stretch them to fill a column.
