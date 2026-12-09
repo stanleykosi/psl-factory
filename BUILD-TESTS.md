@@ -1,5 +1,18 @@
 # Actual test execution ledger
 
+## 9 December 2026 · PMO Lines 11–18 end-to-end completion & API 1.82.0 (GitHub Actions CI — PostgreSQL 16 & Node 24)
+- **Backend CI (`backend-checks` run `48205239784`, commit `0a6d80e3`, PostgreSQL 16, Python 3.13):** **PASS** (15m 45s, exit 0):
+  - `python manage.py makemigrations --check --dry-run` → **No changes detected** (`pmo.0100_go_live_sent_record`, `workflows.0123_lines_11_to_18_guards`).
+  - `PSL_ENV=production DJANGO_DEBUG=0 python manage.py check --deploy` → **0 issues (0 silenced)**.
+  - Contract, guard & E2E suites (`PSL_DJANGO_UI=0`, 99 tests): `tests.test_factory_api.ContractTests` (exact OpenAPI `1.82.0` parity across 326 paths), `tests.test_phase0_hardening`, `tests.test_phase1_hardening`, `tests.test_phase2_hardening`, `tests.test_railway_worker`, `tests.test_upload_text`, `tests.test_organisation_templates`, `tests.test_preparation_handoff`, `tests.test_issue_workbook_template`, `tests.test_contract_support`, `tests.test_pmo_meeting_trackers`, `tests.test_finance_lead_guards` (aligned to `0123`), and `tests.test_lines_11_to_18_e2e` (6-role Python + PostgreSQL `0123` guards for PMO Lead/Finance Lead/CTO/CEO, Line 12 one-step `/emergency-start` + Changes register separation + optional proof, Line 15 clean 200 pre-send + D-233 `GoLiveSentRecord` fallback through `psl_gl_attestation()` & `psl_factory_identity()` to `verified` + Hypercare auto-start, optional reference/inputs on Delivery start, `/archive-files` checks + `/closure-inputs`, Finance Lead 0-milestone optional-proof confirmation, and `decide_closure` `binding.version.created_by_id` regression) → **99/99 PASS**.
+  - Legacy Django issue register & role chooser suites (`PSL_DJANGO_UI=1`): `tests.test_issues`, `tests.test_project_issue_register`, `tests.test_lines_by_role` → **ALL PASS**.
+- **Frontend CI (`frontend-checks` run `48205234894`, commit `0a6d80e3`, Node 24, Next.js 16.4.6):** **PASS** (6m 23s, exit 0):
+  - `python manage.py check` → **OK**.
+  - `npm run lint` (`eslint . --max-warnings 0`) → **0 errors, 0 warnings**.
+  - `npm run typecheck` (`tsc --noEmit`) → **0 errors**.
+  - `npm test` (Vitest) → **272/272 test files passed** (including `tests/api-live-schema-drift.test.ts` byte-for-byte parity with `openapi-typescript`, `leadership-report-live`, `emergency-live`, `delivery-release-live`, `hypercare-record`, `go-live-model`, `go-live-live`, `closure-model`, `closure-live`, `start-delivery-lines`, `start-work-engine`, `start-work-engine-ui`, and `rfp-submission`).
+  - `npm run build` (`next build`) → **PASS**.
+
 ## 8 December 2026 · A won Costing-line project starts Engagement
 - Backend, real PostgreSQL 16 (own DB `psl_lane_engstart`, `--keepdb`): new `tests.test_engagement_from_costing_win` (6 tests) pass: a Won recorded directly on the Bid outcome station starts Engagement (Route A) with no typed reference, the capture reference is the bid's (AMG-RFP-2026-015), the work reaches its first station; a typed reference is ignored; the RFP-submission win still starts; a lost or undecided bid is refused with "This project has no won bid yet."; another project's win is refused; the derived reference. Against the old code 5 of the 6 fail (refusal "Actual same-project won-RFP disposition required..." / invalid input), confirming the test.
 - End to end (`EngagementEndToEndFromCostingWinTests`, 1 test, 20 s): Start work POST (Route A, nothing typed) on a direct won bid, then the worker stations ACT03 intake, ACT04 investigation, ACT07 planning packet (waits for the PM), human `assign` as PMO Lead, ACT11 (waits for details and registration), human `details` and `register`, ACT13 verified output with the Planning child work and receipt. No station was unreachable.

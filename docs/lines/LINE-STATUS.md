@@ -24,14 +24,14 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 | 8 | Formal minutes and action handoff | Design engineer | Delivery | ⏳ Not checked yet | Client-facing: check the sending step. |
 | 9 | Escalation decisions and verified communication | Design engineer | Delivery | ⏳ Not checked yet | Client-facing: check the sending step. |
 | 10 | Reviewed weekly client report | Design engineer | Delivery (weekly) | ⏳ Not checked yet | Client-facing: check the sending step. |
-| 11 | Internal Tuesday and monthly leadership report | Backend engineer | Delivery (weekly/monthly) | 🔨 Building | Internal only. Fixing 6-role/DB guards, start form, section display, and stale check. |
-| 12 | Emergency production fix (was "Emergency preauthorization and retrospective evidence") | Backend engineer | Delivery | 🔨 Building | Kept distinct from Line 7 (Change); cleaning overlap, one-step start, preauth UI, state sync, and CTO/6-role access. |
-| 13 | Delivery gates and release evidence | Backend engineer | Release | 🔨 Building | Fixing planning_owners, operational source/gate verification, stale check, auto-reference, and UI controls. |
-| 14 | Release observations and hypercare | Backend engineer | After Go-live | 🔨 Building | Runs after Go-live acceptance; fixing operational observation verification, CriteriaForm proofs, and stale check. |
-| 15 | Go-live acceptance | Backend engineer | After release | 🔨 Building | Adding D-233 optional PM-record-sent fallback, simplified signoff/reply UI, and stale check fix. |
-| 16 | Support and Operations handover | Backend engineer | After go-live | 🔨 Building | Cleaning contract-route start form, Delivery tab unification, DateField, and wake-ups. |
-| 17 | Project artifact archive | Backend engineer | Closing | 🔨 Building | Fixing operational technical_finalization verification, auto-inventory/reference, and stale check. |
-| 18 | Project closure | Backend engineer | Closing | 🔨 Building | Fixing binding.actor_id 500 crash, Finance Lead access, checklist/return rework, wake-ups, and stale check. |
+| 11 | Internal Tuesday and monthly leadership report | Backend engineer | Delivery (weekly/monthly) | 🟢 Ready to test | Internal only. 6-role/DB guards (`0123`), no typed reference, automatic project scope, clamped end date, section display, stale-check fix, wake-ups. |
+| 12 | Emergency production fix (was "Emergency preauthorization and retrospective evidence") | Backend engineer | Delivery | 🟢 Ready to test | Kept distinct from Line 7 (Change); excluded from Changes register; one-step `/emergency-start`, `PreauthForm`, optional proofs, auto-advancing `source_head`, CTO/PMO Lead 6-role access & DB guards (`0123`). |
+| 13 | Delivery gates and release evidence | Backend engineer | Release | 🟢 Ready to test | Planning handoff auto-start, `planning_owners` includes D05 PMO Lead, operational verify_source/gate, `DateField time`, auto-start Go-live on release, stale-check fix. |
+| 14 | Release observations and hypercare | Backend engineer | After Go-live | 🟢 Ready to test | Runs after Go-live acceptance; auto-started on Go-live verify; operational auto-verification, optional proofs, `CriteriaForm` proofs fix, `DateField time`, stale-check fix. |
+| 15 | Go-live acceptance | Backend engineer | After release | 🟢 Ready to test | D-233 `GoLiveSentRecord` (`pmo.0100` + `workflows.0123`) PM-record-sent fallback when factory sending is not set up, clean 200 pre-send state, simplified signoff (`DateField time`, optional proofs/technical details), auto-start Hypercare. |
+| 16 | Support and Operations handover | Backend engineer | After go-live | 🟢 Ready to test | Auto-start on Support contract save, contract-route start cleanup, `DateField`, `/reviews` support, wake Closure on verify, stale-check fix. |
+| 17 | Project artifact archive | Backend engineer | Closing | 🟢 Ready to test | Plain-English storage error, optional inventory/reference on start, `/archive-inventory` update endpoint, checks exposed, wake Handover/Closure on verify, stale-check fix. |
+| 18 | Project closure | Backend engineer | Closing | 🟢 Ready to test | Fixed `binding.actor_id` 500 crash (`binding.version.created_by_id`), Finance Lead 6-role + DB guard (`0123`) + 0 milestones + optional proof, `/closure-inputs`, history closure decisions, `PMO Lead` label, stale-check fix. |
 | 19 | Invoice preparation and delivery | — | Milestone done → Finance | 💤 Deferred | |
 | 20 | Supplied incumbent transaction reference | — | Finance | 💤 Deferred | |
 | 21 | Income detail and schedule inventory | — | Finance | 💤 Deferred | |
@@ -42,6 +42,7 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 | 26 | Restricted payroll and BU staff-cost receipt | — | HR / Finance | 💤 Deferred | |
 
 ## Change log
+- 9 Dec (02:45): Lines 11–18 completed & CI-verified on PostgreSQL 16 + Next.js (D-238, API 1.82.0, `pmo.0100`, `workflows.0123`); moving to live multi-role browser testing on `design-acceptance`.
 - 9 Dec (01:00): Engagement ready to test (#287). RFP response reviewed; the proposal to fold it into Costing is held for the design engineer (PR #289).
 - 8 Dec (night): Split agreed. Design engineer: lines 1–10. Backend engineer: lines 11–18. Finance and HR (19–26) deferred until after the demo. Playbook written.
 - 8 Dec (late): #285 merged and live (Engagement starts from the Costing win). A dry run on a copy of live stopped before verified; sent back for round 2.
