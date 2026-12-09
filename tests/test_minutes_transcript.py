@@ -30,7 +30,6 @@ from apps.workflows.models import FactoryWork
 from .helpers import rev
 from . import test_execution_settings, test_factory_minutes
 
-Base = test_factory_minutes.FactoryMinutesTests
 TRANSCRIPT = Path(__file__).with_name('kickvale-kickoff-transcript.pdf')
 DECISION = 'So the decision for now: we start from the signed SOW, and virtual football waits for the change decision.'
 CLIENT_SENDS = "I'll get the sandbox accounts and the reporting template over to you by the sixteenth."
@@ -39,12 +38,12 @@ PSL_REPORT = 'A weekly status report every Friday by email, to you.'
 
 
 class TranscriptMinutesTests(TestCase):
-    start = Base.start
-    advance = Base.advance
-    fields = Base.fields
+    start = test_factory_minutes.FactoryMinutesTests.start
+    advance = test_factory_minutes.FactoryMinutesTests.advance
+    fields = test_factory_minutes.FactoryMinutesTests.fields
 
     def setUp(self):
-        Base.setUp(self)
+        test_factory_minutes.FactoryMinutesTests.setUp(self)
         self.allow('tola_notes_v1')
         self.client.force_login(self.actor)
 
@@ -189,7 +188,8 @@ class TranscriptMinutesTests(TestCase):
         self.assertEqual(read['tola']['message'], meeting_writer.UNAVAILABLE)
         self.assertEqual(read['suggestions'], [])
         self.assertTrue(read['can_confirm'])
-        self.assertFalse(AgentRun.objects.filter(process_id='P43').exists())
+        self.assertIsNone(flow.extraction(self.work))
+        self.assertFalse(AgentRun.objects.filter(provider=meeting_writer.PROVIDER).exists())
         self.post('/confirmation', {'extraction_id': read['extraction_id'], 'minutes': self.minutes(read, actions=[
             {'description': 'Send the sandbox accounts.', 'owner_id': None, 'client_owner': 'Adaeze Okonkwo', 'due_at': None, 'evidence_id': read['notes_evidence_id']}])})
         self.assertEqual(ActionItem.objects.get().current.client_owner, 'Adaeze Okonkwo')
