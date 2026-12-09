@@ -95,10 +95,9 @@ export function RegistersTab({ caseId, base }: { caseId: string; base: string })
     requestAnimationFrame(() => recordRef.current?.focus());
   }, []);
   const [importing, setImporting] = useState(false);
-  const importRef = useRef<HTMLButtonElement>(null);
   const closeImport = useCallback(() => {
     setImporting(false);
-    requestAnimationFrame(() => importRef.current?.focus());
+    requestAnimationFrame(() => recordRef.current?.focus());
   }, []);
   // F-112: "Log a change" opens its drawer on the Changes register; focus returns to the button when it closes.
   const [logging, setLogging] = useState(false);
@@ -168,9 +167,6 @@ export function RegistersTab({ caseId, base }: { caseId: string; base: string })
         <div className="ptabs__record">
           <Button ref={recordRef} kind="secondary" size={phone ? 'lg' : 'sm'} icon="plus" onClick={() => setRecording(true)}>
             Log an issue
-          </Button>
-          <Button ref={importRef} kind="secondary" size={phone ? 'lg' : 'sm'} onClick={() => setImporting(true)}>
-            Upload a copy
           </Button>
           <a href={`/api/v1/projects/${encodeURIComponent(caseId)}/issues/template`} download>
             Download template (.xlsx)

@@ -15,6 +15,8 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RemoveConstraint(model_name='issue', name='authoritative_issue_identity'),
+        migrations.AddConstraint(model_name='issue', constraint=models.UniqueConstraint(fields=('case', 'reference'), name='authoritative_issue_identity')),
         migrations.CreateModel(
             name='IssueFollowUp',
             fields=[

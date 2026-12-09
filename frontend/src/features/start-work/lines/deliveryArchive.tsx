@@ -5,8 +5,6 @@
 // `GET /projects/{case_id}/intake-sources`); each is one optional record, and a kind left empty is sent as null (declared unprovided).
 import { useEffect } from 'react';
 
-import { textOf } from '../engine/body';
-import { TextControl } from '../engine/controls';
 import { SourcePicker } from '../SourcePicker';
 import type { FieldValue } from '../intake';
 import type { StartBody } from '../types';
@@ -30,7 +28,7 @@ const words = (kind: string) => {
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
-function Form({ values, setValue, errors, readOnly, caseId, line, onRevision }: LineFormProps) {
+function Form({ values, setValue, errors, readOnly, caseId, onRevision }: LineFormProps) {
   // The kinds are the project's own: read them once the project is chosen.
   useEffect(() => {
     if (!caseId) return;
@@ -98,14 +96,14 @@ export const deliveryArchive: LineForm = {
   projectBound: ['dossier_id', KINDS, PREFIX],
   available: (line) => (line.request_schema as { properties?: { intake?: { properties?: { inventory?: unknown } } } } | null)?.properties?.intake?.properties?.inventory !== undefined,
   Form,
-  missing(values, line) {
+  missing(values) {
     const out: { name: string; label: string }[] = [];
     if (idOf(values.dossier_id) === null) out.push({ name: 'dossier_id', label: 'Delivery record' });
     // Without the project's kinds the inventory would be declared empty by mistake.
     else if (values[KINDS] === undefined) out.push({ name: 'inventory', label: 'Evidence inventory' });
     return out;
   },
-  buildBody(values, ctx, line) {
+  buildBody(values, ctx) {
     const inventory: Record<string, number | null> = {};
     for (const kind of kindsOf(values)) inventory[kind] = idOf(values[PREFIX + kind]);
     return {

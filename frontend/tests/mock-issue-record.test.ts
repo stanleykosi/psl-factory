@@ -20,9 +20,9 @@ describe('mock record an issue', () => {
     expect(call('get', 'P-0101').body).toMatchObject({ case_revision: 7, issues: [], owners: [{ id: 4 }, { id: 5 }, { id: 6 }], proofs: [{ id: 7901 }, { id: 7902 }] });
     const created = call('post', UUID, JSON.stringify(body));
     expect(created.status).toBe(201);
-    expect(call('get', UUID).body.issues[0]).toMatchObject({ id: created.body.issue_id, reference: 'RFP-0101-ISS-001', status: 'Open' });
+    expect(call('get', UUID).body.issues[0]).toMatchObject({ id: created.body.issue_id, reference: 'ISS-001', status: 'Open' });
     const issues = tab(UUID).body.sections.find((s: { key: string }) => s.key === 'issues');
-    expect(issues.items[0]).toMatchObject({ title: 'RFP-0101-ISS-001', detail: 'New one', record_id: created.body.issue_id });
+    expect(issues.items[0]).toMatchObject({ title: 'ISS-001', detail: 'New one', record_id: created.body.issue_id });
     expect(issues.total).toBe(4);
   });
   it('refuses a stale revision, an unlisted owner or evidence, an over-long title and a bad severity', () => {

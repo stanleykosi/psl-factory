@@ -93,9 +93,18 @@ class IssueNumberTests(TestCase):
     def test_numbers_follow_in_order_and_imported_workbook_ids_are_untouched(self):
         self.log('ISS-0233', 'Imported from the workbook')
         first, second = self.log(title='One'), self.log(title='Two')
-        self.assertEqual(first.issue.reference, 'AMG-RFP-2026-015-ISS-001')
-        self.assertEqual(second.issue.reference, 'AMG-RFP-2026-015-ISS-002')
+        self.assertEqual(first.issue.reference, 'ISS-001')
+        self.assertEqual(second.issue.reference, 'ISS-002')
         self.assertTrue(Issue.objects.filter(case=self.case, reference='ISS-0233').exists())
+
+    def test_two_projects_each_start_at_iss_001(self):
+        other_actor, other_case = setup_case(username='other-pm')
+        proof = add_evidence(other_actor, other_case.pk, 'completion', 'Other project source', 'synthetic:numbers')
+        policy = add_evidence(other_actor, other_case.pk, 'policy_decision', 'Other owner', 'synthetic:numbers')
+        roles(other_actor, other_case, policy)
+        mine = self.log(title='Here')
+        theirs = native.log_issue(other_actor, other_case.pk, None, 'There', 'Bug', other_actor.pk, 'Look', proof.pk, 'Seen', rev(other_case))
+        self.assertEqual((mine.issue.reference, theirs.issue.reference), ('ISS-001', 'ISS-001'))
 
     def test_the_api_assigns_the_number_and_refuses_a_future_date(self):
         self.client.force_login(self.actor)
@@ -108,7 +117,7 @@ class IssueNumberTests(TestCase):
         body.update(date_opened=timezone.localdate().isoformat())
         created = self.client.post(f'{BASE}/projects/{self.case.pk}/issues', body, content_type='application/json')
         self.assertEqual(created.status_code, 201, created.content[:300])
-        self.assertEqual(Issue.objects.get(pk=created.json()['issue_id']).reference, 'AMG-RFP-2026-015-ISS-001')
+        self.assertEqual(Issue.objects.get(pk=created.json()['issue_id']).reference, 'ISS-001')
         body['case_revision'] = rev(self.case)
         self.assertEqual(self.client.post(f'{BASE}/projects/{self.case.pk}/issues', {**body, 'reference': 'MINE'}, content_type='application/json').status_code, 422)
 

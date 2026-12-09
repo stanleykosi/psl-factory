@@ -124,7 +124,7 @@ export const rfpResponse: LineForm = {
   // The records and rows belong to one project.
   projectBound: ['matrix_n', ...SINGLES.map((s) => s.name), ...Array.from({ length: MAX_ROWS_FALLBACK }, (_, i) => ROW_FIELDS.map((f) => rowName(i, f))).flat()],
   Form: Fields,
-  missing(values, line) {
+  missing(values) {
     const out: { name: string; label: string }[] = [];
     for (let i = 0; i < countOf(values); i++) {
       const empty = {
@@ -137,7 +137,7 @@ export const rfpResponse: LineForm = {
     }
     return out;
   },
-  buildBody(values, ctx, line) {
+  buildBody(values, ctx) {
     const one = (name: string) => idOf(optionOf(values[name]));
     const matrix = Array.from({ length: countOf(values) }, (_, i) => ({
       key: textOf(values[rowName(i, 'key')]),

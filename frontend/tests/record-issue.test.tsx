@@ -113,7 +113,7 @@ describe('the drawer', () => {
     await fill();
     await choose('Severity', 'High');
     press();
-    await screen.findByText(/RFP-0101-ISS-001 logged · Investigating/);
+    await screen.findByText(/ISS-001 logged · Investigating/);
     expect(posts()).toHaveLength(1);
     expect(JSON.parse(await posts()[0].clone().text())).toEqual({
       case_revision: 7, date_opened: todayIso(), title: 'Search is slow', kind: 'defect', owner_id: 5, next_action: 'Profile the query', evidence_id: 7902, note: 'Seen on the patient list.', severity: 'High', external_links: [],
@@ -133,7 +133,7 @@ describe('the drawer', () => {
     expect(screen.queryByText(/Recorded /)).toBeNull();
     expect((screen.getByLabelText('Title') as HTMLInputElement).readOnly).toBe(true);
     press();
-    await screen.findByText(/RFP-0101-ISS-001 logged · Investigating/);
+    await screen.findByText(/ISS-001 logged · Investigating/);
     expect(posts()).toHaveLength(1);
   });
 
@@ -144,7 +144,7 @@ describe('the drawer', () => {
     press();
     await screen.findByText('We couldn’t confirm that this happened. Check the page before trying again.');
     press();
-    await screen.findByText(/RFP-0101-ISS-001 logged · Investigating/);
+    await screen.findByText(/ISS-001 logged · Investigating/);
     expect(posts()).toHaveLength(1);
   });
 
@@ -180,7 +180,7 @@ describe('the drawer', () => {
     expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Search is slow');
     expect(requests().map((r) => r.method)).toEqual(['GET', 'POST', 'GET']);
     press();
-    await screen.findByText(/RFP-0101-ISS-001 logged · Investigating/);
+    await screen.findByText(/ISS-001 logged · Investigating/);
     expect(posts()).toHaveLength(2);
   });
 

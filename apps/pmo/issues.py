@@ -74,14 +74,11 @@ def _screenshot_upload(case, screenshot_id):
 
 
 def next_reference(case):
-    """The next issue number in this project's register, e.g. AMG-RFP-2026-015-ISS-004. The case is locked by the caller.
-    The project reference leads because an issue ID is unique across the organisation; imported workbook IDs are not touched."""
-    from .project_reference import project_reference
-    prefix=project_reference(case,100)+'-ISS-'
+    """The next issue number in this project's register: ISS-001, ISS-002 ... The case is locked by the caller.
+    An issue ID is unique within its project; imported workbook IDs are not touched."""
+    prefix='ISS-'
     taken=[int(r[len(prefix):]) for r in Issue.objects.filter(case=case,reference__startswith=prefix).values_list('reference',flat=True) if r[len(prefix):].isdigit()]
-    number=max(taken,default=0)+1
-    while Issue.objects.filter(tenant=case.tenant,reference=f'{prefix}{number:03d}').exists():number+=1
-    return f'{prefix}{number:03d}'
+    return f'{prefix}{max(taken,default=0)+1:03d}'
 
 
 @transaction.atomic
@@ -100,8 +97,8 @@ def log_issue(actor,case_id,reference,title,kind,owner_id,next_action,evidence_i
     if severity is not None:
         if severity not in SEVERITIES:raise ValidationError('Use the source Critical/High/Medium/Low severity values')
         decision_authority(actor,case,'PM')
-    if Issue.objects.filter(tenant=case.tenant,reference=reference).exists():
-        raise ValidationError('Issue identity already exists in this tenant; link the authoritative record instead of duplicating')
+    if Issue.objects.filter(case=case,reference=reference).exists():
+        raise ValidationError('Issue identity already exists in this project; link the authoritative record instead of duplicating')
     eng_text, _ = parse_engineers(assigned_engineer)
     issue=Issue.objects.create(case=case,tenant=case.tenant,reference=reference)
     return save_state(actor,case,issue,{'title':title,'kind':clean_kind,'severity':severity,'owner':owned(case,owner_id),

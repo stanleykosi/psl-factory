@@ -95,7 +95,7 @@ def apply_rows(actor, case, rows, *, owner_for, evidence, clean_name, track_remo
     for row in rows:
         status = row['status'] if row['status'] in ISSUE_STATUSES else 'Open'
         ref = row['reference'] if row.get('has_explicit_reference', True) else f'{project_prefix}-{row["reference"]}'[:160]
-        existing = Issue.objects.select_related('current').filter(tenant=case.tenant, reference=ref).first()
+        existing = Issue.objects.select_related('current').filter(case=case, reference=ref).first()
         if existing is not None and existing.case_id != case.pk:
             raise ValidationError(
                 f'Issue reference "{ref}" already belongs to another project in this organisation. '

@@ -9,7 +9,7 @@ class Issue(models.Model):
     reference=models.CharField(max_length=160)
     current=models.ForeignKey('IssueState',null=True,on_delete=models.PROTECT,related_name='+')
     class Meta:
-        constraints=[models.UniqueConstraint(fields=['tenant','reference'],name='authoritative_issue_identity')]
+        constraints=[models.UniqueConstraint(fields=['case','reference'],name='authoritative_issue_identity')]
 
 
 class IssueState(AppendOnly):

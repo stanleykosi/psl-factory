@@ -100,7 +100,7 @@ export function issueRecord({ method, url, raw, persona, cookies = {}, canSee })
   }
   if (body.case_revision !== revisionOf(caseId)) return { status: 409, body: STALE };
   if (scenario === 'uncertain') return { status: 503, body: SERVER_ERROR };
-  const issue = { id: nextId++, reference: `RFP-0101-ISS-${String(heldOf(caseId).filter((i) => i.reference.startsWith('RFP-0101-ISS-')).length + 1).padStart(3, '0')}`, title: body.title, kind: body.kind, owner_id: body.owner_id, next_action: body.next_action, severity: body.severity };
+  const issue = { id: nextId++, reference: `ISS-${String(heldOf(caseId).filter((i) => i.reference.startsWith('ISS-')).length + 1).padStart(3, '0')}`, title: body.title, kind: body.kind, owner_id: body.owner_id, next_action: body.next_action, severity: body.severity };
   recorded.set(caseId, [issue, ...heldOf(caseId)]);
   if (scenario === 'uncertain-saved') return { status: 503, body: SERVER_ERROR };
   return { status: 201, body: { issue_id: issue.id, state_id: issue.id + 1000, case_revision: revisionOf(caseId), reference: issue.reference, follow_up: FOLLOW_UP } };
