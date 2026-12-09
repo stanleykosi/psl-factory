@@ -76,7 +76,7 @@ function ProofSelect({
   value,
   onChange,
   error,
-  label = 'Proof (optional)',
+  label = 'Proof',
   optional = true,
 }: {
   label?: string;

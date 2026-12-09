@@ -50,6 +50,7 @@ LEAD_ACTIONS = {
         # 9 Dec 2026 (Lines 11–18): PMO Lead runs leadership reports, emergency fixes and delivery readiness/verification
         # on the projects in her department. Native D05 role, independence and decision authority checks stay enforced.
         'report.draft', 'document.draft', 'document.request_review', 'document.publish',
+        'document.receive:internal', 'document.receive:management', 'meeting.participate',
         'change.manage', 'emergency.manage', 'emergency.decide', 'emergency.authorize',
         'emergency.record_outcome', 'emergency.review', 'emergency.retrospective_decide', 'emergency.followup',
         'delivery.source', 'delivery.verify',
@@ -117,6 +118,8 @@ CEO_ACTIONS = frozenset({
     'commercial.read', 'commercial.decide',
     # 3 Dec 2026: the CEO decides closure where a project names her Head of PMO (D05), as on the older demo projects.
     'delivery.closure_decide',
+    # 9 Dec 2026 (Lines 11–12): the CEO receives leadership reports and records emergency exception decisions where D05 names her CEO.
+    'document.receive:internal', 'document.receive:management', 'emergency.decide',
 })
 
 # 9 Dec 2026 (Lines 12–15): the CTO's standalone role reads technical delivery and emergency work across the organisation
@@ -132,7 +135,11 @@ CTO_ACTIONS = frozenset({
 # start paths and the work record itself (FactoryWork.save). It only narrows: each line still needs its own actions on the
 # chosen project, and BU totals and payroll still need the person named in the project's reader rule.
 RECEIVED_BID = 'received-bid'
-PRE_SALE_LINES = (RECEIVED_BID, 'rfp-response/v1', 'engagement/v1', 'commercial/v1', 'planning/v1')
+# 9 Dec 2026 (D-242, design engineer decision, PSL to confirm): "RFP response and project handoff" is no longer a Start work
+# choice. Costing already does price, approvals, submission and the client's decision: Log a received bid -> Costing ->
+# Engagement. The process ID, definition, models, existing works and read pages stay.
+REMOVED_LINES = {'rfp-response/v1': 'RFP response now happens on the Costing line.'}
+PRE_SALE_LINES = (RECEIVED_BID, 'engagement/v1', 'commercial/v1', 'planning/v1')
 PMO_LINES = ('pmo-issues/v1', 'pmo-minutes/v1', 'pmo-escalation/v1', 'pmo-weekly-report/v1', 'pmo-change/v1',
              'pmo-emergency/v1')
 DELIVERY_LINES = ('delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1', 'delivery-archive/v1',
@@ -185,6 +192,12 @@ def startable_lines(actor):
 def may_start(actor, line):
     lines = startable_lines(actor)
     return lines is None or line in lines
+
+
+def refuse_removed_line(line):
+    """Starting a removed line is refused for everyone, including accounts that have no staff role."""
+    if line in REMOVED_LINES:
+        raise LineNotInRole(REMOVED_LINES[line])
 
 
 def require_line(actor, line):

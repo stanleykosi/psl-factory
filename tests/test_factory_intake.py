@@ -13,7 +13,7 @@ EXPECTED_DEFINITIONS={
     'finance-bu/v1','finance-ledger/v1',
     'pmo-weekly-report/v1','pmo-leadership-report/v1','pmo-issues/v1','pmo-escalation/v1','pmo-minutes/v1',
     'engagement/v1','finance-schedules/v1','finance-ppe/v1','finance-forecast/v1',
-    'finance-payroll/v1','pmo-emergency/v1','pmo-change/v1','rfp-response/v1',
+    'finance-payroll/v1','pmo-emergency/v1','pmo-change/v1',
     'finance-accounts/v1','planning/v1','commercial/v1','delivery-release/v1',
     'delivery-hypercare/v1','delivery-go-live/v1','delivery-archive/v1',
     'delivery-handover/v1','delivery-closure/v1','pmo-finance/v1',
@@ -79,8 +79,7 @@ class FactoryIntakeTests(TestCase):
             form=self.client.get(reverse('factory_create'),{'definition':option['definition']})
             self.assertEqual(form.status_code,200)
             self.assertContains(form,'data-start-work-page')
-            # Bid response requires received requirements before its form is available.
-            if option['definition'] != 'rfp-response/v1':
+            if True:
                 with self.subTest(definition=option['definition']):
                     selected = self.client.get(reverse('factory_create'), {
                         'definition': option['definition'], 'case': case.pk,
@@ -94,6 +93,10 @@ class FactoryIntakeTests(TestCase):
                         self.assertContains(existing, 'name="background"')
                     else:
                         self.assertContains(selected, 'name="background"')
+        # D-242: RFP response is no longer offered, and opening or starting it is refused in plain words.
+        refused=self.client.get(reverse('factory_create'),{'definition':'rfp-response/v1'})
+        self.assertEqual(refused.status_code,403);self.assertContains(refused,'RFP response now happens on the Costing line.',status_code=403)
+        self.assertFalse(any(o['definition']=='rfp-response/v1' for o in page.context['options']))
         self.assertEqual(FactoryWork.objects.count(),0)
 
     def test_authentication_method_revocation_and_legacy_invoice_entry_are_preserved(self):

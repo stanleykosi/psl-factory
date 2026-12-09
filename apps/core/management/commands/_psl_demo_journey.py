@@ -154,7 +154,7 @@ class JourneyMixin:
                    'The PMO Lead reviewed the exact response', self.rev(case))
         rfp.review(pm, case.pk, response.pk, 'Engineering Lead', 'approve', e['policy_decision'].pk,
                    f'Engineering decision logged by the PM for the {PLACEHOLDER_ENGINEERING_LEAD}', self.rev(case))
-        for role, person in [('PM', pm), ('Head of PMO', kemi), ('Finance', self.users['ada']), ('CEO', folake)]:
+        for role, person in [('PM', pm), ('PMO Lead', kemi), ('Finance', self.users['ada']), ('CEO', folake)]:
             commercial.decide_proposal(person, case.pk, response.commercial_id, role, 'approve',
                                        'Reviewed the exact costing and proposal for the bid', self.rev(case))
         self.run(work)

@@ -50,6 +50,8 @@ def authorised_turn(actor, turn_id):
     turn = get_object_or_404(AssistantTurn.objects.filter(
         conversation__in=owned_conversations(actor), next_work__in=PAYLOADS, status='answered',
     ), pk=turn_id)
+    from apps.identity.factory_access import refuse_removed_line
+    refuse_removed_line(turn.next_work)
     turn = assistant.work_intent(actor, turn_id, turn.next_work)
     for grant in INTAKE_GRANTS[turn.next_work]:
         require(actor, turn.conversation.case, grant)

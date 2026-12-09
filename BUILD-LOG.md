@@ -1,5 +1,6 @@
 # Build progress log
 
+9 December 2026. RFP response removed from Start work (D-242, API `1.87.0`, no migration): server refusal in plain words, role map, assistant proposal and frontend form/mock removed; process ID and history kept.
 9 December 2026. Weekly client report line, dry run verified (D-241, API `1.86.0`, `pmo.0104_weekly_sent_record`, `workflows.0125_weekly_verified_by_recorded_send`). Start asks only for the project; week, reference and template are automatic; `start_weekly_reports` scheduled start; PMO Lead return makes Tola rewrite with the note; PM records the send and the client's answer where sending is not set up; stored PMO Lead review grant; plan check "not run" is audited. Dry run on a copy of live (AMG, as the PM and PMO Lead, mock Tola completion): start, return, rewrite, approve, record send, verified, client answer recorded.
 
 8 December 2026. One reference per project and Log an issue (D-239, API `1.84.0`, migration `pmo.0102`). No Start work form asks for a Reference; the server derives it from the project and keeps works of one line apart. Issue numbers are automatic. Log an issue records and starts the follow-up; the Issues tab has a workbook card; workbook rows (upload or linked) become issues and start their follow-up once.

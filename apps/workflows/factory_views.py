@@ -118,8 +118,9 @@ def intake_options(actor):
     lines = startable_lines(actor)
     available={}
     allowed = set()
+    from apps.identity.factory_access import REMOVED_LINES
     for name, _, _, actions in INTAKES:
-        if lines is not None and name not in lines:
+        if name in REMOVED_LINES or (lines is not None and name not in lines):
             continue
         if actions not in available:
             available[actions] = granted(actor, actions).filter(kind='project').exists()
@@ -149,8 +150,9 @@ def intake(request):
     available = {option['definition'] for option in options}
     # D-217: only the lines the person's base roles let them start are shown at all.
     lines = startable_lines(request.user)
+    from apps.identity.factory_access import REMOVED_LINES
     for option in intake_catalogue():
-        if lines is None or option['definition'] in lines:
+        if option['definition'] not in REMOVED_LINES and (lines is None or option['definition'] in lines):
             groups[option['department']].append({**option, 'available': option['definition'] in available})
     from .process_directory import entries
     from apps.identity.factory_access import project_cases
@@ -186,6 +188,8 @@ def work_grant_scope(actor, *, include_native=False):
     scope |= Q(definition='commercial/v1', case_id__in=department_cases(actor, 'finance-lead', heads_only=True).values('pk'))
     # 3 Dec 2026: the CEO decides closure where a project names her Head of PMO, so she finds its closure work.
     scope |= Q(definition='delivery-closure/v1', case_id__in=ceo_cases(actor).values('pk'))
+    # 9 Dec 2026 (Lines 11–12): the CEO reads leadership reports and decides emergency exceptions across her organisation.
+    scope |= Q(definition__in=['pmo-leadership-report/v1', 'pmo-emergency/v1'], case_id__in=ceo_cases(actor).values('pk'))
     # 9 Dec 2026 (Line 18): Finance Lead confirms financial closure, so she finds closure work on her department's projects.
     scope |= Q(definition='delivery-closure/v1', case_id__in=department_cases(actor, 'finance-lead', heads_only=True).values('pk'))
     # 9 Dec 2026 (Lines 12–15): the CTO finds emergency and technical delivery work across her organisation.
@@ -1059,7 +1063,9 @@ def start_invoice(actor, values):
 @login_required
 def create(request):
     envelope=request.POST.get('definition',request.GET.get('definition','pmo-finance/v1'))
-    from apps.identity.factory_access import ALL_LINES, LINE_REFUSAL, may_start
+    from apps.identity.factory_access import ALL_LINES, LINE_REFUSAL, REMOVED_LINES, may_start
+    if envelope in REMOVED_LINES:
+        return render(request,'factory/line_refused.html',{'message':REMOVED_LINES[envelope]},status=403)
     if envelope in ALL_LINES and not may_start(request.user, envelope):
         # D-217: the same base-role rule as the Start work list and the API, before any project or source is read.
         return render(request,'factory/line_refused.html',{'message':LINE_REFUSAL},status=403)

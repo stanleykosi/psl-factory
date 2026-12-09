@@ -208,8 +208,9 @@ WORKFLOW_INTAKE = {'pmo-emergency/v1': 'emergency-intake', 'pmo-weekly-report/v1
 
 
 def start_projects(actor, line):
-    from apps.identity.factory_access import require_line
+    from apps.identity.factory_access import refuse_removed_line, require_line
 
+    refuse_removed_line(line)
     # D-217: a line outside the person's base roles is refused before any project is offered or started.
     require_line(actor, line)
     projects = granted(actor, INTAKE_GRANTS[line]).filter(kind='project')
@@ -306,36 +307,40 @@ def start(request, *, body):
     inputs = dict(body['intake'])
     if body['line'] == LEADERSHIP:
         inputs['inputs'] = lead_inputs(inputs['inputs'])
-    elif body['line'] == 'delivery-archive/v1' and not inputs.get('inventory'):
+    elif body['line'] == 'delivery-archive/v1':
         from apps.core.evidence_access import public_evidence
         public = public_evidence(case.evidence.all())
+        supplied = dict(inputs.get('inventory') or {})
         inputs['inventory'] = {
-            kind: public.filter(kind=kind).order_by('-pk').values_list('pk', flat=True).first()
+            kind: supplied.get(kind) or public.filter(kind=kind).order_by('-pk').values_list('pk', flat=True).first()
             for kind in factory_archive.required_kinds(case)
         }
-    elif body['line'] == 'delivery-handover/v1' and 'inputs' not in inputs:
-        inputs['inputs'] = dict.fromkeys(factory_handover.FIELDS)
-    elif body['line'] == 'delivery-go-live/v1' and 'inputs' not in inputs:
+    elif body['line'] == 'delivery-handover/v1':
+        supplied = dict(inputs.get('inputs') or {})
+        inputs['inputs'] = {field: supplied.get(field) for field in factory_handover.FIELDS}
+    elif body['line'] == 'delivery-go-live/v1':
         from apps.core.evidence_access import public_evidence
         from apps.documents.models import Template
         public = public_evidence(case.evidence.all())
         tpl = Template.objects.filter(case=case, definition__document_type='project_artifact').order_by('-pk').first()
+        supplied = dict(inputs.get('inputs') or {})
         inputs['inputs'] = {
-            'template_id': tpl.pk if tpl else None,
-            'checklist': public.filter(kind='deployment_checklist').order_by('-pk').values_list('pk', flat=True).first(),
-            'incident_reporting': public.filter(kind='incident_reporting').order_by('-pk').values_list('pk', flat=True).first(),
-            'rollback': public.filter(kind='rollback_plan').order_by('-pk').values_list('pk', flat=True).first(),
+            'template_id': supplied.get('template_id') or (tpl.pk if tpl else None),
+            'checklist': supplied.get('checklist') or public.filter(kind='deployment_checklist').order_by('-pk').values_list('pk', flat=True).first(),
+            'incident_reporting': supplied.get('incident_reporting') or public.filter(kind='incident_reporting').order_by('-pk').values_list('pk', flat=True).first(),
+            'rollback': supplied.get('rollback') or public.filter(kind='rollback_plan').order_by('-pk').values_list('pk', flat=True).first(),
         }
-    elif body['line'] == 'delivery-closure/v1' and 'inputs' not in inputs:
+    elif body['line'] == 'delivery-closure/v1':
         from apps.core.evidence_access import public_evidence
         from apps.documents.models import Template
         public = public_evidence(case.evidence.all())
         tpl = Template.objects.filter(case=case, definition__document_type='project_artifact').order_by('-pk').first()
         retro = MeetingVersion.objects.filter(meeting__case=case, kind='retrospective', evidence__in=public).order_by('-pk').values_list('pk', flat=True).first()
+        supplied = dict(inputs.get('inputs') or {})
         inputs['inputs'] = {
-            'template_id': tpl.pk if tpl else None,
-            'retrospective_id': retro,
-            'report_evidence_id': public.filter(kind='closure_report').order_by('-pk').values_list('pk', flat=True).first(),
+            'template_id': supplied.get('template_id') or (tpl.pk if tpl else None),
+            'retrospective_id': supplied.get('retrospective_id') or retro,
+            'report_evidence_id': supplied.get('report_evidence_id') or public.filter(kind='closure_report').order_by('-pk').values_list('pk', flat=True).first(),
         }
     if body['line'] == 'engagement/v1':
         # The reference is the project's own (its bid's reference); anything sent is ignored.

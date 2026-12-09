@@ -68,13 +68,13 @@ async function choose(dialog: HTMLElement, name: string, label: string | RegExp)
 }
 
 describe('the chooser', () => {
-  it('offers all four lines as choices, not "Not available here yet"', async () => {
+  it('offers the three lines as choices, not "Not available here yet"', async () => {
     render(<StartWorkDrawer onClose={vi.fn()} />);
     const chooser = await screen.findByRole('dialog');
-    for (const title of ['Log an engagement', 'Plan a project', 'Prepare an RFP response', 'Prepare a commercial submission']) {
+    for (const title of ['Log an engagement', 'Plan a project', 'Prepare a commercial submission']) {
       expect(await within(chooser).findByRole('radio', { name: new RegExp(title) })).toBeTruthy();
     }
-    expect(chooser.querySelector('.sw-unavailable[data-line^="engagement"], .sw-unavailable[data-line^="planning"], .sw-unavailable[data-line^="rfp-response"], .sw-unavailable[data-line^="commercial"]')).toBeNull();
+    expect(chooser.querySelector('.sw-unavailable[data-line^="engagement"], .sw-unavailable[data-line^="planning"], .sw-unavailable[data-line^="commercial"]')).toBeNull();
   });
 });
 
@@ -186,59 +186,16 @@ describe('engagement', () => {
 });
 
 describe('RFP response', () => {
-  it('sends the nested payload exactly: null for the records left empty and one object per matrix row', async () => {
-    const dialog = await openLine('Prepare an RFP response', 'Prepare an RFP response');
-    await choose(dialog, 'Project', 'Project 01');
-    await choose(dialog, 'Plan', /plan · 2/);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add a matrix row' }));
-    fireEvent.change(within(dialog).getByLabelText('Requirement key'), { target: { value: 'R-1' } });
-    await choose(dialog, 'Source record', /requirements · 2/);
-    fireEvent.change(within(dialog).getByLabelText('Response'), { target: { value: 'We will.' } });
-    fireEvent.click(within(dialog).getByRole('radio', { name: 'Needs clarification' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Start response' }));
-    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/13903'));
-    expect(await bodies()).toEqual([
-      {
-        line: 'rfp-response/v1',
-        case_id: CASE_1,
-        case_revision: 4,
-        idempotency_key: expect.any(String),
-        intake: { payload: { response_evidence: null, public_terms: null, lessons: null, sources: { requirements: null, plan: 71, costing: null }, matrix: [{ key: 'R-1', evidence_id: 71, response: 'We will.', disposition: 'clarification' }] } },
-      },
-    ]);
-  });
-
-  it('a started row is checked before sending, and removing it leaves an empty matrix', async () => {
-    const dialog = await openLine('Prepare an RFP response', 'Prepare an RFP response');
-    await choose(dialog, 'Project', 'Project 01');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add a matrix row' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Start response' }));
-    const summary = await screen.findByRole('alert');
-    for (const text of ['Row 1 requirement key is required.', 'Row 1 source record is required.', 'Row 1 response is required.', 'Row 1 how it is handled is required.']) expect(within(summary).getByText(text)).toBeTruthy();
-    expect(await bodies()).toEqual([]);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove row 1' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Start response' }));
-    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/13903'));
-    expect((await bodies())[0].intake.payload.matrix).toEqual([]);
-  });
-
-  it('a 422 on a matrix row is drawn under that row’s control', async () => {
-    override = (r, url) => (r.method === 'POST' && url.pathname === '/api/v1/work' ? json(422, { code: 'invalid', message: 'Check.', fields: [{ name: 'intake.payload.matrix.0.response', message: 'Too long.' }] }) : undefined);
-    const dialog = await openLine('Prepare an RFP response', 'Prepare an RFP response');
-    await choose(dialog, 'Project', 'Project 01');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add a matrix row' }));
-    fireEvent.change(within(dialog).getByLabelText('Requirement key'), { target: { value: 'R-1' } });
-    await choose(dialog, 'Source record', /requirements · 2/);
-    fireEvent.change(within(dialog).getByLabelText('Response'), { target: { value: 'x' } });
-    fireEvent.click(within(dialog).getByRole('radio', { name: 'Addressed' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Start response' }));
-    expect((await within(dialog).findAllByText('Too long.')).length).toBeGreaterThan(0);
-    expect(dialog.querySelector('[data-field="matrix_0"]')?.textContent).toContain('Too long.');
+  it('is no longer offered in Start work (D-242): bids go Log a received bid, then Costing', async () => {
+    render(<StartWorkDrawer onClose={vi.fn()} />);
+    const chooser = await screen.findByRole('dialog');
+    await within(chooser).findByRole('radio', { name: /Log an engagement/ });
+    expect(within(chooser).queryByRole('radio', { name: /RFP response/ })).toBeNull();
   });
 });
 
 describe('the line forms', () => {
   it('are only drawn for the served shapes they were built from', () => {
-    for (const key of ['engagement/v1', 'planning/v1', 'rfp-response/v1', 'commercial/v1']) expect(served(key)).toBeTruthy();
+    for (const key of ['engagement/v1', 'planning/v1', 'commercial/v1']) expect(served(key)).toBeTruthy();
   });
 });
