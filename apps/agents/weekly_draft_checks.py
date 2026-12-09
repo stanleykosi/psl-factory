@@ -169,11 +169,32 @@ def section_results(work, packet, evidence):
     return all(value in ('ok', 'silent') for value in verdicts.values()), messages
 
 
+def not_set_up(work):
+    """Why the automated plan check cannot run for this project at all, in plain words, or None (9 Dec 2026).
+
+    Design engineer decision, PSL to confirm. The check compares the six sections with the agreed plan through the project's
+    specialist reading policy. A project with no agreed plan, or without that policy, can never produce one, so the PMO Lead
+    reads the report against the project records and the approval records that the check was not run. Where the check can run it
+    is still required in full.
+    """
+    from apps.pmo import planning, planning_agreement
+    packet = planning.latest(work.case, 'packet')
+    if not packet or not planning_agreement.latest(work.case, packet):
+        return 'This project has no agreed plan yet, so the automated check of the scope and dependencies against the plan cannot run.'
+    if not work.case.synthetic and resolve(specialist_packets.memory.COMPONENT, work.case).status != 'ACTIVE':
+        return 'Automated source checks are not switched on for this project, so the check against the agreed plan cannot run.'
+    return None
+
+
 def for_review(work, version, actor=None):
     """Return only details about this project's outward wording, never unrelated readings."""
     source_id = written_source(work)
     if not version:
         return None
+    reason = not_set_up(work)
+    if reason:
+        return {'token': digest([work.pk, work.source_head_id, version.pk, 'not-run', reason]), 'fingerprints': [], 'not_run': reason,
+                'details': [reason + ' Read the report against the project records yourself before you approve it.']}
     details, fingerprints = [], []
     try:
         if actor:
@@ -269,6 +290,9 @@ def record(actor, work, version, review, token):
         return
     if not token or token != checks['token']:
         raise ValidationError('Read the current source checks before approving this version.')
+    if checks.get('not_run'):
+        event(actor, work.case, 'report.weekly_checks_not_run', work=work.pk, head=work.source_head_id, version=version.pk,
+              review=review.pk, reason=checks['not_run'])
     for packet_id, fingerprint in checks['fingerprints']:
         event(actor, work.case, 'report.weekly_checks_reviewed', work=work.pk, head=work.source_head_id,
               version=version.pk, review=review.pk, packet=packet_id, fingerprint=fingerprint)

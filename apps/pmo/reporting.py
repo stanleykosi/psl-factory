@@ -145,6 +145,9 @@ def draft_period_report(actor,case_id,kind,start_at,end_at,template_id,audience,
     evidence=add_evidence(actor,case.pk,'ops_client_report_projection' if client_safe else 'report_snapshot','\n'.join(k+': '+v for k,v in values.items()),('psl:weekly-client-projection:' if client_safe else 'psl:period-report:')+str(report.pk),expected)
     case.refresh_from_db()
     title='Report: '+kind+' · '+start_at.isoformat()+' / '+end_at.isoformat()
+    if kind=='weekly_client':
+        from apps.workflows.factory_reporting import week_label
+        title='Weekly report, '+week_label(start_at,end_at)
     if client_safe and report.document_id:title=report.document.title
     projected_values = values
     if audience == 'client' and not client_safe:

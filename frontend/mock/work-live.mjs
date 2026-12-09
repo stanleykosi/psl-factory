@@ -134,7 +134,7 @@ const WORK = {
   ),
   // F-89: weekly reports under review, returned and received (readbacks in REPORTS below); item revision 6, case revision 12
   ...Object.fromEntries(
-    [4130, 4131, 4132, 4133, 4134, 4135, 4136, 4137, 4138].map((id) => [
+    [4130, 4131, 4132, 4133, 4134, 4135, 4136, 4137, 4138, 4139].map((id) => [
       id,
       item(id, { state: id === 4132 ? 'action_needed' : 'waiting', status_label: id === 4132 ? 'Action needed' : 'Waiting for a decision', revision: 6, case_revision: 12, panels: [{ key: 'weekly-report', url: `/api/v1/work/${id}/weekly-report`, contract_path: null }] }),
     ]),
@@ -220,6 +220,8 @@ const REPORTS = {
       [4136, { preview: null }],
       [4137, { preview: { ...PREVIEW, id: 9102 } }],
       [4138, { review_notes: [{ section: 'scope', text: 'Agent note: scope is not in this version.', recorded_at: '2026-11-22T09:30:00Z' }] }],
+      // 9 Dec: approved, sending not set up: the PM records the send (then the client's answer)
+      [4139, { review_verdicts: [], next_action: 'Record that the report was sent to the client.', sending: { mode: 'record', can_record_sent: true, record_reason: null, sent: null, can_record_answer: false, answers: [] } }],
     ].map(([id, patch]) => [id, REVIEW_REPORT(patch)]),
   ),
 };

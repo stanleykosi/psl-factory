@@ -1,3 +1,9 @@
+## 9 December 2026 · Weekly client report line ready to test (D-241, API 1.86.0)
+
+- Migrations: pmo 0104 (`WeeklySentRecord`), workflows 0125 (weekly verified guard accepts the PM's recorded send); set to depend on pmo 0101 and workflows 0124 at push; the coordinator sequences against other open lines.
+- Dry run on a copy of live (AMG) reached verified with a recorded send and a client answer. Tola used the repo's mock completion; a real OpenRouter run is still to do. Backend tests (`tests/test_weekly_line.py`) were written but not run locally because the machine was overloaded; CI must run them. Frontend: tsc, eslint and vitest (191 + 3) passed.
+- Next: PSL to confirm the cadence and scheduler, the template wording and the sending owner; turn on `start_weekly_reports` if wanted.
+
 ## 9 December 2026 · PMO Lines 11–18 end-to-end completion & API 1.83.0 (D-238)
 
 - **Implemented & CI-verified (`backend-checks` `48208867551` & `frontend-checks` `48208852539` both 100% green post-PR-#291):**
@@ -40,7 +46,7 @@
   1. Deploy to Railway `design-acceptance` and promote to `production` (confirming `pmo.0098` applies cleanly and `/health/` + API `1.79.0` are green).
   2. Whenever PSL provides Microsoft 365 workbook credentials (`PSL_PMO_TRACKERS` + `PSL_PMO_FEED_AUTH_*`) and Jira Cloud credentials (`PSL_JIRA_CONNECTIONS`), wire them in Railway variables — both native Factory issues and synced workbook rows will auto-link to Jira immediately with zero code changes.
 
-## 8 December 2026 · Request a change (D-240, API 1.85.0)
+## 8 December 2026 · Request a change (D-240, API 1.88.0)
 - 9 Dec: deciders are the project's PM or any PMO Lead (one decision, `apps/pmo/change_deciders.py`); a PMO Lead can log a change; "Logged by <name> · role on this project". The notice still needs a sending setup (delivery receipt), shown as "ask the PMO Lead". Waiting on Planning (line 5) for the baseline.
 - Start work line `pmo-change/v1` is now "Request a change" (add or change a module); the old picker of logged versions, the typed Reference, the Template pick and "Log a change" are gone. `factory_change.start` is unchanged and still used by the P56 intake.
 - Next: PSL to say how a price or timeline impact is re-priced and who may refuse a change; a real file upload inside the form; show the module list on the project overview if the design engineer wants it there.

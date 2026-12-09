@@ -80,7 +80,7 @@ STARTS = {
         obj({'route': choice('A', 'B', 'C'), 'evidence_id': ID, 'rfp_disposition': NID}, optional=('rfp_disposition',))]}),
     'pmo-minutes/v1': (factory_minutes.start, obj({'data': factory_minutes.SELECTION})),
     'pmo-escalation/v1': (factory_escalation.start, obj({'request_id': ID, 'template_id': NID})),
-    'pmo-weekly-report/v1': (factory_reporting.start, obj({'inputs': factory_reporting.INPUT})),
+    'pmo-weekly-report/v1': (factory_reporting.start, obj({'inputs': factory_reporting.START_INPUT})),
     'finance-schedules/v1': (factory_schedules.start, obj({
         'kind': choice('income', 'inventory'), 'parent_id': NID, 'evidence_id': ID, 'payload': nullable(DETAIL),
     })),
@@ -122,7 +122,7 @@ INTAKE_GRANTS = {key: grants for key, _, _, grants in factory_views.INTAKES}
 TYPED_REFERENCES = {'engagement/v1'}
 DERIVED_REFERENCES = {'pmo-issues/v1', 'finance-ledger/v1', 'pmo-change/v1'}
 OPTIONAL_REFERENCE_LINES = {
-    MINUTES, 'engagement/v1', LEADERSHIP, 'pmo-emergency/v1',
+    MINUTES, 'engagement/v1', LEADERSHIP, 'pmo-emergency/v1', 'pmo-weekly-report/v1',
     'delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1',
     'delivery-handover/v1', 'delivery-archive/v1', 'delivery-closure/v1',
 }
@@ -345,6 +345,9 @@ def start(request, *, body):
     if body['line'] == 'engagement/v1':
         # The reference is the project's own (its bid's reference); anything sent is ignored.
         inputs['reference'] = engagement_reference(case)
+    elif body['line'] == 'pmo-weekly-report/v1':
+        # 9 Dec 2026: the project's template, the last whole week and the work's name are known; nothing is typed.
+        inputs['reference'] = body.get('reference')
     elif body['line'] in OPTIONAL_REFERENCE_LINES:
         inputs['reference'] = body.get('reference') or derived_line_reference(case, body['line'], inputs)
     elif body['line'] not in NO_REFERENCE:
@@ -352,7 +355,19 @@ def start(request, *, body):
 
     def run():
         with transaction.atomic():
-            work = starter(request.user, case_id=case.pk, key=body['idempotency_key'], expected=body['case_revision'], **inputs)
+            expected = body['case_revision']
+            if body['line'] == 'pmo-weekly-report/v1':
+                # Loading the organisation's template onto a project moves its revision; the start still answers the page's own.
+                current = case.revision == expected
+                from apps.policy import return_rule
+                return_rule.ensure(case)   # the PMO Lead may return the report for rework (company-wide rule)
+                fresh = factory_reporting.derive_start(case, inputs['inputs'])
+                inputs['inputs'] = fresh
+                inputs['reference'] = body.get('reference') or 'Weekly report, ' + factory_reporting.week_label(
+                    fresh['start_at'], fresh['end_at'])
+                case.refresh_from_db(fields=['revision'])
+                expected = case.revision if current else expected
+            work = starter(request.user, case_id=case.pk, key=body['idempotency_key'], expected=expected, **inputs)
             return progress_result(request.user, work, body.get('background', True))
 
     return start_refusals.run(request.user, body['line'], case.pk, body['idempotency_key'], run)

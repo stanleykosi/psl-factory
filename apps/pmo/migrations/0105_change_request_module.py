@@ -5,7 +5,7 @@ import django.db.models.deletion
 class Migration(migrations.Migration):
     dependencies = [
         ('core', '0009_phase2_audit_indexes'),
-        ('pmo', '0102_issue_follow_up_and_workbook_link'),
+        ('pmo', '0104_weekly_sent_record'),
     ]
 
     operations = [

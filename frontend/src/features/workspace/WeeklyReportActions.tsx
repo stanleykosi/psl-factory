@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { LiveWeeklyReport } from '@/api/types';
-import { Button, Callout, Select, TextArea, TextField, useToastWhen } from '@/components';
+import { Button, Callout, DateField, Select, TextArea, TextField, useToastWhen } from '@/components';
 
 import { safeHref } from '@/features/work-item/live/model';
 import { makeCommand, type CommandDescriptor, type LineActionsProps } from './adapter';
@@ -29,6 +29,14 @@ const PARTS = [
   ['timeline', 'Timeline'],
   ['next_steps', 'Next steps'],
 ] as const;
+const HOW = [
+  { value: 'email', label: 'Email' },
+  { value: 'portal', label: 'Client portal' },
+  { value: 'by_hand', label: 'By hand' },
+  { value: 'whatsapp', label: 'WhatsApp' },
+  { value: 'other', label: 'Other' },
+];
+const today = () => new Date().toISOString().slice(0, 10);
 const IDS = ['weekly-report.correct', 'weekly-report.approve', 'weekly-report.return', 'weekly-report.reject'];
 const PART_LIMIT = 10000;
 const REASON_LIMIT = 2000;
@@ -82,9 +90,17 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
   const [parts, setParts] = useState<Record<string, string>>({});
   const [reason, setReason] = useState('');
   const [last, setLast] = useState<string | null>(null);
+  const [to, setTo] = useState('');
+  const [how, setHow] = useState('email');
+  const [where, setWhere] = useState('');
+  const [sentOn, setSentOn] = useState(today());
+  const [answer, setAnswer] = useState('');
+  const [answeredOn, setAnsweredOn] = useState(today());
 
   const byId = (id: string) => commands.find((c) => c.id === id);
   const correct = byId('weekly-report.correct');
+  const sentCmd = byId('weekly-report.sent');
+  const answerCmd = byId('weekly-report.client_answer');
   const reviews = IDS.slice(1).map(byId).filter((c): c is CommandDescriptor => !!c);
   const approveHeld = report.review_verdicts.includes('approve') && report.document_version_id !== null && !byId('weekly-report.approve');
   const locked = IDS.some((id) => send.lockedReason(id) !== null);
@@ -177,17 +193,15 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
       {writing && <p role="status">{writing.state === 'queued' ? 'Tola is waiting to write the report.' :
         writing.state === 'writing' ? 'Tola is writing from the project records.' :
         writing.state === 'ready' ? (report.document_version_id ? 'Tola has written this version.' : 'Tola has written the draft. Preparing the copy for PMO review.') : writing.message}</p>}
-      {templates.length > 0 && <section aria-label="Prepare weekly report">
-        <Select label="Client report template" placeholder="Choose a template" value={templateId ? String(templateId) : undefined}
-          options={templates.map(t=>({ value: String(t.id), label: t.name }))} onChange={setTemplate} />
+      {templates.length > 0 && !pendingWriting && <details aria-label="Prepare weekly report"><summary>{report.document_version_id ? 'Ask Tola to write it again, or add client-facing detail' : 'Add client-facing detail and ask Tola to write it'}</summary>
+        {templates.length > 1 && <Select label="Client report template" placeholder="Choose a template" value={templateId ? String(templateId) : undefined}
+          options={templates.map(t=>({ value: String(t.id), label: t.name }))} onChange={setTemplate} />}
         <TextArea label="Client-facing objectives from the agreed plan (optional)" value={objective} onChange={e=>setObjective(e.target.value)} />
         <TextArea label="Dependencies from the agreed plan (optional)" value={dependencies} onChange={e=>setDependencies(e.target.value)} />
-        <details><summary>Add client-facing detail to the draft</summary>
-          {PARTS.map(([key,label])=><TextArea key={key} label={label} value={draftNotes[key]??''} onChange={e=>setDraftNotes({...draftNotes,[key]:e.target.value})} />)}
-          <p>Include the action owner and target date when known. Blank sections use the project records.</p>
-        </details>
-        <Button kind="primary" disabled={!templateId || pendingWriting || send.busy || !!send.lockedReason(prepare.id)} onClick={()=>void press(prepare,{template_id:templateId,objective,dependencies,notes:draftNotes})}>Prepare weekly report</Button>
-      </section>}
+        {PARTS.map(([key,label])=><TextArea key={key} label={`${label} (optional)`} value={draftNotes[key]??''} onChange={e=>setDraftNotes({...draftNotes,[key]:e.target.value})} />)}
+        <p>Include the action owner and target date when known. Blank sections use the project records.</p>
+        <Button kind="secondary" disabled={!templateId || pendingWriting || send.busy || !!send.lockedReason(prepare.id)} onClick={()=>void press(prepare,{template_id:templateId,objective,dependencies,notes:draftNotes})}>Ask Tola to write it</Button>
+      </details>}
       <ReportText report={report} />
       {report.final_checks?.map((check, index) => <section key={index} className="wr-block" aria-label="Final automated check">
         <h3>Final automated check · {check.state === 'complete' ? 'Complete' : check.state === 'failed' ? 'Needs attention' : 'In progress'}</h3>
@@ -250,6 +264,34 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
               }}
             >
               Cancel
+            </Button>
+          </div>
+        </section>
+      )}
+      {sentCmd && report.sending?.can_record_sent && (
+        <section className="wr-block" aria-label="Record that the report was sent" id="station-send">
+          <h3 className="wr-head">Record that the report was sent to the client</h3>
+          <p className="wr-line">Sending from the factory is not set up for this project. Send the approved report yourself, then record it here.</p>
+          <TextField label="Who it was sent to" value={to} maxLength={160} onChange={(e) => setTo(e.target.value)} />
+          <Select label="How" options={HOW} value={how} onChange={setHow} placeholder="Choose" />
+          <TextField label="Where (address, link or place)" optional value={where} maxLength={300} onChange={(e) => setWhere(e.target.value)} />
+          <DateField label="Date sent" value={sentOn} today={today()} unavailable={(iso) => (iso > today() ? 'The date sent can’t be in the future' : undefined)} onChange={setSentOn} />
+          <div className="wr-buttons">
+            <Button kind="primary" disabled={send.busy || to.trim() === '' || sentOn === ''} reason={to.trim() === '' ? 'Say who it was sent to' : send.lockedReason(sentCmd.id)} busy={send.pending === sentCmd.id} busyLabel="Working…" onClick={() => void press(sentCmd, { sent_to: to.trim(), how, ...(where.trim() ? { where: where.trim() } : {}), sent_on: sentOn })}>
+              Record that it was sent
+            </Button>
+          </div>
+        </section>
+      )}
+      {!report.sending?.can_record_sent && report.sending?.mode === 'record' && !report.sending.sent && report.sending.record_reason && report.document_version_id !== null && <p className="wr-line">{report.sending.record_reason}</p>}
+      {answerCmd && report.sending?.can_record_answer && (
+        <section className="wr-block" aria-label="Record the client’s answer">
+          <h3 className="wr-head">The client’s answer (optional)</h3>
+          <TextArea label="What the client said" limit={2000} value={answer} onChange={(e) => setAnswer(e.target.value)} />
+          <DateField label="Date of the answer" value={answeredOn} today={today()} unavailable={(iso) => (iso > today() ? 'The date can’t be in the future' : undefined)} onChange={setAnsweredOn} />
+          <div className="wr-buttons">
+            <Button kind="secondary" disabled={send.busy || answer.trim() === ''} reason={answer.trim() === '' ? 'Write the answer' : null} busy={send.pending === answerCmd.id} busyLabel="Working…" onClick={() => void press(answerCmd, { answer: answer.trim(), answered_on: answeredOn }).then(() => setAnswer(''))}>
+              Record the answer
             </Button>
           </div>
         </section>
