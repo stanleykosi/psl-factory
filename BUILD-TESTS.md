@@ -1,5 +1,10 @@
 # Actual test execution ledger
 
+## 9 December 2026 · Minutes from a transcript (D-250, API 1.96.0)
+- Backend (real services and PostgreSQL, model provider mocked): `tests.test_minutes_transcript`: transcript PDF to Tola's suggestions to PM edits and confirms (client owner, PSL owner, a removed and an added action) to draft, PMO Lead approval, recorded send and verified; a failing provider falls back to typing in plain words; no setting or no model is a plain fallback; suggestions are never recorded without the PM's confirmation; one owner kind per action; quotes not in the notes and unknown people are dropped; the transcript is evidence, not an instruction; `apply_minutes_reading` lists by default, applies on request, cites the approval once and changes nothing twice, and a new project gets the setting. Also `tests.test_minutes_line`, `tests.test_factory_minutes`, `tests.test_execution_settings`, `tests.test_factory_api`.
+- Frontend: `tests/minutes-transcript.test.tsx` (suggestions fill the form with their quotes; keep, edit, remove, add; confirm body with client and PSL owners; unavailable and reading states), `tests/minutes*.test.ts*`, `tests/api-live-schema-drift.test.ts`, typecheck and lint.
+- Dry run on a copy of live (`psl_fresh` dump, restored, migrated, then dropped): Lendora, PM Camala Chelsea, Kickvale kick-off transcript PDF, mocked model provider. Reached verified.
+
 ## 9 December 2026 · Live multi-role browser E2E verification of PMO Lines 11–18 on Railway `design-acceptance` (`4a61c5e6`)
 - **Environment:** Live Railway `design-acceptance` (`https://psl-design-frontend-design-acceptance.up.railway.app`, real PostgreSQL 16 + real background worker `psl-design-worker`, non-synthetic QA org `psl-qa` / `PSL QA · Organisation` + `Zenith Core · Mobile Banking`, Dossier 3 `REL-2026-03`; `production` kept code-synced with zero test data).
 - **Roles exercised live in browser:** PM (`pm.tunde@psl-qa.test`), PMO Lead (`pmo.kemi@psl-qa.test`), Finance Lead (`finance.ada@psl-qa.test`), CTO (`cto.segun@psl-qa.test`), CEO (`ceo.folake@psl-qa.test`).
