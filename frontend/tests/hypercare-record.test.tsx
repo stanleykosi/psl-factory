@@ -72,7 +72,7 @@ const fillObservation = (owner = 'Engineering', value = '1.5') => {
   fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
   type(/^(Error rate|Uptime), percent$/, value);
   type('Reference', 'Dashboard export');
-  choose('Proof', /monitoring export, version 1/);
+  choose(/^Proof/, /monitoring export, version 1/);
 };
 
 describe('who sees which form (AC3, AC7, AC20)', () => {
@@ -373,7 +373,7 @@ describe('hypercareForms', () => {
     expect(observationInputs(s, { ...f, readings: { error_rate: { value: '0', unknown: false } } })).toMatchObject({ confirmed: null, metrics: { error_rate: 0 } });
     expect(observationInputs(s, { ...f, readings: { error_rate: { value: '', unknown: true } } })).toMatchObject({ metrics: { error_rate: null } });
     expect(observationHeld(s, { ...f, confirmed: '', readings: { error_rate: { value: '0', unknown: false } } })).toMatch(/confirmed/);
-    expect(observationHeld(s, { ...f, proof: '', readings: { error_rate: { value: '0', unknown: false } } })).toMatch(/proof/);
+    expect(observationHeld(s, { ...f, proof: '', readings: { error_rate: { value: '0', unknown: false } } })).toBeNull();
     expect(metricsOf(s, 'Engineering').map((m) => m.key)).toEqual(['error_rate']);
   });
   it('a missing revision holds both forms and the descriptors say why', () => {

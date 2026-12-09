@@ -86,7 +86,7 @@ type SignoffExt = Signoff & {
 };
 
 export const sentRecordOf = (s: Signoff): SentRecordInfo | null => ((s as SignoffExt).sent_record ?? null);
-export const isDelivered = (s: Signoff): boolean => latestReceipt(s) !== null || sentRecordOf(s) !== null;
+export const isSentToClient = (s: Signoff): boolean => latestReceipt(s) !== null || sentRecordOf(s) !== null;
 export const canRecordSent = (s: Signoff | null): boolean => Boolean((s as SignoffExt | null)?.can_record_sent);
 export const reviewVerdictsOf = (s: Signoff | null): ('approve' | 'return' | 'reject')[] => ((s as SignoffExt | null)?.review_verdicts ?? []);
 
@@ -102,7 +102,7 @@ export const isAccepted = (r: Replies | null) => r !== null && r.milestone.accep
 /** Whether the sign-off form is drawn: the person read the sign-off, something was delivered, and no acceptance or client reply has
  *  closed the version. The server stays the rule: it answers 409 or 422 to anything it will not take. */
 export function showSignoff(rb: Readback): boolean {
-  if (rb.access !== 'ok' || !rb.signoff || !isDelivered(rb.signoff)) return false;
+  if (rb.access !== 'ok' || !rb.signoff || !isSentToClient(rb.signoff)) return false;
   if ((rb.signoff as SignoffExt).can_accept === false) return false;
   if (rb.replies === null) return true;
   return !isAccepted(rb.replies) && latestReply(rb.replies) === null;
@@ -187,7 +187,7 @@ export function goLiveSections(rb: Readback): Section[] {
   if (access === 'not_pm') lines.push(text('only-pm', TEXT.onlyPm));
   if (access === 'failed') lines.push(text('signoff-failed', TEXT.signoffFailed));
   if (replies === null) lines.push(text('replies-failed', TEXT.repliesFailed));
-  if (signoff && !isDelivered(signoff)) lines.push(text('not-sent', (signoff as SignoffExt).finding || TEXT.notSent));
+  if (signoff && !isSentToClient(signoff)) lines.push(text('not-sent', (signoff as SignoffExt).finding || TEXT.notSent));
   if (lines.length > 0) out.push({ key: 'state', kind: 'text', items: lines });
 
   const receipt = signoff ? latestReceipt(signoff) : null;
@@ -232,25 +232,26 @@ export const SIGNER_FIELDS = [
 export type SignerFields = Record<(typeof SIGNER_FIELDS)[number][0], string> & { signed_at: string };
 export const emptySigner = (): SignerFields => ({ source_system: '', source_reference: '', decision_id: '', decision_version: '', signer_reference: '', signed_at: '' });
 
-/** True when `signed_at` is missing or invalid. Technical external-system fields are optional and derived server-side when omitted. */
-export const signerNeedsReconciliation = (f: SignerFields) => isoOf(f.signed_at) === null;
+/** True when a supplied `signed_at` is invalid. Blank timestamps and technical external-system fields are optional and derived server-side when omitted. */
+export const signerNeedsReconciliation = (f: SignerFields) => f.signed_at.trim() !== '' && isoOf(f.signed_at) === null;
 
 export type SignoffChoice = { pm: string | undefined; client: string | undefined; signers: { PM: SignerFields; Client: SignerFields }; mode: string | undefined; note: string };
 const listed = (s: Signoff, id: string | undefined) => id !== undefined && s.proofs.some((p) => String(p.id) === id);
 
 /** Why "Record signatures" may not be pressed yet, or null. */
 export function signoffHeld(s: Signoff, c: SignoffChoice): string | null {
-  if (!isDelivered(s)) return TEXT.notSent;
+  if (!isSentToClient(s)) return TEXT.notSent;
   if (c.pm !== undefined && c.client !== undefined && Number(c.pm) === Number(c.client)) return TEXT.sameProof;
   if (c.pm !== undefined && !listed(s, c.pm)) return 'Choose a listed signature record for PM.';
   if (c.client !== undefined && !listed(s, c.client)) return 'Choose a listed signature record for Client.';
-  if (signerNeedsReconciliation(c.signers.PM) || signerNeedsReconciliation(c.signers.Client)) return 'Add when PM and Client signed.';
+  if (signerNeedsReconciliation(c.signers.PM) || signerNeedsReconciliation(c.signers.Client)) return TEXT.reconcile;
   if (c.note.trim() === '') return 'Add a note.';
   return null;
 }
 
 const trimmed = (f: SignerFields) => {
-  const out: Record<string, string> = { signed_at: isoOf(f.signed_at) ?? '' };
+  const iso = isoOf(f.signed_at);
+  const out: Record<string, string> = iso ? { signed_at: iso } : {};
   for (const [k] of SIGNER_FIELDS) {
     const val = f[k].trim();
     if (val !== '') out[k] = val;

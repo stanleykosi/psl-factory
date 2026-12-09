@@ -83,7 +83,7 @@ const choose = (label: string | RegExp, option: RegExp) => {
 };
 const DECIDE_NOTE = /^Note \(needed to close or return\)/;
 const FINANCE_NOTE = 'Note';
-const pick = () => choose('Proof to cite', /closure report · version 1/);
+const pick = () => choose(/Proof to cite/, /closure report · version 1/);
 const quiet = () => new Promise((r) => setTimeout(r, 30));
 
 describe('reading', () => {
@@ -198,7 +198,7 @@ describe('reading', () => {
 describe('close or return', () => {
   it('Close and Return stay held until a note is written; proof is optional and nothing is preselected', async () => {
     await open(6204);
-    expect(screen.getByRole('combobox', { name: 'Proof to cite' }).textContent).toMatch(/Choose a proof record/);
+    expect(screen.getByRole('combobox', { name: /Proof to cite/ }).textContent).toMatch(/Choose a proof record/);
     expect(button('Close the project').disabled).toBe(true);
     expect(screen.getAllByText('Add a note to close the project.').length).toBeGreaterThan(0);
     pick();
@@ -357,7 +357,7 @@ describe('replace the report', () => {
     await open(6205);
     fillReport('x'.repeat(16000));
     fireEvent.click(button('Replace the report'));
-    await screen.findAllByText('Closure · Awaiting Head of PMO');
+    await screen.findAllByText('Closure · Awaiting PMO Lead');
     expect(await sent()).toEqual([{ path: '/api/v1/work/6205/closure-report', body: { expected_revision: 8, case_revision: 41, previous_evidence_id: 107, report_text: 'x'.repeat(16000), source_reference: 'PM archive', reason: 'The sign-off was missing' } }]);
     expect(screen.queryByRole('region', { name: 'Replace the report' })).toBeNull();
   });
@@ -375,7 +375,7 @@ describe('replace the report', () => {
     const b = button('Replace the report');
     fireEvent.click(b);
     fireEvent.click(b);
-    await screen.findAllByText('Closure · Awaiting Head of PMO');
+    await screen.findAllByText('Closure · Awaiting PMO Lead');
     expect(writes()).toHaveLength(3);
   });
   it('a lost answer locks the form', async () => {
@@ -393,7 +393,7 @@ describe('replace the report', () => {
 describe('confirm milestone notifications', () => {
   const ready = () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'These are all the milestone notifications' }));
-    choose('Finance proof', /receipt review · version 1/);
+    choose(/Finance proof/, /receipt review · version 1/);
     type(FINANCE_NOTE, ' Checked each ');
   };
   it('stays off until the box is ticked, a served proof is chosen and a note is typed', async () => {
@@ -402,7 +402,7 @@ describe('confirm milestone notifications', () => {
     expect(b().disabled).toBe(true);
     fireEvent.click(screen.getByRole('checkbox', { name: 'These are all the milestone notifications' }));
     expect(b().disabled).toBe(true);
-    choose('Finance proof', /receipt review · version 1/);
+    choose(/Finance proof/, /receipt review · version 1/);
     expect(b().disabled).toBe(true);
     type(FINANCE_NOTE, 'x');
     expect(b().disabled).toBe(false);

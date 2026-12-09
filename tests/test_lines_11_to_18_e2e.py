@@ -9,7 +9,6 @@ from django.db import connection
 from django.test import TestCase
 from django.utils import timezone
 
-from apps.core.project_journey import changes as journey_changes
 from apps.core.services import add_evidence
 from apps.identity.factory_access import project_actions
 from apps.identity.models import Grant
@@ -104,8 +103,9 @@ class Line12EmergencyOneStepTests(test_emergencies.EmergencyFixture, TestCase):
         self.assertEqual(work.definition, factory_emergency.DEFINITION)
 
         # Emergency changes must not clutter the ordinary Changes register
-        ordinary_refs = [row['reference'] for row in journey_changes(self.case)['changes']]
-        self.assertFalse(any(ref.startswith('EMG-') for ref in ordinary_refs))
+        changes_tab = self.client.get(f'/api/v1/projects/{self.case.pk}/changes')
+        self.assertEqual(changes_tab.status_code, 200, changes_tab.content)
+        self.assertNotIn('EMG-', changes_tab.content.decode('utf-8'))
 
         # Preauth decision via API WITHOUT supplying evidence_id (auto-creates emergency_decision evidence)
         self.policies('coexist')

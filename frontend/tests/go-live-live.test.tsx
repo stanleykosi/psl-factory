@@ -82,7 +82,7 @@ const SIGNER = { 'source system': 'DocuSign', 'source reference': 'ENV-1', 'deci
 const fillSigner = (role: 'PM' | 'Client', skip?: string) => {
   const details = screen.getByText(`Optional ${role} external signature details`);
   if (!details.closest('details')?.open) fireEvent.click(details);
-  for (const [name, value] of Object.entries(SIGNER)) if (name !== skip) type(`${role} ${name}`, value);
+  for (const [name, value] of Object.entries(SIGNER)) if (name !== skip) type(new RegExp(`^${role} ${name}`), value);
   setWhen(`${role} signed at`, '2026-11-25T11:00');
 };
 const pdf = () => new File(['%PDF-1.4 signed'], 'signed.pdf', { type: 'application/pdf' });
@@ -120,7 +120,7 @@ describe('reading', () => {
     expect(screen.getByText(/Delivery recorded 25 Nov/)).toBeTruthy();
     expect(screen.getByText('Sent to the client')).toBeTruthy();
     for (const role of ['PM', 'Client']) {
-      for (const name of Object.keys(SIGNER)) expect((screen.getByLabelText(`${role} ${name}`) as HTMLInputElement).value).toBe('');
+      for (const name of Object.keys(SIGNER)) expect((screen.getByLabelText(new RegExp(`^${role} ${name}`)) as HTMLInputElement).value).toBe('');
       expect(screen.getByLabelText(`${role} signed at`)).toBeTruthy();
     }
     expect(button('Record signatures').disabled).toBe(true);

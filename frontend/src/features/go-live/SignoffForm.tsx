@@ -10,7 +10,7 @@ import { Checkbox, DateField, Disclosure, Select, TextArea, TextField, type Sele
 import { EvidencePicker } from '@/features/workspace/EvidencePicker';
 import type { UploadedFile } from '@/features/workspace/evidence';
 
-import { emptySigner, FIELD_LIMIT, isDelivered, NOTE_LIMIT, signoffHeld, signoffInputs, SIGNER_FIELDS, TEXT, type SignerFields, type Signoff } from './goLiveModel';
+import { emptySigner, FIELD_LIMIT, isSentToClient, NOTE_LIMIT, signoffHeld, signoffInputs, SIGNER_FIELDS, TEXT, type SignerFields, type Signoff } from './goLiveModel';
 import { Press, type Send } from './Press';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 
@@ -82,7 +82,7 @@ export function SignoffForm({ s, caseId, send, commands }: { s: Signoff; caseId:
   const [mode, setMode] = useState<string | undefined>('fresh_signatures');
   const [note, setNote] = useState('');
   const command = commands.find((c) => c.id === 'go-live.signoff');
-  if (!command || !isDelivered(s)) return null;
+  if (!command || !isSentToClient(s)) return null;
 
   const choice = { pm, client, signers, mode, note };
   const held = signoffHeld(s, choice);

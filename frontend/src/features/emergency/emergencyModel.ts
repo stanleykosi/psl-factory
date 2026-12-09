@@ -275,7 +275,7 @@ export const REPORT_BUTTON: Record<ReportVerdict, string> = {
 export const reportNoteHeld = (verdict: ReportVerdict, note: string): string | null =>
   verdict !== 'approve' && note.trim() === '' ? TEXT.noNote : note.trim().length > NOTE_LIMIT ? `Keep the note to ${NOTE_LIMIT} characters.` : null;
 /** The report review form is drawn at stage report with a drafted version; the server's 403 is the gate (no "can review" flag on the read). */
-export const canReviewReport = (e: Emergency) => e.stage === 'report' && e.document_version_id !== null && e.review_verdicts.length > 0;
+export const canReviewReport = (e: Emergency) => e.stage === 'report' && e.document_version_id !== null;
 
 export type FollowupForm = {
   reference: string;

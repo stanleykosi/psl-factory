@@ -26635,9 +26635,16 @@
                         "maximum": 9223372036854775807
                       },
                       "evidence_id": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "verdict": {
                         "type": "string",
@@ -26657,7 +26664,6 @@
                       "expected_revision",
                       "case_revision",
                       "version_id",
-                      "evidence_id",
                       "verdict",
                       "note"
                     ],

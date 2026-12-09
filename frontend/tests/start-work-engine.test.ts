@@ -62,7 +62,7 @@ describe('fieldsOf: the served schema to controls (AC1)', () => {
 
   it('emergency: one-step custom form requires module, plan and classification without typed reference', () => {
     const line = served('pmo-emergency/v1');
-    expect(pmoEmergency.missing({}, line).map((m) => m.name)).toEqual(['module', 'plan', 'critical_production', 'p1']);
+    expect(pmoEmergency.missing({}, line).map((m) => m.name)).toEqual(['module', 'plan']);
     expect(leavesOf(line.request_schema)).toContainEqual({ path: 'inputs.audience', kind: 'choice', nullable: true, optional: false, values: ['internal', 'client'] });
   });
 

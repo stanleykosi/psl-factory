@@ -14743,7 +14743,7 @@ export interface operations {
                     "application/json": {
                         work_id: number;
                         /** @enum {string} */
-                        state: "processing" | "action_needed" | "waiting" | "effect_uncertain" | "awaiting_reconciliation" | "verified" | "cancelled";
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
                         revision: number;
                     };
                 };
@@ -15030,7 +15030,7 @@ export interface operations {
                     "application/json": {
                         work_id: number;
                         /** @enum {string} */
-                        state: "processing" | "action_needed" | "waiting" | "effect_uncertain" | "awaiting_reconciliation" | "verified" | "cancelled";
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
                         revision: number;
                         sent_record: {
                             id: number;
@@ -24433,7 +24433,7 @@ export interface operations {
                                 id: number;
                                 revision: number;
                                 /** @enum {string} */
-                                state: "pending" | "leased" | "unknown" | "missing" | "confirmed" | "held";
+                                state: "pending" | "leased" | "confirmed" | "unknown" | "missing" | "held";
                             } | null;
                             group: string;
                             source_id: number | null;
@@ -24560,7 +24560,7 @@ export interface operations {
                     "application/json": {
                         work_id: number;
                         /** @enum {string} */
-                        state: "processing" | "action_needed" | "waiting" | "effect_uncertain" | "awaiting_reconciliation" | "verified" | "cancelled";
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
                         revision: number;
                     };
                 };
@@ -29765,7 +29765,6 @@ export interface operations {
                 "X-CSRFToken": string;
             };
             path: {
-                /** Format: uuid */
                 case_id: string;
             };
             cookie?: never;
@@ -29797,7 +29796,7 @@ export interface operations {
                     "application/json": {
                         work_id: number;
                         /** @enum {string} */
-                        state: "processing" | "action_needed" | "waiting" | "effect_uncertain" | "awaiting_reconciliation" | "verified" | "cancelled";
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
                         revision: number;
                         /** @enum {string} */
                         background: "queued" | "existing" | "held" | "not_requested";
