@@ -44,9 +44,6 @@ Each line gets a section written with [LINE-REVIEW-PLAYBOOK.md](LINE-REVIEW-PLAY
   - The Changes tab is a list only.
   - **PSL to confirm:** how a change with a price or timeline impact is re-priced.
 
-<<<<<<< HEAD
-<!-- Lines 2, 5, 8, 9, 10 (design engineer): add a section when you start the line. -->
-
 ## 11. Internal Tuesday and monthly leadership report
 - **Starts:** weekly on Tuesday (internal PMO update, no separate review) or monthly (executive leadership report, requires review), started by the PMO Lead or Finance Lead.
 - **What it used to ask for vs what we already know:**

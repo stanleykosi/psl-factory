@@ -1,12 +1,12 @@
 # Actual test execution ledger
 
 ## 9 December 2026 · PMO Lines 11–18 end-to-end completion & API 1.83.0 (GitHub Actions CI — PostgreSQL 16 & Node 24)
-- **Backend CI (`backend-checks` run `48205239784`, pre-PR-#291 commit `0a6d80e3`, PostgreSQL 16, Python 3.13):** **PASS** (15m 45s, exit 0) — re-verified post-merge with PR #291 (`pmo.0101_go_live_sent_record`, `workflows.0124_lines_11_to_18_guards`, API `1.83.0`):
-  - `python manage.py makemigrations --check --dry-run` → **No changes detected**.
+- **Backend CI (`backend-checks` run `48208867551`, post-PR-#291 commit `afabd36e`, PostgreSQL 16, Python 3.13):** **PASS** (10m 41s, exit 0; supersedes pre-merge `48205239784`):
+  - `python manage.py makemigrations --check --dry-run` → **No changes detected** (`pmo.0101_go_live_sent_record`, `workflows.0124_lines_11_to_18_guards`).
   - `PSL_ENV=production DJANGO_DEBUG=0 python manage.py check --deploy` → **0 issues (0 silenced)**.
-  - Contract, guard & E2E suites (`PSL_DJANGO_UI=0`, 99 tests): `tests.test_factory_api.ContractTests` (exact OpenAPI `1.83.0` parity), `tests.test_phase0_hardening`, `tests.test_phase1_hardening`, `tests.test_phase2_hardening`, `tests.test_railway_worker`, `tests.test_upload_text`, `tests.test_organisation_templates`, `tests.test_preparation_handoff`, `tests.test_issue_workbook_template`, `tests.test_contract_support`, `tests.test_pmo_meeting_trackers`, `tests.test_finance_lead_guards` (aligned to `0124`), and `tests.test_lines_11_to_18_e2e` → **99/99 PASS**.
+  - Contract, guard & E2E suites (`PSL_DJANGO_UI=0`, 99 tests): `tests.test_factory_api.ContractTests` (exact OpenAPI `1.83.0` parity across 328 paths), `tests.test_phase0_hardening`, `tests.test_phase1_hardening`, `tests.test_phase2_hardening`, `tests.test_railway_worker`, `tests.test_upload_text`, `tests.test_organisation_templates`, `tests.test_preparation_handoff`, `tests.test_issue_workbook_template`, `tests.test_contract_support`, `tests.test_pmo_meeting_trackers`, `tests.test_finance_lead_guards` (aligned to `0124`), and `tests.test_lines_11_to_18_e2e` → **99/99 PASS**.
   - Legacy Django issue register & role chooser suites (`PSL_DJANGO_UI=1`): `tests.test_issues`, `tests.test_project_issue_register`, `tests.test_lines_by_role` → **ALL PASS**.
-- **Frontend CI (`frontend-checks` run `48205234894`, pre-PR-#291 commit `0a6d80e3`, Node 24, Next.js 16.4.6):** **PASS** (6m 23s, exit 0) — re-verified post-merge with PR #291:
+- **Frontend CI (`frontend-checks` run `48208852539`, post-PR-#291 commit `afabd36e`, Node 24, Next.js 16.4.6):** **PASS** (5m 46s, exit 0; supersedes pre-merge `48205234894`):
   - `python manage.py check` → **OK**.
   - `npm run lint` (`eslint . --max-warnings 0`) → **0 errors, 0 warnings**.
   - `npm run typecheck` (`tsc --noEmit`) → **0 errors**.
