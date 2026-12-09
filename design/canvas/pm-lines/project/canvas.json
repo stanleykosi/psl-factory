@@ -13,6 +13,50 @@
   {
    "id": "overview",
    "name": "Overview"
+  },
+  {
+   "id": "l08",
+   "name": "08 · Minutes"
+  },
+  {
+   "id": "l09",
+   "name": "09 · Escalation"
+  },
+  {
+   "id": "l10",
+   "name": "10 · Weekly report"
+  },
+  {
+   "id": "l11",
+   "name": "11 · Leadership report"
+  },
+  {
+   "id": "l12",
+   "name": "12 · Emergency production fix"
+  },
+  {
+   "id": "l13",
+   "name": "13 · Release readiness"
+  },
+  {
+   "id": "l14",
+   "name": "14 · Go-live acceptance"
+  },
+  {
+   "id": "l15",
+   "name": "15 · Hypercare"
+  },
+  {
+   "id": "l16",
+   "name": "16 · Support handover"
+  },
+  {
+   "id": "l17",
+   "name": "17 · Project archive"
+  },
+  {
+   "id": "l18",
+   "name": "18 · Project closure"
   }
  ],
  "boards": {
@@ -24,10 +68,430 @@
    "page": "overview",
    "title": "Overview",
    "expand": "fill"
+  },
+  "L08-minutes-1-meeting-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 790,
+   "page": "l08",
+   "title": "L08 Minutes · 1 The meeting · desktop",
+   "expand": "fill"
+  },
+  "L08-minutes-2-actions-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1020,
+   "page": "l08",
+   "title": "L08 Minutes · 2 Decisions and actions · desktop",
+   "expand": "fill"
+  },
+  "L08-minutes-3-draft-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 930,
+   "page": "l08",
+   "title": "L08 Minutes · 3 Draft minutes · desktop",
+   "expand": "fill"
+  },
+  "L08-minutes-4-review-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 800,
+   "page": "l08",
+   "title": "L08 Minutes · 4 PMO Lead review · desktop",
+   "expand": "fill"
+  },
+  "L08-minutes-5-send-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 950,
+   "page": "l08",
+   "title": "L08 Minutes · 5 Send · desktop",
+   "expand": "fill"
+  },
+  "L09-escalation-1-problem-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 870,
+   "page": "l09",
+   "title": "L09 Escalation · 1 The problem · desktop",
+   "expand": "fill"
+  },
+  "L09-escalation-2-decide-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 800,
+   "page": "l09",
+   "title": "L09 Escalation · 2 Decide to escalate · desktop",
+   "expand": "fill"
+  },
+  "L09-escalation-3-draft-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1020,
+   "page": "l09",
+   "title": "L09 Escalation · 3 Draft the message · desktop",
+   "expand": "fill"
+  },
+  "L09-escalation-4-review-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 810,
+   "page": "l09",
+   "title": "L09 Escalation · 4 Review · desktop",
+   "expand": "fill"
+  },
+  "L09-escalation-5-send-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 830,
+   "page": "l09",
+   "title": "L09 Escalation · 5 Send and confirm received · desktop",
+   "expand": "fill"
+  },
+  "L10-weekly-1-week-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 960,
+   "page": "l10",
+   "title": "L10 Weekly report · 1 The week · desktop",
+   "expand": "fill"
+  },
+  "L10-weekly-2-update-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1030,
+   "page": "l10",
+   "title": "L10 Weekly report · 2 The update · desktop",
+   "expand": "fill"
+  },
+  "L10-weekly-3-review-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 850,
+   "page": "l10",
+   "title": "L10 Weekly report · 3 PMO Lead review · desktop",
+   "expand": "fill"
+  },
+  "L10-weekly-4-send-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 880,
+   "page": "l10",
+   "title": "L10 Weekly report · 4 Send to the client · desktop",
+   "expand": "fill"
+  },
+  "L11-leadership-1-period-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 890,
+   "page": "l11",
+   "title": "L11 Leadership report · 1 The period · desktop",
+   "expand": "fill"
+  },
+  "L11-leadership-2-draft-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "page": "l11",
+   "title": "L11 Leadership report · 2 Draft · desktop",
+   "expand": "fill"
+  },
+  "L11-leadership-3-review-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 810,
+   "page": "l11",
+   "title": "L11 Leadership report · 3 CEO review · desktop",
+   "expand": "fill"
+  },
+  "L11-leadership-4-publish-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 990,
+   "page": "l11",
+   "title": "L11 Leadership report · 4 Publish · desktop",
+   "expand": "fill"
+  },
+  "L12-emergency-1-happened-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 890,
+   "page": "l12",
+   "title": "L12 Emergency fix · 1 What happened · desktop",
+   "expand": "fill"
+  },
+  "L12-emergency-2-preauthorise-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 810,
+   "page": "l12",
+   "title": "L12 Emergency fix · 2 Preauthorise · desktop",
+   "expand": "fill"
+  },
+  "L12-emergency-3-outcome-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 870,
+   "page": "l12",
+   "title": "L12 Emergency fix · 3 Outcome · desktop",
+   "expand": "fill"
+  },
+  "L12-emergency-4-retro-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 810,
+   "page": "l12",
+   "title": "L12 Emergency fix · 4 Retrospective decision · desktop",
+   "expand": "fill"
+  },
+  "L12-emergency-5-report-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "page": "l12",
+   "title": "L12 Emergency fix · 5 Report · desktop",
+   "expand": "fill"
+  },
+  "L13-release-1-progress-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1230,
+   "page": "l13",
+   "title": "Release readiness &middot; station 1 &middot; desktop",
+   "expand": "fill"
+  },
+  "L13-release-2-decision-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "page": "l13",
+   "title": "Release readiness &middot; station 2 &middot; desktop",
+   "expand": "fill"
+  },
+  "L13-release-3-record-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "page": "l13",
+   "title": "Release readiness &middot; station 3 &middot; desktop",
+   "expand": "fill"
+  },
+  "L14-golive-1-document-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 960,
+   "page": "l14",
+   "title": "Go-live acceptance &middot; station 1 &middot; desktop",
+   "expand": "fill"
+  },
+  "L14-golive-2-review-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 820,
+   "page": "l14",
+   "title": "Go-live acceptance &middot; station 2 &middot; desktop",
+   "expand": "fill"
+  },
+  "L14-golive-3-send-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "page": "l14",
+   "title": "Go-live acceptance &middot; station 3 &middot; desktop",
+   "expand": "fill"
+  },
+  "L14-golive-4-signatures-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 880,
+   "page": "l14",
+   "title": "Go-live acceptance &middot; station 4 &middot; desktop",
+   "expand": "fill"
+  },
+  "L15-hypercare-1-observations-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 920,
+   "page": "l15",
+   "title": "Hypercare &middot; station 1 &middot; desktop",
+   "expand": "fill"
+  },
+  "L15-hypercare-2-evaluate-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "page": "l15",
+   "title": "Hypercare &middot; station 2 &middot; desktop",
+   "expand": "fill"
+  },
+  "L16-handover-1-pack-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 960,
+   "page": "l16",
+   "title": "Support handover &middot; station 1 &middot; desktop",
+   "expand": "fill"
+  },
+  "L16-handover-2-review-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 760,
+   "page": "l16",
+   "title": "Support handover &middot; station 2 &middot; desktop",
+   "expand": "fill"
+  },
+  "L16-handover-3-send-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 880,
+   "page": "l16",
+   "title": "Support handover &middot; station 3 &middot; desktop",
+   "expand": "fill"
+  },
+  "L16-handover-4-acknowledge-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 800,
+   "page": "l16",
+   "title": "Support handover &middot; station 4 &middot; desktop",
+   "expand": "fill"
+  },
+  "L17-archive-1-inventory-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 980,
+   "page": "l17",
+   "title": "Project archive &middot; station 1 &middot; desktop",
+   "expand": "fill"
+  },
+  "L17-archive-2-archive-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 880,
+   "page": "l17",
+   "title": "Project archive &middot; station 2 &middot; desktop",
+   "expand": "fill"
+  },
+  "L18-closure-1-report-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "page": "l18",
+   "title": "Project closure &middot; station 1 &middot; desktop",
+   "expand": "fill"
+  },
+  "L18-closure-2-finance-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 880,
+   "page": "l18",
+   "title": "Project closure &middot; station 2 &middot; desktop",
+   "expand": "fill"
+  },
+  "L18-closure-3-decision-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 880,
+   "page": "l18",
+   "title": "Project closure &middot; station 3 &middot; desktop",
+   "expand": "fill"
+  },
+  "L18-closure-4-closed-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 800,
+   "page": "l18",
+   "title": "Project closure &middot; station 4 &middot; desktop",
+   "expand": "fill"
   }
  },
  "order": [
-  "Main.dc.html"
+  "Main.dc.html",
+  "L08-minutes-1-meeting-desktop.dc.html",
+  "L08-minutes-2-actions-desktop.dc.html",
+  "L08-minutes-3-draft-desktop.dc.html",
+  "L08-minutes-4-review-desktop.dc.html",
+  "L08-minutes-5-send-desktop.dc.html",
+  "L09-escalation-1-problem-desktop.dc.html",
+  "L09-escalation-2-decide-desktop.dc.html",
+  "L09-escalation-3-draft-desktop.dc.html",
+  "L09-escalation-4-review-desktop.dc.html",
+  "L09-escalation-5-send-desktop.dc.html",
+  "L10-weekly-1-week-desktop.dc.html",
+  "L10-weekly-2-update-desktop.dc.html",
+  "L10-weekly-3-review-desktop.dc.html",
+  "L10-weekly-4-send-desktop.dc.html",
+  "L11-leadership-1-period-desktop.dc.html",
+  "L11-leadership-2-draft-desktop.dc.html",
+  "L11-leadership-3-review-desktop.dc.html",
+  "L11-leadership-4-publish-desktop.dc.html",
+  "L12-emergency-1-happened-desktop.dc.html",
+  "L12-emergency-2-preauthorise-desktop.dc.html",
+  "L12-emergency-3-outcome-desktop.dc.html",
+  "L12-emergency-4-retro-desktop.dc.html",
+  "L12-emergency-5-report-desktop.dc.html",
+  "L13-release-1-progress-desktop.dc.html",
+  "L13-release-2-decision-desktop.dc.html",
+  "L13-release-3-record-desktop.dc.html",
+  "L14-golive-1-document-desktop.dc.html",
+  "L14-golive-2-review-desktop.dc.html",
+  "L14-golive-3-send-desktop.dc.html",
+  "L14-golive-4-signatures-desktop.dc.html",
+  "L15-hypercare-1-observations-desktop.dc.html",
+  "L15-hypercare-2-evaluate-desktop.dc.html",
+  "L16-handover-1-pack-desktop.dc.html",
+  "L16-handover-2-review-desktop.dc.html",
+  "L16-handover-3-send-desktop.dc.html",
+  "L16-handover-4-acknowledge-desktop.dc.html",
+  "L17-archive-1-inventory-desktop.dc.html",
+  "L17-archive-2-archive-desktop.dc.html",
+  "L18-closure-1-report-desktop.dc.html",
+  "L18-closure-2-finance-desktop.dc.html",
+  "L18-closure-3-decision-desktop.dc.html",
+  "L18-closure-4-closed-desktop.dc.html"
  ],
  "notes": {},
  "designSystems": [
