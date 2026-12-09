@@ -53285,27 +53285,9 @@
                         }
                       ]
                     },
-                    "deciders_note": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "deciders_link": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
+                    "logged_by": {
+                      "type": "string",
+                      "minLength": 1
                     },
                     "deployment_authorized": {
                       "const": false
@@ -53359,8 +53341,7 @@
                     "can_restart",
                     "can_authorize",
                     "repricing_note",
-                    "deciders_note",
-                    "deciders_link",
+                    "logged_by",
                     "deployment_authorized",
                     "jobs"
                   ],

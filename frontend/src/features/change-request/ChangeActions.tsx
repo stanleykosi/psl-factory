@@ -5,7 +5,6 @@
 // about who may act. Sending, locking and error words are useWorkCommand's. Every press is one request, nothing is sent again by itself, and
 // no word of "recorded", "approved" or "authorised" is drawn here: the sections say what the re-read shows. After an accepted write the
 // controls stay off until a new read lands, so the next write never uses the old revisions.
-import Link from 'next/link';
 import { useState } from 'react';
 
 import { Button, Callout, Dialog, Select, TextArea, type SelectOption } from '@/components';
@@ -72,6 +71,7 @@ export function ChangeActions({ readback, ctx, commands, reload, onAccessLost }:
 
   return (
     <div className="wr-actions">
+      {c.logged_by && <p className="wr-line">{c.logged_by}</p>}
       {c.assessors.map((team) => (
         <AssessForm
           key={team}
@@ -85,15 +85,10 @@ export function ChangeActions({ readback, ctx, commands, reload, onAccessLost }:
         />
       ))}
 
-      {c.deciders_note && (
-        <Callout kind="warning">
-          {c.deciders_note} <Link href={c.deciders_link ?? '/setup/who-does-what'}>Open Who does what</Link>
-        </Callout>
-      )}
-
       {rows.length > 0 && decide && (
         <section className="wr-block" aria-label="Record a decision">
           <h3 className="wr-head">Record a decision</h3>
+          <p className="wr-line">The project’s PM or a PMO Lead decides. One decision covers every role listed.</p>
           {rows.map((row) => {
             const d = draftOf(row.role);
             return (

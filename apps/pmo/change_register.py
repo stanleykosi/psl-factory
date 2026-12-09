@@ -33,3 +33,22 @@ def station(version, work):
     if len(set(auth.execution.values_list('kind', flat=True))) >= 4:
         return GO_LIVE
     return EXECUTION if 'notice' in purposes else NOTICE
+
+
+ROLE_WORDS = {'pmo-lead': 'PMO Lead', 'finance-lead': 'Finance Lead', 'cto': 'CTO', 'ceo': 'CEO', 'hr': 'HR', 'admin': 'Admin'}
+
+
+def logged_by(version):
+    """"Logged by Kosisochukwu Alimba · PMO Lead": who logged the change and the role they hold (9 Dec 2026)."""
+    from apps.identity.models import StaffMembership
+    actor = version.actor
+    name = actor.get_full_name() or actor.username
+    case = version.change.case
+    from . import change_deciders
+    # The role is the one held on this project: the project's PM is shown as PM even when the same person is also a PMO Lead.
+    if change_deciders.is_project_pm(actor, case):
+        role = 'PM'
+    else:
+        held = StaffMembership.objects.filter(user=actor, active=True).order_by('pk').first()
+        role = ROLE_WORDS.get(held.role) if held else None
+    return f'Logged by {name} · {role}' if role else f'Logged by {name}'

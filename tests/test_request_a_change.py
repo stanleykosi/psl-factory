@@ -155,7 +155,7 @@ class RequestAChangeTests(TestCase):
         tab = self.client.get(f'/api/v1/projects/{self.case.pk}/registers').json()
         changes = next(s for s in tab['sections'] if s['key'] == 'changes')
         row = next(i for i in changes['items'] if i['title'] == 'CR-002')
-        self.assertEqual((row['detail'], row['owner'], row['state'], row['work_id']), ('Add a module: Invoices page', 'Client', 'Closed and verified', work_id))
+        self.assertEqual((row['detail'], row['owner'], row['state'], row['work_id']), ('Add a module: Invoices page · asked by Client', 'Logged by '+(self.actor.get_full_name() or self.actor.username)+' · PM', 'Closed and verified', work_id))
 
     def test_change_a_module_replaces_it_in_place_with_history_and_a_refused_change_leaves_the_list(self):
         self.prepare()
@@ -242,21 +242,50 @@ class RequestAChangeTests(TestCase):
         self.assertEqual(body['next'], {'action': 'start_line', 'line': 'planning/v1', 'case_id': str(self.case.pk)})
         self.assertEqual((ChangeRequest.objects.count(), FactoryWork.objects.count()), before)
 
-    def test_who_decides_is_held_in_plain_words_with_a_link_when_it_is_not_set(self):
+    def test_one_decision_by_the_pm_or_a_pmo_lead_stands_for_every_role_the_change_needs(self):
+        # Company-wide rule (9 Dec 2026): where the project names nobody for Product or Engineering, the PM or a PMO Lead decides once.
         from unittest import mock
+        from apps.pmo import change_deciders
+        from apps.pmo.models import ChangeDecision
         self.prepare()
-        work_id = self.start_api(self.ask_add(), key='NO-DECIDERS').json()['work_id']
+        work_id = self.start_api(self.ask_add(), key='ONE-DECISION').json()['work_id']
         self.work = FactoryWork.objects.get(pk=work_id)
         self.advance()
         url = f'/api/v1/work/{work_id}/change'
         page = self.client.get(url).json()
-        self.assertIsNone(page['deciders_note'])
-        with mock.patch('apps.pmo.change_deciders.missing', return_value=['Product', 'Engineering']):
+        self.assertTrue(page['logged_by'].startswith('Logged by '))
+        for team in ('Engineering', 'QA', 'Infra', 'Security'):
             page = self.client.get(url).json()
-            self.assertIn('Who decides changes isn’t set for this project yet', page['deciders_note'])
-            self.assertEqual(page['deciders_link'], '/setup/who-does-what')
+            self.client.post(url, {'expected_revision': page['expected_revision'], 'case_revision': page['case_revision'], 'action': 'assess',
+                'change_version_id': page['change_version_id'], 'contributor': team, 'cost_impact': False, 'timeline_impact': False,
+                'client_facing': False, 'evidence': self.source.pk, 'note': 'Impact.', 'proof_upload': None, 'effort_person_days': None,
+                **native_tests.impact_fixture(team)}, content_type='application/json')
+        page = self.client.get(url).json()
+        with mock.patch.object(change_deciders, 'explicit', return_value=False):
             response = self.client.post(url, {'expected_revision': page['expected_revision'], 'case_revision': page['case_revision'],
                 'action': 'decide', 'change_version_id': page['change_version_id'], 'role': 'Product', 'verdict': 'approve',
                 'evidence': self.source.pk, 'note': 'Reviewed.'}, content_type='application/json')
-        self.assertEqual(response.status_code, 422, response.content)
-        self.assertIn('The PMO Lead sets the Product and Engineering deciders in Who does what', response.json()['message'])
+        self.assertEqual(response.status_code, 201, response.content)
+        version = ChangeVersion.objects.order_by('-pk').first()
+        rows = ChangeDecision.objects.filter(version=version).order_by('pk')
+        self.assertEqual([(d.role, d.verdict) for d in rows], [('Product', 'approve'), ('Engineering', 'approve')])
+        self.assertTrue(all(d.actor_id == self.actor.pk for d in rows))
+        page = self.client.get(url).json()
+        self.assertEqual([d['status'] for d in page['decisions']], ['Approved', 'Approved'])
+
+    def test_logged_by_shows_the_role_held_on_this_project(self):
+        # The project's PM reads "PM" even when she is also a PMO Lead; "PMO Lead" shows only when a PMO Lead who is not the PM logs it.
+        from types import SimpleNamespace
+        from unittest import mock
+        from apps.pmo import change_deciders, change_register
+        self.prepare()
+        work_id = self.start_api(self.ask_add(), key='LOGGED-BY').json()['work_id']
+        version = ChangeVersion.objects.get(change__case=self.case)
+        name = self.actor.get_full_name() or self.actor.username
+        held = mock.MagicMock()
+        held.objects.filter.return_value.order_by.return_value.first.return_value = SimpleNamespace(role='pmo-lead')
+        with mock.patch('apps.identity.models.StaffMembership', held):
+            with mock.patch.object(change_deciders, 'is_project_pm', return_value=True):
+                self.assertEqual(change_register.logged_by(version), f'Logged by {name} · PM')
+            with mock.patch.object(change_deciders, 'is_project_pm', return_value=False):
+                self.assertEqual(change_register.logged_by(version), f'Logged by {name} · PMO Lead')

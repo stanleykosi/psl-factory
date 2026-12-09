@@ -20547,8 +20547,7 @@ export interface operations {
                         can_restart: boolean;
                         can_authorize: boolean;
                         repricing_note: string | null;
-                        deciders_note: string | null;
-                        deciders_link: string | null;
+                        logged_by: string;
                         /** @constant */
                         deployment_authorized: false;
                         jobs: {

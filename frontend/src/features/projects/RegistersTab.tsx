@@ -38,7 +38,7 @@ const dayOf = (at: string | null) => (at ? new Date(at).toLocaleDateString('en-G
 const changeColumns: Column<SectionItem>[] = [
   { key: 'reference', header: 'CHANGE', mono: true, cell: (row) => row.title },
   { key: 'what', header: 'WHAT', cell: (row) => row.detail ?? NONE },
-  { key: 'by', header: 'REQUESTED BY', cell: (row) => row.owner ?? NONE },
+  { key: 'by', header: 'LOGGED BY', cell: (row) => row.owner ?? NONE },
   { key: 'date', header: 'DATE', cell: (row) => dayOf(row.at) },
   { key: 'state', header: 'STAGE', cell: (row) => row.state },
   { key: 'work', header: 'WORK', cell: (row) => (row.work_id ? <Link href={`/work/${row.work_id}`}>Open the work</Link> : NONE) },

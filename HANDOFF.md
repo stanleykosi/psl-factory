@@ -41,6 +41,7 @@
   2. Whenever PSL provides Microsoft 365 workbook credentials (`PSL_PMO_TRACKERS` + `PSL_PMO_FEED_AUTH_*`) and Jira Cloud credentials (`PSL_JIRA_CONNECTIONS`), wire them in Railway variables — both native Factory issues and synced workbook rows will auto-link to Jira immediately with zero code changes.
 
 ## 8 December 2026 · Request a change (D-240, API 1.85.0)
+- 9 Dec: deciders are the project's PM or any PMO Lead (one decision, `apps/pmo/change_deciders.py`); a PMO Lead can log a change; "Logged by <name> · role on this project". The notice still needs a sending setup (delivery receipt), shown as "ask the PMO Lead". Waiting on Planning (line 5) for the baseline.
 - Start work line `pmo-change/v1` is now "Request a change" (add or change a module); the old picker of logged versions, the typed Reference, the Template pick and "Log a change" are gone. `factory_change.start` is unchanged and still used by the P56 intake.
 - Next: PSL to say how a price or timeline impact is re-priced and who may refuse a change; a real file upload inside the form; show the module list on the project overview if the design engineer wants it there.
 

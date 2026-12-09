@@ -292,8 +292,9 @@ def sections(actor, case, tab, grants, query='', pages=None, selected=None):
             works = {w.request.get('change'): w for w in FactoryWork.objects.filter(case=case, definition='pmo-change/v1').order_by('pk')}
             result.append(section('Changes', 'Open change requests', 'changes', changes, lambda change: {
                 'title': change.reference, 'state': change_register.station(change.current, works.get(change.pk)),
-                'detail': ((change_register.KINDS.get(change.current.change_kind) + ': ') if change.current.change_kind else '') + change.current.module,
-                'at': change.current.created_at, 'owner': change.current.requested_by or None,
+                'detail': ((change_register.KINDS.get(change.current.change_kind) + ': ') if change.current.change_kind else '') + change.current.module
+                + ((' · asked by ' + change.current.requested_by) if change.current.requested_by else ''),
+                'at': change.current.created_at, 'owner': change_register.logged_by(change.current),
                 'work_id': works[change.pk].pk if change.pk in works else None,
                 'state_code': 'recorded', 'version_id': change.current_id}))
         if 'emergency.read' in grants:
