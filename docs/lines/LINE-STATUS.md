@@ -43,7 +43,7 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 
 ## Change log
 - 9 Dec: Weekly client report ready to test (D-241, API 1.86.0): project-only start, automatic week and template, scheduled start command, return makes Tola rewrite, PM-recorded client send.
-- 9 Dec (midday): Line 5 Planning built and dry-run on a copy of live; blocked on PSL values (department routes, planning criteria, client signature rules). Project baseline now agreed from Costing's signed SOW (D-243, API 1.88.0).
+- 9 Dec (midday): Line 5 Planning built and dry-run on a copy of live; blocked on PSL values (department routes, planning criteria, client signature rules). Project baseline now agreed from Costing's signed SOW (D-243, API 1.89.0).
 - 9 Dec (09:00): Design engineer decisions: RFP response removed from Start work; changes are decided by the project's PM or any PMO Lead; Tola suggests on every human step and people approve (playbook 4a).
 - 9 Dec (02:45): Lines 11–18 completed & CI-verified on PostgreSQL 16 + Next.js (D-238, API 1.83.0, `pmo.0101`, `workflows.0124`); moving to live multi-role browser testing on `design-acceptance`.
 - 9 Dec (01:00): Engagement ready to test (#287). RFP response reviewed; the proposal to fold it into Costing is held for the design engineer (PR #289).
