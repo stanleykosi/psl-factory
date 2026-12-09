@@ -1,5 +1,10 @@
 # Actual test execution ledger
 
+## 9 December 2026 · D-245 weekly report and client minutes publication guard
+- `tests.test_report_publication_guard` (5) and `tests.test_report_delivery` (2): 7 passed on PostgreSQL 16, operational organisation with D-218 settings, no model call. Weekly report and client minutes go approved -> published to the PM -> delivery confirmed -> verified; the PMO Lead as publisher and a publication bound to another work stay refused by the database; the command lists without change, records three refused tries as failed, gives their steps back, and the held request becomes waiting.
+- Regression: `tests.test_minutes_line`, `tests.test_weekly_line`, `tests.test_minutes_migration`, `tests.test_execution_settings` (results in the PR).
+- Dry run on a copy of live (`psl_copy_lane1`, dropped after): before 0128 both reservations refused with "Exact same-case registered factory publication references required"; after 0128 alone work 10 stopped with BUDGET_EXHAUSTED (40/40 steps, 32 refused tries); after `resume_report_publications --apply --resume-work 10 --resume-work 11` the background worker published, delivered and verified both (publications to the PM, jobs confirmed, one receipt each).
+
 ## 9 December 2026 · Live multi-role browser E2E verification of PMO Lines 11–18 on Railway `design-acceptance` (`4a61c5e6`)
 - **Environment:** Live Railway `design-acceptance` (`https://psl-design-frontend-design-acceptance.up.railway.app`, real PostgreSQL 16 + real background worker `psl-design-worker`, non-synthetic QA org `psl-qa` / `PSL QA · Organisation` + `Zenith Core · Mobile Banking`, Dossier 3 `REL-2026-03`; `production` kept code-synced with zero test data).
 - **Roles exercised live in browser:** PM (`pm.tunde@psl-qa.test`), PMO Lead (`pmo.kemi@psl-qa.test`), Finance Lead (`finance.ada@psl-qa.test`), CTO (`cto.segun@psl-qa.test`), CEO (`ceo.folake@psl-qa.test`).
