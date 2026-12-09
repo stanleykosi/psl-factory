@@ -136,7 +136,7 @@ describe('buildBody: exactly the schema keys, valid against the served schema (A
 describe('the weekly guard (AC3)', () => {
   it('the hand-built weekly body validates against the served weekly schema', () => {
     const line = served('pmo-weekly-report/v1');
-    const body = weeklyReport.buildBody({ week: { from: '2026-11-16', to: '2026-11-22' }, reference: 'Week 47' }, CTX, line);
+    const body = weeklyReport.buildBody({}, CTX, line);
     const validate = ajv.compile(line.request_schema as object);
     expect(validate(body), JSON.stringify(validate.errors)).toBe(true);
     expect(localMidnight('2026-11-16')).toMatch(/^2026-11-16T00:00:00[+-]\d\d:\d\d$/);

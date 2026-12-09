@@ -3021,6 +3021,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/weekly-report/sent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the approved weekly report was sent to the client (sending is not set up) */
+        post: operations["weekly_reports_record_sent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/weekly-report/client-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record the client’s answer to the weekly report (optional) */
+        post: operations["weekly_reports_record_answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/weekly-report/deck/{version_id}": {
         parameters: {
             query?: never;
@@ -10352,13 +10386,13 @@ export interface operations {
                     background?: boolean;
                     intake: {
                         inputs: {
-                            template_id: number | null;
-                            content_id: number | null;
-                            start_at: string;
-                            end_at: string;
+                            template_id?: number | null;
+                            content_id?: number | null;
+                            start_at?: string;
+                            end_at?: string;
                         };
                     };
-                    reference: string;
+                    reference?: string;
                 } | {
                     /** @constant */
                     line: "finance-schedules/v1";
@@ -13914,10 +13948,10 @@ export interface operations {
                     reason: string;
                     source: {
                         inputs: {
-                            template_id: number | null;
-                            content_id: number | null;
-                            start_at: string;
-                            end_at: string;
+                            template_id?: number | null;
+                            content_id?: number | null;
+                            start_at?: string;
+                            end_at?: string;
                         };
                     };
                 } | {
@@ -25169,6 +25203,30 @@ export interface operations {
                             version: number;
                         }[];
                         deck_url?: string | null;
+                        sending?: {
+                            /** @enum {string} */
+                            mode: "none" | "factory" | "record";
+                            can_record_sent: boolean;
+                            record_reason: string | null;
+                            sent: {
+                                to: string;
+                                how: string;
+                                where: string | null;
+                                sent_on: string;
+                                by: string;
+                                /** Format: date-time */
+                                recorded_at: string;
+                            } | null;
+                            can_record_answer: boolean;
+                            answers: {
+                                id: number;
+                                text: string;
+                                answered_on: string;
+                                by: string;
+                                /** Format: date-time */
+                                recorded_at: string;
+                            }[];
+                        };
                     };
                 };
             };
@@ -25305,6 +25363,131 @@ export interface operations {
                         timeline?: string;
                         next_steps?: string;
                     };
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    weekly_reports_record_sent: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_revision: number;
+                    case_revision: number;
+                    sent_to: string;
+                    /** @enum {string} */
+                    how: "email" | "portal" | "by_hand" | "whatsapp" | "other";
+                    where?: string;
+                    /** Format: date */
+                    sent_on: string;
+                    /** Format: uuid */
+                    operation_key: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    weekly_reports_record_answer: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_revision: number;
+                    case_revision: number;
+                    answer: string;
+                    /** Format: date */
+                    answered_on: string;
                 };
             };
         };

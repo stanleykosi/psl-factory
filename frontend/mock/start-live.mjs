@@ -50,7 +50,7 @@ const BOUNDED_REFERENCE = new Set(['finance-schedules/v1', 'finance-ppe/v1', 'pm
 const REFERENCE = (line) =>
   BOUNDED_REFERENCE.has(line) ? { type: 'string', minLength: 1, maxLength: 100, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$' } : { type: 'string', minLength: 1, maxLength: 160 };
 const OPTIONAL_REFERENCE = new Set([
-  'pmo-minutes/v1', 'engagement/v1', 'pmo-leadership-report/v1', 'pmo-emergency/v1',
+  'pmo-weekly-report/v1', 'pmo-minutes/v1', 'engagement/v1', 'pmo-leadership-report/v1', 'pmo-emergency/v1',
   'delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1',
   'delivery-handover/v1', 'delivery-archive/v1', 'delivery-closure/v1',
 ]);
@@ -71,7 +71,7 @@ const EMERGENCY_INPUTS = obj({ template_id: NID, authorization_id: NID, outcome_
 const CHANGE_INPUTS = obj({ template_id: NID, authorization_id: NID });
 export const SCHEMAS = {
   ...Object.fromEntries(Object.entries(PMO_SCHEMAS).map(([key, intake]) => [key, work(key, intake)])),
-  [WEEKLY]: work(WEEKLY, obj({ inputs: obj({ template_id: NID, content_id: NID, start_at: { type: 'string', maxLength: 64 }, end_at: { type: 'string', maxLength: 64 } }) })),
+  [WEEKLY]: work(WEEKLY, obj({ inputs: obj({ template_id: NID, content_id: NID, start_at: { type: 'string', maxLength: 64 }, end_at: { type: 'string', maxLength: 64 } }, ['template_id', 'content_id', 'start_at', 'end_at']) })),
   'pmo-issues/v1': work('pmo-issues/v1', obj({ issue_id: ID }), true),
   'pmo-escalation/v1': work('pmo-escalation/v1', obj({ request_id: ID, template_id: NID })),
   'pmo-emergency/v1': work('pmo-emergency/v1', obj({ profile_id: ID, inputs: EMERGENCY_INPUTS })),
@@ -199,13 +199,13 @@ export const startLiveLog = () => ({ requests: log, started });
 const revisionOf = (project) => revisions.get(project.case_id) ?? project.case_revision;
 const send = (status, body) => [status, body];
 const isInt = (v) => Number.isSafeInteger(v);
-const WEEKLY_KEYS = ['case_id', 'case_revision', 'idempotency_key', 'intake', 'line', 'reference'];
+const WEEKLY_KEYS = ['case_id', 'case_revision', 'idempotency_key', 'intake', 'line'];   // 1.86: the reference is the server's (the week)
 
 function weeklyProblems(body) {
   const fields = [];
   const problem = (name, message) => fields.push({ name, message });
   const keys = Object.keys(body).filter((k) => k !== 'background').sort();
-  for (const k of keys) if (!WEEKLY_KEYS.includes(k)) problem(k, 'This field is not accepted.');
+  for (const k of keys) if (!WEEKLY_KEYS.includes(k) && k !== 'reference') problem(k, 'This field is not accepted.');
   for (const k of WEEKLY_KEYS) if (!(k in body)) problem(k, 'This field is required.');
   if ('idempotency_key' in body && !(typeof body.idempotency_key === 'string' && /^[\x20-\x7e]{1,100}$/.test(body.idempotency_key))) problem('idempotency_key', 'Use 1 to 100 printable characters.');
   if ('reference' in body && !(typeof body.reference === 'string' && body.reference.length >= 1 && body.reference.length <= 160)) problem('reference', 'Use 1 to 160 characters.');
@@ -214,8 +214,8 @@ function weeklyProblems(body) {
   if ('intake' in body) {
     if (!inputs || typeof inputs !== 'object') problem('intake.inputs', 'This field is required.');
     else {
-      for (const k of ['template_id', 'content_id']) if (!(k in inputs) || (inputs[k] !== null && !isInt(inputs[k]))) problem(k, 'Send a number or null.');
-      for (const k of ['start_at', 'end_at']) if (typeof inputs[k] !== 'string' || inputs[k].length < 1 || inputs[k].length > 64) problem(`intake.inputs.${k}`, 'Use 1 to 64 characters.');
+      for (const k of ['template_id', 'content_id']) if (k in inputs && inputs[k] !== null && !isInt(inputs[k])) problem(k, 'Send a number or null.');
+      for (const k of ['start_at', 'end_at']) if (k in inputs && (typeof inputs[k] !== 'string' || inputs[k].length < 1 || inputs[k].length > 64)) problem(`intake.inputs.${k}`, 'Use 1 to 64 characters.');
       for (const k of Object.keys(inputs)) if (!['template_id', 'content_id', 'start_at', 'end_at'].includes(k)) problem(`intake.inputs.${k}`, 'This field is not accepted.');
     }
   }
@@ -310,7 +310,7 @@ function start({ raw, scenario, csrfOk }) {
   }
   const fields = weeklyProblems(body);
   if (fields.length > 0) return reply(422, { ...BODIES[422], fields });
-  const period = periodProblem(body.intake.inputs);
+  const period = body.intake.inputs.start_at || body.intake.inputs.end_at ? periodProblem(body.intake.inputs) : null;
   if (period) return reply(422, { code: 'action_unavailable', message: period });
   return finish({ reply, scenario, caseId: body.case_id, key: body.idempotency_key, revision: body.case_revision });
 }

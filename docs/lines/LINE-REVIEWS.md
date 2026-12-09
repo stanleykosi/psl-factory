@@ -146,4 +146,21 @@ Each line gets a section written with [LINE-REVIEW-PLAYBOOK.md](LINE-REVIEW-PLAY
 - **Rework:** a reviewer returning the draft goes back to Tola for a new version with history (D-230 pattern); to be proved in the dry run.
 - **Held for PSL:** whether a model may read meeting notes; who sends client minutes when sending is set up.
 
-<!-- Lines 2, 5, 8, 9, 10 (design engineer) and 11–18 (backend engineer): add a section when you start the line. -->
+## 10. Reviewed weekly client report
+- **Starts:** weekly, per active project. The PM starts it from Start work, "Weekly client report". There is no second entry: no project "Reports" tab, no drawer and no older prep script start this line (checked 9 Dec); the line-6/7/8 records it reads from are facts, not a duplicate. Starting is now one choice (the project), nothing typed. A scheduler does not exist in the product, so the new command `manage.py start_weekly_reports` (run weekly from cron; `--dry-run` lists what it would do) starts one report per active project for the last whole week, as the project's PM, and never starts the same week twice. Whether PSL wants it switched on is a business call; Start work still works by hand.
+- **What the start form asked, and what we already know (found 9 Dec on a copy of live, AMG):**
+  - Reference: typed. Now automatic ("Weekly report, 30 Nov to 6 Dec 2026").
+  - Week start and end: typed, with the rule "at most eight days, already ended". Now the last whole Monday to Sunday in Lagos time, filled by the server; a different week can still be sent through the API.
+  - Template: a picker that was empty on AMG (live has no weekly template). Now an organisation template ("Weekly client report (Demo template — PSL to replace)"), copied to each project like the SOW and minutes templates and chosen automatically. The picker shows only if a project has more than one.
+  - Client wording: optional and already so; Tola writes it from the project's records (milestones, issues from line 6, actions from line 8 minutes, changes from line 7). It is held back to a collapsed "Ask Tola to write it again, or add client-facing detail".
+- **Tola:** live already has OpenRouter set for weekly reports (checked by variable name only, no secrets read). The dry run used the repo's mock completion, so the written text is a fixture; a real-provider run is a separate test. The station is shown as an agent step ("Write the update", Tola).
+- **Gaps found and fixed:**
+  - The PMO Lead's return did nothing for Tola: the report stopped in "returned". Now a return, with the reviewer's note, asks Tola to write it again; both versions and the history stay.
+  - The PMO Lead could be refused approval on a stored-grant check even though the role allows it (the database guard reads stored grants). The grant is now stored from the role when they review.
+  - The six-section source check, an optional model check, blocked approval when no model check was set up. Where it is not set up the approval says so ("not run") and is audited; it is not shown as passed.
+- **Client-facing:** live has no recipient grants or storage rule, so the factory cannot send. Follow D-233: the PM records who it was sent to, how, where and when, then optionally the client's answer. Verified rests on that record plus the exact approved version; it says plainly that delivery was not checked by the factory. Where sending is set up, behaviour is unchanged (publication and receipts).
+- **Shared pattern:** the SOW, minutes, go-live and weekly send records have different keys (what they are bound to), so a shared table was not practical; weekly has its own small append-only record with the same fields and checks.
+- **Rework:** the PMO Lead returns with a note; Tola writes a new version using the note; the PMO Lead approves the new version; the old one stays in the history.
+- **Held for PSL:** the weekly cadence and whether the scheduler runs; the client template wording; who sends when sending is set up; whether a model check of the six sections is required before approval.
+
+<!-- Lines 2, 5, 9 (design engineer) and 11–18 (backend engineer): add a section when you start the line. -->

@@ -1,20 +1,12 @@
 'use client';
 
-// SCR-04-*-weekly: Project (the shell's), Week and Reference. The week is the date range control's days;
-// period is sent as offset datetimes (localMidnight); the template and content ids are always null (no name or list is served, backend question LC-6). `background` is not sent.
-import { IntakeField } from '../IntakeField';
-import type { RangeValue } from '../intake';
-import type { Field, WeeklyBody } from '../types';
-import type { LineForm, LineFormProps } from './index';
+// SCR-04-*-weekly: the project (the shell's) and nothing else. The server derives the week, the template and the work's name. `background` is not sent.
+import type { WeeklyBody } from '../types';
+import type { LineForm } from './index';
 
 export const WEEKLY_KEY = 'pmo-weekly-report/v1';
 
-const WEEK = { name: 'week', label: 'Week', type: 'date_range', required: true } as Field;
-const REFERENCE = { name: 'reference', label: 'Reference', type: 'text', required: true } as Field;
-
-/** The server wants each end of the period with an explicit offset (apps/workflows/factory_reporting.py). The contract names no
- *  timezone, so the week is read as the browser's local days: it starts at local midnight of the first day and ends at local
- *  midnight after the last day (the last day is included). An engineering reading, not a business rule. */
+/** An explicit-offset instant for a local day (the leadership report still sends its period this way). */
 export function localMidnight(day: string, plusDays = 0): string {
   const [y, m, d] = day.split('-').map((part) => Number.parseInt(part, 10));
   const at = new Date(y, m - 1, d + plusDays);
@@ -23,15 +15,13 @@ export function localMidnight(day: string, plusDays = 0): string {
   return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T00:00:00${offset < 0 ? '-' : '+'}${two(Math.trunc(offset / 60))}:${two(offset % 60)}`;
 }
 
-const rangeOf = (value: unknown): RangeValue => (value && typeof value === 'object' && 'from' in value ? (value as RangeValue) : { from: '', to: '' });
-const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
-
-function WeeklyFields({ values, setValue, errors, readOnly }: LineFormProps) {
+/** 9 Dec 2026 (line 10): nothing is typed. The week is the last whole Monday-to-Sunday week, the template is the project's own and
+ *  the work's name comes from the week, all decided by the server; Tola writes the report from the project's records. */
+function WeeklyFields() {
   return (
-    <>
-      <IntakeField lineKey={WEEKLY_KEY} field={WEEK} value={rangeOf(values.week)} onChange={(v) => setValue('week', v)} parent={undefined} parentLabel={undefined} readOnly={readOnly} error={errors.week} note={undefined} />
-      <IntakeField lineKey={WEEKLY_KEY} field={REFERENCE} value={textOf(values.reference)} onChange={(v) => setValue('reference', v)} parent={undefined} parentLabel={undefined} readOnly={readOnly} error={errors.reference} note={undefined} />
-    </>
+    <p className="wr-line">
+      Tola writes this week’s report from the project’s meetings, actions, milestones, issues and changes. The PMO Lead reviews it before it goes to the client.
+    </p>
   );
 }
 
@@ -56,22 +46,16 @@ export const weeklyReport: LineForm = {
   startLabel: 'Start report',
   drawerTitle: 'Weekly client report',
   Form: WeeklyFields,
-  missing(values) {
-    const week = rangeOf(values.week);
-    return [
-      ...(week.from && week.to ? [] : [{ name: 'week', label: 'Week' }]),
-      ...(textOf(values.reference).trim() ? [] : [{ name: 'reference', label: 'Reference' }]),
-    ];
+  missing() {
+    return [];
   },
-  buildBody(values, ctx): WeeklyBody {
-    const week = rangeOf(values.week);
+  buildBody(_values, ctx): WeeklyBody {
     return {
       line: WEEKLY_KEY,
       case_id: ctx.caseId,
       case_revision: ctx.caseRevision,
       idempotency_key: ctx.idempotencyKey,
-      intake: { inputs: { template_id: null, content_id: null, start_at: localMidnight(week.from), end_at: localMidnight(week.to, 1) } },
-      reference: textOf(values.reference).trim(),
+      intake: { inputs: {} },
     };
   },
   target: (name) => TARGETS[name],
