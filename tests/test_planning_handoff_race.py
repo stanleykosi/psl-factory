@@ -68,7 +68,12 @@ class PlanningHandoffRaceTests(TestCase):
         with self.real_project():self.assertIn('would be set back',self.command('--work',str(w.pk)))
         w.refresh_from_db();self.assertEqual(w.status,'blocked')
         revision=w.revision
+        from django.utils import timezone
+        from apps.workflows.models import FactoryProgress
+        # the background job was held when the work blocked; resuming must leave it runnable, with no separate Continue
+        FactoryProgress.objects.update_or_create(work=w,defaults={'requested_by':f['a'],'status':'held','available_at':timezone.now()})
         with self.real_project():self.assertIn('ready again',self.command('--work',str(w.pk),'--apply'))
+        self.assertEqual(FactoryProgress.objects.get(work=w).status,'waiting')
         w.refresh_from_db();self.assertEqual((w.status,w.finding,w.revision),('ready','',revision+1))
         self.assertTrue(Audit.objects.filter(case=f['c'],action='factory.planning_resumed_after_baseline').exists())
         with self.real_project():factory.run_until_wait(w.pk)

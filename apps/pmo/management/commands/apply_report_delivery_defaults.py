@@ -18,7 +18,7 @@ from apps.core.models import Case
 from apps.core.services import event
 from apps.documents.models import Template
 from apps.pmo import change_documents
-from apps.workflows import factory_minutes, factory_reporting
+from apps.workflows import factory_minutes, factory_progress, factory_reporting
 from apps.workflows.models import FactoryWork
 
 LINES = (factory_minutes.DEFINITION, factory_reporting.DEFINITION)
@@ -91,4 +91,5 @@ class Command(BaseCommand):
             work.status, work.finding, work.revision = 'ready', '', work.revision + 1
             work.save()
             event(work.execution_actor, work.case, 'factory.resume', work=work.pk)
+            factory_progress.wake_waiting(work.pk)   # the background job runs on by itself; no separate Continue (9 Dec 2026)
         self.stdout.write(f'Work {pk} will run on the next time the worker picks it up.')
