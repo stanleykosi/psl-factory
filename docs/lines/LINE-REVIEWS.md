@@ -5,6 +5,12 @@ Each line gets a section written with [LINE-REVIEW-PLAYBOOK.md](LINE-REVIEW-PLAY
 ## 1. Log a received bid
 - **Starts:** the PMO Lead logs a bid that arrived. This is the only place a reference is typed (the bid reference); every later line inherits it.
 
+## 2. RFP response and project handoff — removed from Start work (9 Dec, D-242)
+- **Decision (design engineer, PSL to confirm):** remove it. Costing already does the price, the approvals, the submission and the client's decision, so this line repeated them, and its inputs could not be filled by any screen.
+- **Bids now go:** Log a received bid → Costing → Engagement.
+- **What changed:** it is no longer offered in Start work to any role (one shared role-line map, D-217), the assistant no longer proposes it, and starting it by the API or the Django form is refused with "RFP response now happens on the Costing line."
+- **Kept:** the process ID `rfp-response/v1`, its definition and models, existing works and the read and history pages.
+
 ## 3. Costing and commercial submission
 - **Fixes made while testing (#270–#283):**
   - Each station shows one turn label.

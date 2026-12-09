@@ -240,39 +240,15 @@ class DepartmentAssistantTests(TestCase):
         self.assertEqual(turn.started_work.request['intake'], native.pk)
         self.assertIsNone(commercial_intake.read(self.actor, self.case, native)['sow'])
 
-    def test_bid_draft_preserves_edited_requirement_rows_until_confirmation(self):
-        from apps.workflows.factory_rfp import inputs
+    def test_assistant_no_longer_offers_rfp_response_as_next_work(self):
+        # D-242 (9 Dec 2026): RFP response is removed from Start work; the assistant does not propose it either.
         from tests.factory_rfp_helpers import configured
-        from tests.helpers import rev
 
         fixture = configured()
         actor, case = fixture['actor'], fixture['case']
-        self.client.force_login(actor)
         conversation = AssistantConversation.objects.create(actor=actor, case=case, persona='tola')
-        source = next(item for item in assistant.tool_context(conversation)[0] if item['label'] == 'Received bid request')
-        key = uuid4()
-        assistant.reserve(actor, conversation.pk, key, 'Draft a bid response', digest(source))
-        with patch('adapters.openrouter.answer', return_value={
-            'answer': 'The received bid request is available.', 'citations': ['S1'], 'next_work': 'rfp-response/v1',
-        }):
-            self.assertTrue(assistant.worker_once())
-        intake = self.client.get(reverse('assistant_thread', args=[conversation.pk])).context['turns'][0].next_url
-        proposed = fixture['payload']
-        fields = {'definition': 'rfp-response/v1', 'case': case.pk, 'assistant_turn': key, 'key': key,
-                  'reference': 'Bid draft', 'revision': rev(case), **proposed['sources'],
-                  'response_evidence': proposed['response_evidence'], 'public_terms': proposed['public_terms'],
-                  'lessons': proposed['lessons'], 'requirements-TOTAL_FORMS': 1, 'requirements-INITIAL_FORMS': 0,
-                  **{'requirements-0-' + field: value for field, value in proposed['matrix'][0].items()}}
-        self.assertRedirects(self.client.post(intake, dict(fields, action='save_draft')), intake, fetch_redirect_response=False)
-        self.assertContains(self.client.get(intake), 'Cited coverage')
-        edited = dict(fields, draft_version=1, **{'requirements-0-response': 'Reviewed requirement response'})
-        self.assertContains(self.client.post(intake, edited), 'Save your current draft')
-        self.assertRedirects(self.client.post(intake, dict(edited, action='save_draft')), intake, fetch_redirect_response=False)
-        start = self.client.post(intake, dict(edited, draft_version=2))
-        self.assertEqual(start.status_code, 302)
-        turn = AssistantTurn.objects.get(pk=key)
-        self.assertEqual(turn.started_draft.number, 2)
-        self.assertEqual(inputs(turn.started_work)['matrix'][0]['response'], 'Reviewed requirement response')
+        context = assistant.tool_context(conversation)[0]
+        self.assertFalse([item for item in context if item['label'] == 'Received bid request'])
 
     def test_department_transfer_is_confirmed_and_uses_its_own_sources(self):
         self.client.force_login(self.actor)

@@ -1,3 +1,6 @@
+## 9 December 2026 · RFP response removed from Start work (D-242, API 1.87.0)
+
+Design engineer decision, PSL to confirm: `rfp-response/v1` is no longer a Start work choice for any role; starting it is refused with "RFP response now happens on the Costing line." Bids go Log a received bid → Costing → Engagement. The process ID, definition, models, existing works and read pages are kept. Open PRs hold 1.84–1.86 / D-239–D-241, so renumber on merge order.
 ## 9 December 2026 · Weekly client report line ready to test (D-241, API 1.86.0)
 
 - Migrations: pmo 0104 (`WeeklySentRecord`), workflows 0125 (weekly verified guard accepts the PM's recorded send); set to depend on pmo 0101 and workflows 0124 at push; the coordinator sequences against other open lines.

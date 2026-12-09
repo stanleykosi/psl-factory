@@ -1,5 +1,8 @@
 # Actual test execution ledger
 
+## 9 December 2026 · RFP response removed from Start work (D-242, API 1.87.0)
+- Local, targeted, one module at a time (PostgreSQL 16): `tests.test_lines_by_role`, `tests.test_start_contract`, `tests.test_factory_intake`, `tests.test_department_assistant`, `tests.test_factory_api.ContractTests` (see the PR for results). Frontend: `tsc --noEmit`, eslint, vitest `start-work-pmo-lines` and `start-work-live` (68 passed). The full suite runs in CI.
+
 ## 8 December 2026 · One reference per project and Log an issue
 Ran with real services and PostgreSQL (only the Microsoft Graph read is replaced): `tests.test_one_reference` (17), `tests.test_issue_follow_up` (9) and `tests.test_issue_line_end_to_end`: an issue logged the way Start work does, and one created by a workbook sync, each run through every station of the Issues line (investigate, owner decision by the named owner, verified); a PM cannot answer for the owner; a row with an unknown engineer waits, then runs once the PM names an owner. Frontend: vitest `issue-workbook-card`, `record-issue`, the Start work suites, `project-sections`.
 ## 9 December 2026 · PMO Lines 11–18 end-to-end completion & API 1.83.0 (GitHub Actions CI — PostgreSQL 16 & Node 24)
