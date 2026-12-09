@@ -93,9 +93,9 @@ def ensure_delivery(case, recipient, template):
     rules._grant(applier, case)
     case.refresh_from_db(fields=['revision'])
     proof = add_evidence(applier, case.pk, 'policy_decision',
-                         'Delivery of change notices and go-live notes (design engineer decision, 9 Dec 2026; PSL to replace): '
-                         'the project manager receives them in the internal inbox, stored internally for 30 days, until PSL names '
-                         'the client recipients.', f'psl-change-delivery/v1:{case.pk}')
+                         'Delivery of change notices, go-live notes, weekly reports and minutes (design engineer decision, 9 Dec 2026; '
+                         'PSL to replace): the project manager receives them in the internal inbox, stored internally for 30 days, '
+                         'until PSL names the client recipients.', f'psl-change-delivery/v1:{case.pk}')
     if recipients.status != 'ACTIVE':
         refs = [register_reference(applier, case.pk, f'change-delivery:{audience}:{proof.pk}', 'schema:psl/document-recipient/v1',
                                    {'audience': audience, 'user_id': recipient.pk}, proof.pk).ref for audience in ('client', 'internal')]
@@ -115,3 +115,21 @@ def prepare(case, actor):
         ensure_delivery(case, actor, template)
         case.refresh_from_db()
     return template
+
+
+def ensure_report_delivery(case, recipient, template_id):
+    """The same stand-in delivery for a weekly report or minutes template, so their publication is not refused (9 Dec 2026).
+
+    Called before the work starts, outside the project's locked step. A refusal here changes nothing: publication then
+    reports the missing policy as before.
+    """
+    from apps.documents.models import Template
+    template = Template.objects.filter(case=case, pk=template_id).first() if template_id else None
+    if template is None:
+        return False
+    try:
+        changed = ensure_delivery(case, recipient, template)
+    except (ValidationError, PermissionDenied):
+        return False
+    case.refresh_from_db()
+    return changed
