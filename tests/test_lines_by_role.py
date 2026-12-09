@@ -267,7 +267,7 @@ class RoleLineStartTests(TestCase):
         self.client.force_login(kemi)
         self.assertIn(str(f['case'].pk), {row['case_id'] for row in self.client.get(
             '/api/v1/lines/projects', {'line': 'commercial/v1'}).json()['items']})
-        self.start(kemi, f['case'], 'commercial/v1', {'head_id': head.pk}, 'Costing D-217')
+        self.start(kemi, f['case'], 'commercial/v1', {'head_id': head.pk})
 
     def bu(self, readers):
         from apps.policy.bu_validators import SOURCE
