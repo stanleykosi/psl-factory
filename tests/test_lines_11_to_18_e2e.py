@@ -351,6 +351,13 @@ class Lines13To18IntakeArchiveAndClosureTests(TestCase):
         })
         transition(f.actor, cfg.pk, 'validated')
         transition(f.actor, cfg.pk, 'active')
+        aud_cfg = draft_operator_policy(
+            f.actor, f.case.pk, 'OPS.leadership_audience',
+            {'internal_tuesday:internal': [pmo_lead.pk], 'monthly_executive:internal': [pmo_lead.pk], 'monthly_executive:management': [ceo.pk]},
+            f.e['policy_decision'].pk, timezone.now() - timedelta(minutes=1),
+        )
+        transition(f.actor, aud_cfg.pk, 'validated')
+        transition(f.actor, aud_cfg.pk, 'active')
 
         # 2. CEO has emergency.decide & document.receive:management and sees leadership/emergency work
         self.assertTrue({'document.receive:management', 'emergency.decide'} <= project_actions(ceo, f.case))

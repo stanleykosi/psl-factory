@@ -203,11 +203,13 @@ def validate_reference(component,target,case,runtime=False):
     if component==REMINDER:
         return validate_delivery(case,v,runtime)
     if component=='OPS.leadership_audience':
+        from apps.identity.services import can
         for purpose, members in v.items():
             if members is None: continue
             audience=purpose.split(':')[1]
-            if get_user_model().objects.filter(pk__in=members,is_active=True).count()!=len(members):raise ValidationError('Purpose-specific recipients must be actual active users')
-            if any(not Grant.objects.filter(case=case,user_id=uid,action='document.receive:'+audience,active=True).exists() for uid in members):raise ValidationError('Purpose-specific recipients need current scoped audience grants')
+            users=list(get_user_model().objects.filter(pk__in=members,is_active=True))
+            if len(users)!=len(members):raise ValidationError('Purpose-specific recipients must be actual active users')
+            if any(not can(u,case,'document.receive:'+audience) for u in users):raise ValidationError('Purpose-specific recipients need current scoped audience grants')
     if private:
         from apps.workflows.private_readiness_operations import validate_policy
         validate_policy(case,v,runtime)
