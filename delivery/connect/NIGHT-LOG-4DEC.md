@@ -325,3 +325,11 @@ OVERNIGHT PLAN (lines 1–10), at most 3 builders at once:
     - Demo minutes template, labelled "PSL to replace". Held: Tola reading notes.
     - The confirm form screenshot fits the design system.
     - Numbering clash fixed by assigning each open PR its own numbers, in merge order: #291 (1.82.0, D-237, pmo 0100), then #292 (1.83.0, D-238, pmo 0101), then #288 (1.84.0, D-239, pmo 0102). Line 10 (Weekly report) builder started with 1.85.0 and D-240. Lanes: 6, 7, 10.
+
+115. 9 Dec 01:45 — Minutes (#291) merged (80995af9; CI pass on 5e5c00fa). Backed up (psl_fresh-2026-12-09-pre-291.dump), deployed both checkouts (a GitHub DNS blip on the first try, retried), migrated pmo 0100 and workflows 0123, backend and worker restarted. Line 8 is ready to test.
+116. 9 Dec 01:45 — Request a change: #288 superseded by #293 (API 1.84.0, D-239, pmo 0102, CI green). The live-copy dry run passed only with stand-ins.
+    - Baseline: no screen in the new app creates the project baseline (plan + costing + signed SOW). Only the old Django view and the demo seeds call prepare_baseline. This goes into the Planning line (5).
+    - Deciders: AMG has no Product or Engineering decider, and only the PM holds the change decision. HELD for the design engineer.
+    - Change notice: no template, recipients or storage. Use the Minutes pattern.
+    - A stall after the PMO Lead review: the work stayed blocked until the PM pressed Continue.
+    Round 3 sent. Line 5 (Planning) is queued with the baseline gap in scope, waiting for a free lane (max 3: 6, 7, 10).
