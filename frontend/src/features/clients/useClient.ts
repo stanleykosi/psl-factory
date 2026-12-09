@@ -89,7 +89,17 @@ export function useWorkspace(caseId: string) {
     void load();
   }, [load]);
 
-  return { state, retry: load };
+  /** Reads again without the loading screen (after a contact is saved); a failed read keeps what is shown. */
+  const refresh = useCallback(async () => {
+    try {
+      const workspace = await fetchWorkspace(caseId);
+      if (Array.isArray(workspace.contacts)) setState({ status: 'ready', workspace });
+    } catch {
+      // the page keeps its last reading
+    }
+  }, [caseId]);
+
+  return { state, retry: load, refresh };
 }
 
 export type HistoryState = { status: 'closed' } | { status: 'loading' } | { status: 'error' } | { status: 'ready'; items: Contact[]; next: number | null; more: 'idle' | 'loading' | 'error' };

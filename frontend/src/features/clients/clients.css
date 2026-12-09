@@ -59,3 +59,11 @@
 .clients__owed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 .clients__owedrow { display: flex; flex-direction: column; gap: var(--space-1); }
 .clients__owedline { display: flex; justify-content: space-between; gap: var(--space-3); font-family: var(--font-mono); font-weight: 600; }
+
+/* project contact form */
+.clients__form { display: flex; flex-direction: column; gap: var(--space-3); max-width: 520px; }
+.clients__formactions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+@media (max-width: 719.98px) {
+  .clients__form { max-width: none; }
+  .clients__formactions > * { flex: 1 1 100%; }
+}

@@ -1,5 +1,5 @@
 // SCR-35 clients in the live shape (contracts/psl-factory.openapi.json 1.24.0): GET /clients, /clients/groups/{group},
-// /clients/{case_id} and /clients/{case_id}/contacts/history. The write routes are held and not served here.
+// /clients/{case_id} and /clients/{case_id}/contacts/history, plus /contacts/options (project contact add; the POST is not served).
 // Fixtures: fixtures/clients/live.json (groups with their projects and debt, ungrouped projects, workspace contacts).
 // Harmattan Bank is generated: 27 projects, so its group page has two pages and its debt is "limited". Cookie
 // psl_mock_clients = empty | many (30 groups and 30 ungrouped projects, two pages each). Workspace 0b6f...0103 has 28
@@ -139,6 +139,13 @@ function history(caseId, url, cookies) {
   return { status: 200, check: 'history', body: { revision: base.revision, items: p.rows, next_page: p.next } };
 }
 
+/** Who may record a project contact is the server's rule; here only cookie psl_mock_contact=add may, everyone else is refused. */
+function options(caseId, cookies) {
+  if (!UUID.test(caseId) || !workspaceOf(caseId, cookies)) return { status: 404, body: NOT_FOUND };
+  if (cookies.psl_mock_contact !== 'add') return { status: 403, body: FORBIDDEN };
+  return { status: 200, body: { revision: 3, customers: [], proofs: [{ id: 41, kind: 'rfp_outcome', version: 1 }, { id: 40, kind: 'engagement_source', version: 1 }] } };
+}
+
 const decode = (value) => {
   try {
     return decodeURIComponent(value);
@@ -149,9 +156,10 @@ const decode = (value) => {
 
 const GROUP_PATH = /^\/api\/v1\/clients\/groups\/([^/]+)$/;
 const HISTORY_PATH = /^\/api\/v1\/clients\/([^/]+)\/contacts\/history$/;
+const OPTIONS_PATH = /^\/api\/v1\/clients\/([^/]+)\/contacts\/options$/;
 
 /** The reads the v7 route table has no route for (the group page and the history). */
-export const isClientsExtraPath = (pathname) => GROUP_PATH.test(pathname) || HISTORY_PATH.test(pathname);
+export const isClientsExtraPath = (pathname) => GROUP_PATH.test(pathname) || HISTORY_PATH.test(pathname) || OPTIONS_PATH.test(pathname);
 
 export function clients({ url, persona, cookies = {} }) {
   if (persona === 'none') return { status: 403, body: FORBIDDEN };
@@ -159,6 +167,7 @@ export function clients({ url, persona, cookies = {} }) {
   let result;
   if (pathname === '/api/v1/clients') result = directory(url, cookies);
   else if (GROUP_PATH.test(pathname)) result = group(decode(GROUP_PATH.exec(pathname)[1]), url, cookies);
+  else if (OPTIONS_PATH.test(pathname)) result = options(decode(OPTIONS_PATH.exec(pathname)[1]), cookies);
   else if (HISTORY_PATH.test(pathname)) result = history(decode(HISTORY_PATH.exec(pathname)[1]), url, cookies);
   else result = workspace(decode(pathname.split('/')[4] ?? ''), cookies);
   if (result.check) {

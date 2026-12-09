@@ -426,6 +426,87 @@ describe('Client workspace page', () => {
   });
 });
 
+describe('Project contact add', () => {
+  const addButton = () => screen.queryByRole('button', { name: 'Add project contact' });
+
+  it('no add button for a person the server refuses; the list still shows', async () => {
+    await openDetail(id(2));
+    expect(addButton()).toBeNull();
+    expect(panel('Project contacts').textContent).toContain('Ife Balogun');
+    expect(calls.some((c) => c.path.endsWith('/contacts/options'))).toBe(true);
+    expect(writes()).toEqual([]);
+  });
+
+  it('a project with no contact says so', async () => {
+    await openDetail(id(1 + 100));
+    expect(panel('Project contacts').textContent).toContain('No project contact recorded yet.');
+  });
+
+  it('allowed: picks the proof in plain words, checks the fields, then records the contact and shows it', async () => {
+    cookies = { psl_mock_contact: 'add' };
+    let saved: unknown = null;
+    const fresh = { contact_id: 99, version: 2, purpose: 'project', customer: '', client_name: 'Acme Logistics', name: 'Tolu Ade', email: 'tolu@example.org', role: 'Head of IT' };
+    override = (call) => {
+      if (call.method === 'POST') return json(201, fresh);
+      if (call.path === `/api/v1/clients/${id(2)}` && saved) {
+        const r = clients({ url: new URL(call.path, 'http://x'), persona: apiPersona, cookies });
+        return json(200, { ...r.body, contacts: [...r.body.contacts, fresh] });
+      }
+      return undefined;
+    };
+    const send = globalThis.fetch;
+    vi.stubGlobal('fetch', async (request: Request) => {
+      if (request.method === 'POST') saved = await request.clone().json();
+      return send(request);
+    });
+    await openDetail(id(2));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add project contact' }));
+    const form = screen.getByRole('form', { name: 'Add project contact' });
+    expect(within(form).getByLabelText('Client')).toHaveProperty('value', 'Acme Logistics');
+    fireEvent.click(within(form).getByRole('button', { name: 'Save contact' }));
+    expect(await screen.findByText('Add the contact’s name.', { selector: 'a' })).toBeTruthy();
+    expect(writes()).toEqual([]);
+    fireEvent.change(within(form).getByLabelText('Contact name'), { target: { value: 'Tolu Ade' } });
+    fireEvent.change(within(form).getByLabelText(/Email/), { target: { value: 'tolu@example.org' } });
+    fireEvent.change(within(form).getByLabelText(/Role or title/), { target: { value: 'Head of IT' } });
+    fireEvent.click(within(form).getByRole('combobox', { name: /Record that shows this contact/ }));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Bid outcome', 'Original client request']);
+    fireEvent.click(screen.getByRole('option', { name: 'Bid outcome' }));
+    await act(async () => {
+      fireEvent.click(within(form).getByRole('button', { name: 'Save contact' }));
+    });
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toMatchObject({ method: 'POST', path: `/api/v1/clients/${id(2)}/contacts` });
+    expect(saved).toEqual({ purpose: 'project', customer: '', client_name: 'Acme Logistics', name: 'Tolu Ade', email: 'tolu@example.org', role: 'Head of IT', evidence_id: 41, expected_revision: 3 });
+    await waitFor(() => expect(panel('Project contacts').textContent).toContain('Tolu Ade'));
+    expect(screen.queryByRole('form', { name: 'Add project contact' })).toBeNull();
+  });
+
+  it('a refusal from the server is said plainly and nothing is shown as saved', async () => {
+    cookies = { psl_mock_contact: 'add' };
+    override = (call) => (call.method === 'POST' ? json(409, { code: 'stale_version', message: 'This project changed. Reload and try again.' }) : undefined);
+    await openDetail(id(2));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add project contact' }));
+    const form = screen.getByRole('form', { name: 'Add project contact' });
+    fireEvent.change(within(form).getByLabelText('Contact name'), { target: { value: 'Tolu Ade' } });
+    fireEvent.click(within(form).getByRole('combobox', { name: /Record that shows this contact/ }));
+    fireEvent.click(screen.getByRole('option', { name: 'Bid outcome' }));
+    await act(async () => {
+      fireEvent.click(within(form).getByRole('button', { name: 'Save contact' }));
+    });
+    expect((await screen.findByRole('alert', { name: '' })).textContent).toContain('Nothing was saved.');
+    expect(panel('Project contacts').textContent).not.toContain('Tolu Ade');
+  });
+
+  it('phone width draws the same form', async () => {
+    phoneOn();
+    cookies = { psl_mock_contact: 'add' };
+    await openDetail(id(2));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add project contact' }));
+    expect(screen.getByRole('form', { name: 'Add project contact' })).toBeTruthy();
+  });
+});
+
 describe('source rules for features/clients', () => {
   const dir = join(__dirname, '../src/features/clients');
   const files = readdirSync(dir).map((name) => [name, readFileSync(join(dir, name), 'utf8')] as const);
@@ -435,14 +516,15 @@ describe('source rules for features/clients', () => {
     expect(all(/\buseMe\b|\.roles|destinations/)).toEqual([]);
     expect(all(/0\.00/)).toEqual([]);
   });
-  it('only reads: four live GETs, no write, and nothing calls the retired billing-contact PUT', () => {
-    expect(all(/\.(PUT|POST|PATCH|DELETE)\(/)).toEqual([]);
+  it('one write, the project contact; four live GETs plus the contact options; nothing calls the retired billing-contact PUT', () => {
+    expect(all(/\.(PUT|POST|PATCH|DELETE)\(/).map((line) => line.replace(/^.*?liveApi\.POST\('([^']+)'.*$/, '$1'))).toEqual(['/api/v1/clients/{case_id}/contacts']);
     expect(all(/billing-contact/)).toEqual([]);
     expect(all(/liveApi\.GET\(/).map((line) => line.replace(/^.*?liveApi\.GET\('([^']+)'.*$/, '$1')).sort()).toEqual([
       '/api/v1/clients',
       '/api/v1/clients/groups/{group}',
       '/api/v1/clients/{case_id}',
       '/api/v1/clients/{case_id}/contacts/history',
+      '/api/v1/clients/{case_id}/contacts/options',
     ]);
   });
   it('uses tokens only in clients.css', () => {
