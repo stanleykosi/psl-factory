@@ -152,7 +152,6 @@ describe('minutes (AC7, AC10, AC12)', () => {
     const hook = renderHook(() => useStart(pmoMinutes, started, conflict, line()));
     act(() => {
       hook.result.current.chooseProject(PROJECT);
-      hook.result.current.setValue('template_id', { value: '54', label: 'Minutes' } as never);
       hook.result.current.setValue('audience', 'internal');
       hook.result.current.setValue('notes_file', file());
     });
@@ -163,7 +162,7 @@ describe('minutes (AC7, AC10, AC12)', () => {
     conflict.mockReset();
   });
 
-  it('one multipart start with the six parts, no background, no /files call; /work/4102 opens', async () => {
+  it('one multipart start with the four parts (no reference, no template), no background, no /files call; /work/4102 opens', async () => {
     const { result } = await ready();
     await act(() => result.current.submit());
     expect(started).toHaveBeenCalledWith('4102');
@@ -171,16 +170,16 @@ describe('minutes (AC7, AC10, AC12)', () => {
     expect(reads(/\/files$/)).toHaveLength(0);
     expect(reads(/^\/api\/v1\/work$/)).toHaveLength(0);
     const [entry] = startLiveLog().requests;
-    expect(entry.minutes.parts.sort()).toEqual(['audience', 'case_revision', 'idempotency_key', 'notes_file', 'template_id']);
+    expect(entry.minutes.parts.sort()).toEqual(['audience', 'case_revision', 'idempotency_key', 'notes_file']);
     expect(entry.minutes.file).toBe('notes.txt');
     expect(minutesPosts()[0].headers.get('content-type')).toMatch(/^multipart\/form-data; boundary=/);
   });
 
-  it('a missing file or template sends nothing and names each', async () => {
+  it('a missing file or audience sends nothing and names each', async () => {
     const hook = renderHook(() => useStart(pmoMinutes, started, conflict, line()));
     act(() => hook.result.current.chooseProject(PROJECT));
     await act(() => hook.result.current.submit());
-    expect(Object.values(hook.result.current.errors)).toEqual(['Template is required.', 'Audience is required.', 'Notes file is required.']);
+    expect(Object.values(hook.result.current.errors)).toEqual(['Who the minutes are for is required.', 'Notes file is required.']);
     expect(minutesPosts()).toHaveLength(0);
   });
 
@@ -198,10 +197,10 @@ describe('minutes (AC7, AC10, AC12)', () => {
   });
 
   it('a 422 names the form\'s own parts under their controls', async () => {
-    override = (request) => (request.method === 'POST' ? json(422, { code: 'invalid_input', message: 'Check.', fields: [{ name: 'notes_file', message: 'Empty file.' }, { name: 'template_id', message: 'Not a template.' }, { name: 'zzz', message: 'Odd.' }] }) : undefined);
+    override = (request) => (request.method === 'POST' ? json(422, { code: 'invalid_input', message: 'Check.', fields: [{ name: 'notes_file', message: 'Empty file.' }, { name: 'audience', message: 'Pick who it is for.' }, { name: 'zzz', message: 'Odd.' }] }) : undefined);
     const { result } = await ready();
     await act(() => result.current.submit());
-    expect(result.current.errors).toEqual({ notes_file: 'Empty file.', template_id: 'Not a template.' });
+    expect(result.current.errors).toEqual({ notes_file: 'Empty file.', audience: 'Pick who it is for.' });
     expect(result.current.notice).toMatchObject({ kind: 'invalid', unmatched: [{ name: 'zzz', message: 'Odd.' }] });
   });
 

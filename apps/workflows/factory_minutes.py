@@ -16,7 +16,7 @@ from apps.identity.services import require
 from apps.documents.contracts import digest,validate
 from apps.documents.models import Template,Publication,PublicationJob,PublicationReceipt
 from apps.pmo import meetings,reporting
-from apps.pmo.models import Meeting,MeetingVersion,ActionItem,MinutesReportBinding
+from apps.pmo.models import Meeting,MeetingVersion,ActionItem,MinutesReportBinding,MinutesSentRecord
 from apps.pmo.services import subject
 from apps.agents.models import AgentRun, CaseUpload
 from .models import FactoryWork as Work,FactoryActivity as Activity,FactoryAttempt as Attempt
@@ -35,10 +35,29 @@ def obj(properties):return {'type':'object','properties':properties,'required':l
 def text(limit):return {'type':'string','minLength':1,'maxLength':limit}
 SELECTION=obj({'protocol':{'const':PROTOCOL},'meeting_version_id':NULLID,'evidence_id':ID,'template_id':ID,'audience':{'enum':['internal','client']},'publish':{'type':'boolean'}})
 UPLOAD_SELECTION = obj({**SELECTION['properties'], 'evidence_id': {'type': 'null'}})
-FIELDS=obj({'kind':{'enum':meetings.MEETING_KINDS},'occurred_at':text(80),'purpose':text(240),'summary':text(16000),'participant_ids':{'type':'array','maxItems':50,'uniqueItems':True,'items':ID},
+def obj_optional(properties,optional):
+    return {'type':'object','properties':properties,'required':[k for k in properties if k not in optional],'additionalProperties':False}
+FIELDS=obj_optional({'kind':{'enum':meetings.MEETING_KINDS},'occurred_at':text(80),'purpose':text(240),'summary':text(16000),'participant_ids':{'type':'array','maxItems':50,'uniqueItems':True,'items':ID},
  'decisions':{'type':'array','maxItems':50,'items':obj({'text':text(2000),'evidence_id':ID,'change_evidence_id':NULLID})},
- 'actions':{'type':'array','maxItems':50,'items':obj({'reference':text(160),'description':text(1000),'owner_id':NULLID,'due_at':{'anyOf':[text(80),{'type':'null'}]},'evidence_id':ID,'change_evidence_id':NULLID,'reason':text(4000)})},
- 'existing_action_ids':{'type':'array','maxItems':50,'uniqueItems':True,'items':ID},'note':text(2000)})
+ 'actions':{'type':'array','maxItems':50,'items':obj_optional({'reference':text(160),'description':text(1000),'owner_id':NULLID,'due_at':{'anyOf':[text(80),{'type':'null'}]},'evidence_id':ID,'change_evidence_id':NULLID,'reason':text(4000)},('reference','reason','change_evidence_id'))},
+ 'existing_action_ids':{'type':'array','maxItems':50,'uniqueItems':True,'items':ID},'note':text(2000)},('note','existing_action_ids'))
+DEFAULT_REASON='Recorded by the project manager from the meeting.'
+DEFAULT_NOTE='Confirmed by the project manager against the meeting notes.'
+
+def with_defaults(case,fields):
+    """9 Dec 2026: the action reference is automatic (ACT-001 ...), the reason and the check note are optional."""
+    fields=dict(fields);fields.setdefault('existing_action_ids',[]);fields['note']=(fields.get('note') or '').strip() or DEFAULT_NOTE
+    taken=set(ActionItem.objects.filter(case=case).values_list('reference',flat=True));number=len(taken);rows=[]
+    for item in fields.get('actions',[]):
+        item=dict(item)
+        if not (item.get('reference') or '').strip():
+            number+=1
+            while f'ACT-{number:03d}' in taken:number+=1
+            item['reference']=f'ACT-{number:03d}';taken.add(item['reference'])
+        item['reason']=(item.get('reason') or '').strip() or DEFAULT_REASON
+        item.setdefault('change_evidence_id',None);rows.append(item)
+    if 'actions' in fields:fields['actions']=rows
+    return fields
 
 def finding(exc):return '; '.join(exc.messages) if isinstance(exc,ValidationError) else str(exc)
 def readable(actor,case):
@@ -196,7 +215,7 @@ def human_work(actor,work_id,expected,case_expected):
 
 @transaction.atomic
 def confirm(actor,work_id,expected,case_expected,fields,extraction_id):
-    w=human_work(actor,work_id,expected,case_expected);data,note,_=source(w,actor);validate(FIELDS,fields)
+    w=human_work(actor,work_id,expected,case_expected);data,note,_=source(w,actor);validate(FIELDS,fields);fields=with_defaults(w.case,fields)
     prior=confirmation(w)
     if prior:raise ValidationError('This source already has a confirmation; record a source correction first')
     r=extraction(w)
@@ -223,6 +242,64 @@ def confirm(actor,work_id,expected,case_expected,fields,extraction_id):
     from .factory_progress import wake_waiting
     wake_waiting(w.pk)
     return a
+
+def by_record(case):
+    """True when the factory's own sending is not set up for the project: the PM records that client minutes were sent (D-233)."""
+    from apps.pmo import sow_sent
+    return not sow_sent.sending_set_up(case)
+
+def sent_record(work,b=None):
+    b=b or document(work)
+    return MinutesSentRecord.objects.filter(version=b.version,source_head=work.source_head,case=work.case).first() if b else None
+
+def client_answers(work,b=None):
+    b=b or document(work)
+    if not b:return []
+    return [{'id':a.pk,'text':a.data['text'],'answered_on':a.data['answered_on'],'by':a.actor.get_full_name() or a.actor.username,'recorded_at':a.created_at}
+            for a in Audit.objects.filter(case=work.case,action='factory.minutes_client_answer',data__work=work.pk,data__version=b.version_id).select_related('actor').order_by('pk')]
+
+def why_not_record(actor,work,data=None,b=None):
+    """Why this reader cannot record the send now, in plain words, or None."""
+    from apps.documents.controlled import validate_review
+    if work.cancel_requested or work.status in ['cancelled','followup_needed']:return 'This work is stopped.'
+    data=data or source(work,actor,False)[0]
+    if not data['publish']:return 'Internal minutes are not sent to the client.'
+    if not by_record(work.case):return 'The factory sends these minutes to the client.'
+    try:
+        b=b or current_document(work,actor);validate_review(work.case,b.version)
+    except (ValidationError,PermissionDenied):return 'The minutes must be reviewed before they are sent.'
+    if sent_record(work,b):return 'The send of these minutes is already recorded.'
+    try:require(actor,work.case,'document.publish')
+    except PermissionDenied:return 'Only the project’s PM records that the minutes were sent.'
+    return None
+
+@transaction.atomic
+def record_sent(actor,work_id,expected,case_expected,sent_to,how,where,sent_on,operation_key):
+    from apps.pmo import sow_sent
+    from apps.core.services import bump
+    from .factory_progress import wake_waiting
+    w=human_work(actor,work_id,expected,case_expected)
+    reason=why_not_record(actor,w)
+    if reason:raise ValidationError(reason)
+    sent_to=sow_sent.clean(sent_to,'Who it was sent to',160);where=sow_sent.clean(where,'Where it was sent',300,required=False)
+    if how not in dict(MinutesSentRecord.HOW):raise ValidationError('Choose how the minutes were sent.')
+    if sent_on>timezone.localdate():raise ValidationError('The date sent cannot be in the future.')
+    b=current_document(w,actor)
+    row=MinutesSentRecord.objects.create(case=w.case,version=b.version,source_head=w.source_head,sent_to=sent_to,how=how,where=where,sent_on=sent_on,operation_key=operation_key,actor=actor)
+    event(actor,w.case,'factory.minutes_sent_recorded',work=w.pk,record=row.pk,version=b.version_id,how=how)
+    bump(w.case);w.status='ready';w.finding='';w.revision+=1;w.save();wake_waiting(w.pk);return row
+
+@transaction.atomic
+def record_client_answer(actor,work_id,expected,case_expected,text_value,answered_on):
+    from apps.core.services import bump
+    w=human_work(actor,work_id,expected,case_expected);require(actor,w.case,'document.publish')
+    b=current_document(w,actor)
+    if not (sent_record(w) or PublicationJob.objects.filter(publication__factory_work=w,publication__version=b.version,status='confirmed').exists()):
+        raise ValidationError('Record that the minutes were sent first.')
+    if not isinstance(text_value,str) or not text_value.strip() or len(text_value)>2000:raise ValidationError('Write the client’s answer (up to 2000 characters).')
+    if answered_on>timezone.localdate():raise ValidationError('The date of the answer cannot be in the future.')
+    a=event(actor,w.case,'factory.minutes_client_answer',work=w.pk,version=b.version_id,text=text_value.strip(),answered_on=answered_on.isoformat())
+    bump(w.case);w.revision+=1;w.save(update_fields=['revision','updated_at']);return a
 
 def publisher(work,value):
     from django.contrib.auth import get_user_model
@@ -270,8 +347,28 @@ def review_outward_draft(actor, work_id, expected, case_expected, version_id, ve
     work = human_work(actor, work_id, expected, case_expected)
     draft = exact_outward_draft(work, actor, version_id)
     review = review_version(actor, work.case_id, draft.version_id, verdict, note, case_expected)
+    if verdict == 'return':
+        return_to_confirmation(actor, work, review)
     wake_waiting(work.pk)
     return review
+
+
+def return_to_confirmation(reviewer, work, review):
+    """A returned draft goes back to the PM to confirm again (9 Dec 2026, the SOW's D-230 pattern).
+
+    The source is re-captured naming the meeting's current version as predecessor, so the PM confirms the corrections as a new
+    version of the same meeting and Tola drafts a new version of the same document; every earlier version and review stays.
+    """
+    meeting = confirmed_meeting(work, work.actor)
+    data = {**source(work, work.actor)[0], 'meeting_version_id': meeting.current_id}
+    before = work.source_head_id
+    work.source_head = capture(work.actor, work.case, data, 'factory.minutes_source')
+    work.status = 'ready'
+    work.finding = ''
+    work.revision += 1
+    work.save()
+    event(reviewer, work.case, 'factory.minutes_returned', work=work.pk, previous=before, current=work.source_head_id,
+          review=review.pk, note=review.note)
 
 
 def verify(work,actor=None):
@@ -279,7 +376,12 @@ def verify(work,actor=None):
     from apps.documents.controlled import validate_review,publication_requirements
     data,_,_=source(work,actor);b=current_document(work,actor);result={'verified':True,'head':work.source_head_id,'meeting_version':b.meeting.current_id,'document_version':b.version_id,'manifest':b.manifest,'actions_completed':False,'scope_changed':False,'publication':None,'receipt_ids':[]}
     if not data['publish']:return result
-    review=validate_review(work.case,b.version);policies,recipients,retention=publication_requirements(work.case,b.version)
+    review=validate_review(work.case,b.version)
+    if by_record(work.case):
+        sent=MinutesSentRecord.objects.filter(version=b.version,source_head=work.source_head,case=work.case).first()
+        if not sent:raise ValidationError('Record that the minutes were sent to the client.')
+        result.update(publication=None,receipt_ids=[],sent_record=sent.pk);return result
+    policies,recipients,retention=publication_requirements(work.case,b.version)
     config,value=profile(work,recovery=True);u=publisher(work,value)
     p=Publication.objects.filter(version=b.version,factory_work=work,factory_source=work.source_head,factory_policy=config,actor=u).first()
     if not p or p.review_id!=review.pk or p.policies!=policies or p.recipient_ids!=recipients or p.retention_days!=retention:raise ValidationError('Await exact reviewed outward minutes publication')
@@ -327,7 +429,9 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
             return [],state['native']['finding']
         try:
             from apps.documents.controlled import validate_review
-            validate_review(work.case,document(work).version);publisher(work,value)
+            validate_review(work.case,document(work).version)
+            if by_record(work.case):return [],'Record that the minutes were sent to the client.'
+            publisher(work,value)
         except (ValidationError,PermissionDenied) as exc:return [],finding(exc)
         return ['ACT11'],'Reserve separately authorized reviewed outward minutes'
     return [],state['native']['finding']

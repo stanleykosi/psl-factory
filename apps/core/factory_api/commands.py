@@ -12,7 +12,7 @@ from apps.workflows import factory_minutes, factory_rfp, factory_rfp_submission_
 from apps.workflows.factory_rfp_views import human_command
 from apps.workflows.models import FactoryWork
 
-from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, Problem, choice, endpoint, nullable, obj
+from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, choice, endpoint, nullable, obj
 from .reviews import VERSIONS
 from .work import WORK_RESULT, bound_work, result
 from .work_proofs import owned_pdf
@@ -41,6 +41,32 @@ def request_minutes_review(request, work_id, *, body):
     work = require_line(request.user, work_id, factory_minutes.DEFINITION)
     factory_minutes.request_outward_review(request.user, work.pk, body['expected_revision'], body['case_revision'],
                                            body['version_id'])
+    work.refresh_from_db(fields=['status', 'revision', 'lease_until'])
+    return result(work)
+
+
+MINUTES_HOW = choice(*[key for key, _ in factory_minutes.MinutesSentRecord.HOW])
+DAY = {'type': 'string', 'format': 'date'}
+
+
+@endpoint(method='POST', request=obj({**VERSIONS, 'sent_to': {**TEXT, 'maxLength': 160}, 'how': MINUTES_HOW,
+                                      'where': {**TEXT, 'maxLength': 300}, 'sent_on': DAY, 'operation_key': UUID},
+                                     optional=('where',)),
+          response=WORK_RESULT, summary='Record that the reviewed client minutes were sent to the client (sending is not set up)')
+def record_minutes_sent(request, work_id, *, body):
+    work = require_line(request.user, work_id, factory_minutes.DEFINITION)
+    factory_minutes.record_sent(request.user, work.pk, body['expected_revision'], body['case_revision'], body['sent_to'],
+                                body['how'], body.get('where', ''), parse_date(body['sent_on']), body['operation_key'])
+    work.refresh_from_db(fields=['status', 'revision', 'lease_until'])
+    return result(work)
+
+
+@endpoint(method='POST', request=obj({**VERSIONS, 'answer': {**TEXT, 'maxLength': 2000}, 'answered_on': DAY}),
+          response=WORK_RESULT, summary='Record the client’s answer to the minutes (optional)')
+def record_minutes_answer(request, work_id, *, body):
+    work = require_line(request.user, work_id, factory_minutes.DEFINITION)
+    factory_minutes.record_client_answer(request.user, work.pk, body['expected_revision'], body['case_revision'],
+                                         body['answer'], parse_date(body['answered_on']))
     work.refresh_from_db(fields=['status', 'revision', 'lease_until'])
     return result(work)
 

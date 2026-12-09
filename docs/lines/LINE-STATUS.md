@@ -21,7 +21,7 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 | 5 | Planning and delivery handoff | Design engineer | After Engagement | ⏳ Not checked yet | Engagement now hands off; next in the queue. |
 | 6 | Log an issue (was "Issue investigation and owner follow-up") | Design engineer | Delivery | 🟢 Ready to test | One action records the issue and starts the follow-up; the workbook link or upload syncs. Dry run on a copy of live (AMG, as chealsea): logged AMG-RFP-2026-015-ISS-002, follow-up reached the owner wait, the owner acknowledged, verified. Only chealsea holds `issue.own` on AMG, so she is both PM and owner there. PR pending. |
 | 7 | Request a change (was "Controlled change and signed closure") | Design engineer | Delivery | 🔨 Building | Add or change a module; the project's modules update when the change is closed. |
-| 8 | Formal minutes and action handoff | Design engineer | Delivery | ⏳ Not checked yet | Client-facing: check the sending step. |
+| 8 | Formal minutes and action handoff | Design engineer | Delivery | 🟢 Ready to test | Run end to end 9 Dec on a fresh copy of live as the PM and the PMO Lead: internal minutes verified with an action in the project list; client minutes returned once, confirmed again, approved, send recorded by the PM, client answer recorded, verified. Meeting and action references and the template are automatic (template is a demo one, PSL to replace). Held: Tola reading the notes (PSL question). |
 | 9 | Escalation decisions and verified communication | Design engineer | Delivery | ⏳ Not checked yet | Client-facing: check the sending step. |
 | 10 | Reviewed weekly client report | Design engineer | Delivery (weekly) | ⏳ Not checked yet | Client-facing: check the sending step. |
 | 11 | Internal Tuesday and monthly leadership report | Backend engineer | Delivery (weekly/monthly) | ⏳ Not checked yet | Internal only. |
@@ -43,6 +43,7 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 
 ## Change log
 - 9 Dec (01:00): Engagement ready to test (#287). RFP response reviewed; the proposal to fold it into Costing is held for the design engineer (PR #289).
+- 9 Dec: Formal minutes ready to test (PR #291): confirm form, PM action rights, automatic references, return to the PM, PM-recorded client send. Tola reading notes held for PSL.
 - 8 Dec (night): Split agreed. Design engineer: lines 1–10. Backend engineer: lines 11–18. Finance and HR (19–26) deferred until after the demo. Playbook written.
 - 8 Dec (late): #285 merged and live (Engagement starts from the Costing win). A dry run on a copy of live stopped before verified; sent back for round 2.
 - 8 Dec: Table created. Costing and Log a received bid tested.

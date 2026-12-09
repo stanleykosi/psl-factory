@@ -433,5 +433,5 @@ class FactoryApiIntakeTests(TestCase):
         self.assertEqual(work.definition, factory_minutes.DEFINITION)
         self.assertFalse(FactoryProgress.objects.filter(work=work).exists())
         self.assertEqual(created.json()['background'], 'held')
-        self.assertRegex(work.request['reference'], r'-MTG-\d+$')
+        self.assertRegex(work.request['reference'], r'^MTG-\d+$')
         self.assertContains(self.client.get(reverse('factory_detail', args=[work.pk])), work.request['reference'])

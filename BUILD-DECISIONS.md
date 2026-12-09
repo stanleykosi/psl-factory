@@ -1,6 +1,6 @@
 # Build decisions
 
-## 8 December 2026 · One reference per project; automatic issue numbers; Log an issue is record plus follow-up; the project's workbook feeds the register (D-237)
+## 8 December 2026 · One reference per project; automatic issue numbers; Log an issue is record plus follow-up; the project's workbook feeds the register (D-238)
 **Design engineer decisions (8 December 2026):**
 1. **No typed references on Start work.** The server derives a work's reference from the project: its bid reference (the one it was born with, `RFPCase.reference`, e.g. AMG-RFP-2026-015). Lines that run more than once on a project add the source record's own number so two works never collide. Where a source record already has a natural reference (an existing meeting for minutes, an existing invoice) it is kept. Engagement alone still takes a typed reference until its own branch merges.
 2. **Issue numbers are the server's.** The next number in the project's register, `ISS-001`, `ISS-002` … (design engineer, 9 Dec: plain numbers, unique within the project; the database now enforces uniqueness per project, not per organisation) Imported workbook IDs are never renamed.
@@ -9,7 +9,7 @@
 5. **The project's Issues tab is the issue home.** A workbook card (linked: name and when it was checked, Check now, Change; not linked: Link a workbook, Upload a copy). A workbook's new rows become issues and start their follow-up automatically.
 
 **Engineering defaults (PSL to confirm):**
-- Issue IDs are unique within a project (constraint on case and reference, migration pmo.0100), so two projects may both have ISS-001. Imported workbook IDs are never renamed.
+- Issue IDs are unique within a project (constraint on case and reference, migration pmo.0101), so two projects may both have ISS-001. Imported workbook IDs are never renamed.
 - A row whose status is Resolved or Closed is recorded but not followed up. A removed workbook row is flagged "removed from the workbook", never deleted; it comes back if it reappears.
 - A workbook row whose engineer is blank or is not a PSL user who may own issues is recorded with the linking PM as interim owner and waits ("Waiting for an owner to be assigned"); nothing is started for it.
 - Linking a workbook: the project's PM (PM decision authority with issue.manage) or a PMO lead. The Microsoft credential stays in server configuration (`PSL_WORKBOOK_CONNECTIONS`, one entry per organisation, naming a `PSL_PMO_FEED_AUTH_*` variable); the UI never asks for a secret.
@@ -18,6 +18,16 @@
 - Naming an owner for a workbook row that waited for one (the register's own manage action) starts its follow-up, so that wait is a person wait with an exit, not a dead end.
 - Following up is not closing: the Issues line is verified when the owner has acknowledged and reported progress; closing the issue stays with the issue's own QA and PM log.
 - A new meeting's minutes get `<project reference>-MTG-<n>`; a retry of the same start keeps its number.
+## 9 December 2026 - Formal minutes line (D-237, API 1.82.0)
+
+All design engineer decisions, PSL to confirm.
+- The PM holds `action.manage` on their own projects, company-wide, through the same rule the Django and API paths share.
+- The minutes template is an organisation template copied to every project and chosen automatically. No PSL source template exists in the repo, so it is a plain template labelled "Demo template - PSL to replace". The meeting reference is automatic (MTG-001 ...); the picker is only for updating earlier minutes.
+- A returned draft goes back to the PM's confirm station by itself, with the reviewer's note and the history; the document keeps every version. The PMO Lead "return" rule is put in force for the project when client minutes start.
+- Client minutes: sending is optional. Where sending is not set up, the PM records that it was sent (to whom, how, when, where) and any client answer (the D-233 pattern). Internal minutes skip this.
+- Held for PSL: whether a model may read meeting notes (Tola suggesting decisions). The PM confirms by typing.
+- Not done here: turning minutes actions into issues (line 6 owns issues); the real PSL minutes template.
+
 ## 8 December 2026 · Engagement runs end to end on live: one company-wide rule, the PM recorded from the appointment, one form for the PM (D-236, design engineer decision, PSL to confirm)
 - **One company-wide rule, not per project (design engineer decision, PSL to confirm; no synthetic allowance):** the PMO Lead confirms the PM (`D11.engagement_assignment`, `assignment_roles ['PMO Lead']`); the PM does everything else on the project, including registering it (`D11.project_identifiers`, `registration_roles ['PM']`, planned start and client contact required). The repo already has a company-wide mechanism, the organisation rules (set once on the home workspace, copied into projects); the two rules use it exactly as the execution settings do (`apps/policy/engagement_roles.py`, `manage.py apply_engagement_roles --tenant <key> [--apply]`). A project gets them when it is created, when its engagement starts (if it has none) or with the command; a project's own rule is never replaced. The earlier per-project values set on AMG (configs 213/214) are the same values and stay.
 - Missing-rule refusals no longer appear for an organisation with the rules in force. Where an organisation has no home workspace the refusal stays, in business words (422 `setup_required`, "Setup is missing ... Ask the PMO Lead to set it in Setup.").
