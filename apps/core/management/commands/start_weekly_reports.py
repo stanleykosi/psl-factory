@@ -49,11 +49,12 @@ class Command(BaseCommand):
 
     def handle(self, *args, dry_run=False, **options):
         started = 0
-        start_at, end_at = reporting.default_week()
-        label = reporting.week_label(start_at, end_at)
-        stored = datetime.fromisoformat(start_at).astimezone(timezone.utc).isoformat()   # as the work records it
+        _, end_at = reporting.default_week()
+        stored = datetime.fromisoformat(end_at).astimezone(timezone.utc).isoformat()   # as the work records it
         for case, pm in active_projects():
-            if FactoryWork.objects.filter(case=case, definition=reporting.DEFINITION, request__start_at=stored).exists():
+            start_at, _ = reporting.week_for(case)   # a new project's first report starts at its planned start date
+            label = reporting.week_label(start_at, end_at)
+            if FactoryWork.objects.filter(case=case, definition=reporting.DEFINITION, request__end_at=stored).exists():
                 self.stdout.write(f'{case.title}: the report for {label} is already started.')
                 continue
             if dry_run:
