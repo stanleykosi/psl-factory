@@ -153,10 +153,17 @@ def issue_register_metadata(issues, case):
     latest_assignment = IssueTeamAssignment.objects.filter(issue_id=OuterRef('pk')).order_by('-number').values('pk')[:1]
     team = IssueTeamAssignment.objects.filter(pk=OuterRef('_assignment'), mode='team',
         recorder_id=OuterRef('current__owner_id'), evidence_id__in=public_evidence(case.evidence.all()).values('pk'))
+    from apps.pmo.models import IssueFollowUp
+    follow = IssueFollowUp.objects.filter(issue_id=OuterRef('pk'))
     return issues.alias(_assignment=Subquery(latest_assignment)).annotate(
         opened_at=Subquery(opening), team_label=Subquery(team.values('team_label')),
+        follow_state=Subquery(follow.values('state')[:1]), follow_reason=Subquery(follow.values('reason')[:1]),
+        follow_removed=Subquery(follow.values('removed_from_workbook')[:1]),
     ).select_related('current__owner').only('reference', 'current__title', 'current__status', 'current__severity',
         'current__owner__first_name', 'current__owner__last_name', 'current__owner__username')
+
+
+from apps.pmo.issue_follow_up import label_of as follow_up_label
 
 
 def issue_register_row(issue, as_of, register_url):
@@ -171,6 +178,7 @@ def issue_register_row(issue, as_of, register_url):
         'owner': name if issue.team_label is None else issue.team_label or 'Owner needed',
         'coordinator': name if issue.team_label is not None else None,
         'closed': closed,
+        'follow_up': follow_up_label(issue.follow_state, issue.follow_reason or '', bool(issue.follow_removed)),
         'age_days': (as_of - issue.opened_at).days if not closed and issue.opened_at and issue.opened_at <= as_of else None,
         'url': f'{register_url}#issue-{issue.pk}',
     }

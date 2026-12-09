@@ -60,6 +60,15 @@ List **every** input the start form and each station asks for. For each one, ask
 - **Rework.** "Asked for changes" goes back to the station that produces the thing, keeps history, and makes a new version for review. This is the SOW pattern, D-230.
 - **Stale or age checks** must not stop work that has already been approved (the #282/#283 pattern).
 
+### 4a. Does Tola suggest, and does the person approve? (design engineer rule, 9 Dec 2026)
+
+PSL Factory is AI-assisted. Every human step should look like the Costing stations: **Tola drafts or suggests, and the person confirms or changes it.** For every human station, ask:
+
+- Can Tola draft or pre-fill this from what the project already holds? That includes the scope, estimates, issues, actions, changes, the SOW, uploaded notes or transcripts, and earlier reports.
+- If yes, show Tola's suggestion with a short "Why?" (the sources it used). The person confirms, edits or rejects it. Don't make them start from an empty form.
+- Tola's suggestion is never the decision. Recording the decision stays with the person's role and its permissions.
+- If a model isn't available, the person can still fill the form by hand, and the page says so in plain words.
+
 ### 5. Plain words and dead ends
 
 - Refusals say what's wrong, why, and what to do next, in business words. No codes like `D11.engagement_assignment: MISSING`.
@@ -84,6 +93,18 @@ List **every** input the start form and each station asks for. For each one, ask
    - Set the row to 🟢 **Ready to test**.
    - Say what changed, any PSL questions, and the PR number.
 6. Record decisions in BUILD-DECISIONS.md, marked "design engineer decision, PSL to confirm" or "backend engineer decision, PSL to confirm".
+
+## Company-wide rules already decided (design engineer, PSL to confirm)
+
+- **Engagement:** the PMO Lead assigns the PM, and the PM does everything else on the project, including the project ID. A project with one named PM needs no PMO Lead step (D-236).
+- **Changes:**
+  - the project's PM decides changes on their own projects;
+  - any PMO Lead decides changes on every project;
+  - there is no CTO step and no separate Product or Engineering decider;
+  - the PM or the PMO Lead can log a change, and everyone on the project sees who logged it.
+- **RFP response** is removed from Start work. Bids go: Log a received bid → Costing → Engagement. The process ID stays.
+- **Tola** may read meeting notes and other project sources to suggest decisions, actions and drafts. A person always confirms.
+- **Client sending** is optional. Where sending isn't set up, the PM records that it was sent and records the client's answer (D-233).
 
 ## What you may decide without asking
 

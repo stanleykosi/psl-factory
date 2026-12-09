@@ -15,11 +15,11 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 | # | Line (as it shows in Start work) | Owner | Comes in at | Status | Notes |
 |---|---|---|---|---|---|
 | 1 | Log a received bid | Design engineer | Pre-sale: start | ✅ Tested | |
-| 2 | RFP response and project handoff | Design engineer | Pre-sale | ⛔ Your decision | Review: it repeats Costing's price chain, scope and client decision, and its inputs can't be filled by any screen. Proposal (PR #289, held): show it as "This happens on the Costing line" in Start work. PSL: do they want a Tola-written bid response document as its own step? |
+| 2 | RFP response and project handoff | Design engineer | Pre-sale | 🔨 Building | Design engineer decision 9 Dec: remove it from Start work. Costing already does the price, approvals, submission and client decision. The process ID stays. |
 | 3 | Costing and commercial submission | Design engineer | Pre-sale → SOW signed | ✅ Tested | Work 4 verified 8 Dec. #280–#283. |
 | 4 | Engagement identity and planning handoff | Design engineer | After SOW signed | 🟢 Ready to test | #285 + #287 live: starts from the Costing win; the PM is recorded from the project's appointment (no PMO Lead step when one PM is named); one form for details and the project ID; company-wide role rule (D-236). Dry run on a copy of live reached verified + Planning hand-off. |
 | 5 | Planning and delivery handoff | Design engineer | After Engagement | ⏳ Not checked yet | Engagement now hands off; next in the queue. |
-| 6 | Log an issue (was "Issue investigation and owner follow-up") | Design engineer | Delivery | 🔨 Building | One action records the issue and starts the follow-up; the workbook link or upload syncs. |
+| 6 | Log an issue (was "Issue investigation and owner follow-up") | Design engineer | Delivery | 🟢 Ready to test | One action records the issue and starts the follow-up; the workbook link or upload syncs. Dry run on a copy of live (AMG, as chealsea): logged AMG-RFP-2026-015-ISS-002, follow-up reached the owner wait, the owner acknowledged, verified. Only chealsea holds `issue.own` on AMG, so she is both PM and owner there. PR pending. |
 | 7 | Request a change (was "Controlled change and signed closure") | Design engineer | Delivery | ⛔ Blocked | Add or change a module; modules update when the change is closed. Ran to verified on a copy of live twice (PM logs and decides; PMO Lead logs and decides). The PM or any PMO Lead decides, one decision. Waiting on: Planning (line 5) creating the project baseline. PR #293. |
 | 8 | Formal minutes and action handoff | Design engineer | Delivery | 🟢 Ready to test | Run end to end 9 Dec on a fresh copy of live as the PM and the PMO Lead: internal minutes verified with an action in the project list; client minutes returned once, confirmed again, approved, send recorded by the PM, client answer recorded, verified. Meeting and action references and the template are automatic (template is a demo one, PSL to replace). Held: Tola reading the notes (PSL question). |
 | 9 | Escalation decisions and verified communication | Design engineer | Delivery | ⏳ Not checked yet | Client-facing: check the sending step. |
@@ -42,6 +42,7 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 | 26 | Restricted payroll and BU staff-cost receipt | — | HR / Finance | 💤 Deferred | |
 
 ## Change log
+- 9 Dec (09:00): Design engineer decisions: RFP response removed from Start work; changes are decided by the project's PM or any PMO Lead; Tola suggests on every human step and people approve (playbook 4a).
 - 9 Dec (02:45): Lines 11–18 completed & CI-verified on PostgreSQL 16 + Next.js (D-238, API 1.83.0, `pmo.0101`, `workflows.0124`); moving to live multi-role browser testing on `design-acceptance`.
 - 9 Dec (01:00): Engagement ready to test (#287). RFP response reviewed; the proposal to fold it into Costing is held for the design engineer (PR #289).
 - 9 Dec: Formal minutes ready to test (PR #291): confirm form, PM action rights, automatic references, return to the PM, PM-recorded client send. Tola reading notes held for PSL.

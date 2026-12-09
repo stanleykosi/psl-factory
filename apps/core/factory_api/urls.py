@@ -169,6 +169,8 @@ ROUTES = (
     ('projects/<uuid:case_id>/change-versions/<int:version_id>', changes.version),
     ('projects/<uuid:case_id>/issues', issues.register, issues.capture),
     ('projects/<uuid:case_id>/issues/template', issues.template),
+    ('projects/<uuid:case_id>/issues/workbook', issues.workbook, issues.link_workbook),
+    ('projects/<uuid:case_id>/issues/workbook/check', issues.check_workbook),
     ('projects/<uuid:case_id>/issues/import', issues.import_workbook),
     ('projects/<uuid:case_id>/issues/screenshots', issues.upload_screenshot),
     ('projects/<uuid:case_id>/issues/<int:issue_id>', issues.detail, issues.command),

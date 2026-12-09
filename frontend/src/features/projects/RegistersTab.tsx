@@ -9,6 +9,7 @@ import { Button, Link, ListToolbar, PriorityTag, Table, Tabs, Tag, useIsPhone, t
 import { StartWorkDrawer } from '@/features/start-work/StartWorkDrawer';
 
 import { ImportIssueWorkbookDrawer } from './ImportIssueWorkbookDrawer';
+import { IssueWorkbookCard } from './IssueWorkbookCard';
 import { MoreFooter } from './MoreFooter';
 import { PANEL_ID } from './ProjectTabs';
 import { RecordIssueDrawer } from './RecordIssueDrawer';
@@ -50,6 +51,7 @@ const columnsOf = (issues: boolean): Column<SectionItem>[] => [
   { key: 'severity', header: 'SEVERITY', cell: (row) => <Severity value={row.severity} /> },
   { key: 'owner', header: 'OWNER', cell: (row) => <Owner value={row.owner} issues={issues} /> },
   { key: 'state', header: 'STATE', cell: (row) => row.state },
+  ...(issues ? [{ key: 'follow_up', header: 'FOLLOW-UP', cell: (row: SectionItem) => row.follow_up ?? NONE }] : []),
   { key: 'age', header: 'AGE', num: true, cell: (row) => ageText(row.age_days) },
 ];
 
@@ -80,6 +82,7 @@ function RegisterCards({ rows, issues, changes }: { rows: SectionItem[]; issues:
             </span>
             <span className="ptabs__cardtitle">{row.detail ?? row.title}</span>
             <span className="ptabs__cardhint">{[row.state, owner, age === '—' ? null : age].filter(Boolean).join(' · ')}</span>
+            {issues && row.follow_up && <span className="ptabs__cardhint">{row.follow_up}</span>}
           </div>
         );
       })}
@@ -115,10 +118,9 @@ export function RegistersTab({ caseId, base }: { caseId: string; base: string })
     requestAnimationFrame(() => recordRef.current?.focus());
   }, []);
   const [importing, setImporting] = useState(false);
-  const importRef = useRef<HTMLButtonElement>(null);
   const closeImport = useCallback(() => {
     setImporting(false);
-    requestAnimationFrame(() => importRef.current?.focus());
+    requestAnimationFrame(() => recordRef.current?.focus());
   }, []);
   // 8 Dec 2026: a change is requested from Start work, with this project's change line open; focus returns to the button when it closes.
   const [requesting, setRequesting] = useState(false);
@@ -193,17 +195,12 @@ export function RegistersTab({ caseId, base }: { caseId: string; base: string })
   return (
     <>
       {selected && tabs.length > 0 && <Tabs label="Register" className="ptabs__registers" strip={phone} tabs={tabs} selected={selected.id} panelId={PANEL_ID} />}
+      {selected?.id === 'issues' && <IssueWorkbookCard caseId={caseId} reloadList={retry} onUpload={() => setImporting(true)} />}
       {selected?.id === 'issues' && (
         <div className="ptabs__record">
           <Button ref={recordRef} kind="secondary" size={phone ? 'lg' : 'sm'} icon="plus" onClick={() => setRecording(true)}>
-            Record an issue
+            Log an issue
           </Button>
-          <Button ref={importRef} kind="secondary" size={phone ? 'lg' : 'sm'} onClick={() => setImporting(true)}>
-            Import Excel tracker
-          </Button>
-          <a href={`/api/v1/projects/${encodeURIComponent(caseId)}/issues/template`} download>
-            Download template (.xlsx)
-          </a>
         </div>
       )}
       {selected?.id === 'changes' && (rows.length > 0 || view.q) && (

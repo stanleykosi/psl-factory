@@ -8,7 +8,7 @@ import { SourcePicker } from '../SourcePicker';
 import { Button } from '@/components';
 import { ChoiceControl, NOTHING_TO_START_FROM, TextControl } from '../engine/controls';
 import type { EngineField } from '../engine/plan';
-import { referenceOf, type JsonSchema } from '../engine/schema';
+import { type JsonSchema } from '../engine/schema';
 import type { FieldValue } from '../intake';
 import type { LineOption } from '../types';
 import type { LineForm, LineFormProps } from './index';
@@ -46,7 +46,6 @@ const disposition = (): EngineField =>
   ({ name: '', path: '', label: ROW_LABELS.disposition, kind: 'choice', required: true, nullable: false, omit: false, values: DISPOSITIONS, valueLabels: DISPOSITION_WORDS }) as EngineField;
 
 function Fields({ values, setValue, errors, readOnly, caseId, line, onRevision }: LineFormProps) {
-  const reference = referenceOf(line.request_schema);
   const rows = countOf(values);
   const limit = maxRows(line);
 
@@ -66,7 +65,6 @@ function Fields({ values, setValue, errors, readOnly, caseId, line, onRevision }
 
   return (
     <>
-      {reference && <TextControl name="reference" label="Reference" required maxLength={reference.maxLength} value={textOf(values.reference)} onChange={(v) => setValue('reference', v)} disabled={readOnly} error={errors.reference} />}
       {SINGLES.map(({ name, label, field }) =>
         caseId ? (
           <SourcePicker key={name} caseId={caseId} lineKey={RFP_KEY} field={field} label={`${label} (optional)`} value={pickOf(name)} onChange={pick(name)} onRevision={onRevision} disabled={readOnly} error={errors[name]} emptyText={NOTHING_TO_START_FROM} />
@@ -107,7 +105,6 @@ function Fields({ values, setValue, errors, readOnly, caseId, line, onRevision }
 function target(serverName: string): string | undefined {
   if (serverName === 'case_id' || serverName === 'case_revision') return 'project';
   if (serverName === 'line' || serverName === 'idempotency_key') return 'general';
-  if (serverName === 'reference') return 'reference';
   const bare = serverName.replace(/^intake\./, '').replace(/^payload\.?/, '');
   const single = SINGLES.find((s) => bare === s.field.replace('payload.', '') || bare === `sources.${s.name}`);
   if (single) return single.name;
@@ -127,9 +124,8 @@ export const rfpResponse: LineForm = {
   // The records and rows belong to one project.
   projectBound: ['matrix_n', ...SINGLES.map((s) => s.name), ...Array.from({ length: MAX_ROWS_FALLBACK }, (_, i) => ROW_FIELDS.map((f) => rowName(i, f))).flat()],
   Form: Fields,
-  missing(values, line) {
+  missing(values) {
     const out: { name: string; label: string }[] = [];
-    if (line && referenceOf(line.request_schema) && !textOf(values.reference)) out.push({ name: 'reference', label: 'Reference' });
     for (let i = 0; i < countOf(values); i++) {
       const empty = {
         key: !textOf(values[rowName(i, 'key')]),
@@ -141,7 +137,7 @@ export const rfpResponse: LineForm = {
     }
     return out;
   },
-  buildBody(values, ctx, line) {
+  buildBody(values, ctx) {
     const one = (name: string) => idOf(optionOf(values[name]));
     const matrix = Array.from({ length: countOf(values) }, (_, i) => ({
       key: textOf(values[rowName(i, 'key')]),
@@ -155,7 +151,6 @@ export const rfpResponse: LineForm = {
       case_revision: ctx.caseRevision,
       idempotency_key: ctx.idempotencyKey,
       intake: { payload: { response_evidence: one('response_evidence'), public_terms: one('public_terms'), lessons: one('lessons'), sources: { requirements: one('requirements'), plan: one('plan'), costing: one('costing') }, matrix } },
-      ...(line && referenceOf(line.request_schema) ? { reference: textOf(values.reference) } : {}),
     } as never;
   },
   available: (line) => JSON.stringify(line.request_schema).includes('"matrix"'),

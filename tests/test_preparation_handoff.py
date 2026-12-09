@@ -86,7 +86,7 @@ class InvoiceHandoffTests(TestCase):
         case.refresh_from_db()
         response = api(getattr(staff, starter), 'post', '/work', {
             'line': INVOICE, 'case_id': str(case.pk), 'case_revision': case.revision,
-            'idempotency_key': f'invoice-{starter}', 'reference': 'FACTORY-INVOICE', 'background': True,
+            'idempotency_key': f'invoice-{starter}', 'background': True,
             'intake': {'mode': 'completion', 'coverage_id': f['coverage'].pk, 'handoff_id': f['handoff'].pk}})
         self.assertEqual(response.status_code, 200, response.content)
         return f, staff, FactoryWork.objects.get(pk=response.json()['work_id'])
@@ -232,7 +232,7 @@ class PayrollHandoffTests(TestCase):
         case.refresh_from_db()
         response = api(user, 'post', '/work', {
             'line': PAYROLL, 'case_id': str(case.pk), 'case_revision': case.revision,
-            'idempotency_key': f'payroll-{user.pk}', 'reference': 'Payroll handoff', 'background': True,
+            'idempotency_key': f'payroll-{user.pk}', 'background': True,
             'intake': {'request_id': f['request'].pk, 'inputs': {'input_ids': [row.pk for row in f['inputs']],
                                                                'hr_snapshot_id': f['hr'].pk if snapshot else None}}})
         self.assertEqual(response.status_code, 200, response.content)

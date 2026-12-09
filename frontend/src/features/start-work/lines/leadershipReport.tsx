@@ -1,6 +1,6 @@
 'use client';
 
-// F-122 (SCR-52 setup): Leadership report. Project (the shell's), then Report, Audience, Period, Include, Template and Reference.
+// F-122 (SCR-52 setup): Leadership report. Project (the shell's), then Report, Audience, Period, Include, Template.
 // It starts with the leadership intake route, not `POST /work`: the body is exactly the route's `start` action and the factory
 // chooses the projects (D-33). The intake read gives the templates and whether every project is available; the case revision sent
 // is the picker row's. Nothing here chooses an approver, an audience list or a source record.
@@ -165,7 +165,6 @@ const TARGETS: Record<string, string> = {
   key: 'general',
   background: 'general',
   sections: 'general',
-  reference: 'reference',
   'selection.start_at': 'period',
   'selection.end_at': 'period',
   'selection.kind': 'kind',

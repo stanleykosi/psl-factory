@@ -7,10 +7,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { call, liveApi } from '@/api/client';
 
-import { ChoiceControl, TextControl, WaitingRecord } from '../engine/controls';
+import { ChoiceControl, WaitingRecord } from '../engine/controls';
 import type { OptionSource } from '../RecordPicker';
 import type { LineOption, StartBody } from '../types';
-import { chosen, control, hasIntake, idsOf, ListMany, ListOne, missingOf, optionOf, optionsOf, Pick, targeter, textOf } from './financeControls';
+import { chosen, control, hasIntake, idsOf, ListMany, ListOne, missingOf, optionOf, optionsOf, Pick, targeter } from './financeControls';
 import type { LineForm, LineFormProps } from './index';
 
 const KEY = 'finance-bu/v1';
@@ -105,7 +105,6 @@ function BuFields({ values, setValue, errors, readOnly, caseId, onRevision }: Li
           {optionOf(values.comparison) && <Pick name="metric" label="Compare on" optional={false} options={METRICS} value={typeof values.metric === 'string' ? values.metric : undefined} onChange={(next) => setValue('metric', next)} disabled={readOnly} error={errors.metric} />}
         </>
       )}
-      <TextControl name="reference" label="Description" required maxLength={160} value={textOf(values.reference)} onChange={(v) => setValue('reference', v)} disabled={readOnly} error={errors.reference} />
       <p className="psl-hint">No names or pay.</p>
     </>
   );
@@ -126,14 +125,13 @@ export const financeBu: LineForm = {
       ...(values.mode === 'staff' ? ([['payroll_id', 'Payroll staff match', chosen(values.payroll_id)]] as [string, string, boolean][]) : []),
       ...(values.mode === 'event' ? ([['source_id', 'Event source', chosen(values.source_id)]] as [string, string, boolean][]) : []),
       ...(values.mode === 'event' && chosen(values.comparison) ? ([['metric', 'Compare on', typeof values.metric === 'string']] as [string, string, boolean][]) : []),
-      ['reference', 'Description', textOf(values.reference) !== ''],
     ]),
   buildBody(values, ctx) {
     const staff = values.mode === 'staff';
     const inputs = staff
       ? { mode: 'staff', payroll_id: id(values.payroll_id), source_id: null, rule_ids: idsOf(values.rule_ids), comparison: null }
       : { mode: 'event', payroll_id: null, source_id: id(values.source_id), rule_ids: [], comparison: chosen(values.comparison) ? { run_id: id(values.comparison), metric: values.metric } : null };
-    return { line: KEY, case_id: ctx.caseId, case_revision: ctx.caseRevision, idempotency_key: ctx.idempotencyKey, intake: { inputs }, reference: textOf(values.reference) } as StartBody;
+    return { line: KEY, case_id: ctx.caseId, case_revision: ctx.caseRevision, idempotency_key: ctx.idempotencyKey, intake: { inputs } } as StartBody;
   },
   target: targeter({ 'inputs.mode': 'mode', 'inputs.payroll_id': 'payroll_id', 'inputs.rule_ids': 'rule_ids', 'inputs.source_id': 'source_id', 'inputs.comparison.metric': 'metric', 'inputs.comparison': 'comparison', inputs: 'mode' }),
 };

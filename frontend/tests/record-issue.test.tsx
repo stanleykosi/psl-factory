@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 // F-137: "Record an issue" on the live Registers tab. The fetch stand-in is the mock itself (mock/issue-record.mjs), so the 409,
 // 422, 403 and uncertain answers are its own shapes. "Recorded" is asserted only after the register is read again.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, within, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
 import { RecordIssueDrawer } from '@/features/projects/RecordIssueDrawer';
-import { bodyOf, EMPTY_DRAFT, isIssuesRead, LIMITS, problemsOf } from '@/features/projects/recordIssue';
+import { bodyOf, EMPTY_DRAFT, isIssuesRead, LIMITS, problemsOf, todayIso } from '@/features/projects/recordIssue';
 
 // @ts-expect-error plain ESM module without type declarations
 import { issueRecord, resetIssueRecord } from '../mock/issue-record.mjs';
@@ -49,30 +49,32 @@ afterEach(() => {
 
 const open = async () => {
   render(<RecordIssueDrawer caseId={CASE} reloadList={reloadList} onClose={vi.fn()} pathname="/projects/P-0101/registers" />);
-  await screen.findByRole('button', { name: 'Record issue' });
+  await screen.findByRole('button', { name: 'Log issue' });
 };
 async function choose(name: string, option: string) {
   fireEvent.click(await screen.findByRole('combobox', { name: new RegExp(name) }));
   fireEvent.click(await screen.findByRole('option', { name: option }));
 }
-async function fill(reference = 'ISS-0301') {
-  fireEvent.change(screen.getByLabelText('Reference'), { target: { value: reference } });
+async function fill() {
   fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Search is slow' } });
-  fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'defect' } });
+  await choose('Kind', 'Other…');
+  fireEvent.change(screen.getByLabelText('Other kind'), { target: { value: 'defect' } });
   await choose('Responsible owner', 'Kemi Adebayo');
   fireEvent.change(screen.getByLabelText('Next action'), { target: { value: 'Profile the query' } });
   await choose('Evidence', 'test report · version 2 · no. 7902');
   fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Seen on the patient list.' } });
 }
-const press = () => fireEvent.click(screen.getByRole('button', { name: /^(Record issue|Check the register)$/ }));
+const press = () => fireEvent.click(screen.getByRole('button', { name: /^(Log issue|Check the register)$/ }));
 
 describe('the form model', () => {
   it('names every missing field and every over-long one, and sends only chosen served ids', () => {
-    expect(Object.keys(problemsOf(EMPTY_DRAFT))).toEqual(['reference', 'title', 'kind', 'next_action', 'note', 'owner', 'evidence']);
+    expect(Object.keys(problemsOf(EMPTY_DRAFT))).toEqual(['title', 'kind', 'next_action', 'note', 'owner', 'evidence']);
     expect(problemsOf({ ...EMPTY_DRAFT, title: 'x'.repeat(LIMITS.title + 1) }).title).toMatch(/240/);
-    expect(problemsOf({ ...EMPTY_DRAFT, reference: '   ' }).reference).toMatch(/Add a reference/);
-    const body = bodyOf({ reference: ' R ', title: 'T', kind: 'k', owner: '5', next_action: 'n', evidence: '7902', note: 'x', severity: undefined }, 9);
-    expect(body).toEqual({ case_revision: 9, reference: 'R', title: 'T', kind: 'k', owner_id: 5, next_action: 'n', evidence_id: 7902, note: 'x', severity: null, external_links: [] });
+    expect(problemsOf({ ...EMPTY_DRAFT, title: '   ' }).title).toMatch(/Add a title/);
+    expect(problemsOf({ ...EMPTY_DRAFT, date_opened: '2999-01-01' }).date_opened).toMatch(/future/);
+    expect(EMPTY_DRAFT.date_opened).toBe(todayIso());
+    const body = bodyOf({ title: 'T', kind: 'k', owner: '5', next_action: 'n', evidence: '7902', note: 'x', severity: undefined }, 9);
+    expect(body).toEqual({ case_revision: 9, title: 'T', kind: 'k', owner_id: 5, next_action: 'n', evidence_id: 7902, note: 'x', severity: null, external_links: [] });
     expect(bodyOf({ ...EMPTY_DRAFT, owner: '5', evidence: '1', severity: 'Urgent' }, 1).severity).toBeNull();
     expect(bodyOf({ ...EMPTY_DRAFT, owner: '5', evidence: '1', severity: 'High' }, 1).severity).toBe('High');
   });
@@ -84,6 +86,19 @@ describe('the form model', () => {
 });
 
 describe('the drawer', () => {
+  it('asks for no reference, and opens the date on today with our date component', async () => {
+    await open();
+    expect(screen.queryByLabelText('Reference')).toBeNull();
+    const date = screen.getByRole('textbox', { name: /Date opened/ }) as HTMLInputElement;
+    expect(date.value).toMatch(/^\d{1,2} [A-Z][a-z]{2} \d{4}$/);
+  });
+
+  it('has one action, Log issue: no separate record-only or chase button', async () => {
+    await open();
+    expect(screen.getAllByRole('button', { name: /issue|chase/i }).map((b) => b.textContent)).toEqual(['Log issue']);
+    expect(screen.getByRole('dialog', { name: 'Log an issue' })).toBeTruthy();
+  });
+
   it('lists the served owners and evidence, nothing chosen, and sends nothing while a field is missing', async () => {
     await open();
     fireEvent.click(await screen.findByRole('combobox', { name: /Responsible owner/ }));
@@ -94,15 +109,33 @@ describe('the drawer', () => {
     expect(posts()).toHaveLength(0);
   });
 
+  it('Kind is a choice of the standard kinds plus Other…, which asks for a short text; engineers are chosen from the owners, more than one', async () => {
+    await open();
+    await fill();
+    expect(screen.getByLabelText('Other kind')).toBeTruthy();
+    await choose('Kind', 'Bug');
+    expect(screen.queryByLabelText('Other kind')).toBeNull();
+    expect(screen.queryByText(/Use \/ to list/)).toBeNull();
+    const owners = within(screen.getByRole('group', { name: /Engineer assigned/ })).getAllByRole('checkbox');
+    expect(owners.length).toBeGreaterThan(1);
+    fireEvent.click(owners[0]);
+    fireEvent.click(owners[1]);
+    press();
+    await screen.findByText(/ISS-001 logged · Investigating/);
+    const sent = JSON.parse(await posts()[0].clone().text());
+    expect(sent.kind).toBe('Bug');
+    expect(sent.assigned_engineer.split(' / ')).toHaveLength(2);
+  });
+
   it('sends one POST with the contract body and says recorded only after the register is read again', async () => {
     await open();
     await fill();
     await choose('Severity', 'High');
     press();
-    await screen.findByText(/Recorded: ISS-0301/);
+    await screen.findByText(/ISS-001 logged · Investigating/);
     expect(posts()).toHaveLength(1);
     expect(JSON.parse(await posts()[0].clone().text())).toEqual({
-      case_revision: 7, reference: 'ISS-0301', title: 'Search is slow', kind: 'defect', owner_id: 5, next_action: 'Profile the query', evidence_id: 7902, note: 'Seen on the patient list.', severity: 'High', external_links: [],
+      case_revision: 7, date_opened: todayIso(), title: 'Search is slow', kind: 'defect', owner_id: 5, next_action: 'Profile the query', evidence_id: 7902, note: 'Seen on the patient list.', severity: 'High', external_links: [],
     });
     const order = requests().map((r) => r.method);
     expect(order).toEqual(['GET', 'POST', 'GET']);
@@ -116,10 +149,10 @@ describe('the drawer', () => {
     await fill();
     press();
     await screen.findByText('We couldn’t confirm that this happened. Check the page before trying again.');
-    expect(screen.queryByText(/Recorded:/)).toBeNull();
+    expect(screen.queryByText(/Recorded /)).toBeNull();
     expect((screen.getByLabelText('Title') as HTMLInputElement).readOnly).toBe(true);
     press();
-    await screen.findByText(/Recorded: ISS-0301/);
+    await screen.findByText(/ISS-001 logged · Investigating/);
     expect(posts()).toHaveLength(1);
   });
 
@@ -130,7 +163,7 @@ describe('the drawer', () => {
     press();
     await screen.findByText('We couldn’t confirm that this happened. Check the page before trying again.');
     press();
-    await screen.findByText(/Recorded: ISS-0301/);
+    await screen.findByText(/ISS-001 logged · Investigating/);
     expect(posts()).toHaveLength(1);
   });
 
@@ -142,7 +175,7 @@ describe('the drawer', () => {
     await screen.findByText('We couldn’t confirm that this happened. Check the page before trying again.');
     press();
     await screen.findByText(/isn’t in the register yet/);
-    expect(screen.queryByText(/Recorded:/)).toBeNull();
+    expect(screen.queryByText(/Recorded /)).toBeNull();
     expect((screen.getByLabelText('Title') as HTMLInputElement).readOnly).toBe(false);
     expect(posts()).toHaveLength(1);
   });
@@ -152,9 +185,9 @@ describe('the drawer', () => {
     await open();
     await fill();
     press();
-    await screen.findAllByText('This reference is already used on this project.');
+    await screen.findAllByText('This title is already recorded on this project.');
     expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Search is slow');
-    expect(screen.queryByText(/Recorded:/)).toBeNull();
+    expect(screen.queryByText(/Recorded /)).toBeNull();
   });
 
   it('on a 409 shows the server’s words, reads the choices again and keeps the entries', async () => {
@@ -163,10 +196,10 @@ describe('the drawer', () => {
     await fill();
     press();
     await screen.findByText(/This project changed\. Reload and try again\./);
-    expect((screen.getByLabelText('Reference') as HTMLInputElement).value).toBe('ISS-0301');
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Search is slow');
     expect(requests().map((r) => r.method)).toEqual(['GET', 'POST', 'GET']);
     press();
-    await screen.findByText(/Recorded: ISS-0301/);
+    await screen.findByText(/ISS-001 logged · Investigating/);
     expect(posts()).toHaveLength(2);
   });
 
@@ -174,13 +207,13 @@ describe('the drawer', () => {
     scenario = 'forbidden';
     render(<RecordIssueDrawer caseId={CASE} reloadList={reloadList} onClose={vi.fn()} pathname="/x" />);
     await screen.findByText('Your role does not allow recording issues here.');
-    expect(screen.queryByRole('button', { name: 'Record issue' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Log issue' })).toBeNull();
   });
 
   it('offers no form when no evidence is served', async () => {
     scenario = 'empty-proofs';
     render(<RecordIssueDrawer caseId={CASE} reloadList={reloadList} onClose={vi.fn()} pathname="/x" />);
     await waitFor(() => expect(screen.getByText(/No evidence is recorded for this project/)).toBeTruthy());
-    expect(screen.queryByRole('button', { name: 'Record issue' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Log issue' })).toBeNull();
   });
 });

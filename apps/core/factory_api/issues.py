@@ -19,11 +19,11 @@ from apps.core.services import bump, event, lock_case
 from apps.core.views import accessible_case
 from apps.finance import project_money
 from apps.identity.services import require
-from apps.pmo import issue_teams, issues as native
+from apps.pmo import issue_follow_up as follow_up, issue_workbook_link as workbook_link, issue_teams, issues as native
 from apps.pmo.activity_feeds import resolve_jira_ticket, visible_jira_tickets
 from apps.pmo.issue_access import public_current_issues, public_states
 from apps.pmo.issue_workbook_import import import_issue_workbook
-from apps.pmo.models import Milestone
+from apps.pmo.models import Issue, Milestone
 from apps.policy.document_validators import ROLES
 from apps.policy.issue_team_validators import CHANNELS
 from apps.policy.services import reference_values, resolve
@@ -45,6 +45,8 @@ OWNER = obj({'id': ID, 'name': TEXT})
 ROLE = choice(*ROLES)
 DATE = {'type': 'string', 'format': 'date'}
 JIRA_LINK = obj({'key': TEXT, 'url': nullable(TEXT)})
+FOLLOW_UP = obj({'state': choice('none', 'investigating', 'waiting_owner', 'not_followed', 'held'), 'label': TEXT,
+                 'work_id': nullable(ID), 'removed_from_workbook': BOOLEAN})
 STATE = obj({'id': ID, 'state_id': ID, 'reference': TEXT, 'title': TEXT, 'kind': TEXT,
              'module': {'type': 'string'}, 'description': {'type': 'string'},
              'assigned_engineer': {'type': 'string'},
@@ -55,8 +57,8 @@ STATE = obj({'id': ID, 'state_id': ID, 'reference': TEXT, 'title': TEXT, 'kind':
              'status': choice('Open', 'In Progress', 'Resolved', 'Closed'),
              'severity': SEVERITY, 'owner_id': ID, 'next_action': TEXT,
              'opened_at': nullable(DATETIME), 'age_days': nullable({'type': 'integer', 'minimum': 0}),
-             'acknowledged_at': nullable(DATETIME), 'resolved_at': nullable(DATETIME)},
-            optional=('module', 'description', 'assigned_engineer', 'date_opened', 'date_opened_text',
+             'acknowledged_at': nullable(DATETIME), 'resolved_at': nullable(DATETIME), 'follow_up': FOLLOW_UP},
+            optional=('follow_up', 'module', 'description', 'assigned_engineer', 'date_opened', 'date_opened_text',
                       'date_closed', 'date_closed_text', 'jira_ticket', 'jira', 'screenshot_url'))
 SCREENSHOT_FILE = obj({'id': ID, 'name': TEXT, 'size': ID, 'sha256': TEXT})
 IMPORT_SHEET = obj({'sheet': TEXT, 'rows': {'type': 'integer', 'minimum': 0}})
@@ -67,6 +69,7 @@ IMPORT_RESULT = obj({
     'sheets': array(IMPORT_SHEET, limit=30), 'issue_ids': array(ID, limit=1000),
 })
 RECORD = obj({'issue_id': ID, 'state_id': ID, 'case_revision': REVISION})
+LOGGED = obj({**RECORD['properties'], 'reference': TEXT, 'follow_up': FOLLOW_UP})
 MILESTONE = obj({'id': ID, 'name': TEXT, 'url': TEXT})
 PLANNED_STAGE = choice('uat', 'completion')
 PLANNED_MILESTONE = obj({'stage': PLANNED_STAGE, 'name': TEXT, 'policy_id': ID})
@@ -102,12 +105,12 @@ def state(issue, *, jira_tickets=None):
             'jira_ticket': row.jira_ticket, 'jira': jira, 'screenshot_url': screenshot_url,
             'status': row.status, 'severity': row.severity or None, 'owner_id': row.owner_id, 'next_action': row.next_action,
             'opened_at': opened_at, 'age_days': max((timezone.now() - opened_at).days, 0) if opened_at else None,
-            'acknowledged_at': row.acknowledged_at, 'resolved_at': row.resolved_at}
+            'acknowledged_at': row.acknowledged_at, 'resolved_at': row.resolved_at, 'follow_up': follow_up.summary(issue)}
 
 
 def issue_records(case):
     opening = public_states(case).filter(issue_id=OuterRef('pk'), number=1).values('created_at')[:1]
-    return public_current_issues(case).annotate(opened_at=Subquery(opening))
+    return public_current_issues(case).select_related('follow_up').annotate(opened_at=Subquery(opening))
 
 
 def milestone_records(case):
@@ -172,18 +175,23 @@ def register(request, case_id):
             'owners': [{'id': owner.pk, 'name': owner.get_full_name() or owner.username} for owner in owners]}
 
 
-@endpoint(method='POST', request=obj({'case_revision': REVISION, 'reference': {**TEXT, 'maxLength': 160},
+@endpoint(method='POST', request=obj({'case_revision': REVISION,
     'title': {**TEXT, 'maxLength': 240}, 'kind': {**TEXT, 'maxLength': 100}, 'owner_id': ID, 'next_action': NEXT,
     'evidence_id': ID, 'note': NOTE, 'severity': SEVERITY, 'external_links': array(LINK, limit=20),
     'module': {'type': 'string', 'maxLength': 120}, 'description': {'type': 'string', 'maxLength': 4000},
     'assigned_engineer': {'type': 'string', 'maxLength': 240}, 'date_opened': nullable(DATE),
     'jira_ticket': {'type': 'string', 'maxLength': 240}, 'screenshot_id': nullable(ID)},
     optional=('module', 'description', 'assigned_engineer', 'date_opened', 'jira_ticket', 'screenshot_id')),
-    response=RECORD, status=201, summary='Record an authoritative project issue and responsible owner')
+    response=LOGGED, status=201,
+    summary='Log an issue: record it in the project register with the next number and start its Issues follow-up')
 def capture(request, case_id, *, body):
     actor = request.user
     case = project(actor, case_id)
-    row = native.log_issue(actor, case.pk, body['reference'], body['title'], body['kind'], body['owner_id'],
+    opened = body.get('date_opened')
+    if opened and opened > timezone.localdate().isoformat():
+        raise Problem(422, 'invalid_input', 'The date opened can’t be in the future.',
+                      fields=[{'name': 'date_opened', 'message': 'The date opened can’t be in the future.'}])
+    row = native.log_issue(actor, case.pk, None, body['title'], body['kind'], body['owner_id'],
                            body['next_action'], body['evidence_id'], body['note'], body['case_revision'],
                            body['severity'], body['external_links'],
                            module=body.get('module', ''), description=body.get('description', ''),
@@ -191,7 +199,49 @@ def capture(request, case_id, *, body):
                            date_opened=body.get('date_opened'),
                            jira_ticket=body.get('jira_ticket', ''),
                            screenshot_id=body.get('screenshot_id'))
-    return record(case, row)
+    # Recording and following up are one action; a refused follow-up leaves the issue recorded, with the reason.
+    case.refresh_from_db(fields=['revision'])
+    follow_up.start(actor, case, row.issue)
+    return {**record(case, row), 'reference': row.issue.reference, 'follow_up': follow_up.summary(Issue.objects.select_related('follow_up').get(pk=row.issue_id))}
+
+
+WORKBOOK = obj({'connection': choice('ready', 'missing'), 'can_link': BOOLEAN, 'interval_minutes': ID,
+                'link': nullable(obj({'name': TEXT, 'checked_at': nullable(DATETIME), 'ok': BOOLEAN, 'message': TEXT}))})
+
+
+def workbook_state(actor, case):
+    row = workbook_link.link_for(case)
+    return {'connection': 'ready' if workbook_link.connection_for(case) else 'missing', 'can_link': workbook_link.can_link(actor, case),
+            'interval_minutes': int(workbook_link.INTERVAL.total_seconds() // 60),
+            'link': None if row is None else {'name': row.name, 'checked_at': row.checked_at, 'ok': row.last_ok, 'message': row.last_message}}
+
+
+@endpoint(response=WORKBOOK, summary='Read the project’s linked issue workbook and whether PSL’s Microsoft 365 connection is set up')
+def workbook(request, case_id):
+    return workbook_state(request.user, project(request.user, case_id))
+
+
+@endpoint(method='POST', request=obj({'case_revision': REVISION, 'share_url': {**TEXT, 'maxLength': 2000}, 'drive': {**TEXT, 'maxLength': 200},
+                                      'item': {**TEXT, 'maxLength': 200}, 'name': {**TEXT, 'maxLength': 240}},
+                                     optional=('share_url', 'drive', 'item', 'name')),
+          response=WORKBOOK, status=201, summary='Link the project’s Microsoft 365 issue workbook (its PM or a PMO lead)')
+def link_workbook(request, case_id, *, body):
+    case = project(request.user, case_id)
+    workbook_link.link(request.user, case.pk, body['case_revision'], share_url=body.get('share_url'), drive=body.get('drive'),
+                       item=body.get('item'), name=body.get('name'))
+    return workbook_state(request.user, case)
+
+
+@endpoint(method='POST', request=obj({'case_revision': REVISION}), response=WORKBOOK,
+          summary='Read the linked workbook now, the same way the scheduled check does')
+def check_workbook(request, case_id, *, body):
+    case = project(request.user, case_id)
+    require(request.user, case, 'issue.manage')
+    row = workbook_link.link_for(case)
+    if row is None:
+        raise Problem(422, 'invalid_input', 'No workbook is linked to this project.')
+    workbook_link.check(row)
+    return workbook_state(request.user, case)
 
 
 @endpoint(response={'type': 'string', 'format': 'binary'},
