@@ -1,7 +1,7 @@
 """Line 8 (formal minutes), 9 Dec 2026: Tola reads a transcript and suggests the minutes; the PM confirms.
 
 Real services and PostgreSQL; only the model provider is mocked. PSL allows the reading through the minutes setting
-(`extraction_provider` tola_notes_v1, D-248). Tola's summary, decisions and actions (with an owner, a due date and the words they
+(`extraction_provider` tola_notes_v1, D-250). Tola's summary, decisions and actions (with an owner, a due date and the words they
 come from) are only suggestions: nothing is recorded as a decision or an action until the PM confirms. A client attendee can own an
 action. A reading that fails never blocks the PM, who types the minutes instead.
 """

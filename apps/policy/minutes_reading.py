@@ -1,4 +1,4 @@
-"""PSL allows Tola to read meeting notes and transcripts (D-248, 9 Dec 2026).
+"""PSL allows Tola to read meeting notes and transcripts (D-250, 9 Dec 2026).
 
 The permission is one value of the minutes line's execution setting (`OPS.factory_minutes_execution`, `extraction_provider`):
 `tola_notes_v1` lets the line's agent step read the PM's notes and suggest the summary, decisions and actions; the PM confirms or

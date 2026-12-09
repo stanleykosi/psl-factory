@@ -1,6 +1,6 @@
 """Tola reads a meeting transcript or notes and suggests the minutes (9 Dec 2026).
 
-PSL allows this (D-248; the reading is switched on by the project's minutes execution setting, `extraction_provider`). What she
+PSL allows this (D-250; the reading is switched on by the project's minutes execution setting, `extraction_provider`). What she
 returns is a set of suggestions for the PM, kept on one agent run: nothing is recorded as a decision or an action until the PM
 confirms it (apps/workflows/factory_minutes.confirm). She suggests:
 

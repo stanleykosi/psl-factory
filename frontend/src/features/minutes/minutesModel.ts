@@ -30,7 +30,45 @@ export const HOW: { value: string; label: string }[] = [
   { value: 'whatsapp', label: 'WhatsApp' },
   { value: 'other', label: 'Other' },
 ];
-export const TOLA_NOTE = 'Tola can suggest decisions and actions from your notes once PSL allows it. Until then, type them from the notes.';
+/** What Tola's reading of the notes means for the PM, in plain words (9 Dec 2026). The server's message is shown when she could not read them. */
+export const tolaLine = (tola: Readback['tola']): string =>
+  tola.state === 'ready'
+    ? 'Tola read the notes and suggests the summary, decisions and actions below. Check each one: keep it, change it or remove it, and add anything she missed. Nothing is recorded until you confirm.'
+    : (tola.message ?? '');
+export const CLIENT_OWNER = 'client';
+export const CLIENT_OWNER_LABEL = 'Someone at the client';
+
+export type DecisionRow = { text: string; quote?: string };
+export type ActionRow = { description: string; owner: string; client: string; due: string; quote?: string };
+
+/** The rows the confirm form opens with: Tola's suggestions (each keeps the words in the notes it came from), else the earlier version's decisions. */
+export function openingRows(r: Readback): { decisions: DecisionRow[]; actions: ActionRow[] } {
+  const asked = r.suggestions.filter((s) => s.kind === 'decision').map((s) => ({ text: s.proposed_title, quote: s.quote }));
+  const decisions = asked.length > 0 ? asked : r.earlier && r.earlier.decisions.length > 0 ? r.earlier.decisions.map((text) => ({ text })) : [{ text: '' }];
+  const actions = r.suggestions
+    .filter((s) => s.kind === 'action')
+    .map((s) => ({
+      description: s.proposed_title,
+      owner: s.proposed_owner_id != null ? String(s.proposed_owner_id) : s.proposed_client_owner ? CLIENT_OWNER : '',
+      client: s.proposed_client_owner ?? '',
+      due: s.proposed_due_on ?? '',
+      quote: s.quote,
+    }));
+  return { decisions, actions };
+}
+
+/** The first thing a PM must still say before confirming, or null. */
+export function heldReason(f: { when: string; purpose: string; summary: string; decisions: DecisionRow[]; actions: ActionRow[] }): string | null {
+  const decisions = f.decisions.filter((d) => d.text.trim() !== '');
+  const actions = f.actions.filter((a) => a.description.trim() !== '');
+  const unnamed = f.actions.findIndex((a) => a.description.trim() !== '' && a.owner === CLIENT_OWNER && a.client.trim() === '');
+  if (f.when === '') return 'Say when the meeting was held';
+  if (f.purpose.trim() === '') return 'Say what the meeting was about';
+  if (f.summary.trim() === '') return 'Add a short summary';
+  if (decisions.length === 0 && actions.length === 0) return 'Add at least one decision or action';
+  if (unnamed >= 0) return `Name the client attendee who owns action ${unnamed + 1}`;
+  return null;
+}
 export const NOTE_LIMIT = 4000;
 const NO_TOKEN = 'This can’t be changed right now.';
 

@@ -25,7 +25,7 @@ from .factory_delivery import investigation_key
 from .factory_handover import pending_job
 
 DEFINITION='pmo-minutes/v1'
-TOLA_READING='tola_notes_v1'  # the minutes setting's `extraction_provider` once PSL allows Tola to read notes (D-248)
+TOLA_READING='tola_notes_v1'  # the minutes setting's `extraction_provider` once PSL allows Tola to read notes (D-250)
 KIND='agent_private_minutes_intake'
 PROTOCOL='factory-minutes-intake/v1'
 UPLOADED_NOTES='psl:minutes-notes-upload:'

@@ -1,4 +1,4 @@
-"""Let Tola read meeting notes and transcripts for the minutes line (D-248, 9 Dec 2026).
+"""Let Tola read meeting notes and transcripts for the minutes line (D-250, 9 Dec 2026).
 
 PSL approved it (relayed by the design engineer, 9 Dec 2026): Tola reads the notes and suggests the summary, decisions and
 actions; the PM confirms or changes them. Without --apply this only lists what it would do. With --apply the organisation's
