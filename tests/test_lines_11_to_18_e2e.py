@@ -392,7 +392,10 @@ class Lines13To18IntakeArchiveAndClosureTests(TestCase):
         self.assertEqual(body['inventory']['project_artifact'], art.pk)
 
         # 4. Held/blocked work exposes 'resume' in available_control and wakes held FactoryProgress on resume
+        from tests.test_factory_archive import configure as configure_archive
         from apps.workflows.models import FactoryProgress
+        f.operator = f.actor
+        configure_archive(f)
         w.status = 'blocked'
         w.save(update_fields=['status'])
         FactoryProgress.objects.update_or_create(
