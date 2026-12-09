@@ -24433,7 +24433,7 @@ export interface operations {
                                 id: number;
                                 revision: number;
                                 /** @enum {string} */
-                                state: "pending" | "leased" | "confirmed" | "unknown" | "missing" | "held";
+                                state: "pending" | "leased" | "unknown" | "missing" | "confirmed" | "held";
                             } | null;
                             group: string;
                             source_id: number | null;

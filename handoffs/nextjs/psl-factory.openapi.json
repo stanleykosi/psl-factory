@@ -68016,9 +68016,9 @@
                                     "enum": [
                                       "pending",
                                       "leased",
-                                      "confirmed",
                                       "unknown",
                                       "missing",
+                                      "confirmed",
                                       "held"
                                     ]
                                   }

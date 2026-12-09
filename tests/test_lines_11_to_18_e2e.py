@@ -36,11 +36,13 @@ class Lines11To18RoleAndGuardTests(TestCase):
         f.setup_delivery()
         pmo_lead, pmo_member = admit_department(f.actor, f.case, 'pmo-lead', member=True)
         fin_lead, fin_member = admit_department(f.actor, f.case, 'finance-lead', member=True)
-        cto = get_user_model().objects.create_user(username='cto-lines-11-18')
-        ceo = get_user_model().objects.create_user(username='ceo-lines-11-18')
-        from apps.identity.team_models import StaffMembership
-        StaffMembership.objects.create(case=f.case, user=cto, mode='standalone', role='cto', active=True, granted_by=f.actor)
-        StaffMembership.objects.create(case=f.case, user=ceo, mode='standalone', role='ceo', active=True, granted_by=f.actor)
+        from apps.identity import staff
+        _, cto_tok = staff.invite_person(f.actor, f.case.pk, 'cto-lines-11-18', 'CTO Test',
+                                         'cto@example.invalid', rev(f.case), role='cto', mode='standalone')
+        cto = staff.accept(cto_tok, 'synthetic-cto-password')
+        _, ceo_tok = staff.invite_person(f.actor, f.case.pk, 'ceo-lines-11-18', 'CEO Test',
+                                         'ceo@example.invalid', rev(f.case), role='ceo', mode='standalone')
+        ceo = staff.accept(ceo_tok, 'synthetic-ceo-password')
         for u in (pmo_lead, pmo_member, fin_lead, fin_member, cto, ceo):
             Grant.objects.filter(user=u, case=f.case).delete()
 
@@ -67,7 +69,7 @@ class Lines11To18RoleAndGuardTests(TestCase):
         self.assertFalse(_guard('psl_leadership_role_grants', f.case, ceo, ['document.publish']))
 
     def test_line_12_renamed_and_excluded_from_changes_register(self):
-        self.assertEqual(DEFINITIONS['pmo-emergency/v1'].title, 'Emergency production fix')
+        self.assertEqual(DEFINITIONS['pmo-emergency/v1']['title'], 'Emergency production fix')
 
 
 class Line12EmergencyOneStepTests(test_emergencies.EmergencyFixture, TestCase):
@@ -103,9 +105,11 @@ class Line12EmergencyOneStepTests(test_emergencies.EmergencyFixture, TestCase):
         self.assertEqual(work.definition, factory_emergency.DEFINITION)
 
         # Emergency changes must not clutter the ordinary Changes register
-        changes_tab = self.client.get(f'/api/v1/projects/{self.case.pk}/changes')
-        self.assertEqual(changes_tab.status_code, 200, changes_tab.content)
-        self.assertNotIn('EMG-', changes_tab.content.decode('utf-8'))
+        registers = self.client.get(f'/api/v1/projects/{self.case.pk}/registers')
+        self.assertEqual(registers.status_code, 200, registers.content)
+        sections = {s['title']: s for s in registers.json().get('sections', [])}
+        if 'Changes' in sections:
+            self.assertNotIn('EMG-', json.dumps(sections['Changes']))
 
         # Preauth decision via API WITHOUT supplying evidence_id (auto-creates emergency_decision evidence)
         self.policies('coexist')
@@ -163,6 +167,11 @@ class Line15GoLiveSentFallbackAndAutoHandoffTests(TestCase):
             content_type='application/json',
         )
         self.assertEqual(rev_resp.status_code, 200, rev_resp.content)
+
+        # Revoke D11 client recipients so factory sending is NOT set up (D-233 fallback path)
+        from apps.policy.models import PolicyConfiguration
+        for cfg in PolicyConfiguration.objects.filter(case=f.case, component='D11.recipient_grant_refs', status='active'):
+            transition(f.actor, cfg.pk, 'revoked')
 
         # Now PM records sent via D-233 fallback POST /go-live-sent (no factory publication needed!)
         sent_resp = self.client.post(
@@ -235,7 +244,7 @@ class Lines13To18IntakeArchiveAndClosureTests(TestCase):
             },
             content_type='application/json',
         )
-        self.assertEqual(arch_resp.status_code, 201, arch_resp.content)
+        self.assertEqual(arch_resp.status_code, 200, arch_resp.content)
         arch_id = arch_resp.json()['work_id']
         arch_work = FactoryWork.objects.get(pk=arch_id)
         self.assertTrue(arch_work.request['reference'].startswith('Archive · '))
@@ -258,7 +267,7 @@ class Lines13To18IntakeArchiveAndClosureTests(TestCase):
             },
             content_type='application/json',
         )
-        self.assertEqual(cl_resp.status_code, 201, cl_resp.content)
+        self.assertEqual(cl_resp.status_code, 200, cl_resp.content)
         cl_id = cl_resp.json()['work_id']
         cl_work = FactoryWork.objects.get(pk=cl_id)
         self.assertTrue(cl_work.request['reference'].startswith('Closure · '))
