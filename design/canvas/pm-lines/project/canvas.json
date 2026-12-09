@@ -15,6 +15,26 @@
    "name": "Overview"
   },
   {
+   "id": "l01",
+   "name": "01 · Log a received bid"
+  },
+  {
+   "id": "l04",
+   "name": "04 · Engagement"
+  },
+  {
+   "id": "l05",
+   "name": "05 · Planning"
+  },
+  {
+   "id": "l06",
+   "name": "06 · Log an issue"
+  },
+  {
+   "id": "l07",
+   "name": "07 · Request a change"
+  },
+  {
    "id": "l08",
    "name": "08 · Minutes"
   },
@@ -67,6 +87,168 @@
    "h": 1500,
    "page": "overview",
    "title": "Overview",
+   "expand": "fill"
+  },
+  "L01-bid-1-read-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1127,
+   "page": "l01",
+   "title": "L01 Log a received bid &#183; 1 Read the bid &#183; desktop",
+   "expand": "fill"
+  },
+  "L01-bid-2-start-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 784,
+   "page": "l01",
+   "title": "L01 Log a received bid &#183; 2 Confirm and start Costing &#183; desktop",
+   "expand": "fill"
+  },
+  "L04-engagement-1-details-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 939,
+   "page": "l04",
+   "title": "L04 Engagement &#183; 1 Project details &#183; desktop",
+   "expand": "fill"
+  },
+  "L04-engagement-2-assign-pm-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 791,
+   "page": "l04",
+   "title": "L04 Engagement &#183; 2 Assign the PM &#183; desktop",
+   "expand": "fill"
+  },
+  "L04-engagement-3-registered-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 750,
+   "page": "l04",
+   "title": "L04 Engagement &#183; 3 Registered &#183; desktop",
+   "expand": "fill"
+  },
+  "L05-planning-1-plan-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 878,
+   "page": "l05",
+   "title": "L05 Planning &#183; 1 Plan &#183; desktop",
+   "expand": "fill"
+  },
+  "L05-planning-2-baseline-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 862,
+   "page": "l05",
+   "title": "L05 Planning &#183; 2 Baseline agreed &#183; desktop",
+   "expand": "fill"
+  },
+  "L05-planning-3-handoff-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 735,
+   "page": "l05",
+   "title": "L05 Planning &#183; 3 Hand off to delivery &#183; desktop",
+   "expand": "fill"
+  },
+  "L06-issue-1-issue-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 954,
+   "page": "l06",
+   "title": "L06 Log an issue &#183; 1 The issue &#183; desktop",
+   "expand": "fill"
+  },
+  "L06-issue-2-owner-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 856,
+   "page": "l06",
+   "title": "L06 Log an issue &#183; 2 Owner acknowledges and reports &#183; desktop",
+   "expand": "fill"
+  },
+  "L06-issue-3-close-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 825,
+   "page": "l06",
+   "title": "L06 Log an issue &#183; 3 Close &#183; desktop",
+   "expand": "fill"
+  },
+  "L07-change-1-change-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 937,
+   "page": "l07",
+   "title": "L07 Request a change &#183; 1 The change &#183; desktop",
+   "expand": "fill"
+  },
+  "L07-change-2-impact-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 809,
+   "page": "l07",
+   "title": "L07 Request a change &#183; 2 Impact &#183; desktop",
+   "expand": "fill"
+  },
+  "L07-change-3-decide-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 801,
+   "page": "l07",
+   "title": "L07 Request a change &#183; 3 Decide &#183; desktop",
+   "expand": "fill"
+  },
+  "L07-change-4-authorise-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 815,
+   "page": "l07",
+   "title": "L07 Request a change &#183; 4 Authorise &#183; desktop",
+   "expand": "fill"
+  },
+  "L07-change-5-notice-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 875,
+   "page": "l07",
+   "title": "L07 Request a change &#183; 5 Change notice &#183; desktop",
+   "expand": "fill"
+  },
+  "L07-change-6-execution-desktop.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 842,
+   "page": "l07",
+   "title": "L07 Request a change &#183; 6 Execution and evidence &#183; desktop",
+   "expand": "fill"
+  },
+  "L07-change-7-close-desktop.dc.html": {
+   "x": 9120,
+   "y": 0,
+   "w": 1440,
+   "h": 838,
+   "page": "l07",
+   "title": "L07 Request a change &#183; 7 Close with signatures &#183; desktop",
    "expand": "fill"
   },
   "L08-minutes-1-meeting-desktop.dc.html": {
@@ -450,6 +632,24 @@
  },
  "order": [
   "Main.dc.html",
+  "L01-bid-1-read-desktop.dc.html",
+  "L01-bid-2-start-desktop.dc.html",
+  "L04-engagement-1-details-desktop.dc.html",
+  "L04-engagement-2-assign-pm-desktop.dc.html",
+  "L04-engagement-3-registered-desktop.dc.html",
+  "L05-planning-1-plan-desktop.dc.html",
+  "L05-planning-2-baseline-desktop.dc.html",
+  "L05-planning-3-handoff-desktop.dc.html",
+  "L06-issue-1-issue-desktop.dc.html",
+  "L06-issue-2-owner-desktop.dc.html",
+  "L06-issue-3-close-desktop.dc.html",
+  "L07-change-1-change-desktop.dc.html",
+  "L07-change-2-impact-desktop.dc.html",
+  "L07-change-3-decide-desktop.dc.html",
+  "L07-change-4-authorise-desktop.dc.html",
+  "L07-change-5-notice-desktop.dc.html",
+  "L07-change-6-execution-desktop.dc.html",
+  "L07-change-7-close-desktop.dc.html",
   "L08-minutes-1-meeting-desktop.dc.html",
   "L08-minutes-2-actions-desktop.dc.html",
   "L08-minutes-3-draft-desktop.dc.html",
