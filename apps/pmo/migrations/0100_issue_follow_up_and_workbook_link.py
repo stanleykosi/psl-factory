@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('core', '0009_phase2_audit_indexes'),
-        ('pmo', '0098_issue_tracker_template_fields'),
+        ('pmo', '0099_engagement_contact_award_letter'),
         ('workflows', '0120_commercial_verified_by_recorded_send'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]

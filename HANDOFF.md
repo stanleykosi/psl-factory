@@ -1,3 +1,17 @@
+## 8 December 2026 · Engagement runs end to end on live (D-236, API 1.81.0)
+
+- Migrations: pmo 0099 (award letter proves the contact), workflows 0121 (guard accepts the PMO Lead role for a human assignment), workflows 0122 (guards accept an automatic assignment from the PM's appointment). All reversible; applied on a fresh copy of the live database.
+- Company-wide rule (design engineer decision, PSL to confirm): PMO Lead confirms the PM, PM registers, planned start and contact required, no synthetic allowance. On live run once: `manage.py apply_engagement_roles --tenant psl --apply` (lists first without `--apply`); otherwise a project gets the rules when its engagement starts. AMG's per-project rules (213/214) are the same values and stay.
+- One current PM in Who does what is recorded automatically; two or more leave "Assign the PM" to the PMO Lead.
+- Not built: a dedicated Setup editor screen beyond the generic Setup rules rows and the policy draft endpoint.
+- Pre-existing failing tests on main: `test_fact_reader_checks_metadata_without_loading_source_bodies`, `test_minimal_observer_and_revocation_before_lookup`, `test_error_body_documents_next_step_and_version_moved`, `test_engagement_migration`.
+
+## 8 December 2026 · A won Costing-line project starts Engagement (D-235, API 1.80.0)
+
+- A Won on the Costing line's Bid outcome station (direct outcome, route_a disposition, no submission) is accepted as Route A; Log an engagement no longer asks for a Reference (the bid's reference is used); a single won bid is pre-selected; the server's reason shows for refusals. No migration.
+- A project with no bid and a signed SOW fits Route B on paper, but Route B needs a source record of an allowed kind and the signed SOW is not one; not changed. A direct win carries no proposal facts or suggested PM into Planning (unknown stays unknown).
+- Pre-existing failing tests on main (not from this change): `test_fact_reader_checks_metadata_without_loading_source_bodies`, `test_minimal_observer_and_revocation_before_lookup`, `test_error_body_documents_next_step_and_version_moved`, `test_engagement_migration`.
+
 ## 8 December 2026 · Unified PSL Issue & Incident Tracker template, .xlsx import, live sync & Jira linking (D-234, API 1.79.0)
 
 - **Implemented & CI-verified (`backend-checks` `48089239565` & `frontend-checks` `48091718316` both green):**

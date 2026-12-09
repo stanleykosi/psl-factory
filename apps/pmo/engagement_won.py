@@ -24,9 +24,12 @@ def read(actor,case):
     require(actor,case,'rfp.read')
     for action in ['case.read','engagement.read','engagement.capture']:require(capture.actor,case,action)
     disposition=RFPDisposition.objects.select_related('rfp','outcome__submission__response__commercial').filter(
-        pk=capture.data['rfp_disposition'],rfp__case=case,kind='route_a',outcome__result='won',outcome__submission__isnull=False).first()
+        pk=capture.data['rfp_disposition'],rfp__case=case,kind='route_a',outcome__result='won').first()
     if disposition is None:raise ValidationError('An actual same-project winning proposal is required.')
     submission=disposition.outcome.submission
+    # A Won recorded directly on the Costing line's Bid outcome station has no submitted bid response to carry:
+    # Planning inputs stay unknown (never zero) and are supplied by people.
+    if submission is None:return None
     # Validate the current classification of all cited documents from metadata,
     # before historical verification loads its necessary response/plan-draft bodies.
     assert_public_submission_sources(case,submission)

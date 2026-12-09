@@ -110,7 +110,7 @@ STARTS = {
     'delivery-go-live/v1': (factory_go_live.start, obj({'dossier_id': ID, 'inputs': ids(factory_go_live.FIELDS)})),
 }
 INTAKE_GRANTS = {key: grants for key, _, _, grants in factory_views.INTAKES}
-# Engagement alone still takes a typed reference (its own change is merged separately); every other line derives it.
+# Engagement's schema keeps an optional `reference` that the server ignores (it uses the project's own); no line asks for a typed one.
 TYPED_REFERENCES = {'engagement/v1'}
 NO_REFERENCE = {'pmo-issues/v1', 'finance-ledger/v1'}
 
@@ -142,7 +142,7 @@ START_INPUT = {'oneOf': [
     obj({'line': {'type': 'string', 'const': line}, 'case_id': UUID, 'case_revision': REVISION,
          'idempotency_key': KEY, 'background': BOOLEAN, 'intake': schema,
          **({'reference': reference_field(line)} if line in TYPED_REFERENCES else {})},
-        optional=('background',)) for line, (_, schema) in STARTS.items()
+        optional=('background', *(('reference',) if line in TYPED_REFERENCES else ()))) for line, (_, schema) in STARTS.items()
 ]}
 INPUTS_BY_LINE = {schema['properties']['line']['const']: schema for schema in START_INPUT['oneOf']}
 LINE = obj({'key': choice(*STARTS, factory_views.rfp_fresh_intake.LINE), 'title': TEXT, 'description': TEXT,
@@ -262,8 +262,9 @@ def start(request, *, body):
     inputs = dict(body['intake'])
     if body['line'] == LEADERSHIP:
         inputs['inputs'] = lead_inputs(inputs['inputs'])
-    if body['line'] in TYPED_REFERENCES:
-        inputs['reference'] = body['reference']
+    if body['line'] == 'engagement/v1':
+        # The reference is the project's own (its bid's reference); anything sent is ignored.
+        inputs['reference'] = engagement_reference(case)
     elif body['line'] not in NO_REFERENCE:
         inputs['reference'] = derived_reference(case, body['line'], inputs, body['idempotency_key'])
 
@@ -273,6 +274,11 @@ def start(request, *, body):
             return progress_result(request.user, work, body.get('background', True))
 
     return start_refusals.run(request.user, body['line'], case.pk, body['idempotency_key'], run)
+
+
+def engagement_reference(case):
+    from apps.pmo import engagement
+    return engagement.derived_reference(case)
 
 
 def lead_inputs(inputs):

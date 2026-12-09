@@ -1,7 +1,8 @@
 'use client';
 
 // F-139: Log an engagement and connect planning. The served intake is a `oneOf`: start from the project's captured engagement
-// (`capture_id`), or give the route and the source record (`route`, `evidence_id`, and for a won bid `rfp_disposition`). Which branch
+// (`capture_id`), or give the route and the source record (`route`, `evidence_id`, and for a won bid `rfp_disposition`). The reference is
+// the project's own (its bid's), taken by the server: nothing is asked for it. A project with exactly one won bid has it chosen. Which branch
 // is drawn is the project's own `engagement-intake` read: a captured engagement is the only one the server accepts a start from.
 // Nothing here decides a route: the choices and their words are the server's and the engagement panel's.
 import { useCallback, useEffect, useId, useState } from 'react';
@@ -10,11 +11,9 @@ import { call, liveApi } from '@/api/client';
 import { Button, Select } from '@/components';
 import { ROUTES, proofLabel, type EngagementIntake } from '@/features/engagement/model';
 
-import { TextControl } from '../engine/controls';
 import type { LineOption } from '../types';
 import { RecordPicker, type OptionSource } from '../RecordPicker';
 import type { FieldValue } from '../intake';
-import { referenceOf } from '../engine/schema';
 import type { LineForm, LineFormProps } from './index';
 
 export const ENGAGEMENT_KEY = 'engagement/v1';
@@ -23,22 +22,28 @@ export const NO_WON_BIDS = 'No won bids on this project yet.';
 const LOAD_FAILED = 'We couldn’t load this project’s engagement records.';
 const ROUTE_CHOICES = ['A', 'B', 'C'];
 
-const textOf = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 const optionOf = (value: FieldValue | undefined) => (value && typeof value === 'object' && 'value' in value ? (value as LineOption) : undefined);
 const idOf = (option: LineOption | undefined) => (option ? Number.parseInt(option.value, 10) : null);
 const ROUTE_OPTIONS = ROUTE_CHOICES.map((value) => ({ value, label: ROUTES[value] ?? `Route ${value}` }));
 const WON_LABEL = 'Won bid decision';
+type WonBid = EngagementIntake['won_bids'][number];
+
+/** "Won on 7 Dec 2026 · AMG-RFP-2026-015": a won bid in plain words. */
+export const wonLabel = (bid: WonBid) => {
+  const [year, month, day] = bid.decided_on.split('-').map(Number);
+  const date = new Date(year, month - 1, day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return `Won on ${date} · ${bid.reference}`;
+};
 
 type Read = { status: 'loading' } | { status: 'error' } | { status: 'ready'; data: EngagementIntake };
 
 const capture = (data: EngagementIntake): LineOption | undefined =>
   data.capture ? ({ value: String(data.capture.id), label: `${ROUTES[data.capture.route] ?? `Route ${data.capture.route}`} · ${data.capture.reference}` } as LineOption) : undefined;
 
-function Fields({ values, setValue, errors, readOnly, caseId, line, onRevision }: LineFormProps) {
+function Fields({ values, setValue, errors, readOnly, caseId, onRevision }: LineFormProps) {
   const [read, setRead] = useState<Read>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const labelIds = useId();
-  const reference = referenceOf(line.request_schema);
 
   useEffect(() => {
     if (!caseId) return undefined;
@@ -52,6 +57,14 @@ function Fields({ values, setValue, errors, readOnly, caseId, line, onRevision }
         setRead({ status: 'ready', data });
         onRevision(data.revision);
         setValue('capture', capture(data));
+        // One won bid on the project: its route, decision and source record are already chosen.
+        if (!data.capture && data.won_bids.length === 1) {
+          const [bid] = data.won_bids;
+          const source = bid.evidence_id === null ? undefined : data.sources.find((p) => p.id === bid.evidence_id);
+          setValue('route', 'A');
+          setValue('rfp_disposition', { value: String(bid.id), label: wonLabel(bid) } as LineOption);
+          if (source) setValue('source', { value: String(source.id), label: proofLabel(source) } as LineOption);
+        }
       },
       () => current && setRead({ status: 'error' }),
     );
@@ -74,12 +87,11 @@ function Fields({ values, setValue, errors, readOnly, caseId, line, onRevision }
     [caseId, read],
   );
   const won = useCallback<OptionSource>(
-    async () => ({ items: read.status === 'ready' ? read.data.won_dispositions.map((id) => ({ value: String(id), label: `Won bid decision #${id}` }) as LineOption) : [] }),
+    async () => ({ items: read.status === 'ready' ? read.data.won_bids.map((bid) => ({ value: String(bid.id), label: wonLabel(bid) }) as LineOption) : [] }),
     [read],
   );
 
-  const referenceControl = reference && <TextControl name="reference" label="Reference" required maxLength={reference.maxLength} value={textOf(values.reference)} onChange={(v) => setValue('reference', v)} disabled={readOnly} error={errors.reference} />;
-  if (!caseId) return referenceControl || null;
+  if (!caseId) return null;
   if (read.status === 'loading') return <p className="psl-hint">Loading…</p>;
   if (read.status === 'error') {
     return (
@@ -153,7 +165,6 @@ function Fields({ values, setValue, errors, readOnly, caseId, line, onRevision }
           )}
         </>
       )}
-      {referenceControl}
     </>
   );
 }
@@ -163,7 +174,6 @@ const TARGETS: Record<string, string> = {
   case_revision: 'project',
   line: 'general',
   idempotency_key: 'general',
-  reference: 'reference',
   'intake.capture_id': 'capture',
   'intake.route': 'route',
   'intake.evidence_id': 'source',
@@ -180,16 +190,15 @@ export const engagement: LineForm = {
   drawerTitle: 'Log an engagement',
   projectBound: ['capture', 'route', 'source', 'rfp_disposition'],
   Form: Fields,
-  missing(values, line) {
+  missing(values) {
     const out = [];
     if (!optionOf(values.capture)) {
       if (typeof values.route !== 'string') out.push({ name: 'route', label: 'Route' });
       if (!optionOf(values.source)) out.push({ name: 'source', label: 'Source record' });
     }
-    if (line && referenceOf(line.request_schema) && !textOf(values.reference)) out.push({ name: 'reference', label: 'Reference' });
     return out;
   },
-  buildBody(values, ctx, line) {
+  buildBody(values, ctx) {
     const captured = optionOf(values.capture);
     const disposition = idOf(optionOf(values.rfp_disposition));
     const intake = captured
@@ -201,7 +210,6 @@ export const engagement: LineForm = {
       case_revision: ctx.caseRevision,
       idempotency_key: ctx.idempotencyKey,
       intake,
-      ...(line && referenceOf(line.request_schema) ? { reference: textOf(values.reference) } : {}),
     } as never;
   },
   // Drawn only for the served shape it was built from: the captured branch and the route branch.

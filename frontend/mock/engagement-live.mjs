@@ -1,6 +1,6 @@
 // F-97: the engagement and planning panels in the live shapes of contract 1.26.x (GET /work/{id}, GET|POST /work/{id}/engagement,
 // GET /work/{id}/planning-owner-requests, and the project's engagement-intake, planning and planning/source-clarifications reads).
-// Integer ids 4650 to 4657 only; every other id falls through to work-live.mjs. Sample data; no business rules.
+// Integer ids 4650 to 4658 only; every other id falls through to work-live.mjs. Sample data; no business rules.
 // 4650 engagement open to confirm the PM, 4651 open to record details (and re-check), 4652 open to register, 4653 registered with its
 // planning handoff, 4654 held (no step open, a finding), 4655 planning with five departments (changed effort, unknown effort, one waiting)
 // and an unassigned owner, 4656 planning whose packet read is not available to the person, 4657 planning with no department asked yet.
@@ -8,7 +8,7 @@
 // A scenario that is a status answers every route here with it; 'w409' and 'w422' answer only the engagement write.
 import { workLive } from './work-live.mjs';
 
-export const ENGAGEMENT_PATH = /^\/api\/v1\/(?:work\/(465[0-7])(\/engagement|\/planning-owner-requests)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(465[0-7])\/(engagement-intake|planning|planning\/source-clarifications))$/;
+export const ENGAGEMENT_PATH = /^\/api\/v1\/(?:work\/(465[0-8])(\/engagement|\/planning-owner-requests)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(465[0-8])\/(engagement-intake|planning|planning\/source-clarifications))$/;
 
 const NOW = '2026-11-25T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -46,6 +46,7 @@ const engagement = (id, patch) => ({
   planning_packet_id: null,
   finding: '',
   actions: [],
+  assignment_automatic: false,
   assignment_roles: ROLES,
   registration_roles: ROLES,
   managers: MANAGERS,
@@ -58,6 +59,7 @@ const engagement = (id, patch) => ({
   ],
   details: null,
   project_contact_id: 12,
+  registration_needs: { planned_start: true, brief: true, client_contact: true },
   ...patch,
 });
 const DETAILS = { id: 9, reference: 'PSL-DEMO-KORA', brief: 'Fleet tracking', plan_id: 44, evidence_id: 50, planned_start: '2026-12-01', contact_id: 12 };
@@ -65,6 +67,7 @@ const START = {
   4650: engagement(4650, { actions: ['assign'] }),
   4651: engagement(4651, { assignment_id: 2, actions: ['details', 'reassess'] }),
   4652: engagement(4652, { assignment_id: 2, details: DETAILS, actions: ['register'] }),
+  4658: engagement(4658, { assignment_id: 2, assignment_automatic: true, request_source_id: 50, registration_roles: ['PM'], actions: ['details', 'register', 'reassess'] }),
   4653: engagement(4653, { assignment_id: 2, details: DETAILS, registration_id: 3, planning_work_id: 4655, planning_receipt_id: 495, planning_packet_id: 55, project_contact_id: 12 }),
   4654: engagement(4654, { assignment_id: 2, finding: 'The prior identity or planning handoff needs current-source review', managers: [], source_proofs: [], assignment_roles: [], registration_roles: [], planning_work_id: 4655, planning_receipt_id: 495, planning_packet_id: 55 }),
 };
@@ -77,6 +80,7 @@ const WORKS = {
   4655: ['planning/v1', 'Planning and delivery handoff', 'action_needed', 'Action needed'],
   4656: ['planning/v1', 'Planning and delivery handoff', 'action_needed', 'Action needed'],
   4657: ['planning/v1', 'Planning and delivery handoff', 'waiting', 'Waiting'],
+  4658: ['engagement/v1', 'Engagement for Kora Logistics', 'action_needed', 'Action needed'],
 };
 
 const input = (id, version, party, summary, effort_state, person_days, changed_effort = false) => ({ id, version, source_id: 20 + id, source_party: party, received_at: '2026-11-24T10:30:00Z', summary, effort_state, person_days, changed_effort });
@@ -165,7 +169,7 @@ const item = (id, e) => {
 const BODY_KEYS = {
   assign: ['action', 'expected_revision', 'case_revision', 'key', 'evidence_id', 'role', 'pm_id'],
   details: ['action', 'expected_revision', 'case_revision', 'key', 'evidence_id', 'capture_id', 'reference', 'plan_id', 'checked', 'planned_start', 'contact_id'],
-  register: ['action', 'expected_revision', 'case_revision', 'key', 'evidence_id', 'role', 'value', 'plan_id', 'details_id'],
+  register: ['action', 'expected_revision', 'case_revision', 'key', 'evidence_id', 'role', 'value', 'plan_id', 'details_id', 'details'],
   reassess: ['action', 'expected_revision', 'case_revision', 'capture_id', 'reason'],
 };
 const int = (v) => Number.isInteger(v) && v >= 1;
@@ -175,7 +179,7 @@ function problem(body) {
   const keys = BODY_KEYS[body.action];
   if (!keys) return 'action';
   const names = Object.keys(body);
-  const odd = names.find((k) => !keys.includes(k) && !(body.action === 'details' && k === 'brief')) ?? keys.find((k) => !(k in body));
+  const odd = names.find((k) => !keys.includes(k) && !(body.action === 'details' && k === 'brief')) ?? keys.find((k) => !(k in body) && !(body.action === 'register' && k === 'details'));
   if (odd) return odd;
   if (!int(body.expected_revision)) return 'expected_revision';
   if (!int(body.case_revision)) return 'case_revision';
@@ -196,6 +200,7 @@ function problem(body) {
     if (typeof body.value !== 'string' || body.value.trim() === '' || body.value.length > 120) return 'value';
     if (!int(body.plan_id)) return 'plan_id';
     if (body.details_id !== null && !int(body.details_id)) return 'details_id';
+    if ('details' in body && (typeof body.details !== 'object' || body.details === null || body.details.checked !== true || !int(body.details.capture_id))) return 'details';
   }
   if (body.action === 'reassess') {
     if (body.capture_id !== null && !int(body.capture_id)) return 'capture_id';
@@ -224,6 +229,7 @@ function write(id, scenario, csrfOk, rawBytes) {
   const next = { ...e, expected_revision: e.expected_revision + 1, case_revision: e.case_revision + 1 };
   if (body.action === 'assign') Object.assign(next, { assignment_id: 2, actions: ['details', 'reassess'] });
   if (body.action === 'details') Object.assign(next, { details: { ...DETAILS, reference: body.reference, brief: body.brief ?? '', plan_id: body.plan_id, evidence_id: body.evidence_id, planned_start: body.planned_start, contact_id: body.contact_id }, actions: ['register', 'reassess'] });
+  if (body.action === 'register' && body.details) Object.assign(next, { details: { ...DETAILS, reference: body.details.reference, brief: body.details.brief ?? '', plan_id: body.details.plan_id, evidence_id: body.details.evidence_id, planned_start: body.details.planned_start, contact_id: body.details.contact_id } });
   if (body.action === 'register') Object.assign(next, { registration_id: 3, planning_work_id: 4655, planning_receipt_id: 495, planning_packet_id: 55, actions: [] });
   if (body.action === 'reassess') Object.assign(next, { finding: 'Checked again; nothing changed.' });
   live[id] = next;
@@ -242,7 +248,7 @@ export function engagementLive({ method, url, scenario, csrfOk, persona, rawByte
   if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (part === '') return [200, item(id, current(id))];
   if (part === '/engagement') return current(id) ? [200, current(id)] : [404, BODIES[404]];
-  if (part === '/engagement-intake') return [200, { revision: 89, capture: START[4650].capture, sources: PROOFS, won_dispositions: [1], next_before: null }];
+  if (part === '/engagement-intake') return [200, { revision: 89, capture: START[4650].capture, sources: PROOFS, won_dispositions: [1], won_bids: [{ id: 1, reference: 'AMG-RFP-2026-015', decided_on: '2026-12-07', evidence_id: null }], next_before: null }];
   if (part === '/planning-owner-requests') return REQUESTS[id] ? [200, REQUESTS[id]] : [404, BODIES[404]];
   if (id === 4656) return [404, BODIES[404]];
   if (part === '/planning') return PLANNING[id] ? [200, PLANNING[id]] : [404, BODIES[404]];

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.80.0",
+    "version": "1.82.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -7790,6 +7790,47 @@
                       },
                       "maxItems": 30
                     },
+                    "won_bids": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "reference": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "decided_on": {
+                            "type": "string",
+                            "format": "date"
+                          },
+                          "evidence_id": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "reference",
+                          "decided_on",
+                          "evidence_id"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 30
+                    },
                     "next_before": {
                       "anyOf": [
                         {
@@ -7808,6 +7849,7 @@
                     "capture",
                     "sources",
                     "won_dispositions",
+                    "won_bids",
                     "next_before"
                   ],
                   "additionalProperties": false
@@ -15003,8 +15045,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -73559,6 +73600,9 @@
                         ]
                       }
                     },
+                    "assignment_automatic": {
+                      "type": "boolean"
+                    },
                     "assignment_roles": {
                       "type": "array",
                       "items": {
@@ -73857,6 +73901,26 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "registration_needs": {
+                      "type": "object",
+                      "properties": {
+                        "planned_start": {
+                          "type": "boolean"
+                        },
+                        "brief": {
+                          "type": "boolean"
+                        },
+                        "client_contact": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "planned_start",
+                        "brief",
+                        "client_contact"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -73870,6 +73934,7 @@
                     "planning_packet_id",
                     "finding",
                     "actions",
+                    "assignment_automatic",
                     "assignment_roles",
                     "registration_roles",
                     "managers",
@@ -73878,7 +73943,8 @@
                     "planning",
                     "packet_sources",
                     "details",
-                    "project_contact_id"
+                    "project_contact_id",
+                    "registration_needs"
                   ],
                   "additionalProperties": false
                 }
@@ -74288,6 +74354,71 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "details": {
+                        "type": "object",
+                        "properties": {
+                          "capture_id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "reference": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
+                          },
+                          "plan_id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "evidence_id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "checked": {
+                            "const": true
+                          },
+                          "planned_start": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "contact_id": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "brief": {
+                            "type": "string",
+                            "maxLength": 2000
+                          }
+                        },
+                        "required": [
+                          "capture_id",
+                          "reference",
+                          "plan_id",
+                          "evidence_id",
+                          "checked",
+                          "planned_start",
+                          "contact_id"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -126874,6 +127005,201 @@
                         },
                         "required": [
                           "check"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "component",
+                      "case_revision",
+                      "evidence_id",
+                      "effective_from",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "component": {
+                        "const": "D11.engagement_assignment"
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "evidence_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      "effective_from": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "value": {
+                        "type": "object",
+                        "properties": {
+                          "assignment_roles": {
+                            "type": "array",
+                            "minItems": 1,
+                            "uniqueItems": true,
+                            "items": {
+                              "enum": [
+                                "HR",
+                                "PM",
+                                "Head of PMO",
+                                "CEO",
+                                "PMO Lead",
+                                "Product",
+                                "Product Owner",
+                                "Engineering",
+                                "Engineering Lead",
+                                "Security Manager",
+                                "Client",
+                                "QA",
+                                "PMO",
+                                "CTO",
+                                "Security Lead",
+                                "Finance",
+                                "BaaS",
+                                "Data",
+                                "Legal",
+                                "Support",
+                                "Reconciliation",
+                                "Process User",
+                                "Automation Team"
+                              ]
+                            }
+                          },
+                          "allow_synthetic": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "assignment_roles",
+                          "allow_synthetic"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "component",
+                      "case_revision",
+                      "evidence_id",
+                      "effective_from",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "component": {
+                        "const": "D11.project_identifiers"
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "evidence_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      "effective_from": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "value": {
+                        "type": "object",
+                        "properties": {
+                          "registration_roles": {
+                            "type": "array",
+                            "minItems": 1,
+                            "uniqueItems": true,
+                            "items": {
+                              "enum": [
+                                "HR",
+                                "PM",
+                                "Head of PMO",
+                                "CEO",
+                                "PMO Lead",
+                                "Product",
+                                "Product Owner",
+                                "Engineering",
+                                "Engineering Lead",
+                                "Security Manager",
+                                "Client",
+                                "QA",
+                                "PMO",
+                                "CTO",
+                                "Security Lead",
+                                "Finance",
+                                "BaaS",
+                                "Data",
+                                "Legal",
+                                "Support",
+                                "Reconciliation",
+                                "Process User",
+                                "Automation Team"
+                              ]
+                            }
+                          },
+                          "namespace": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$"
+                          },
+                          "format": {
+                            "enum": [
+                              "ascii_token",
+                              "bounded_text"
+                            ]
+                          },
+                          "max_length": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 120
+                          },
+                          "case_sensitive": {
+                            "type": "boolean"
+                          },
+                          "allow_synthetic": {
+                            "type": "boolean"
+                          },
+                          "required_details": {
+                            "type": "object",
+                            "properties": {
+                              "planned_start": {
+                                "type": [
+                                  "boolean",
+                                  "null"
+                                ]
+                              },
+                              "client_contact": {
+                                "type": [
+                                  "boolean",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "planned_start",
+                              "client_contact"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "registration_roles",
+                          "namespace",
+                          "format",
+                          "max_length",
+                          "case_sensitive",
+                          "allow_synthetic",
+                          "required_details"
                         ],
                         "additionalProperties": false
                       }

@@ -38,13 +38,35 @@ def record(a,c,kind,key,data,e):
     r=Record.objects.create(case=c,kind=kind,operation_key=key,data=data,evidence=e,actor=a)
     event(a,c,'engagement.'+kind,record=r.pk);bump(c);return r
 
+NO_WON_BID='This project has no won bid yet.'
+
+def won_dispositions(case):
+    """The project's own won-bid conversions (Route A): a won RFP submission, or a Won recorded directly on the Costing line's
+    Bid outcome station (an outcome tied to the bid itself, no submission). Only the bid's latest decision counts, so a lost
+    or undecided bid, or another project's win, never appears."""
+    from django.db.models import F,Q
+    from .models import RFPDisposition
+    latest=RFPDisposition.objects.filter(rfp__case=case).order_by('-pk').first()
+    if latest is None or latest.kind!='route_a':return RFPDisposition.objects.none()
+    return RFPDisposition.objects.filter(pk=latest.pk,rfp__case=case,kind='route_a',outcome__result='won').filter(
+        Q(outcome__submission__isnull=False)|Q(outcome__submission__isnull=True,outcome__rfp=F('rfp')))
+
+def derived_reference(case):
+    """The engagement's reference comes from the project's bid (e.g. AMG-RFP-2026-015); without a bid, from the project itself."""
+    import re
+    from .models import RFPCase
+    bid=RFPCase.objects.filter(case=case).values_list('reference',flat=True).first()
+    if bid and re.fullmatch(KEY['pattern'],bid):return bid
+    slug=re.sub(r'[^A-Za-z0-9_.:-]+','-',bid or case.title).strip('-_.:')[:100].strip('-_.:')
+    return slug if slug else 'project-'+case.pk.hex[:12]
+
 @transaction.atomic
 def capture(a,case_id,route,evidence_id,reference,key,rfp_disposition=None):
     c=scope(a,case_id,'capture');e=proof(c,evidence_id);validate(KEY,reference)
     if route not in ['A','B','C']:raise ValidationError('Explicit engagement Route A/B/C required')
     if route=='A':
-        from .models import RFPDisposition
-        if not RFPDisposition.objects.filter(pk=rfp_disposition,rfp__case=c,kind='route_a').exists():raise ValidationError('Route A requires actual same-case won RFP conversion')
+        if not won_dispositions(c).filter(pk=rfp_disposition).exists():
+            raise ValidationError('Choose this project’s won bid decision.' if won_dispositions(c).exists() else NO_WON_BID)
     elif rfp_disposition is not None:raise ValidationError('Only Route A links an RFP disposition')
     if route=='C' and e.kind!='product_input':raise ValidationError('Route C requires Product paper source evidence')
     return record(a,c,'capture',key,{'route':route,'reference':reference,'rfp_disposition':rfp_disposition},e)
@@ -85,8 +107,9 @@ def won_rfp_manager(actor,case):
     if source.data['route']!='A':return None
     require(actor,case,'rfp.read')
     disposition=RFPDisposition.objects.select_related('rfp__current_intake','outcome__submission__response').filter(
-        pk=source.data['rfp_disposition'],rfp__case=case,kind='route_a',outcome__result='won',outcome__submission__isnull=False).first()
+        pk=source.data['rfp_disposition'],rfp__case=case,kind='route_a',outcome__result='won').first()
     if not disposition:raise ValidationError('The winning proposal needs source review.')
+    if disposition.outcome.submission_id is None:return None   # won directly on the Costing line: no bid-response manager to carry
     assert_public_submission_sources(case,disposition.outcome.submission)
     response=historical_submission(case,disposition.outcome.submission)
     assignment=rfp_assignment(disposition.rfp)
@@ -102,9 +125,35 @@ def assign(a,case_id,pm_id,role,evidence_id,key):
     pm=get_user_model().objects.get(pk=pm_id,is_active=True);require(pm,c,'engagement.read');pm_role=decision_authority(pm,c,'PM')
     return record(a,c,'assignment',key,{'capture':capture.pk,'pm_id':pm.pk,'policy':cfg.pk,'role':role,'authority':owner,'pm_authority':pm_role},e)
 
+def sole_pm(case):
+    """The one person Who does what currently appoints as PM here, or None (none named, or several to choose from)."""
+    people=list(pm_candidates(case)[:2])
+    return people[0] if len(people)==1 else None
+
+@transaction.atomic
+def auto_assign(a,case):
+    """Record the project's one current PM as the engagement's PM, from that appointment alone (8 Dec 2026, D-236).
+
+    No second confirmation: the authority is the existing D05 appointment, which stays checked at every use (a changed
+    appointment makes the record stale). `a` is only the work's actor and is kept on the record for the audit trail.
+    Several PMs, or none, leave the choice to the PMO Lead."""
+    c=lock_case(a,case.pk,'factory.execute');capture=current_capture(c)
+    pm=sole_pm(c)
+    if pm is None:return None
+    appointment=decision_authority(pm,c,'PM')
+    from apps.documents.contracts import digest
+    key='auto-assign-'+digest([capture.pk,pm.pk,appointment])
+    return record(a,c,'assignment',key,{'capture':capture.pk,'pm_id':pm.pk,'policy':None,'role':'PM','authority':appointment,
+        'pm_authority':appointment,'automatic':True},proof(c,capture.evidence_id))
+
 def current_assignment(c):
     r=latest(c,'assignment');capture=current_capture(c)
     if not r or r.data['capture']!=capture.pk:raise ValidationError('Current engagement PM assignment required')
+    if r.data.get('automatic'):
+        pm=get_user_model().objects.get(pk=r.data['pm_id'],is_active=True);require(pm,c,'engagement.read')
+        if r.data['authority']!=r.data['pm_authority'] or decision_authority(pm,c,'PM')!=r.data['pm_authority']:
+            raise ValidationError('The PM appointment changed; the assignment is recorded again from the current one')
+        return r
     require(r.actor,c,'engagement.assign');cfg,v,owner=authority(r.actor,c,ASSIGN,r.data['role'],'assignment')
     pm=get_user_model().objects.get(pk=r.data['pm_id'],is_active=True);require(pm,c,'engagement.read')
     if cfg.pk!=r.data['policy'] or owner!=r.data['authority'] or decision_authority(pm,c,'PM')!=r.data['pm_authority']:raise ValidationError('Assignment authority changed; record fresh source evidence')

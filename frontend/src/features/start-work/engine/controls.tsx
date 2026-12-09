@@ -2,6 +2,7 @@
 
 // F-92: the control slots the engine draws: `record`, `choice`, `text`, `file`. A later line adds a slot here, not a second renderer.
 // Each wraps one existing control (SourcePicker, RecordPicker, Segmented/Select, TextField, FileUpload) in the drawer's field frame.
+import Link from 'next/link';
 import { useId, type ReactNode } from 'react';
 
 import { FileUpload, Icon, Segmented, Select, TextField } from '@/components';
@@ -116,7 +117,15 @@ export function RecordControl({ field, caseId, lineKey, parentId, value, onChang
         onRevision={onRevision}
         disabled={disabled}
         error={error}
-        emptyText={field.empty ?? NOTHING_TO_START_FROM}
+        emptyText={
+          field.emptyLink && caseId ? (
+            <>
+              {field.emptyLink.text} <Link href={`/projects/${caseId}${field.emptyLink.path}`}>{field.emptyLink.label}</Link>
+            </>
+          ) : (
+            (field.empty ?? NOTHING_TO_START_FROM)
+          )
+        }
       />
     </Field>
   );

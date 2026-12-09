@@ -12,10 +12,15 @@ const CASE = '00000000-0000-4000-8000-000000000001';
 
 describe('a refused start in our words, with its next step', () => {
   it('gives each code a sentence and keeps the server next step', () => {
-    for (const code of Object.keys(REFUSAL_SENTENCES)) expect(refusalOf({ code, message: 'native sentence' })?.sentence).toBe(REFUSAL_SENTENCES[code]);
+    for (const code of Object.keys(REFUSAL_SENTENCES).filter((c) => c !== 'action_unavailable')) expect(refusalOf({ code, message: 'native sentence' })?.sentence).toBe(REFUSAL_SENTENCES[code]);
     const r = refusalOf({ code: 'rfp_intake_missing', message: 'Log this case RFP intake first', next: { action: 'start_line', line: 'received-bid', case_id: CASE } });
     expect(r?.sentence).toBe('This project has no received RFP logged yet. Log the received RFP first.');
     expect(r?.next).toEqual({ action: 'start_line', line: 'received-bid', case_id: CASE });
+  });
+  it('shows the reason the server gives for an unavailable action, and the generic sentence only when it gives none', () => {
+    expect(refusalOf({ code: 'action_unavailable', message: 'This project has no won bid yet.' })?.sentence).toBe('This project has no won bid yet.');
+    expect(refusalOf({ code: 'action_unavailable', message: '  ' })?.sentence).toBe(REFUSAL_SENTENCES.action_unavailable);
+    expect(refusalOf({ code: 'action_unavailable' })?.sentence).toBe(REFUSAL_SENTENCES.action_unavailable);
   });
   it('knows no sentence for an unlisted code, and drops a next step it cannot read', () => {
     expect(refusalOf({ code: 'something_new', message: 'x' })).toBeNull();
