@@ -111118,16 +111118,21 @@
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 2147483647
+                          },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1
                           }
                         },
                         "required": [
                           "id",
                           "kind",
-                          "version"
+                          "version",
+                          "title"
                         ],
                         "additionalProperties": false
                       },
-                      "maxItems": 25
+                      "maxItems": 30
                     }
                   },
                   "required": [

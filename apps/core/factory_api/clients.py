@@ -108,7 +108,7 @@ def contact_history(http, case_id):
 
 @endpoint(response=obj({
     'revision': REVISION, 'customers': array(TEXT, limit=100),
-    'proofs': array(obj({'id': ID, 'kind': TEXT, 'version': REVISION}), limit=25),
+    'proofs': array(obj({'id': ID, 'kind': TEXT, 'version': REVISION, 'title': TEXT}), limit=30),
 }), query={'purpose': choice('project', 'billing')}, required_query=('purpose',),
           summary='Read current selectable proof and customer fields for a client contact')
 def contact_options(http, case_id):
@@ -120,5 +120,4 @@ def contact_options(http, case_id):
     require(http.user, case, client_contacts.WRITE[purpose])
     form = client_contacts.ContactForm(case, purpose)
     return {'revision': case.revision, 'customers': [key for key, _ in form.fields['customer'].choices],
-            'proofs': [{'id': row.pk, 'kind': row.kind, 'version': row.version}
-                       for row in form.fields['evidence'].queryset]}
+            'proofs': client_contacts.proof_choices(case, purpose)}
