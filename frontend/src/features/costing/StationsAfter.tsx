@@ -194,7 +194,7 @@ function BidStation({ d, find, primary, caseId }: Pick<Props, 'd' | 'find' | 'pr
     d.path !== 'rfp' ? (
       <p className="wr-hint">This is a direct proposal, so there is no bid outcome: this station is skipped and the line goes on to the SOW.</p>
     ) : prepare && !command && !outcome?.sent_at ? (
-      <p className="wr-hint">The approvals are in. Prepare the bid’s price and scope from the approved proposal, then send the bid response on the RFP response line.</p>
+      <p className="wr-hint">The approvals are in. Prepare the bid’s price and scope from the approved proposal, then send the bid to the client.</p>
     ) : (
       <>
         {!phone && (

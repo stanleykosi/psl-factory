@@ -189,7 +189,7 @@ def next_step(key, mine, d, rows):
             return step('Record the client’s decision on the bid: won or lost.', True, 'bid', 'Go to the bid outcome')
         if d['bid']:
             return step('The bid response is out. Waiting for the client’s decision on the bid.')
-        return (step('The approvals are in. Prepare the bid price from the approved proposal, then send the bid response on the RFP response line.',
+        return (step('The approvals are in. Prepare the bid price from the approved proposal, then send the bid to the client.',
                      True, 'bid', 'Go to the bid price') if d['can_prepare_bid_price']
                 else step('Waiting for the project’s PM to prepare the bid price from the approved proposal.'))
     if key == 'sow':
