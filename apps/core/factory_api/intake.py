@@ -330,7 +330,10 @@ def start(request, *, body):
         from apps.core.evidence_access import public_evidence
         from apps.documents.models import Template
         public = public_evidence(case.evidence.all())
-        tpl = Template.objects.filter(case=case, definition__document_type='project_artifact').order_by('-pk').first()
+        tpl = Template.objects.filter(
+            case=case, definition__document_type='project_artifact',
+            definition__audience_fields__has_key='client',
+        ).order_by('-pk').first()
         supplied = dict(inputs.get('inputs') or {})
         inputs['inputs'] = {
             'template_id': supplied.get('template_id') or (tpl.pk if tpl else None),
@@ -342,7 +345,10 @@ def start(request, *, body):
         from apps.core.evidence_access import public_evidence
         from apps.documents.models import Template
         public = public_evidence(case.evidence.all())
-        tpl = Template.objects.filter(case=case, definition__document_type='project_artifact').order_by('-pk').first()
+        tpl = Template.objects.filter(
+            case=case, definition__document_type='project_artifact',
+            definition__audience_fields__has_key='internal',
+        ).order_by('-pk').first()
         retro = MeetingVersion.objects.filter(meeting__case=case, kind='retrospective', evidence__in=public).order_by('-pk').values_list('pk', flat=True).first()
         supplied = dict(inputs.get('inputs') or {})
         inputs['inputs'] = {

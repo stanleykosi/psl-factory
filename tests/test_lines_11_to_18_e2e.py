@@ -64,8 +64,8 @@ class Lines11To18RoleAndGuardTests(TestCase):
         self.assertTrue(_guard('psl_schedules_grants', f.case, cto, ['case.read', 'emergency.decide', 'delivery.verify', 'pmo.gate_verify']))
         self.assertFalse(_guard('psl_schedules_grants', f.case, cto, ['factory.start']))
 
-        # CEO standalone read on leadership report guard
-        self.assertTrue(_guard('psl_leadership_role_grants', f.case, ceo, ['case.read', 'report.read', 'document.receive:management']))
+        # CEO standalone read on leadership report guard (including meeting/issue/change domain reads)
+        self.assertTrue(_guard('psl_leadership_role_grants', f.case, ceo, ['case.read', 'report.read', 'meeting.read', 'issue.read', 'change.read', 'document.receive:management']))
         self.assertFalse(_guard('psl_leadership_role_grants', f.case, ceo, ['document.publish']))
 
     def test_line_12_renamed_and_excluded_from_changes_register(self):

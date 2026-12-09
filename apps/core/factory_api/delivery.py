@@ -263,7 +263,10 @@ def release_action(request, work_id, *, body):
             ).exists():
                 work.case.refresh_from_db(fields=['revision'])
                 from apps.documents.models import Template
-                tpl = Template.objects.filter(case=work.case, definition__document_type='project_artifact').order_by('-pk').first()
+                tpl = Template.objects.filter(
+                    case=work.case, definition__document_type='project_artifact',
+                    definition__audience_fields__has_key='client',
+                ).order_by('-pk').first()
                 auto_inputs = {
                     'template_id': tpl.pk if tpl else None,
                     'checklist': public_evidence(work.case.evidence.filter(kind='deployment_checklist')).order_by('-pk').values_list('pk', flat=True).first(),
