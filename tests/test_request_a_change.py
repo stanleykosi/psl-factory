@@ -236,5 +236,27 @@ class RequestAChangeTests(TestCase):
         with mock.patch('apps.documents.controlled.baseline_manifest', return_value={}):
             response = self.start_api(self.ask_add(), key='NO-BASELINE')
         self.assertEqual(response.status_code, 422, response.content)
-        self.assertIn('no agreed plan and cost baseline yet', response.json()['message'])
+        body = response.json()
+        self.assertEqual((body['code'], body['message']), ('plan_not_agreed',
+                         'This project’s plan isn’t agreed yet. Finish Planning first, then request changes.'))
+        self.assertEqual(body['next'], {'action': 'start_line', 'line': 'planning/v1', 'case_id': str(self.case.pk)})
         self.assertEqual((ChangeRequest.objects.count(), FactoryWork.objects.count()), before)
+
+    def test_who_decides_is_held_in_plain_words_with_a_link_when_it_is_not_set(self):
+        from unittest import mock
+        self.prepare()
+        work_id = self.start_api(self.ask_add(), key='NO-DECIDERS').json()['work_id']
+        self.work = FactoryWork.objects.get(pk=work_id)
+        self.advance()
+        url = f'/api/v1/work/{work_id}/change'
+        page = self.client.get(url).json()
+        self.assertIsNone(page['deciders_note'])
+        with mock.patch('apps.pmo.change_deciders.missing', return_value=['Product', 'Engineering']):
+            page = self.client.get(url).json()
+            self.assertIn('Who decides changes isn’t set for this project yet', page['deciders_note'])
+            self.assertEqual(page['deciders_link'], '/setup/who-does-what')
+            response = self.client.post(url, {'expected_revision': page['expected_revision'], 'case_revision': page['case_revision'],
+                'action': 'decide', 'change_version_id': page['change_version_id'], 'role': 'Product', 'verdict': 'approve',
+                'evidence': self.source.pk, 'note': 'Reviewed.'}, content_type='application/json')
+        self.assertEqual(response.status_code, 422, response.content)
+        self.assertIn('The PMO Lead sets the Product and Engineering deciders in Who does what', response.json()['message'])

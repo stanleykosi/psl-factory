@@ -69,7 +69,6 @@ function registerReadbackPanel(key: string, title: string) {
   });
 }
 
-registerReadbackPanel('minutes', 'Meeting minutes and review');
 registerReadbackPanel('invoice-milestone-proof', 'Milestone completion proof');
 registerReadbackPanel('invoice-draft-stop', 'Invoice draft hold');
 registerReadbackPanel('invoice-preparation', 'Invoice preparation');

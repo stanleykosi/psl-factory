@@ -249,6 +249,7 @@ def start(request, *, body):
         # The reference is the project's own (its bid's reference); anything sent is ignored.
         inputs['reference'] = engagement_reference(case)
     elif body['line'] not in DERIVED_REFERENCES:
+        # Minutes: the meeting's own reference, or the next MTG-nnn, unless one is sent.
         inputs['reference'] = body.get('reference') or minutes_reference(case, inputs['data'])
 
     def run():
@@ -272,10 +273,13 @@ def lead_inputs(inputs):
 
 def minutes_reference(case, data):
     """The work reference of a minutes start is the chosen meeting's own reference."""
+    if data.get('meeting_version_id') is None:
+        from apps.pmo import minutes_template
+        return minutes_template.next_reference(case)   # a new meeting: MTG-001, MTG-002 ...
     version = MeetingVersion.objects.filter(pk=data.get('meeting_version_id'), meeting__case=case).select_related('meeting').first()
     if version is None:
-        message = 'Choose the meeting these minutes belong to, or enter a reference for a new meeting.'
-        raise Problem(422, 'reference_invalid', message, fields=[{'name': 'reference', 'message': message}])
+        message = 'Choose the earlier minutes you are updating, or leave it empty for a new meeting.'
+        raise Problem(422, 'reference_invalid', message, fields=[{'name': 'meeting_version_id', 'message': message}])
     return version.meeting.reference
 
 
@@ -283,14 +287,14 @@ MINUTES_UPLOAD_FIELDS = obj({
     'case_revision': REVISION, 'idempotency_key': KEY, 'reference': REF, 'template_id': ID, 'meeting_version_id': ID,
     'audience': choice('internal', 'client'), 'background': choice('true', 'false'),
     'notes_file': {'type': 'string', 'format': 'binary'},
-}, optional=('meeting_version_id', 'background', 'reference'))
+}, optional=('meeting_version_id', 'background', 'reference', 'template_id'))
 
 
 class MinutesUploadForm(forms.Form):
     case_revision = forms.IntegerField(min_value=1, max_value=REVISION['maximum'])
     idempotency_key = forms.RegexField(r'\A[A-Za-z0-9_.:-]{1,100}\Z', strip=False)
     reference = forms.CharField(max_length=160, required=False)
-    template_id = forms.IntegerField(min_value=1, max_value=ID['maximum'])
+    template_id = forms.IntegerField(min_value=1, max_value=ID['maximum'], required=False)
     meeting_version_id = forms.IntegerField(min_value=1, max_value=ID['maximum'], required=False)
     audience = forms.ChoiceField(choices=(('internal', 'Internal'), ('client', 'Client')))
     background = forms.ChoiceField(choices=(('true', 'true'), ('false', 'false')), required=False)
@@ -308,8 +312,23 @@ def upload_minutes(request, case_id):
         raise Problem(422, 'invalid_input', 'Check the meeting notes and intake fields.',
                       fields=[{'name': name, 'message': messages[0]} for name, messages in form.errors.items()])
     values = form.cleaned_data
+    from apps.identity import pm_projects
+    from apps.pmo import minutes_template
+    pm_projects.store_missing_grants(case, actor)
+    seen = case.revision
+    if values['audience'] == 'client':
+        from apps.policy import return_rule
+        return_rule.ensure(case)   # the PMO Lead may return client minutes for rework (company-wide rule)
+    try:
+        template = minutes_template.current(case) if not values['template_id'] else None
+        template_id = values['template_id'] or (template or minutes_template.ensure(case)).pk
+    except ValidationError as exc:
+        raise Problem(422, 'setup_required', ' '.join(exc.messages))
+    case.refresh_from_db(fields=['revision'])
+    if case.revision != seen:   # our own set-up (template copied) moved the project on; the PM's form is still current
+        values['case_revision'] = case.revision
     data = {'protocol': factory_minutes.PROTOCOL, 'evidence_id': None, 'meeting_version_id': values['meeting_version_id'],
-            'template_id': values['template_id'], 'audience': values['audience'], 'publish': values['audience'] == 'client'}
+            'template_id': template_id, 'audience': values['audience'], 'publish': values['audience'] == 'client'}
     reference = values['reference'] or minutes_reference(case, data)
     work = start_refusals.run(actor, factory_minutes.DEFINITION, case.pk, values['idempotency_key'], lambda: (
         factory_minutes.start_uploaded(actor, case.pk, values['idempotency_key'], reference, data,

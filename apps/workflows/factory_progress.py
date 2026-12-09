@@ -47,6 +47,10 @@ def wake_waiting(work_id):
         available_at=Case(When(status='waiting', then=Value(now)), default=F('available_at'),
                           output_field=DateTimeField()),
         observation='', updated_at=now)
+    # A job held because the work was blocked (for example by a missing setup value) is revived once the work is ready or waiting
+    # again, so a person's next action or fix carries on by itself without a separate Continue (9 Dec 2026).
+    FactoryProgress.objects.filter(work_id=work_id, status='held', work__status__in=['ready', 'waiting'],
+                                   work__cancel_requested=False).update(status='waiting', available_at=now, observation='', updated_at=now)
 
 
 @transaction.atomic

@@ -47,9 +47,15 @@ def text(value, limit, what, *, required=True):
     return value
 
 
-def change_template(case):
-    """The project's most recent change notice template; none leaves the work waiting for one, as before."""
-    return Template.objects.filter(case=case, definition__document_type__in=['project_artifact', 'status_report']).order_by('-pk').first()
+def change_template(case, actor=None):
+    """The project's change notice template: the organisation's plain one, else its latest notice-type template."""
+    from apps.pmo import change_documents
+    found = change_documents.current(case)
+    if found is None:
+        found = Template.objects.filter(case=case, definition__document_type__in=['project_artifact', 'status_report']).order_by('-pk').first()
+    if found is None and actor is not None:
+        found = change_documents.prepare(case, actor)
+    return found
 
 
 def details(case, mode, module_type, module_id, name, description):
@@ -96,8 +102,7 @@ def start(actor, case_id, key, expected, mode, reason, requested_by, module_type
         return old
     from apps.documents.controlled import baseline_manifest
     if not {'plan_id', 'costing_id'} <= {k for k, v in baseline_manifest(case).items() if v}:
-        raise ValidationError('This project has no agreed plan and cost baseline yet, so a change cannot be assessed against it. '
-                              'Finish Costing and Planning for the project first. PSL to confirm how a signed SOW becomes the baseline.')
+        raise ValidationError('This project’s plan isn’t agreed yet. Finish Planning first, then request changes.')
     supporting = subject(case, evidence_id) if evidence_id else None
     reference = next_reference(case)
     fields['module_key'] = fields.get('module_key') or f'added:{reference}'
@@ -108,7 +113,10 @@ def start(actor, case_id, key, expected, mode, reason, requested_by, module_type
     version = changes.log_change(actor, case.pk, reference, CATEGORY, fields['module'], fields['description'], reason, source.pk,
                                  case.revision, requested_by=requested_by, supporting=supporting,
                                  **{k: fields[k] for k in ('change_kind', 'module_type', 'module_key', 'previous')})
-    template = change_template(case)
+    template = change_template(case, actor)
+    if template is not None:
+        from apps.pmo import change_documents
+        change_documents.ensure_delivery(case, actor, template)
     case.refresh_from_db()
     verb = 'Add' if mode == 'add' else 'Change'
     return factory_change.start(actor, case.pk, key, version.pk, {'template_id': template.pk if template else None, 'authorization_id': None},

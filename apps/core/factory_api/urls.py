@@ -211,6 +211,8 @@ ROUTES = (
     ('work/<int:work_id>/minutes/delivery', minutes.operate),
     ('work/<int:work_id>/minutes/confirmation', commands.confirm_minutes),
     ('work/<int:work_id>/minutes/review-request', commands.request_minutes_review),
+    ('work/<int:work_id>/minutes/sent', commands.record_minutes_sent),
+    ('work/<int:work_id>/minutes/client-answer', commands.record_minutes_answer),
     ('work/<int:work_id>/bid-pack', commands.bid_pack, commands.save_bid_pack),
     ('work/<int:work_id>/bid-pack/review-request', commands.request_bid_review),
     ('work/<int:work_id>/bid-pack/portal-receipt', bid_delivery.portal, bid_delivery.record_portal),

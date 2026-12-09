@@ -76,7 +76,7 @@ export function planOf(config: EngineConfig, requestSchema: unknown): Plan | 'un
   const fields = found.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
   if (!config.needs.every((name) => fields.some((f) => f.name === name))) return 'unsupported';
   if (fields.some((f) => f.parent && !fields.some((p) => p.name === f.parent))) return 'unsupported';
-  return { fields, consts, reference: referenceOf(requestSchema), upload: config.upload ? { name: config.upload.name, label: config.upload.label } : null };
+  return { fields, consts, reference: config.derivedReference ? null : referenceOf(requestSchema), upload: config.upload ? { name: config.upload.name, label: config.upload.label } : null };
 }
 
 /** The controls in play: every one for a line with no modes, otherwise the `mode` control and the ones of the chosen mode. */

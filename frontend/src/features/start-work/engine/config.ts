@@ -19,6 +19,8 @@ export type EngineConfig = {
   fixed?: Record<string, unknown>;
   /** The controls by name (the path without `strip`), in the order drawn. A schema leaf that is not here makes the line unsupported. */
   labels: Record<string, { label: string; help?: string; /** Words for a choice's values; unnamed values read as their capitalised value. */ valueLabels?: Record<string, string>; /** A text drawn as a multi-line box. */ multiline?: boolean; /** What a record control says when its source has no rows. */ empty?: string; /** 8 Dec 2026: where on the project such a record is made, linked from the empty list. */ emptyLink?: { text: string; label: string; path: string } }>;
+  /** 9 Dec 2026: the server makes the work's reference (minutes: MTG-001 ...); the form neither asks for nor sends one. */
+  derivedReference?: boolean;
   /** A control that waits for another (name to its parent's name). */
   parents?: Record<string, string>;
   /** The record controls and where their choices come from. */

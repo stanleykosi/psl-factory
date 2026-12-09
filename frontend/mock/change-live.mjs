@@ -69,6 +69,8 @@ const change = (patch = {}) => ({
   can_restart: false,
   can_authorize: false,
   repricing_note: null,
+  deciders_note: null,
+  deciders_link: null,
   deployment_authorized: false,
   jobs: [],
   ...patch,

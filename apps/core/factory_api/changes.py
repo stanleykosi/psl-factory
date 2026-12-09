@@ -9,7 +9,7 @@ from apps.core.read_budget import limit_queries
 from apps.core.views import accessible_case
 from apps.documents.models import PublicationReceipt
 from apps.identity.services import active_case_grants, require
-from apps.pmo import change_applicability, change_impacts, change_signatures, changes, project_modules, standard_changes
+from apps.pmo import change_applicability, change_deciders, change_impacts, change_signatures, changes, project_modules, standard_changes
 from apps.pmo.models import ChangeAuthorization, ChangeRequest, ChangeVersion
 from apps.policy.change_validators import REUSABLE_ROLES
 from apps.policy.services import decision_authority
@@ -153,7 +153,7 @@ def decision_choices(actor, work, version, grants):
     'authorization_choices': array(ID, limit=20), 'impact': array(IMPACT, limit=4), 'assessors': array(CONTRIBUTOR),
     'decisions': array(DECISION), 'documents': array(DOCUMENT, limit=2), 'evidence': array(PROOF, limit=50),
     'can_close': BOOLEAN, 'closure_id': nullable(ID), 'can_restart': BOOLEAN, 'can_authorize': BOOLEAN,
-    'repricing_note': nullable(TEXT), 'deployment_authorized': {'const': False}, 'jobs': array(obj({'id': ID, 'status': TEXT, 'can_retry': BOOLEAN}), limit=30)}),
+    'repricing_note': nullable(TEXT), 'deciders_note': nullable(TEXT), 'deciders_link': nullable(TEXT), 'deployment_authorized': {'const': False}, 'jobs': array(obj({'id': ID, 'status': TEXT, 'can_retry': BOOLEAN}), limit=30)}),
     summary='Read current change impact, required decisions, notices, implementation and closure checkpoint')
 def detail(request, work_id):
     actor = request.user
@@ -169,6 +169,7 @@ def detail(request, work_id):
         current = version.change.current_id == version.pk
         impact = change_impacts.impact_rows(actor, work.case, version) if current and version.category == 'Normal' else []
         decisions = decision_choices(actor, work, version, grants)
+        decider_note = change_deciders.note(work.case) if current and version.category == 'Normal' and not auth else None
         proof = public_evidence(work.case.evidence.filter(kind__in=('change_request', 'change_assessment', 'change_decision',
             'plan', 'costing', 'change_implementation', 'change_validation', 'document', 'signature'))).only('id', 'kind', 'version')
         closed = native.ChangeClosure.objects.filter(authorization_id=auth).values_list('pk', flat=True).first() if auth else None
@@ -186,6 +187,7 @@ def detail(request, work_id):
                 'can_close': panel['can_close'], 'closure_id': closed if not panel['readiness_changed'] else None,
                 'can_restart': panel['can_restart'], 'can_authorize': 'change.authorize' in grants and current
                     and not work.cancel_requested and not any(row['status'] == 'Rejected' for row in decisions),
+                'deciders_note': decider_note, 'deciders_link': change_deciders.LINK if decider_note else None,
                 'repricing_note': REPRICING_NOTE if current and any(
                     row.cost_impact or row.timeline_impact for row in change_impacts.latest_assessments(version)) else None,
                 'deployment_authorized': False,
@@ -250,7 +252,15 @@ def command(request, work_id, *, body):
     args = (actor, work.pk, body['expected_revision'], body['case_revision'])
     action = body['action']
     if action in HUMAN:
-        row = native.human_action(*args, selected.pk, action, {key: body[key] for key in HUMAN[action]})
+        if action == 'decide' and change_deciders.missing(work.case):
+            raise ValidationError(change_deciders.NOT_SET)
+        try:
+            row = native.human_action(*args, selected.pk, action, {key: body[key] for key in HUMAN[action]})
+        except ValidationError as exc:
+            plain = change_deciders.plain(exc) if action == 'decide' else None
+            if plain:
+                raise ValidationError(plain) from exc
+            raise
     elif action == 'document_review':
         row = native.review(*args, body['version_id'], body['verdict'], body['note'])
     elif action == 'close':

@@ -10,6 +10,7 @@ REFERENCE_HINT = 'Use letters, numbers, dot, dash, colon or underscore, no space
 RULES = (
     ('log this case rfp intake first', 422, 'rfp_intake_missing'),
     ('capture initial engagement before', 422, 'engagement_missing'),
+    ('plan isn’t agreed yet', 422, 'plan_not_agreed'),
     ('current planning packet required', 422, 'planning_packet_stale'),
     ('same-case engagement/assignment/registration', 422, 'engagement_source_missing'),
     ('meeting reference already exists', 422, 'meeting_exists'),

@@ -43,11 +43,12 @@ Each line gets a section written with [LINE-REVIEW-PLAYBOOK.md](LINE-REVIEW-PLAY
   - The project's module list updates only when the change is closed with signatures, and history is kept.
   - The Changes tab is a list only.
   - **PSL to confirm:** how a change with a price or timeline impact is re-priced.
-- **Dry run on a copy of live (AMG, 9 Dec), as the real staff users:**
-  - Start (chealsea, PM) works. A project won on the Costing line has **no baseline** (`pmo_baseline` has 0 rows on live), so the change could not be assessed. Start now says so in plain words and records nothing. Costing's own record says the signed baseline is not adopted, so I did not invent one. **PSL to confirm** how a signed SOW becomes the baseline.
-  - Assess impact works for the PM.
-  - Decide: the project has **no Product or Engineering decider** in Who does what, no one besides the PM holds the change decision permission (the CEO, CTO and PMO Lead cannot decide), and one person holding two roles needs an owner eligibility window. **PSL to confirm** who decides.
-  - Change notice: the project has **no notice layout** (project artifact template) and no document recipients or storage and retention rule. These are shared document setup, not specific to this line. After setup, the PMO Lead reviews the notice and the PM presses Continue.
-  - Execution evidence (PM), Go-live note (PMO Lead reviews), Close with signatures (PM) and Verify closure all ran, and the module list then showed "Added by CR-001".
+- **Dry run on a copy of live (AMG, 9 Dec, round 3), as the real staff users, with the real background worker:**
+  - Start before the plan is agreed is refused: "This project's plan isn't agreed yet. Finish Planning first, then request changes." with a link to start Planning. The baseline will come from the Planning line (line 5); until it exists the copy was given an unsigned stand-in baseline (plan, costing, SOW).
+  - Assess impact (PM): passed.
+  - Decide: HELD for the design engineer. "Who decides changes isn't set for this project yet. The PMO Lead sets the Product and Engineering deciders in Who does what." with a link; one person holding both roles shows its own plain sentence. Stood in on the copy only: the PM holding PM, Product and Engineering with an eligibility window.
+  - Authorise (PM) and Change notice: the notice layout, recipients and storage need no per-project set-up any more. A plain organisation template ("Demo template — PSL to replace") is copied to the project and chosen automatically; the PM who starts receives the notice and the go-live note in the internal inbox, stored internally for 30 days. The PMO Lead reviews the notice; the worker then carried on by itself, with no Continue.
+  - Execution evidence (PM), Go-live note (PMO Lead reviews), Close with signatures (PM) and Verify closure ran to verified; the module list showed "Added by CR-001".
+  - Sending to the client by a PM record, as for the SOW and minutes, is **not built** for this line: the signed closure, its signature binding and the applicability record all require a delivery receipt, so removing the receipt is a change to the signed-closure model. Held until PSL names client recipients.
 
 <!-- Lines 2, 5, 8, 9, 10 (design engineer) and 11–18 (backend engineer): add a section when you start the line. -->

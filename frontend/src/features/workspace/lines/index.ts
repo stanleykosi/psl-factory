@@ -34,6 +34,7 @@ import '@/features/ledger-source/ledgerSourceAdapter'; // F-104: self-registers 
 import '@/features/emergency/emergencyAdapter'; // F-69: self-registers on import
 import '@/features/payroll-run/payrollRunAdapter'; // F-110: self-registers on import
 import '@/features/ledger-source-resolution/ledgerResolutionAdapter'; // F-104B: replaces F-104's Actions, self-registers on import
+import '@/features/minutes/minutesAdapter'; // line 8: minutes confirm, review, send record; self-registers on import
 import './stationReadbacks'; // Readback panels for minutes, invoice recovery, bid outcomes, security estimate & client testing pack
 
 registerLineAdapter(weeklyReportAdapter as LineAdapter);
