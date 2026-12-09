@@ -134,6 +134,11 @@ def next_step(work, row, current, panels):
     if current is None:
         return _step('Done. Nothing more is needed on this line.')
     station = next(s for s in stations if s.key == current)
+    if work.definition == 'pmo-weekly-report/v1' and current == 'publish' and (row.get('reporting') or {}).get('record_mode'):
+        mine = bool(row['reporting']['can_record_sent'])   # 9 Dec 2026: sending is not set up; the PM records the send
+        target = 'weekly-report' if mine and 'weekly-report' in panels else None
+        return _step('Record that the report was sent to the client.' if mine
+                     else 'Waiting for the project’s PM to record that the report was sent to the client.', mine, target, 'Go to the record' if target else None)
     mine = bool(row.get('needs_me'))
     if not mine:
         if station.kind == AGENT:
@@ -240,8 +245,7 @@ def _engagement(work, row):
 # Weekly client report (pmo-weekly-report/v1). Board: LINE-pmo-weekly-report (7 steps).
 @line('pmo-weekly-report/v1',
       auto('collect', 'Collect the week’s records', 'collecting the week’s meetings, actions, milestones, issues and changes'),
-      Station('write', 'Write the update', PERSON, 'the PM', 'Write the status, risks, timeline and next steps, each citing a record.',
-              'write the update', 'weekly-report', 'Go to the update'),
+      agent('write', 'Write the update', 'Tola', 'writing the update from the project’s records'),
       agent('assemble', 'Assemble the report', 'Tola', 'assembling the report on the client template'),
       Station('review', 'PMO Lead review', PERSON, 'the PMO Lead', 'Review the report, then approve, return or refuse it.', 'review the report',
               'weekly-report', 'Go to the review'),
@@ -254,7 +258,9 @@ def _weekly(work, row):
     version = panel['document']
     return {'collect': bool(panel['data'].get('manifest')) or version is not None,
             'write': bool(inputs.get('content_id')) or version is not None, 'assemble': version is not None,
-            'review': approved(version) or bool(panel['receipts']), **sending(panel['jobs'], panel['receipts'])}
+            'review': approved(version) or bool(panel['receipts']),
+            # 9 Dec 2026: where sending is not set up the PM records the send; that record is the 'publish' step and there is no delivery check
+            **({'publish': panel['sent_record'] is not None, 'check': SKIP} if panel['record_mode'] else sending(panel['jobs'], panel['receipts']))}
 
 
 # Leadership report (pmo-leadership-report/v1). Board: LINE-pmo-leadership-report (6 steps; the review is monthly only).

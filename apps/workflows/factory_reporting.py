@@ -517,7 +517,7 @@ def projection(actor,work,*,include_progress=False,execution_profile=None):
         next_action = template_required
     changed=False
     if work.status=='verified':
-        try:verify(work,actor);next_action='Inspect the reviewed weekly report and every required recipient receipt'
+        try:verify(work,actor);from .factory_reporting_sent import uses_record;next_action='Inspect the approved weekly report and the recorded send' if uses_record(work) else 'Inspect the reviewed weekly report and every required recipient receipt'
         except (ValidationError,PermissionDenied) as exc:changed=True;issue=finding(exc)
     can_correct=False;can_restart=False
     try:
@@ -532,5 +532,7 @@ def projection(actor,work,*,include_progress=False,execution_profile=None):
             j.can_operate=idle and (j.status in ['pending','unknown','held'] or j.status=='leased' and j.lease_until and j.lease_until<=timezone.now()) and not PublicationReceipt.objects.filter(publication=j.publication).exists()
             j.can_retry=j.can_operate and not work.cancel_requested and j.status=='held'
         except PermissionDenied:pass
+    from . import factory_reporting_sent as sent
+    record_mode=bool(v and sent.uses_record(work))
     return {'data':data,'document':v,'receipts':receipts,'jobs':jobs,'finding':issue,'readiness_changed':changed,'next_options':options,'next_action':next_action,'can_correct':can_correct,'can_restart':can_restart,'review_verdicts':verdicts, 'template_required':template_required,
-            'return_review':review if review and review.verdict in ['return','reject'] else None,'delivery':delivery,'progress':progress}
+            'return_review':review if review and review.verdict in ['return','reject'] else None,'delivery':delivery,'progress':progress,'record_mode':record_mode,'sent_record':sent.sent_record(work,v) if v else None,'can_record_sent':bool(record_mode and v and not sent.why_not_record(actor,work,v))}
