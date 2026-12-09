@@ -419,7 +419,7 @@ class Lines13To18IntakeArchiveAndClosureTests(TestCase):
         proj = phase_evidence.projection(f.actor, f.case.pk, f.d.pk)
         closing = next(p for p in proj['phases'] if p['name'] == 'Closure')
         report_check = next(c for c in closing['checks'] if c['key'] == 'report')
-        self.assertEqual(report_check['owner'], 'PMO Lead')
+        self.assertEqual(report_check['authority'], 'PMO Lead')
 
         # 6. Cancelled Archive work can be restarted with updated inventory via Start work
         cancelled = self.client.post(

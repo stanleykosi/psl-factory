@@ -1,3 +1,12 @@
+## 9 December 2026 · PMO Lines 11–18 live multi-role browser testing complete & Railway environments synced (`4a61c5e6`)
+
+- **Synced across local `main`, GitHub `origin/main`, Railway `design-acceptance`, and Railway `production`:** All 6 Railway services (`api`, `worker`, `frontend` on both environments) are `SUCCESS` on `4a61c5e6` (zero test data written to `production`; migrations `pmo.0100–0106` & `workflows.0123–0127` applied on both).
+- **Live browser verification (`design-acceptance`, non-synthetic QA org `psl-qa`, `Zenith Core · Mobile Banking` `REL-2026-03`):**
+  - **7 of 8 lines proven `Verified` end-to-end in the live browser** (`docs/lines/LINE-STATUS.md` updated to `✅ Tested`): Line 11 (`/work/16`), Line 13 (`/work/17`), Line 14 (`/work/20`), Line 15 (`/work/21`), Line 16 (`/work/19`), Line 17 (`/work/18`), and Line 18 (`/work/22`).
+  - **Line 12 (`/work/5` — Emergency production fix):** Verified live through one-step `/emergency-start`, Changes register exclusion (`Changes 0, Emergencies 1`), CTO Preauth, CEO `HTTP 200`, PM outcome + confirm outcome (no mandatory proof), and PMO Lead `HTTP 200`; held at `5 of 8 · Retrospective decision` awaiting a project-scoped Engineering Lead / Product principal.
+- **14 real live operational bugs caught & fixed during browser QA:** `execution_actor` recursion, CEO Leadership/Emergency access & DB guards (`workflows.0126` & `0127`), role-managed `D11.recipient_grant_refs` & `OPS.leadership_audience` validators, Go-live client-template filter, Archive null-inventory + `technical_finalization` auto-pick & Start-work restart/update, Emergency duplicate `(optional)` label, held-work `Resume` control + `wake_waiting` on resume, Line 13 `prepared(work)` UI-readiness recognition, `phase_evidence.py` `PMO Lead` label, SCR-08 `documentModel.ts` `:0` verdict match, and Line 18 `closure_decision` open-review gating + atomic closure evidence.
+- **Next:** Ready for PMO demo across Lines 1–18; Lines 19–26 (Finance/HR) remain deferred per schedule.
+
 ## 9 December 2026 · RFP response removed from Start work (D-242, API 1.87.0)
 
 Design engineer decision, PSL to confirm: `rfp-response/v1` is no longer a Start work choice for any role; starting it is refused with "RFP response now happens on the Costing line." Bids go Log a received bid → Costing → Engagement. The process ID, definition, models, existing works and read pages are kept. Open PRs hold 1.84–1.86 / D-239–D-241, so renumber on merge order.
