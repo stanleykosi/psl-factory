@@ -1,5 +1,12 @@
 # Build decisions
 
+## 9 December 2026 - Weekly client report line (D-241, API 1.86.0, design engineer decision, PSL to confirm)
+
+- Starting a weekly report asks only for the project. The week (last whole Monday to Sunday, Lagos time), the reference and the template (an organisation demo template, PSL to replace) are the server's. A command, `start_weekly_reports`, can start one report per active project per week from cron; it is not switched on until PSL decides the cadence.
+- Where sending is not set up, the PM records that the approved report was sent (who, how, where, when) and optionally the client's answer, as for the SOW and the minutes (D-233). Verification rests on that record and says delivery was not checked by the factory. Weekly has its own small append-only record (`pmo.0104`, `workflows.0125`); the go-live record has a different shape, so no shared table.
+- A PMO Lead return asks Tola to write the report again with the note; history is kept. The PMO Lead's review grant is stored from the role when they review. The optional six-section check shows "not run" and is audited when not set up.
+- Held for PSL: cadence and scheduler, client template wording, who sends when sending is set up, whether the model check is required.
+
 ## 9 December 2026 - Formal minutes line (D-237, API 1.82.0)
 
 All design engineer decisions, PSL to confirm.

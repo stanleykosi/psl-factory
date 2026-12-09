@@ -1,3 +1,9 @@
+## 9 December 2026 · Weekly client report line ready to test (D-241, API 1.86.0)
+
+- Migrations: pmo 0104 (`WeeklySentRecord`), workflows 0125 (weekly verified guard accepts the PM's recorded send); set to depend on pmo 0101 and workflows 0124 at push; the coordinator sequences against other open lines.
+- Dry run on a copy of live (AMG) reached verified with a recorded send and a client answer. Tola used the repo's mock completion; a real OpenRouter run is still to do. Backend tests (`tests/test_weekly_line.py`) were written but not run locally because the machine was overloaded; CI must run them. Frontend: tsc, eslint and vitest (191 + 3) passed.
+- Next: PSL to confirm the cadence and scheduler, the template wording and the sending owner; turn on `start_weekly_reports` if wanted.
+
 ## 9 December 2026 · PMO Lines 11–18 end-to-end completion & API 1.83.0 (D-238)
 
 - **Implemented & CI-verified (`backend-checks` `48208867551` & `frontend-checks` `48208852539` both 100% green post-PR-#291):**
