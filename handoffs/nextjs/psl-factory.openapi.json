@@ -11379,11 +11379,6 @@
                     "maxLength": 100,
                     "pattern": "^[ -~]+$"
                   },
-                  "reference": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 160
-                  },
                   "template_id": {
                     "type": "integer",
                     "minimum": 1,
@@ -14962,11 +14957,6 @@
                           "inputs"
                         ],
                         "additionalProperties": false
-                      },
-                      "reference": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -14974,8 +14964,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -15217,11 +15206,6 @@
                           "template_id"
                         ],
                         "additionalProperties": false
-                      },
-                      "reference": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -15229,8 +15213,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -15311,11 +15294,6 @@
                           "inputs"
                         ],
                         "additionalProperties": false
-                      },
-                      "reference": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -15323,8 +15301,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -15535,13 +15512,6 @@
                           "payload"
                         ],
                         "additionalProperties": false
-                      },
-                      "reference": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100,
-                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$",
-                        "description": "Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters."
                       }
                     },
                     "required": [
@@ -15549,8 +15519,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -15618,13 +15587,6 @@
                           "ledger_id"
                         ],
                         "additionalProperties": false
-                      },
-                      "reference": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100,
-                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$",
-                        "description": "Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters."
                       }
                     },
                     "required": [
@@ -15632,8 +15594,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -15735,11 +15696,6 @@
                           "value"
                         ],
                         "additionalProperties": false
-                      },
-                      "reference": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -15747,8 +15703,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -15824,11 +15779,6 @@
                           "inputs"
                         ],
                         "additionalProperties": false
-                      },
-                      "reference": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -15836,8 +15786,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -16024,11 +15973,6 @@
                           "inputs"
                         ],
                         "additionalProperties": false
-                      },
-                      "reference": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -16036,8 +15980,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -16209,11 +16152,6 @@
                           "payload"
                         ],
                         "additionalProperties": false
-                      },
-                      "reference": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -16221,8 +16159,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -16275,11 +16212,6 @@
                           "adjustment_ids"
                         ],
                         "additionalProperties": false
-                      },
-                      "reference": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -16287,8 +16219,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -16387,13 +16318,6 @@
                             "additionalProperties": false
                           }
                         ]
-                      },
-                      "reference": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100,
-                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$",
-                        "description": "Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters."
                       }
                     },
                     "required": [
@@ -16401,8 +16325,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -16444,11 +16367,6 @@
                           "packet_id"
                         ],
                         "additionalProperties": false
-                      },
-                      "reference": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -16456,8 +16374,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -16499,11 +16416,6 @@
                           "head_id"
                         ],
                         "additionalProperties": false
-                      },
-                      "reference": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -16511,8 +16423,7 @@
                       "case_id",
                       "case_revision",
                       "idempotency_key",
-                      "intake",
-                      "reference"
+                      "intake"
                     ],
                     "additionalProperties": false
                   },
@@ -54993,6 +54904,47 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "follow_up": {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "none",
+                                  "investigating",
+                                  "waiting_owner",
+                                  "not_followed",
+                                  "held"
+                                ]
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "work_id": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9223372036854775807
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "removed_from_workbook": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "state",
+                              "label",
+                              "work_id",
+                              "removed_from_workbook"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -55131,7 +55083,7 @@
         }
       },
       "post": {
-        "summary": "Record an authoritative project issue and responsible owner",
+        "summary": "Log an issue: record it in the project register with the next number and start its Issues follow-up",
         "operationId": "issues_capture",
         "parameters": [
           {
@@ -55175,12 +55127,59 @@
                       "type": "integer",
                       "minimum": 1,
                       "maximum": 2147483647
+                    },
+                    "reference": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "follow_up": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "investigating",
+                            "waiting_owner",
+                            "not_followed",
+                            "held"
+                          ]
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "work_id": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "removed_from_workbook": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "label",
+                        "work_id",
+                        "removed_from_workbook"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
                     "issue_id",
                     "state_id",
-                    "case_revision"
+                    "case_revision",
+                    "reference",
+                    "follow_up"
                   ],
                   "additionalProperties": false
                 }
@@ -55245,11 +55244,6 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 2147483647
-                  },
-                  "reference": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 160
                   },
                   "title": {
                     "type": "string",
@@ -55372,7 +55366,6 @@
                 },
                 "required": [
                   "case_revision",
-                  "reference",
                   "title",
                   "kind",
                   "owner_id",
@@ -55450,6 +55443,495 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{case_id}/issues/workbook": {
+      "get": {
+        "summary": "Read the project\u2019s linked issue workbook and whether PSL\u2019s Microsoft 365 connection is set up",
+        "operationId": "issues_workbook",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "connection": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "missing"
+                      ]
+                    },
+                    "can_link": {
+                      "type": "boolean"
+                    },
+                    "interval_minutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    },
+                    "link": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "checked_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "message": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "checked_at",
+                            "ok",
+                            "message"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "connection",
+                    "can_link",
+                    "interval_minutes",
+                    "link"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Link the project\u2019s Microsoft 365 issue workbook (its PM or a PMO lead)",
+        "operationId": "issues_link_workbook",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "connection": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "missing"
+                      ]
+                    },
+                    "can_link": {
+                      "type": "boolean"
+                    },
+                    "interval_minutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    },
+                    "link": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "checked_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "message": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "checked_at",
+                            "ok",
+                            "message"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "connection",
+                    "can_link",
+                    "interval_minutes",
+                    "link"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "case_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "share_url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "drive": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "item": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  }
+                },
+                "required": [
+                  "case_revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{case_id}/issues/workbook/check": {
+      "post": {
+        "summary": "Read the linked workbook now, the same way the scheduled check does",
+        "operationId": "issues_check_workbook",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "connection": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "missing"
+                      ]
+                    },
+                    "can_link": {
+                      "type": "boolean"
+                    },
+                    "interval_minutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    },
+                    "link": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "checked_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "message": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "checked_at",
+                            "ok",
+                            "message"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "connection",
+                    "can_link",
+                    "interval_minutes",
+                    "link"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "case_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  }
+                },
+                "required": [
+                  "case_revision"
+                ],
+                "additionalProperties": false
               }
             }
           }
@@ -56011,6 +56493,47 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "follow_up": {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "investigating",
+                                "waiting_owner",
+                                "not_followed",
+                                "held"
+                              ]
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "work_id": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9223372036854775807
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "removed_from_workbook": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "label",
+                            "work_id",
+                            "removed_from_workbook"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -58828,6 +59351,47 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "follow_up": {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "investigating",
+                                "waiting_owner",
+                                "not_followed",
+                                "held"
+                              ]
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "work_id": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9223372036854775807
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "removed_from_workbook": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "label",
+                            "work_id",
+                            "removed_from_workbook"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -108232,6 +108796,17 @@
                                     {
                                       "type": "integer",
                                       "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "follow_up": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1
                                     },
                                     {
                                       "type": "null"

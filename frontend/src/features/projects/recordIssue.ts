@@ -10,7 +10,6 @@ export type RecordBody = NonNullable<operations['issues_capture']['requestBody']
 
 /** The contract's limits (maxLength), shown as counts and checked before sending. */
 export const LIMITS = {
-  reference: 160,
   title: 240,
   kind: 100,
   module: 120,
@@ -22,13 +21,25 @@ export const LIMITS = {
 } as const;
 /** Standard PSL issue tracker types (Bug, Enhancement, Feedback); custom kinds remain accepted. */
 export const PSL_ISSUE_TYPES = ['Bug', 'Enhancement', 'Feedback'] as const;
+/** The Kind control's value for "Other…" (the person then writes the kind). */
+export const KIND_OTHER = '__other';
+/** Engineers are chosen from the project's people who can own issues; the register keeps them as one text, names joined by " / ". */
+export const ENGINEER_SEPARATOR = ' / ';
+export const engineersOf = (text: string | undefined) => (text ?? '').split('/').map((n) => n.trim()).filter(Boolean);
 /** The contract's severity enum, in its order; severity may also be left unset (null). */
 export const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'] as const;
 
+/** Today as the person's own calendar day (YYYY-MM-DD): the date a new issue opens on unless they change it. */
+export function todayIso(now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 export type Draft = {
-  reference: string;
   title: string;
   kind: string;
+  /** True when "Other…" was chosen: `kind` is then the person's own short text. */
+  kind_other?: boolean;
   module?: string;
   description?: string;
   assigned_engineer?: string;
@@ -42,13 +53,13 @@ export type Draft = {
   severity: string | undefined;
 };
 export const EMPTY_DRAFT: Draft = {
-  reference: '',
   title: '',
   kind: '',
+  kind_other: false,
   module: '',
   description: '',
   assigned_engineer: '',
-  date_opened: '',
+  date_opened: todayIso(),
   jira_ticket: '',
   screenshot_id: null,
   owner: undefined,
@@ -81,8 +92,7 @@ export const isCaptured = (body: unknown): body is { issue_id: number; state_id:
 /** The proof as the person reads it: its kind as served and its version. */
 export const proofLabel = (proof: { id: number; version: number; kind: string }) => `${proof.kind.replace(/_/g, ' ')} · version ${proof.version} · no. ${proof.id}`;
 
-const TEXT: { name: 'reference' | 'title' | 'kind' | 'next_action' | 'note'; label: string }[] = [
-  { name: 'reference', label: 'a reference' },
+const TEXT: { name: 'title' | 'kind' | 'next_action' | 'note'; label: string }[] = [
   { name: 'title', label: 'a title' },
   { name: 'kind', label: 'a kind' },
   { name: 'next_action', label: 'the next action' },
@@ -108,6 +118,7 @@ export function problemsOf(draft: Draft): Record<string, string> {
     const value = (draft[name] ?? '').trim();
     if (value.length > LIMITS[name]) out[name] = `Use ${LIMITS[name]} characters or fewer.`;
   }
+  if (draft.date_opened && draft.date_opened > todayIso()) out.date_opened = 'The date opened can’t be in the future.';
   if (!draft.owner) out.owner = 'Choose the responsible owner to continue.';
   if (!draft.evidence) out.evidence = 'Choose the evidence to continue.';
   return out;
@@ -117,7 +128,6 @@ export function problemsOf(draft: Draft): Record<string, string> {
 export function bodyOf(draft: Draft, caseRevision: number): RecordBody {
   const base: RecordBody = {
     case_revision: caseRevision,
-    reference: draft.reference.trim(),
     title: draft.title.trim(),
     kind: draft.kind.trim(),
     owner_id: Number.parseInt(draft.owner ?? '', 10),
@@ -143,7 +153,6 @@ export function bodyOf(draft: Draft, caseRevision: number): RecordBody {
 
 /** The server's field names to the controls that draw them. */
 export const CONTROL: Record<string, string> = {
-  reference: 'reference',
   title: 'title',
   kind: 'kind',
   module: 'module',

@@ -66,7 +66,7 @@ export function missingOf(plan: Plan, values: Values): Missing[] {
 export function targetOf(plan: Plan, serverName: string): string | undefined {
   if (serverName === 'case_id' || serverName === 'case_revision') return 'project';
   if (serverName === 'line' || serverName === 'idempotency_key') return 'general';
-  if (serverName === 'reference') return plan.reference ? 'reference' : undefined;
+  if (serverName === 'reference') return undefined; // no start form asks for a reference; a refusal on it is drawn as its own box
   const names = [...plan.fields.map((f) => ({ name: f.name, paths: [f.name, f.path] })), ...(plan.upload ? [{ name: plan.upload.name, paths: [plan.upload.name] }] : [])];
   const bare = serverName.startsWith('intake.') ? serverName.slice('intake.'.length) : serverName;
   const exact = names.find((n) => n.paths.includes(serverName) || n.paths.includes(bare));

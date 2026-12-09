@@ -4,6 +4,24 @@
 - `rfp-response/v1` is no longer a Start work choice for any role: dropped from `PRE_SALE_LINES`, listed in `REMOVED_LINES` (`apps/identity/factory_access.py`), skipped by the chooser and the Django intake page, and refused for every account (including unmanaged and superusers) by the API start (`start_projects`), the Django create view and Assistant drafts with "RFP response now happens on the Costing line." The Assistant no longer proposes it as next work.
 - Kept: the process ID, definition, models, existing works, read and history pages, and the work-record check (`require_line` is unchanged, so existing data and seeds still create such works). Bids go Log a received bid → Costing → Engagement. No migration. Frontend form and mock entries removed.
 
+## 8 December 2026 · One reference per project; automatic issue numbers; Log an issue is record plus follow-up; the project's workbook feeds the register (D-239)
+**Design engineer decisions (8 December 2026):**
+1. **No typed references on Start work.** The server derives a work's reference from the project: its bid reference (the one it was born with, `RFPCase.reference`, e.g. AMG-RFP-2026-015). Lines that run more than once on a project add the source record's own number so two works never collide. Where a source record already has a natural reference (an existing meeting for minutes, an existing invoice) it is kept. Engagement alone still takes a typed reference until its own branch merges.
+2. **Issue numbers are the server's.** The next number in the project's register, `ISS-001`, `ISS-002` … (design engineer, 9 Dec: plain numbers, unique within the project; the database now enforces uniqueness per project, not per organisation) Imported workbook IDs are never renamed.
+3. **Date opened** uses the shared date component, defaults to today, and is refused in the future.
+4. **Log an issue** replaces both "Record an issue" and "Chase an open issue": one action records the issue and starts its Issues follow-up. A person who may record but not start still gets the issue, with the plain reason. There is no per-row Chase button.
+5. **The project's Issues tab is the issue home.** A workbook card (linked: name and when it was checked, Check now, Change; not linked: Link a workbook, Upload a copy). A workbook's new rows become issues and start their follow-up automatically.
+
+**Engineering defaults (PSL to confirm):**
+- Issue IDs are unique within a project (constraint on case and reference, migration pmo.0102), so two projects may both have ISS-001. Imported workbook IDs are never renamed.
+- A row whose status is Resolved or Closed is recorded but not followed up. A removed workbook row is flagged "removed from the workbook", never deleted; it comes back if it reappears.
+- A workbook row whose engineer is blank or is not a PSL user who may own issues is recorded with the linking PM as interim owner and waits ("Waiting for an owner to be assigned"); nothing is started for it.
+- Linking a workbook: the project's PM (PM decision authority with issue.manage) or a PMO lead. The Microsoft credential stays in server configuration (`PSL_WORKBOOK_CONNECTIONS`, one entry per organisation, naming a `PSL_PMO_FEED_AUTH_*` variable); the UI never asks for a secret.
+- The scheduled read uses the existing tracker interval, 5 minutes (`sync_pmo_trackers`); Check now uses the same code path.
+- A sync is all or nothing: a failed read or a failure part-way leaves the register as it was and the card says so; the next run starts clean. One workbook ID is one issue and so never starts two follow-ups (the follow-up is keyed on the issue).
+- Naming an owner for a workbook row that waited for one (the register's own manage action) starts its follow-up, so that wait is a person wait with an exit, not a dead end.
+- Following up is not closing: the Issues line is verified when the owner has acknowledged and reported progress; closing the issue stays with the issue's own QA and PM log.
+- A new meeting's minutes get `<project reference>-MTG-<n>`; a retry of the same start keeps its number.
 ## 9 December 2026 - Formal minutes line (D-237, API 1.82.0)
 
 All design engineer decisions, PSL to confirm.

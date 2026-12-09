@@ -79,24 +79,22 @@ describe('the chooser', () => {
 });
 
 describe('planning and commercial', () => {
-  it('planning sends exactly the packet and the reference', async () => {
+  it('planning sends exactly the packet; no reference is asked for', async () => {
     const dialog = await openLine('Plan a project', 'Plan a project');
     await choose(dialog, 'Project', 'Project 01');
     await choose(dialog, 'Planning packet', /planning_packet/);
-    fireEvent.change(within(dialog).getByLabelText('Reference'), { target: { value: 'PLAN-1' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start planning' }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/13902'));
-    expect(await bodies()).toEqual([{ line: 'planning/v1', case_id: CASE_1, case_revision: 4, idempotency_key: expect.any(String), intake: { packet_id: 81 }, reference: 'PLAN-1' }]);
+    expect(await bodies()).toEqual([{ line: 'planning/v1', case_id: CASE_1, case_revision: 4, idempotency_key: expect.any(String), intake: { packet_id: 81 } }]);
   });
 
-  it('commercial sends exactly the revision and the reference', async () => {
+  it('commercial sends exactly the revision; no reference is asked for', async () => {
     const dialog = await openLine('Prepare a commercial submission', 'Prepare a commercial submission');
     await choose(dialog, 'Project', 'Project 01');
     await choose(dialog, 'Commercial revision', '4 · #91');
-    fireEvent.change(within(dialog).getByLabelText('Reference'), { target: { value: 'COM-1' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start submission' }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/13904'));
-    expect(await bodies()).toEqual([{ line: 'commercial/v1', case_id: CASE_1, case_revision: 4, idempotency_key: expect.any(String), intake: { head_id: 91 }, reference: 'COM-1' }]);
+    expect(await bodies()).toEqual([{ line: 'commercial/v1', case_id: CASE_1, case_revision: 4, idempotency_key: expect.any(String), intake: { head_id: 91 } }]);
   });
 
   it('an empty source says there is nothing to start from yet', async () => {
@@ -111,7 +109,7 @@ describe('planning and commercial', () => {
     const dialog = await openLine('Plan a project', 'Plan a project');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start planning' }));
     const summary = await screen.findByRole('alert');
-    for (const text of ['Project is required.', 'Planning packet is required.', 'Reference is required.']) expect(within(summary).getByText(text)).toBeTruthy();
+    for (const text of ['Project is required.', 'Planning packet is required.']) expect(within(summary).getByText(text)).toBeTruthy();
     expect(await bodies()).toEqual([]);
   });
 
@@ -120,7 +118,6 @@ describe('planning and commercial', () => {
     const dialog = await openLine('Plan a project', 'Plan a project');
     await choose(dialog, 'Project', 'Project 01');
     await choose(dialog, 'Planning packet', /planning_packet/);
-    fireEvent.change(within(dialog).getByLabelText('Reference'), { target: { value: 'PLAN-1' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start planning' }));
     expect((await within(dialog).findAllByText('Choose a current packet.')).length).toBeGreaterThan(0);
     expect(dialog.querySelector('#sw-field-packet_id')?.textContent).toContain('Choose a current packet.');

@@ -107,3 +107,9 @@ class Command(BaseCommand):
             except (ValidationError, URLError, OSError, ValueError, TypeError, KeyError, AttributeError):
                 record(feed.pk, started, None, link_version=version)
                 self.stderr.write(f'Project tracker {feed.pk} unavailable. Previous observations retained.')
+        from apps.pmo import issue_workbook_link
+        from apps.pmo.issue_models import IssueWorkbookLink
+        for linked in IssueWorkbookLink.objects.select_related('case', 'linked_by'):
+            if options['force'] or issue_workbook_link.due(linked):
+                if not issue_workbook_link.check(linked):
+                    self.stderr.write(f'Issue workbook for project {linked.case_id} not read: {linked.last_message}')

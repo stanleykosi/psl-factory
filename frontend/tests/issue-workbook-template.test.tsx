@@ -21,7 +21,6 @@ describe('PSL issue tracker template frontend', () => {
   it('includes optional PSL template fields in RecordBody only when provided', () => {
     const rich = bodyOf({
       ...EMPTY_DRAFT,
-      reference: 'ISS-701',
       title: 'OTP timeout',
       kind: 'Bug',
       module: 'Joint Account',
@@ -36,7 +35,6 @@ describe('PSL issue tracker template frontend', () => {
       note: 'Observed during UAT',
     }, 3);
     expect(rich).toMatchObject({
-      reference: 'ISS-701',
       module: 'Joint Account',
       description: 'OTP expires before delivery.',
       assigned_engineer: 'Eng A / Eng B',

@@ -10,7 +10,7 @@
 // Scenarios (cookie psl_mock_scenario or header x-mock-scenario): a status number answers every route here with it; for the writes
 // w403, w403csrf, w409, w422, w429, w503, w500, wdrop (the write ran, the answer is lost), wdrop0 (nothing ran); for the start
 // start_stale (409 once), start_uncertain (503 on the first send of a key), start_drop (the answer is lost on the first send of a
-// key, the start ran), start_422 (a reference field), start_429, start_503, csrf_failed, start_denied, start_missing.
+// key, the start ran), start_422 (a period field), start_429, start_503, csrf_failed, start_denied, start_missing.
 import { workLive } from './work-live.mjs';
 
 export const LEADERSHIP_PATH = /^\/api\/v1\/(?:work\/(710[1-8])(\/history|\/leadership-report|\/reviews|\/actions)?|projects\/([^/]+)\/leadership-report-intake)$/;
@@ -306,7 +306,7 @@ function start(n, scenario, csrfOk, rawBytes) {
   if (scenario === 'start_429') return [429, BODIES[429]];
   if (scenario === 'start_503') return [503, BODIES[503]];
   const fields = startProblems(body);
-  if (scenario === 'start_422') fields.push({ name: 'reference', message: 'This reference is already used.' });
+  if (scenario === 'start_422') fields.push({ name: 'selection.start_at', message: 'This period is already covered.' });
   if (fields.length > 0) return [422, { code: 'invalid', message: 'Check the form and try again.', fields }];
   const done = sentKeys.get(body.key);
   if (done) return [201, done];

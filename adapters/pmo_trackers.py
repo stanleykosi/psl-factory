@@ -157,6 +157,7 @@ def _workbook_project_sheets(config, get):
                 'date_closed': parsed['date_closed'],
                 'date_closed_text': parsed['date_closed_text'],
                 'has_screenshot': parsed['has_screenshot'],
+                'has_explicit_reference': parsed.get('has_explicit_reference', True),
             }
             if parsed.get('jira'):
                 issue['jira'] = parsed['jira']
@@ -231,3 +232,23 @@ def workbook(config, get=None):
                 issue['has_screenshot'] = not template.is_no_screenshot_text(row[optional_idx['screenshot']])
             rows.append(issue)
     return rows
+
+
+SHARE_HOSTS = ('.sharepoint.com', '.sharepoint.us', '1drv.ms', 'onedrive.live.com', 'office.com', '.office.com')
+
+
+def workbook_share(url, auth_env, get=None):
+    """Resolve a pasted Microsoft 365 share link to the workbook's drive, item and name. A read; nothing is written."""
+    import base64
+    from urllib.parse import urlparse
+    get = get or read_json
+    parsed = urlparse((url or '').strip())
+    host = parsed.hostname or ''
+    if parsed.scheme != 'https' or not any(host == h.lstrip('.') or host.endswith(h) for h in SHARE_HOSTS):
+        raise ValidationError('Paste the Microsoft 365 share link of the workbook (it starts with https:// and is a SharePoint or OneDrive link).')
+    token = 'u!' + base64.urlsafe_b64encode(url.strip().encode()).decode().rstrip('=')
+    info = get(f'https://graph.microsoft.com/v1.0/shares/{quote(token, safe="!")}/driveItem?$select=id,name,parentReference', auth_env)
+    try:
+        return {'drive': text(info['parentReference']['driveId'], 200), 'item': text(info['id'], 200), 'name': text(info['name'], 240)}
+    except (KeyError, TypeError):
+        raise ValidationError('Microsoft 365 did not recognise that link as a workbook.') from None

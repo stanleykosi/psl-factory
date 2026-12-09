@@ -40,30 +40,30 @@ describe('pmo-finance/v1 in the start drawer', () => {
     expect(leavesOf({ properties: { intake: { oneOf: [{ type: 'object', properties: { mode: { const: 'x' }, a: { type: 'array' } } }] } } })).toBe('unsupported');
   });
 
-  it('asks for the way in first, then only the chosen mode and the reference', () => {
-    expect(pmoFinance.missing({}, line)).toEqual([{ name: 'mode', label: 'Start from' }, { name: 'reference', label: 'Reference' }]);
-    expect(pmoFinance.missing({ mode: 'completion' }, line).map((m) => m.name)).toEqual(['coverage_id', 'handoff_id', 'reference']);
-    expect(pmoFinance.missing({ mode: 'preparation' }, line).map((m) => m.name)).toEqual(['preparation_id', 'reference']);
-    expect(pmoFinance.missing({ mode: 'preparation', preparation_id: pick(32), reference: 'x' }, line)).toEqual([]);
+  it('asks for the way in first, then only the chosen mode', () => {
+    expect(pmoFinance.missing({}, line)).toEqual([{ name: 'mode', label: 'Start from' }]);
+    expect(pmoFinance.missing({ mode: 'completion' }, line).map((m) => m.name)).toEqual(['coverage_id', 'handoff_id']);
+    expect(pmoFinance.missing({ mode: 'preparation' }, line).map((m) => m.name)).toEqual(['preparation_id']);
+    expect(pmoFinance.missing({ mode: 'preparation', preparation_id: pick(32) }, line)).toEqual([]);
   });
 
   it('completion sends mode, coverage and handoff only, and validates against the served schema', () => {
-    const values = { mode: 'completion', coverage_id: pick(12), handoff_id: pick(22), preparation_id: pick(32), due_date: '2026-12-01', reference: ' INV ' };
+    const values = { mode: 'completion', coverage_id: pick(12), handoff_id: pick(22), preparation_id: pick(32), due_date: '2026-12-01' };
     const body = pmoFinance.buildBody(values, CTX, line) as Record<string, unknown>;
-    expect(body).toEqual({ line: 'pmo-finance/v1', case_id: CASE, case_revision: 4, idempotency_key: 'key-1', intake: { mode: 'completion', coverage_id: 12, handoff_id: 22 }, reference: 'INV' });
+    expect(body).toEqual({ line: 'pmo-finance/v1', case_id: CASE, case_revision: 4, idempotency_key: 'key-1', intake: { mode: 'completion', coverage_id: 12, handoff_id: 22 } });
     expect(ajv.compile(line.request_schema as object)(body)).toBe(true);
   });
 
   it('preparation sends null for an unchosen invoice and due date, and the values when chosen', () => {
-    const empty = pmoFinance.buildBody({ mode: 'preparation', preparation_id: pick(32), reference: 'x', coverage_id: pick(12) }, CTX, line) as { intake: unknown };
+    const empty = pmoFinance.buildBody({ mode: 'preparation', preparation_id: pick(32), coverage_id: pick(12) }, CTX, line) as { intake: unknown };
     expect(empty.intake).toEqual({ mode: 'preparation', preparation_id: 32, due_date: null, invoice_id: null });
-    const full = pmoFinance.buildBody({ mode: 'preparation', preparation_id: pick(32), invoice_id: pick(42), due_date: '2026-12-01', reference: 'x' }, CTX, line) as object;
+    const full = pmoFinance.buildBody({ mode: 'preparation', preparation_id: pick(32), invoice_id: pick(42), due_date: '2026-12-01' }, CTX, line) as object;
     expect((full as { intake: unknown }).intake).toEqual({ mode: 'preparation', preparation_id: 32, due_date: '2026-12-01', invoice_id: 42 });
     expect(ajv.compile(line.request_schema as object)(full)).toBe(true);
   });
 
   it('maps a 422 name to its control', () => {
-    for (const [name, to] of [['intake.mode', 'mode'], ['intake.coverage_id', 'coverage_id'], ['intake.due_date', 'due_date'], ['reference', 'reference'], ['case_id', 'project']] as const) {
+    for (const [name, to] of [['intake.mode', 'mode'], ['intake.coverage_id', 'coverage_id'], ['intake.due_date', 'due_date'], ['case_id', 'project']] as const) {
       expect(pmoFinance.target(name, line)).toBe(to);
     }
   });
@@ -74,7 +74,7 @@ describe('the mock start for pmo-finance/v1', () => {
 
   it('accepts a valid body of each mode and refuses one that mixes modes', () => {
     resetStartLive();
-    const ok = pmoFinance.buildBody({ mode: 'completion', coverage_id: pick(12), handoff_id: pick(22), reference: 'x' }, CTX, line);
+    const ok = pmoFinance.buildBody({ mode: 'completion', coverage_id: pick(12), handoff_id: pick(22) }, CTX, line);
     expect(post(ok)[0]).toBe(200);
     expect(startLiveLog().started).toHaveLength(1);
     const mixed = { ...(ok as object), idempotency_key: 'key-2', intake: { mode: 'completion', coverage_id: 12, handoff_id: 22, invoice_id: null } };

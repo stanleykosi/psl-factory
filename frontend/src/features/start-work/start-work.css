@@ -105,3 +105,7 @@ div.sw-next { display: flex; flex-direction: column; gap: var(--space-6px); bord
 .sw-receipt { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-4); margin: 0; }
 .sw-receipt dd { margin: 0; }
 .sw-logged { margin: 0; }
+
+/* Log an issue: Engineer assigned is a list of the project's people who can own issues, one per line. */
+.ri-engineers { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.ri-engineers legend { padding: 0; margin-bottom: var(--space-2); font-weight: 700; }

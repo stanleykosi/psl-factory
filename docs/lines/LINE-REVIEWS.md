@@ -40,6 +40,8 @@ Each line gets a section written with [LINE-REVIEW-PLAYBOOK.md](LINE-REVIEW-PLAY
   - Issue numbers are automatic (ISS-001).
   - Date fields use the date component.
   - The project Issues tab links the project's workbook (link or upload). Any issue added or changed there syncs and starts the follow-up.
+  - Kind is a choice (Bug, Enhancement, Feedback, Other… with a short text). Engineer assigned is a multi-choice picker of the project's people who can own issues, the same set the follow-up uses as owner; imported workbook rows keep their text as it is.
+  - Module becomes a picker from the project's modules once Request a change (#288) lands its /projects/<id>/modules endpoint. Until then it is optional text.
 
 ## 7. Request a change
 - **Duplication found:** the "Log a change" drawer on the project plus a Start work line with an unrecognisable name. The Module field was free text.

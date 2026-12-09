@@ -2384,7 +2384,7 @@ export interface paths {
         /** Page readable project issues and exact owner and evidence choices */
         get: operations["issues_register"];
         put?: never;
-        /** Record an authoritative project issue and responsible owner */
+        /** Log an issue: record it in the project register with the next number and start its Issues follow-up */
         post: operations["issues_capture"];
         delete?: never;
         options?: never;
@@ -2403,6 +2403,41 @@ export interface paths {
         get: operations["issues_template"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/issues/workbook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the project’s linked issue workbook and whether PSL’s Microsoft 365 connection is set up */
+        get: operations["issues_workbook"];
+        put?: never;
+        /** Link the project’s Microsoft 365 issue workbook (its PM or a PMO lead) */
+        post: operations["issues_link_workbook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/issues/workbook/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read the linked workbook now, the same way the scheduled check does */
+        post: operations["issues_check_workbook"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9247,7 +9282,6 @@ export interface operations {
                 "multipart/form-data": {
                     case_revision: number;
                     idempotency_key: string;
-                    reference?: string;
                     template_id?: number;
                     meeting_version_id?: number;
                     /** @enum {string} */
@@ -10290,7 +10324,6 @@ export interface operations {
                             };
                         };
                     };
-                    reference: string;
                 } | {
                     /** @constant */
                     line: "engagement/v1";
@@ -10341,7 +10374,6 @@ export interface operations {
                         request_id: number;
                         template_id: number | null;
                     };
-                    reference: string;
                 } | {
                     /** @constant */
                     line: "pmo-weekly-report/v1";
@@ -10358,7 +10390,6 @@ export interface operations {
                             end_at: string;
                         };
                     };
-                    reference: string;
                 } | {
                     /** @constant */
                     line: "finance-schedules/v1";
@@ -10397,8 +10428,6 @@ export interface operations {
                             }[];
                         } | null;
                     };
-                    /** @description Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters. */
-                    reference: string;
                 } | {
                     /** @constant */
                     line: "finance-ppe/v1";
@@ -10412,8 +10441,6 @@ export interface operations {
                         prior_id: number | null;
                         ledger_id: number | null;
                     };
-                    /** @description Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters. */
-                    reference: string;
                 } | {
                     /** @constant */
                     line: "finance-forecast/v1";
@@ -10435,7 +10462,6 @@ export interface operations {
                             audience: "internal" | "management" | "group";
                         };
                     };
-                    reference: string;
                 } | {
                     /** @constant */
                     line: "finance-payroll/v1";
@@ -10451,7 +10477,6 @@ export interface operations {
                             hr_snapshot_id: number | null;
                         };
                     };
-                    reference: string;
                 } | {
                     /** @constant */
                     line: "pmo-emergency/v1";
@@ -10486,7 +10511,6 @@ export interface operations {
                             authorization_id: number | null;
                         };
                     };
-                    reference: string;
                 } | {
                     /** @constant */
                     line: "rfp-response/v1";
@@ -10514,7 +10538,6 @@ export interface operations {
                             }[];
                         };
                     };
-                    reference: string;
                 } | {
                     /** @constant */
                     line: "finance-accounts/v1";
@@ -10527,7 +10550,6 @@ export interface operations {
                         source_id: number;
                         adjustment_ids: number[];
                     };
-                    reference: string;
                 } | {
                     /** @constant */
                     line: "pmo-finance/v1";
@@ -10548,8 +10570,6 @@ export interface operations {
                         due_date: string | null;
                         invoice_id: number | null;
                     };
-                    /** @description Use letters, numbers, dot, dash, colon or underscore, no spaces. Start with a letter or number, at most 100 characters. */
-                    reference: string;
                 } | {
                     /** @constant */
                     line: "planning/v1";
@@ -10561,7 +10581,6 @@ export interface operations {
                     intake: {
                         packet_id: number;
                     };
-                    reference: string;
                 } | {
                     /** @constant */
                     line: "commercial/v1";
@@ -10573,7 +10592,6 @@ export interface operations {
                     intake: {
                         head_id: number;
                     };
-                    reference: string;
                 } | {
                     /** @constant */
                     line: "delivery-release/v1";
@@ -20959,6 +20977,13 @@ export interface operations {
                             age_days: number | null;
                             acknowledged_at: string | null;
                             resolved_at: string | null;
+                            follow_up?: {
+                                /** @enum {string} */
+                                state: "none" | "investigating" | "waiting_owner" | "not_followed" | "held";
+                                label: string;
+                                work_id: number | null;
+                                removed_from_workbook: boolean;
+                            };
                         }[];
                         next_before: number | null;
                         owners: {
@@ -21008,7 +21033,6 @@ export interface operations {
             content: {
                 "application/json": {
                     case_revision: number;
-                    reference: string;
                     title: string;
                     kind: string;
                     owner_id: number;
@@ -21042,6 +21066,14 @@ export interface operations {
                         issue_id: number;
                         state_id: number;
                         case_revision: number;
+                        reference: string;
+                        follow_up: {
+                            /** @enum {string} */
+                            state: "none" | "investigating" | "waiting_owner" | "not_followed" | "held";
+                            label: string;
+                            work_id: number | null;
+                            removed_from_workbook: boolean;
+                        };
                     };
                 };
             };
@@ -21095,6 +21127,185 @@ export interface operations {
             405: components["responses"]["Http405"];
             409: components["responses"]["Http409"];
             422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    issues_workbook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        connection: "ready" | "missing";
+                        can_link: boolean;
+                        interval_minutes: number;
+                        link: {
+                            name: string;
+                            checked_at: string | null;
+                            ok: boolean;
+                            message: string;
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    issues_link_workbook: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    case_revision: number;
+                    share_url?: string;
+                    drive?: string;
+                    item?: string;
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        connection: "ready" | "missing";
+                        can_link: boolean;
+                        interval_minutes: number;
+                        link: {
+                            name: string;
+                            checked_at: string | null;
+                            ok: boolean;
+                            message: string;
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    issues_check_workbook: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    case_revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        connection: "ready" | "missing";
+                        can_link: boolean;
+                        interval_minutes: number;
+                        link: {
+                            name: string;
+                            checked_at: string | null;
+                            ok: boolean;
+                            message: string;
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */
@@ -21282,6 +21493,13 @@ export interface operations {
                             age_days: number | null;
                             acknowledged_at: string | null;
                             resolved_at: string | null;
+                            follow_up?: {
+                                /** @enum {string} */
+                                state: "none" | "investigating" | "waiting_owner" | "not_followed" | "held";
+                                label: string;
+                                work_id: number | null;
+                                removed_from_workbook: boolean;
+                            };
                         };
                         team: {
                             /** @enum {string} */
@@ -21999,6 +22217,13 @@ export interface operations {
                             age_days: number | null;
                             acknowledged_at: string | null;
                             resolved_at: string | null;
+                            follow_up?: {
+                                /** @enum {string} */
+                                state: "none" | "investigating" | "waiting_owner" | "not_followed" | "held";
+                                label: string;
+                                work_id: number | null;
+                                removed_from_workbook: boolean;
+                            };
                         };
                         team: {
                             /** @enum {string} */
@@ -35396,6 +35621,7 @@ export interface operations {
                                 api_url: string | null;
                                 reference: string | null;
                                 age_days: number | null;
+                                follow_up?: string | null;
                                 origin_meeting: {
                                     id: number;
                                     reference: string;

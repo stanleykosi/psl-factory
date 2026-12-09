@@ -73,12 +73,21 @@ def _screenshot_upload(case, screenshot_id):
     return upload
 
 
+def next_reference(case):
+    """The next issue number in this project's register: ISS-001, ISS-002 ... The case is locked by the caller.
+    An issue ID is unique within its project; imported workbook IDs are not touched."""
+    prefix='ISS-'
+    taken=[int(r[len(prefix):]) for r in Issue.objects.filter(case=case,reference__startswith=prefix).values_list('reference',flat=True) if r[len(prefix):].isdigit()]
+    return f'{prefix}{max(taken,default=0)+1:03d}'
+
+
 @transaction.atomic
 def log_issue(actor,case_id,reference,title,kind,owner_id,next_action,evidence_id,note,expected,severity=None,external_links=None,
               *,module='',description='',assigned_engineer='',date_opened=None,date_opened_text='',date_closed=None,date_closed_text='',
               jira_ticket='',screenshot_id=None):
     case=lock_case(actor,case_id,'issue.manage',expected)
     clean_kind=normalize_type(kind)
+    if reference is None:reference=next_reference(case)
     if case.kind!='project' or not reference.strip() or len(reference)>160 or not title.strip() or len(title)>240 or not clean_kind or len(clean_kind)>100:
         raise ValidationError('A project, unique issue ID, title and type are required')
     if not next_action.strip() or len(next_action)>1000:raise ValidationError('Every issue needs an explicit next action')
@@ -88,8 +97,8 @@ def log_issue(actor,case_id,reference,title,kind,owner_id,next_action,evidence_i
     if severity is not None:
         if severity not in SEVERITIES:raise ValidationError('Use the source Critical/High/Medium/Low severity values')
         decision_authority(actor,case,'PM')
-    if Issue.objects.filter(tenant=case.tenant,reference=reference).exists():
-        raise ValidationError('Issue identity already exists in this tenant; link the authoritative record instead of duplicating')
+    if Issue.objects.filter(case=case,reference=reference).exists():
+        raise ValidationError('Issue identity already exists in this project; link the authoritative record instead of duplicating')
     eng_text, _ = parse_engineers(assigned_engineer)
     issue=Issue.objects.create(case=case,tenant=case.tenant,reference=reference)
     return save_state(actor,case,issue,{'title':title,'kind':clean_kind,'severity':severity,'owner':owned(case,owner_id),
@@ -110,8 +119,13 @@ def update_issue(actor,case_id,issue_id,state_id,operation,evidence_id,note,expe
         assignment = IssueTeamAssignment.objects.filter(issue=issue).order_by('-number').first()
         if assignment and assignment.mode == 'team':
             raise ValidationError('Record the actual external team response with its source proof and reply time.')
-    return _update_state(actor, case, issue, operation, evidence_id, note, next_action,
-                         owner_id, severity, fix_id, root_cause_id)
+    state = _update_state(actor, case, issue, operation, evidence_id, note, next_action,
+                          owner_id, severity, fix_id, root_cause_id)
+    if operation == 'manage' and owner_id is not None:
+        # A workbook row whose owner was not a PSL user waited for the PM to name one; naming one starts the follow-up.
+        from .issue_follow_up import start_when_owner_named
+        start_when_owner_named(actor, case, issue)
+    return state
 
 
 def _update_state(actor, case, issue, operation, evidence_id, note, next_action=None,
