@@ -66,3 +66,11 @@ Station names may be improved for plain English. Some lines merge automatic step
 `project/L<nn>-<line>-<n>-<station>-desktop.dc.html`, e.g. `project/L08-minutes-2-actions-desktop.dc.html`. Write the files only; the lead adds them to canvas.json and publishes. Use the Tola avatar `<img src="/_blob/1edc867478209be5350f9ab937b5d1f3">` (this canvas's own copy; never the main canvas's id). Keep `<script src="./support.js"></script>` exactly. Every board needs the `<script type="text/x-dc" data-dc-script>` block with `$preview` {width:1440, height:<h>}. Use plain static markup like the Costing boards; interactivity is optional.
 
 Links between a line's stations: each station chip in the station row links to that station's board (`href="L08-minutes-1-meeting-desktop.dc.html"`), so Play clicks through.
+
+## Row rules from Costing (design engineer, 9 Dec — follow on every board)
+- Row order: content, then Why?, then the × as the very last column on the right. Nothing after the ×.
+- No source chips in rows (no "RFP p.1", "SOW §4" and the like). Costing dropped them in code; the source lives in Why?.
+- No RFP addendum handling anywhere.
+- Edit by clicking into the field; keep by leaving it; × removes. No Keep / Edit / Remove buttons.
+- A removed row shows struck through with "Put back" in the last column.
+- The summary panel on the right is only as tall as its content and sticky while scrolling.
