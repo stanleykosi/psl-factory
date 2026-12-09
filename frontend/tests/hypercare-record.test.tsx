@@ -11,6 +11,7 @@ import { hypercareCommands, metricsOf, observationHeld, observationInputs, empty
 import type { Stability } from '@/features/hypercare/hypercareModel';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
+import { setWhen } from './controls';
 
 // @ts-expect-error plain ESM module without type declarations
 import { HYPERCARE_RECORD_PATH, hypercareRecordLive, resetHypercareRecordLive } from '../mock/hypercare-record-live.mjs';
@@ -67,11 +68,11 @@ const type = (label: string | RegExp, value: string) => fireEvent.change(screen.
 
 const fillObservation = (owner = 'Engineering', value = '1.5') => {
   choose('Who', owner);
-  type('Observed at', '2026-11-27T10:00');
+  setWhen('Observed at', '2026-11-27T10:00');
   fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
   type(/^(Error rate|Uptime), percent$/, value);
   type('Reference', 'Dashboard export');
-  choose('Proof', /monitoring export, version 1/);
+  choose(/^Proof/, /monitoring export, version 1/);
 };
 
 describe('who sees which form (AC3, AC7, AC20)', () => {
@@ -91,13 +92,13 @@ describe('who sees which form (AC3, AC7, AC20)', () => {
     expect(text()).not.toMatch(/verify_sample|Log an issue|Record release/);
     expect(posts()).toEqual([]);
   });
-  it('8902 offers only Infrastructure; 8903 says no proof and holds the button; 8904 and 8905 draw no form', async () => {
+  it('8902 offers only Infrastructure; 8903 still allows recording with optional proof; 8904 and 8905 draw no form', async () => {
     await open(8902);
     fireEvent.click(await screen.findByRole('combobox', { name: 'Who' }));
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Infrastructure']);
     cleanup();
     await open(8903);
-    expect(await screen.findByText('No proof is on this project yet.')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Log an observation' })).toBeTruthy();
     expect(button('Record observation').disabled).toBe(true);
     cleanup();
     for (const id of [8904, 8905]) {
@@ -249,13 +250,13 @@ describe('set the criteria and review the draft (AC9 to AC13)', () => {
     choose('Rule (metric 1)', 'At most');
     type('Threshold (metric 1)', '2');
     choose('Policy decision', /policy decision, version 1/);
-    type('Effective from', '2026-12-01T09:00');
+    setWhen('Effective from', '2026-12-01T09:00');
   };
   it('8906: nothing is prefilled, bad input shows its message, and the button stays off', async () => {
     await open(8906, 'Hypercare criteria are not set.');
     expect(await screen.findByRole('heading', { name: 'Set the criteria' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Log an observation' })).toBeNull();
-    for (const label of ['Window length (hours)', 'Key (metric 1)', 'Unit (metric 1)', 'Threshold (metric 1)', 'Effective from']) expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe('');
+    for (const label of ['Window length (hours)', 'Key (metric 1)', 'Unit (metric 1)', 'Threshold (metric 1)']) expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe('');
     expect(text()).toContain('Counted in hours from the release');
     expect(text()).toContain('Financial controls stay independent');
     expect(button('Save the draft').disabled).toBe(true);
@@ -372,7 +373,7 @@ describe('hypercareForms', () => {
     expect(observationInputs(s, { ...f, readings: { error_rate: { value: '0', unknown: false } } })).toMatchObject({ confirmed: null, metrics: { error_rate: 0 } });
     expect(observationInputs(s, { ...f, readings: { error_rate: { value: '', unknown: true } } })).toMatchObject({ metrics: { error_rate: null } });
     expect(observationHeld(s, { ...f, confirmed: '', readings: { error_rate: { value: '0', unknown: false } } })).toMatch(/confirmed/);
-    expect(observationHeld(s, { ...f, proof: '', readings: { error_rate: { value: '0', unknown: false } } })).toMatch(/proof/);
+    expect(observationHeld(s, { ...f, proof: '', readings: { error_rate: { value: '0', unknown: false } } })).toBeNull();
     expect(metricsOf(s, 'Engineering').map((m) => m.key)).toEqual(['error_rate']);
   });
   it('a missing revision holds both forms and the descriptors say why', () => {

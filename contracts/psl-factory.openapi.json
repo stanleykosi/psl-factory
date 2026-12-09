@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.83.0",
+    "version": "1.84.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -10394,6 +10394,11 @@
                         "maxLength": 100,
                         "pattern": "^[ -~]+$"
                       },
+                      "reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
+                      },
                       "background": {
                         "type": "boolean"
                       },
@@ -10711,7 +10716,6 @@
                       "action",
                       "case_revision",
                       "key",
-                      "background",
                       "selection",
                       "sections"
                     ],
@@ -10733,6 +10737,11 @@
                         "minLength": 1,
                         "maxLength": 100,
                         "pattern": "^[ -~]+$"
+                      },
+                      "reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
                       },
                       "background": {
                         "type": "boolean"
@@ -11088,7 +11097,6 @@
                       "action",
                       "case_revision",
                       "key",
-                      "background",
                       "selection",
                       "sections"
                     ],
@@ -14754,6 +14762,11 @@
                           "inputs"
                         ],
                         "additionalProperties": false
+                      },
+                      "reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -15126,6 +15139,11 @@
                           "data"
                         ],
                         "additionalProperties": false
+                      },
+                      "reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -15866,6 +15884,11 @@
                           "inputs"
                         ],
                         "additionalProperties": false
+                      },
+                      "reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -16442,6 +16465,11 @@
                           "dossier_id"
                         ],
                         "additionalProperties": false
+                      },
+                      "reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -16491,6 +16519,11 @@
                           "dossier_id"
                         ],
                         "additionalProperties": false
+                      },
+                      "reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -16557,10 +16590,14 @@
                           }
                         },
                         "required": [
-                          "dossier_id",
-                          "inventory"
+                          "dossier_id"
                         ],
                         "additionalProperties": false
+                      },
+                      "reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -16654,10 +16691,14 @@
                           }
                         },
                         "required": [
-                          "dossier_id",
-                          "inputs"
+                          "dossier_id"
                         ],
                         "additionalProperties": false
+                      },
+                      "reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -16751,10 +16792,14 @@
                           }
                         },
                         "required": [
-                          "dossier_id",
-                          "inputs"
+                          "dossier_id"
                         ],
                         "additionalProperties": false
+                      },
+                      "reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -16861,10 +16906,14 @@
                           }
                         },
                         "required": [
-                          "dossier_id",
-                          "inputs"
+                          "dossier_id"
                         ],
                         "additionalProperties": false
+                      },
+                      "reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -26496,9 +26545,16 @@
                         "maximum": 9223372036854775807
                       },
                       "evidence_id": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "verdict": {
                         "type": "string",
@@ -26518,7 +26574,6 @@
                       "expected_revision",
                       "case_revision",
                       "version_id",
-                      "evidence_id",
                       "verdict",
                       "note"
                     ],
@@ -31380,6 +31435,206 @@
         }
       }
     },
+    "/api/v1/work/{work_id}/closure-inputs": {
+      "post": {
+        "summary": "Supply or update closure template, retrospective or PM report inputs on an open closure work item",
+        "operationId": "closure_update_inputs",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "work_id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "waiting",
+                        "action_needed",
+                        "owner_needed",
+                        "setup_needed",
+                        "verified",
+                        "cancelled",
+                        "awaiting_reconciliation",
+                        "followup_needed",
+                        "processing",
+                        "effect_uncertain"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    }
+                  },
+                  "required": [
+                    "work_id",
+                    "state",
+                    "revision"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "case_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "template_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "retrospective_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "report_evidence_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "report_text": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 16000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "case_revision",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/work/{work_id}/invoice-preparation": {
       "post": {
         "summary": "Select an exact source-owned successor for the current unissued invoice obligation",
@@ -31551,7 +31806,7 @@
     },
     "/api/v1/work/{work_id}/go-live-signoff": {
       "get": {
-        "summary": "Read the exact delivered go-live report and signature evidence options for the appointed PM",
+        "summary": "Read the exact go-live document state, send record and signature options",
         "operationId": "delivery_go_live",
         "parameters": [
           {
@@ -31584,9 +31839,98 @@
                       "maximum": 2147483647
                     },
                     "version_id": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 9223372036854775807
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "ready": {
+                      "type": "boolean"
+                    },
+                    "sent": {
+                      "type": "boolean"
+                    },
+                    "sending_set_up": {
+                      "type": "boolean"
+                    },
+                    "can_record_sent": {
+                      "type": "boolean"
+                    },
+                    "can_accept": {
+                      "type": "boolean"
+                    },
+                    "sent_record": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            },
+                            "version_id": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            },
+                            "sent_to": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "how": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "where": {
+                              "type": "string"
+                            },
+                            "sent_on": {
+                              "type": "string",
+                              "format": "date"
+                            },
+                            "by": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "at": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "version_id",
+                            "sent_to",
+                            "how",
+                            "where",
+                            "sent_on",
+                            "by",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "review_verdicts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "approve",
+                          "return",
+                          "reject"
+                        ]
+                      }
                     },
                     "receipts": {
                       "type": "array",
@@ -31650,6 +31994,9 @@
                         "additionalProperties": false
                       },
                       "maxItems": 100
+                    },
+                    "finding": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -31705,7 +32052,7 @@
         }
       },
       "post": {
-        "summary": "Record distinct real PM and client signatures for the exact delivered go-live report",
+        "summary": "Record distinct real PM and client signatures for the exact delivered or sent go-live report",
         "operationId": "delivery_record_go_live",
         "parameters": [
           {
@@ -31849,19 +32196,52 @@
                     "maximum": 9223372036854775807
                   },
                   "receipt_id": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9223372036854775807
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "sent_record_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "pm_signature_id": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9223372036854775807
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "client_signature_id": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9223372036854775807
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "signers": {
                     "type": "object",
@@ -31899,14 +32279,7 @@
                             "format": "date-time"
                           }
                         },
-                        "required": [
-                          "source_system",
-                          "source_reference",
-                          "decision_id",
-                          "decision_version",
-                          "signer_reference",
-                          "signed_at"
-                        ],
+                        "required": [],
                         "additionalProperties": false
                       },
                       "Client": {
@@ -31942,21 +32315,11 @@
                             "format": "date-time"
                           }
                         },
-                        "required": [
-                          "source_system",
-                          "source_reference",
-                          "decision_id",
-                          "decision_version",
-                          "signer_reference",
-                          "signed_at"
-                        ],
+                        "required": [],
                         "additionalProperties": false
                       }
                     },
-                    "required": [
-                      "PM",
-                      "Client"
-                    ],
+                    "required": [],
                     "additionalProperties": false
                   },
                   "mode": {
@@ -31988,13 +32351,246 @@
                   "expected_revision",
                   "case_revision",
                   "version_id",
-                  "receipt_id",
-                  "pm_signature_id",
-                  "client_signature_id",
-                  "signers",
-                  "mode",
-                  "prior_acceptance_id",
                   "note"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/work/{work_id}/go-live-sent": {
+      "post": {
+        "summary": "Record that the reviewed Go-live document was sent to the client when factory sending is not set up",
+        "operationId": "delivery_record_go_live_sent",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "work_id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "waiting",
+                        "action_needed",
+                        "owner_needed",
+                        "setup_needed",
+                        "verified",
+                        "cancelled",
+                        "awaiting_reconciliation",
+                        "followup_needed",
+                        "processing",
+                        "effect_uncertain"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "sent_record": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
+                        "version_id": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
+                        "sent_to": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "how": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "where": {
+                          "type": "string"
+                        },
+                        "sent_on": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "by": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "version_id",
+                        "sent_to",
+                        "how",
+                        "where",
+                        "sent_on",
+                        "by",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "work_id",
+                    "state",
+                    "revision",
+                    "sent_record"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "case_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "version_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9223372036854775807
+                  },
+                  "sent_to": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "how": {
+                    "type": "string",
+                    "enum": [
+                      "email",
+                      "portal",
+                      "by_hand",
+                      "whatsapp",
+                      "other"
+                    ]
+                  },
+                  "where": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "sent_on": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "proof_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "operation_key": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "case_revision",
+                  "version_id",
+                  "sent_to",
+                  "how",
+                  "sent_on",
+                  "operation_key"
                 ],
                 "additionalProperties": false
               }
@@ -32005,7 +32601,7 @@
     },
     "/api/v1/work/{work_id}/go-live-signoff/proofs": {
       "post": {
-        "summary": "Retain a checked signed PDF copy for the exact go-live receipt and independently attested signer",
+        "summary": "Retain a checked signed PDF copy for the exact go-live receipt or send record and independently attested signer",
         "operationId": "delivery_go_live_proof",
         "parameters": [
           {
@@ -32116,9 +32712,28 @@
                     "maximum": 2147483647
                   },
                   "receipt_id": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9223372036854775807
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "sent_record_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "upload_id": {
                     "type": "integer",
@@ -32138,7 +32753,6 @@
                 },
                 "required": [
                   "case_revision",
-                  "receipt_id",
                   "upload_id",
                   "role",
                   "checked"
@@ -68218,6 +68832,81 @@
                       },
                       "maxItems": 500
                     },
+                    "checks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "status": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "summary": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "finding": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "title",
+                          "status",
+                          "summary",
+                          "finding"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "declared_inventory": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "evidence_id": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "evidence_id"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "can_correct_inventory": {
+                      "type": "boolean"
+                    },
                     "files": {
                       "type": "array",
                       "items": {
@@ -68567,6 +69256,179 @@
                   "expected_revision",
                   "case_revision",
                   "source_ids"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/work/{work_id}/archive-inventory": {
+      "post": {
+        "summary": "Update the declared archive artifact inventory on an open archive work item",
+        "operationId": "archive_files_update_inventory",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "work_id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "waiting",
+                        "action_needed",
+                        "owner_needed",
+                        "setup_needed",
+                        "verified",
+                        "cancelled",
+                        "awaiting_reconciliation",
+                        "followup_needed",
+                        "processing",
+                        "effect_uncertain"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    }
+                  },
+                  "required": [
+                    "work_id",
+                    "state",
+                    "revision"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "case_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "inventory": {
+                    "type": "object",
+                    "maxProperties": 20,
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{0,49}$"
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "case_revision",
+                  "inventory",
+                  "reason"
                 ],
                 "additionalProperties": false
               }
@@ -69564,9 +70426,16 @@
                         "maximum": 9223372036854775807
                       },
                       "evidence_id": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "note": {
                         "type": "string",
@@ -69646,7 +70515,6 @@
                       "expected_revision",
                       "case_revision",
                       "profile_id",
-                      "evidence_id",
                       "note",
                       "role",
                       "authority_role",
@@ -69706,9 +70574,16 @@
                         "maximum": 9223372036854775807
                       },
                       "evidence_id": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "note": {
                         "type": "string",
@@ -69749,7 +70624,6 @@
                       "expected_revision",
                       "case_revision",
                       "profile_id",
-                      "evidence_id",
                       "note",
                       "implemented_at"
                     ],
@@ -69777,9 +70651,16 @@
                         "maximum": 9223372036854775807
                       },
                       "evidence_id": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "note": {
                         "type": "string",
@@ -69792,7 +70673,6 @@
                       "expected_revision",
                       "case_revision",
                       "profile_id",
-                      "evidence_id",
                       "note"
                     ],
                     "additionalProperties": false
@@ -69819,9 +70699,16 @@
                         "maximum": 9223372036854775807
                       },
                       "evidence_id": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "note": {
                         "type": "string",
@@ -69849,7 +70736,6 @@
                       "expected_revision",
                       "case_revision",
                       "profile_id",
-                      "evidence_id",
                       "note",
                       "role",
                       "verdict"
@@ -75543,9 +76429,16 @@
                     "maxLength": 240
                   },
                   "evidence_id": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9223372036854775807
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "verify_sample": {
                     "type": "boolean"
@@ -75577,7 +76470,6 @@
                   "observed_at",
                   "confirmed",
                   "reference",
-                  "evidence_id",
                   "metrics"
                 ],
                 "additionalProperties": false
@@ -89165,6 +90057,233 @@
                   "incident_id",
                   "module",
                   "plan"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{case_id}/emergency-start": {
+      "post": {
+        "summary": "Log and classify an urgent production fix in one step and start the Emergency production fix line",
+        "operationId": "emergency_start_one_step",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "work_id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "waiting",
+                        "action_needed",
+                        "owner_needed",
+                        "setup_needed",
+                        "verified",
+                        "cancelled",
+                        "awaiting_reconciliation",
+                        "followup_needed",
+                        "processing",
+                        "effect_uncertain"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "background": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "existing",
+                        "held",
+                        "not_requested"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "work_id",
+                    "state",
+                    "revision",
+                    "background"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "case_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "module": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "plan": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "incident_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "incident_summary": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "candidate_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "critical_production": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "p1": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "background": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "case_revision",
+                  "request_id",
+                  "module",
+                  "plan",
+                  "critical_production",
+                  "p1"
                 ],
                 "additionalProperties": false
               }
@@ -105780,9 +106899,16 @@
                     "const": true
                   },
                   "evidence_id": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9223372036854775807
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "note": {
                     "type": "string",
@@ -105794,7 +106920,6 @@
                   "revision",
                   "milestone_ids",
                   "inventory_complete",
-                  "evidence_id",
                   "note"
                 ],
                 "additionalProperties": false

@@ -13,8 +13,8 @@ from apps.core.services import add_evidence, lock_case
 from apps.documents.delivery_readback import recipient_rows
 from apps.documents.models import Template
 from apps.documents.template_access import visible_templates
-from apps.identity.services import active_case_grants, require
-from apps.pmo.project_reference import project_reference
+from apps.identity.factory_access import project_actions
+from apps.identity.services import require
 from apps.pmo import leadership_project_scope as scope_policy, leadership_reporting as native
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import active_component, reference_values
@@ -62,8 +62,8 @@ def input_schema(kind):
 INPUT = {kind: input_schema(kind) for kind in native.THEMES}
 
 
-def work_schema(fields):
-    return [obj({**fields, 'selection': INPUT[kind], 'sections': nullable(NARRATIVE[kind])}) for kind in native.THEMES]
+def work_schema(fields, *, optional=()):
+    return [obj({**fields, 'selection': INPUT[kind], 'sections': nullable(NARRATIVE[kind])}, optional=optional) for kind in native.THEMES]
 
 
 def intake_case(actor, case_id, action):
@@ -109,7 +109,7 @@ def options(request, case_id):
     with limit_queries(600):
         rows, cursor = picker(actor, case, domain, positive_id(request, 'before'))
         automatic = scope_policy.department_lead(actor, case)
-        grants = {action for _, action in active_case_grants(actor, [case.pk])}
+        grants = project_actions(actor, case)
         templates = []
         if automatic:
             required = sorted({'executive_summary', *native.THEMES[kind]})
@@ -152,7 +152,7 @@ def compose(actor, case, selection, narrative):
 
 
 @endpoint(method='POST', request={'oneOf': work_schema({'action': {'const': 'start'}, 'case_revision': REVISION,
-    'key': KEY, 'background': BOOLEAN}) + SETUP_INPUT},
+    'key': KEY, 'reference': REF, 'background': BOOLEAN}, optional=('reference', 'background')) + SETUP_INPUT},
     response={'oneOf': [START_RESULT, obj({'configuration_id': ID, 'case_revision': REVISION})]}, status=201,
     summary='Start a cited leadership report or draft separately reviewed report settings')
 @transaction.atomic
@@ -165,8 +165,8 @@ def submit(request, case_id, *, body):
     if action == 'start':
         inputs = compose(actor, case, body['selection'], body['sections'])
         case.refresh_from_db(fields=['revision'])
-        work = workflow.start(actor, case.pk, body['key'], inputs, project_reference(case), case.revision)
-        return progress_result(actor, work, body['background'])
+        work = workflow.start(actor, case.pk, body['key'], inputs, body.get('reference'), case.revision)
+        return progress_result(actor, work, body.get('background', True))
     evidence = get_object_or_404(public_evidence(case.evidence.filter(kind='policy_decision')), pk=body['evidence_id'])
     fields, component = SETUP[action]
     value = {key: body[key] for key in fields}
@@ -250,4 +250,7 @@ def correct(request, work_id, *, body):
     case = lock_case(actor, work.case_id, action, body['case_revision'])
     inputs = compose(actor, case, body['selection'], body['sections'])
     case.refresh_from_db(fields=['revision'])
-    return result(workflow.correct(actor, work.pk, body['expected_revision'], case.revision, inputs, body['reason']))
+    updated = workflow.correct(actor, work.pk, body['expected_revision'], case.revision, inputs, body['reason'])
+    from apps.workflows.factory_progress import wake_waiting
+    wake_waiting(updated.pk)
+    return result(updated)

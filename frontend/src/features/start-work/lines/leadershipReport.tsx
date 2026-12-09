@@ -41,7 +41,8 @@ export type LeadershipBody = {
   action: 'start';
   case_revision: number;
   key: string;
-  background: false;
+  reference?: string;
+  background: boolean;
   selection: { template_id: number | null; start_at: string; end_at: string; kind: Kind; audience: Audience; scope: { domains: Domain[] } };
   sections: null;
 };
@@ -125,17 +126,19 @@ function LeadershipFields({ values, setValue, errors, readOnly, caseId }: LineFo
       {kind === 'internal_tuesday' ? field(FIXED_AUDIENCE, undefined, 'audience') : field(AUDIENCE, typeof values.audience === 'string' ? values.audience : undefined, 'audience')}
       {field(PERIOD, range, 'period')}
       {backwards && <p className="psl-error">To can’t be before From.</p>}
-      <fieldset className="psl-field sw-field" data-field="domains" aria-describedby={errors.domains ? `${domainsId}-error` : undefined}>
-        <legend className="psl-label">Include</legend>
-        {DOMAINS.map(([domain, label]) => (
-          <Checkbox key={domain} label={label} checked={domains.includes(domain)} disabled={readOnly} onChange={(e) => toggle(domain, e.target.checked)} />
-        ))}
-        {errors.domains && (
-          <span className="psl-error" id={`${domainsId}-error`}>
-            {errors.domains}
-          </span>
-        )}
-      </fieldset>
+      {!(intake.status === 'ready' && intake.data.automatic_project_scope) && (
+        <fieldset className="psl-field sw-field" data-field="domains" aria-describedby={errors.domains ? `${domainsId}-error` : undefined}>
+          <legend className="psl-label">Include</legend>
+          {DOMAINS.map(([domain, label]) => (
+            <Checkbox key={domain} label={label} checked={domains.includes(domain)} disabled={readOnly} onChange={(e) => toggle(domain, e.target.checked)} />
+          ))}
+          {errors.domains && (
+            <span className="psl-error" id={`${domainsId}-error`}>
+              {errors.domains}
+            </span>
+          )}
+        </fieldset>
+      )}
       {intake.status === 'loading' && <Skeleton aria-label="Loading the template and scope" />}
       {intake.status === 'error' && (
         <Callout kind="problem">
@@ -190,17 +193,19 @@ export const leadershipReport: LineForm = {
   buildBody(values, ctx): LeadershipPrepared {
     const range = rangeOf(values.period);
     const template = typeof values.template === 'string' && /^\d+$/.test(values.template) ? Number(values.template) : null;
+    const rawEnd = Date.parse(localMidnight(range.to, 1));
+    const endAt = Number.isNaN(rawEnd) ? localMidnight(range.to, 1) : new Date(Math.min(rawEnd, Date.now())).toISOString();
     return {
       caseId: ctx.caseId,
       leadership: {
         action: 'start',
         case_revision: ctx.caseRevision,
         key: ctx.idempotencyKey,
-        background: false,
+        background: true,
         selection: {
           template_id: template,
           start_at: localMidnight(range.from),
-          end_at: localMidnight(range.to, 1),
+          end_at: endAt,
           kind: kindOf(values) as Kind,
           audience: audienceOf(values) as Audience,
           scope: { domains: domainsOf(values) },

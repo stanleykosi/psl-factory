@@ -1,3 +1,11 @@
+## 9 December 2026 · PMO Lines 11–18 end-to-end completion & API 1.83.0 (D-238)
+
+- **Implemented & CI-verified (`backend-checks` `48208867551` & `frontend-checks` `48208852539` both 100% green post-PR-#291):**
+  - Migrations (reversible): `pmo.0101_go_live_sent_record` (`GoLiveSentRecord`) and `workflows.0124_lines_11_to_18_guards` (Leadership D-218/PMO Lead/CEO guards, Go-live D-233 `psl_gl_attestation()` & `psl_factory_identity()`, and extended `psl_schedules_grants` for PMO Lead, Finance Lead closure, and CTO).
+  - Lines 11–18 marked `🟢 Ready to test` in `docs/lines/LINE-STATUS.md`; Lines 1–10 and 19–26 left untouched.
+  - Key runtime fixes: one-step `/emergency-start`, `PreauthForm`, D-233 `POST /go-live-sent` + clean 200 pre-send `GET /go-live-signoff` + `LocalDeliveryAdapter._read` `sent_record_id` support, Delivery auto-handoffs and wake-ups, `delivery_closure.decide_closure` `binding.version.created_by_id` crash fix, Finance Lead 0-milestone optional-proof confirmation, `<DateField>` consistency, and no typed `Reference` on Lines 11–18.
+- **Next:** Merge to `main`, deploy to both Railway `design-acceptance` and `production` (auto-applying `pmo.0100`/`0101` & `workflows.0123`/`0124`), and execute multi-role live in-browser testing on `design-acceptance` across seeded PM, PMO Lead, Finance Lead, CTO, and CEO accounts.
+
 ## 9 December 2026 · Formal minutes line ready to test (D-237, API 1.82.0)
 
 - Migrations: pmo 0100 (`MinutesSentRecord`, the PM's record that client minutes were sent) and workflows 0123 (guard counts that record as the send for client minutes). Applied on a fresh restore of live.

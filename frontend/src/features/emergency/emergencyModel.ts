@@ -45,6 +45,7 @@ export const FOLLOWUP_SHORT = 160;
 export const MAX_CUSTOMERS = 2147483647;
 
 export const IDS = {
+  preauth: 'emergency.preauthorization_decision',
   authorize: 'emergency.authorize',
   capture: 'emergency.capture_outcome',
   review: 'emergency.record_review',
@@ -83,6 +84,7 @@ const PROOF_WORDS: Record<string, string> = {
   emergency_decision: 'Decision proof',
 };
 export const PROOF_KINDS = {
+  preauth: 'emergency_decision',
   capture: 'change_implementation',
   review: 'post_implementation_review',
   decide: 'emergency_decision',
@@ -224,7 +226,6 @@ export type RecordErrors = Partial<Record<'proof' | 'note' | 'when' | 'customers
 /** The problems with the record form; empty means it may be sent. `now` is a millisecond clock (a test passes its own). */
 export function recordErrors(f: RecordForm, now: number): RecordErrors {
   const out: RecordErrors = {};
-  if (f.proof === '') out.proof = 'Choose the proof';
   if (f.note.trim() === '') out.note = TEXT.noNote;
   else if (f.note.trim().length > NOTE_LIMIT) out.note = `Keep the note to ${NOTE_LIMIT} characters.`;
   const when = f.when === '' ? NaN : Date.parse(f.when);
@@ -239,7 +240,7 @@ export function recordInputs(f: RecordForm): Record<string, unknown> {
   const c = f.customers.trim();
   const s = f.side.trim();
   return {
-    evidence_id: Number(f.proof),
+    ...(f.proof ? { evidence_id: Number(f.proof) } : {}),
     note: f.note.trim(),
     implemented_at: new Date(f.when).toISOString(),
     customers_affected: c === '' ? null : Number(c),
@@ -254,7 +255,15 @@ export const RETRO_BUTTON: Record<RetroVerdict, string> = {
   return: 'Needs follow-up work',
 };
 export const noteError = (note: string) => (note.trim() === '' ? TEXT.noNote : note.trim().length > NOTE_LIMIT ? `Keep the note to ${NOTE_LIMIT} characters.` : null);
-export const retroInputs = (role: string, verdict: RetroVerdict, proof: string, note: string) => ({ role, verdict, evidence_id: Number(proof), note: note.trim() });
+export const retroInputs = (role: string, verdict: RetroVerdict, proof: string, note: string) => ({ role, verdict, ...(proof ? { evidence_id: Number(proof) } : {}), note: note.trim() });
+
+export const preauthInputs = (role: string, authorityRole: string, verdict: ReportVerdict, proof: string, note: string) => ({
+  role,
+  authority_role: authorityRole,
+  verdict,
+  ...(proof ? { evidence_id: Number(proof) } : {}),
+  note: note.trim(),
+});
 
 export type ReportVerdict = 'approve' | 'return' | 'reject';
 export const REPORT_BUTTON: Record<ReportVerdict, string> = {
@@ -332,6 +341,7 @@ export function emergencyCommands(r: Readback, ctx: Pick<LineContext, 'workId' |
   const noVersion = e.document_version_id === null ? { disabledReason: TEXT.noVersion } : {};
   const list = r.followups.kind === 'ok' ? r.followups.data : null;
   return [
+    emergency(IDS.preauth, 'Record preauthorisation decision'),
     emergency(IDS.authorize, 'Authorise the change'),
     emergency(IDS.capture, 'Record outcome'),
     emergency(IDS.review, 'Confirm outcome'),

@@ -65,18 +65,10 @@ describe('what may be pressed', () => {
   it('refuses the same record for both signers, however it is written', () => {
     for (const [pm, client] of [['61', '61'], ['61', '061'], ['62', '62.0']] as const) expect(signoffHeld(s(), choice({ pm, client }))).toBe(TEXT.sameProof);
   });
-  it('refuses a record the read does not list, an unchosen record, and an empty or blank field of either signer', () => {
+  it('refuses a record the read does not list, an invalid signed_at time, and a blank note; proofs and technical signer fields are optional', () => {
     expect(signoffHeld(s(), choice({ client: '999' }))).toMatch(/listed/);
-    expect(signoffHeld(s(), choice({ pm: undefined }))).toMatch(/Choose a signed copy/);
-    for (const role of ['PM', 'Client'] as const) {
-      for (const key of Object.keys(emptySigner()) as (keyof SignerFields)[]) {
-        for (const blank of ['', '   ', '\t\n']) {
-          const signers = { PM: full(), Client: full() };
-          signers[role] = { ...signers[role], [key]: blank };
-          expect(signoffHeld(s(), choice({ signers }))).toBe(TEXT.reconcile);
-        }
-      }
-    }
+    expect(signoffHeld(s(), choice({ pm: undefined }))).toBeNull();
+    expect(signoffHeld(s(), choice({ signers: { PM: emptySigner(), Client: emptySigner() } }))).toBeNull();
     expect(signoffHeld(s(), choice({ signers: { PM: full(), Client: { ...full(), signed_at: 'not a time' } } }))).toBe(TEXT.reconcile);
     expect(signoffHeld(s(), choice({ note: '   ' }))).toBe('Add a note.');
     expect(signoffHeld(s(), choice())).toBeNull();
@@ -180,7 +172,7 @@ describe('the evidence types and the routes (AC21, AC22)', () => {
     expect(routes).toEqual(['GET /api/v1/work/{work_id}/go-live-replies', 'GET /api/v1/work/{work_id}/go-live-replies/decline', 'GET /api/v1/work/{work_id}/go-live-signoff']);
     // the writes go through the descriptors, to these urls only
     const urls = [...source.matchAll(/url: `\$\{route\}([^`]*)`/g)].map((m) => m[1]).sort();
-    expect(urls).toEqual(['/go-live-milestone', '/go-live-replies', '/go-live-replies/successor', '/go-live-signoff', '/go-live-signoff/proofs']);
+    expect(urls).toEqual(['/go-live-milestone', '/go-live-replies', '/go-live-replies/successor', '/go-live-sent', '/go-live-signoff', '/go-live-signoff/proofs', '/reviews']);
     expect(source).not.toMatch(/\/(emails?|messages?|notifications?)\b|sendMail|notify/i);
   });
 });

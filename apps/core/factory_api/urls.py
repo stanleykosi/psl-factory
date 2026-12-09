@@ -113,8 +113,10 @@ ROUTES = (
     ('work/<int:work_id>/planning-exit/workaround', delivery.link_workaround),
     ('work/<int:work_id>/release-register', delivery.release_register, delivery.release_action),
     ('work/<int:work_id>/closure-report', closure.replace_report),
+    ('work/<int:work_id>/closure-inputs', closure.update_inputs),
     ('work/<int:work_id>/invoice-preparation', invoice_recovery.replace_preparation),
     ('work/<int:work_id>/go-live-signoff', delivery.go_live, delivery.record_go_live),
+    ('work/<int:work_id>/go-live-sent', delivery.record_go_live_sent),
     ('work/<int:work_id>/go-live-signoff/proofs', delivery.go_live_proof),
     ('work/<int:work_id>/go-live-replies', go_live_replies.detail, go_live_replies.command),
     ('work/<int:work_id>/go-live-replies/proofs', go_live_replies.reply_proof),
@@ -197,6 +199,7 @@ ROUTES = (
     ('work/<int:work_id>/minutes', minutes.detail),
     ('work/<int:work_id>/minutes/action-options', minutes.action_options),
     ('work/<int:work_id>/archive-files', archive_files.inventory, archive_files.reserve),
+    ('work/<int:work_id>/archive-inventory', archive_files.update_inventory),
     ('work/<int:work_id>/archive-files/<int:job_id>/recovery', archive_files.recover),
     ('work/<int:work_id>/archive-files/rules', archive_files.draft_rules),
     ('work/<int:work_id>/emergency', emergency.detail, emergency.command),
@@ -243,6 +246,7 @@ ROUTES = (
     ('projects/<uuid:case_id>/payment-controls/assessments/<int:assessment_id>', payment_controls.assessment),
     ('projects/<uuid:case_id>/payment-controls/exceptions/<int:request_id>', payment_controls.exception),
     ('projects/<uuid:case_id>/emergency-intake', emergency.incidents, emergency.request_change),
+    ('projects/<uuid:case_id>/emergency-start', emergency.start_one_step),
     ('projects/<uuid:case_id>/emergency-intake/<int:version_id>', emergency.classification, emergency.classify),
     ('projects/<uuid:case_id>/emergency-outcomes/<int:outcome_id>/followups', emergency.followups, emergency.followup_command),
     ('projects/<uuid:case_id>/emergency-outcomes/<int:outcome_id>/followups/<int:followup_id>', emergency.followup_options),
@@ -450,7 +454,7 @@ def contract():
             operations[method.lower()] = operation
         paths[path_name] = operations
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.83.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.84.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

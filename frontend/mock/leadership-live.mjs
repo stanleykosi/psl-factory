@@ -267,17 +267,19 @@ function intakeRead(n, url) {
   ];
 }
 
-const START_KEYS = ['action', 'case_revision', 'key', 'background', 'selection', 'sections'];
+const START_KEYS = ['action', 'case_revision', 'key', 'reference', 'background', 'selection', 'sections'];
+const REQUIRED_START_KEYS = ['action', 'case_revision', 'key', 'selection', 'sections'];
 const SELECTION_KEYS = ['template_id', 'start_at', 'end_at', 'kind', 'audience', 'scope'];
 function startProblems(body) {
   const fields = [];
   const problem = (name, message) => fields.push({ name, message });
   for (const k of Object.keys(body)) if (!START_KEYS.includes(k)) problem(k, 'This field is not accepted.');
-  for (const k of START_KEYS) if (!(k in body)) problem(k, 'This field is required.');
+  for (const k of REQUIRED_START_KEYS) if (!(k in body)) problem(k, 'This field is required.');
   if (body.action !== 'start') problem('action', 'Choose a listed action.');
   if (!int(body.case_revision)) problem('case_revision', 'This must be a whole number.');
   if (!(typeof body.key === 'string' && /^[\x20-\x7e]{1,100}$/.test(body.key))) problem('key', 'Use 1 to 100 printable characters.');
-  if (body.background !== false) problem('background', 'This must be false here.');
+  if ('reference' in body && !(typeof body.reference === 'string' && body.reference.trim().length >= 1 && body.reference.length <= 160)) problem('reference', 'Use 1 to 160 characters.');
+  if ('background' in body && typeof body.background !== 'boolean') problem('background', 'Send true or false.');
   if (body.sections !== null) problem('sections', 'This must be null.');
   const s = body.selection;
   if (!s || typeof s !== 'object') problem('selection', 'This field is required.');

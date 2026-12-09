@@ -66,8 +66,13 @@ def validate_attestation(value, now=None):
     if not isinstance(release['external_ref'], str) or not 1 <= len(release['external_ref']) <= 240:
         raise ValidationError('Exact actual release reference required')
     released = instant(release['released_at'])
-    report = value['report']; exact(report, ['document_id', 'version_id', 'number', 'payload_sha256', 'receipt_id'], 'report')
-    for key in ['document_id', 'version_id', 'number', 'receipt_id']: integer(report[key])
+    report = value['report']
+    if isinstance(report, dict) and 'sent_record_id' in report and 'receipt_id' not in report:
+        exact(report, ['document_id', 'version_id', 'number', 'payload_sha256', 'sent_record_id'], 'report')
+        for key in ['document_id', 'version_id', 'number', 'sent_record_id']: integer(report[key])
+    else:
+        exact(report, ['document_id', 'version_id', 'number', 'payload_sha256', 'receipt_id'], 'report')
+        for key in ['document_id', 'version_id', 'number', 'receipt_id']: integer(report[key])
     if not isinstance(report['payload_sha256'], str) or not HASH.fullmatch(report['payload_sha256']):
         raise ValidationError('Exact report payload SHA256 required')
     exact(value['signatures'], ROLES, 'PM and Client signature roles')
@@ -90,14 +95,20 @@ def pin(evidence):
     return {'id': evidence.pk, 'version': evidence.version, 'sha256': evidence.sha256}
 
 
-def subject_pins(d, receipt, release):
+def subject_pins(d, receipt, release, *, sent_record=None):
     """Only existing subject facts, never signer/decision facts or a signed-at default."""
-    v = receipt.publication.version
+    if sent_record is not None:
+        v = sent_record.version
+        report = {'document_id': v.document_id, 'version_id': v.pk, 'number': v.number,
+                  'payload_sha256': v.payload_sha256, 'sent_record_id': sent_record.pk}
+    else:
+        v = receipt.publication.version
+        report = {'document_id': v.document_id, 'version_id': v.pk, 'number': v.number,
+                  'payload_sha256': v.payload_sha256, 'receipt_id': receipt.pk}
     return {'case_id': str(d.case_id), 'dossier_id': d.pk,
         'candidate': {'id': d.candidate_id, 'reference': d.candidate.reference, 'requirements': pin(d.candidate.requirements)},
         'release': {'id': release.pk, 'external_ref': release.data['external_ref'], 'released_at': release.data['released_at']},
-        'report': {'document_id': v.document_id, 'version_id': v.pk, 'number': v.number,
-                   'payload_sha256': v.payload_sha256, 'receipt_id': receipt.pk}}
+        'report': report}
 
 
 def decision_key(signature):
@@ -105,13 +116,13 @@ def decision_key(signature):
 
 
 def validate_current_attestation(d, receipt, pm, client, binding, release, attestation, actor_id,
-                                 previous=None, mode='fresh_signatures', current=None):
+                                 previous=None, mode='fresh_signatures', current=None, *, sent_record=None):
     """Shared relational validation for initial, successor and verified readback."""
     validate_attestation(attestation)
-    expected = subject_pins(d, receipt, release)
+    expected = subject_pins(d, receipt, release, sent_record=sent_record)
     if any(attestation[key] != value for key, value in expected.items()) or attestation['attesting_actor_id'] != actor_id:
         raise ValidationError('Go-live attestation must bind this exact case/candidate/requirements/release/report/receipt and attesting PM')
-    if receipt.payload_sha256 != receipt.publication.version.payload_sha256 or receipt.payload != receipt.publication.version.payload:
+    if sent_record is None and (receipt.payload_sha256 != receipt.publication.version.payload_sha256 or receipt.payload != receipt.publication.version.payload):
         raise ValidationError('Exact delivered payload required')
     for role, evidence in [('PM', pm), ('Client', client)]:
         if attestation['signatures'][role]['evidence'] != pin(evidence):
@@ -121,8 +132,9 @@ def validate_current_attestation(d, receipt, pm, client, binding, release, attes
     if mode not in ['fresh_signatures', 'metadata_binding']:
         raise ValidationError('Explicit fresh_signatures or metadata_binding mode required')
     if mode == 'metadata_binding':
+        delivery_pin = ('sent_record_id', sent_record.pk) if sent_record is not None else ('receipt_id', receipt.pk)
         if not previous or any(previous.data.get(k) != value for k, value in
-                [('receipt_id', receipt.pk), ('pm_signature_id', pm.pk), ('client_signature_id', client.pk)]) or previous.snapshot != binding.snapshot:
+                [delivery_pin, ('pm_signature_id', pm.pk), ('client_signature_id', client.pk)]) or previous.snapshot != binding.snapshot:
             raise ValidationError('Metadata binding requires exactly unchanged release/report/version/receipt/signature evidence')
         if any(instant(s['signed_at']) > previous.created_at for s in attestation['signatures'].values()):
             raise ValidationError('Metadata binding must retain actual decisions already made before the historical acceptance')

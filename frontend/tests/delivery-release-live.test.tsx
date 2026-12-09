@@ -8,6 +8,7 @@ import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
+import { setWhen } from './controls';
 
 // @ts-expect-error plain ESM module without type declarations
 import { RELEASE_PATH, releaseLive, resetReleaseLive } from '../mock/delivery-release.mjs';
@@ -273,7 +274,7 @@ describe('prepare readiness (AC17)', () => {
 describe('record the release (AC18 to AC21)', () => {
   const file = () => new File(['%PDF-1.4 release'], 'release.pdf', { type: 'application/pdf' });
   const fill = async (upload = true) => {
-    type('Release date and time', '2026-11-26T10:30');
+    setWhen('Release date and time', '2026-11-26T10:30');
     type('Reference', 'REL-2026-045');
     type(/^Note/, 'Released to production');
     if (upload) {
@@ -285,7 +286,7 @@ describe('record the release (AC18 to AC21)', () => {
     await open(4810, /Release ready/);
     const submit = () => button('Record the release');
     expect(submit().disabled).toBe(true);
-    type('Release date and time', '2026-11-26T10:30');
+    setWhen('Release date and time', '2026-11-26T10:30');
     expect(submit().disabled).toBe(true);
     type('Reference', 'REL-2026-045');
     type(/^Note/, 'Released to production');

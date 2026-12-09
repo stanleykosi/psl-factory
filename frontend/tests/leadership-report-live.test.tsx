@@ -296,7 +296,7 @@ describe('the start form', () => {
   it('buildBody is exactly the route\'s start body (AC1, AC2)', () => {
     const { leadership } = leadershipReport.buildBody(values, PROJECT) as { leadership: Record<string, unknown> };
     expect(Object.keys(leadership).sort()).toEqual(['action', 'background', 'case_revision', 'key', 'sections', 'selection']);
-    expect(leadership).toMatchObject({ action: 'start', case_revision: 4, key: 'k-1', background: false, sections: null });
+    expect(leadership).toMatchObject({ action: 'start', case_revision: 4, key: 'k-1', background: true, sections: null });
     const selection = leadership.selection as Record<string, unknown>;
     expect(Object.keys(selection).sort()).toEqual(['audience', 'end_at', 'kind', 'scope', 'start_at', 'template_id']);
     expect(selection).toMatchObject({ template_id: 3, kind: 'internal_tuesday', audience: 'internal', scope: { domains: ['meetings', 'actions', 'milestones', 'issues', 'changes', 'escalations'] } });

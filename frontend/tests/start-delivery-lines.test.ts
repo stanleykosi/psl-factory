@@ -51,7 +51,7 @@ describe('the delivery lines (F-140)', () => {
     expect(isStartable(line(form.key))).toBe(true);
   });
 
-  it.each(CASES)('%# sends exactly the schema branch', (form, values, intake) => {
+  it.each(CASES)('%# sends the exact schema branch without requiring typed reference', (form, values, intake) => {
     const l = line(form.key);
     const body = form.buildBody(values, CTX, l) as unknown as Record<string, unknown>;
     expect(Object.keys(body).sort()).toEqual(['case_id', 'case_revision', 'idempotency_key', 'intake', 'line']);

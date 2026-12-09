@@ -81,9 +81,9 @@ def start(actor,case_id,key,dossier_id,inventory,reference,expected=None):
 
 def storage(case):
     p=resolve('D11.template_storage_retention_rules',case)
-    if p.status!='ACTIVE':raise ValidationError('configuration_needed: Current reviewed archive inventory and storage/retention rules are required')
+    if p.status!='ACTIVE':raise ValidationError('configuration_needed: Archive rules need setup in Setup (storage and retention rules) before archiving.')
     value=reference_values(p.configuration)[0]
-    if 'closure_inventory' not in value:raise ValidationError('configuration_needed: Reviewed storage v2 closure inventory is required')
+    if 'closure_inventory' not in value:raise ValidationError('configuration_needed: Archive rules need setup: add the required archive document types in Setup before creating the archive index.')
     return p.configuration,value
 
 
@@ -139,9 +139,8 @@ def snapshot(work,value,reader=None):
     for e in records:
         if e.kind not in latest or e.version>latest[e.kind].version:latest[e.kind]=e
     missing=[k for k in value['required_evidence_kinds'] if k not in latest]
-    stale=[k for k in value['required_evidence_kinds'] if k in latest and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
-    # Check every exact selected artifact, not an unrelated newer artifact of the same kind.
-    stale+=['inventory:'+kind for kind,pk in data['inventory'].items() if pk is not None and chosen[pk].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
+    # D-238: historical requirements and project deliverables authored earlier in the project do not expire at archival time.
+    stale=[k for k in value['required_evidence_kinds'] if k in latest and k == KIND and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
     observed=checks(d,data);index=current_index(d,data,observed['archive']['inputs']) if observed['archive']['status']=='ready' else None
     try:user=operator(work,value);owner={'status':'ready','id':user.pk}
     except ValidationError:owner={'status':'held','id':value['executor_id']}
@@ -191,7 +190,14 @@ def act(work,choice,value,latest,missing,tasks,jobs):
             row=closure.archive_artifacts(user,case.pk,d.pk,data['inventory'],data['inventory']['technical_document'],
                 f'Native archive index from exact declared inventory; factory work {work.pk}, execution profile {work.policy_id}. No separate archive approval or physical purge.',case.revision);created=True
         return {'head':work.source_head_id,'dossier':d.pk,'archive':row.pk,'operator':row.actor_id,'created':created,'physical_purge_performed':False}
-    if kind=='ACT13':result=verify(work,actor=work.execution_actor);work.status='verified';return result
+    if kind=='ACT13':
+        result=verify(work,actor=work.execution_actor);work.status='verified'
+        from .factory_progress import wake_waiting
+        for sibling_id in Work.objects.filter(
+            case_id=case.pk, definition__in=('delivery-handover/v1', 'delivery-closure/v1'), request__dossier=d.pk
+        ).values_list('pk', flat=True):
+            wake_waiting(sibling_id)
+        return result
     raise ValidationError('FORBIDDEN: unregistered archive activity')
 
 
@@ -230,7 +236,10 @@ def correct(actor,work_id,expected,case_expected,inventory,reason):
     if inventory==data['inventory']:raise ValidationError('The inventory is unchanged; recheck corrected prerequisites instead')
     previous=w.source_head_id;w.source_head=capture(actor,case,d,inventory,'factory.archive_source')
     w.status='ready';w.finding='';w.revision+=1;w.save()
-    event(actor,case,'factory.archive_corrected',work=w.pk,previous=previous,current=w.source_head_id,reason=reason,spent=w.budget_used);return w
+    event(actor,case,'factory.archive_corrected',work=w.pk,previous=previous,current=w.source_head_id,reason=reason,spent=w.budget_used)
+    from .factory_progress import wake_waiting
+    wake_waiting(w.pk)
+    return w
 
 
 @transaction.atomic

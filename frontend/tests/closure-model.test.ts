@@ -60,9 +60,9 @@ describe('the state', () => {
   it('maps each fixture to its state', () => {
     expect([6201, 6202, 6203, 6204, 6205, 6206].map((id) => stateOf(fixture(id)))).toEqual(['blocked', 'ready', 'awaiting', 'decision', 'returned', 'closed']);
   });
-  it('the headline says Not yet with the first held finding as the next line, and the Head of PMO decides for a person who cannot', () => {
+  it('the headline says Not yet with the first held finding as the next line, and the PMO Lead decides for a person who cannot', () => {
     expect(headline(fixture(6201), 'waiting')).toMatchObject({ label: 'Closure · Not yet', next: 'No retrospective saved' });
-    expect(headline(fixture(6203), 'waiting')).toMatchObject({ label: 'Closure · Awaiting Head of PMO', next: 'The Head of PMO decides on closure.' });
+    expect(headline(fixture(6203), 'waiting')).toMatchObject({ label: 'Closure · Awaiting PMO Lead', next: 'The PMO Lead decides on closure.' });
     expect(headline(fixture(6204), 'action_needed').label).toBe('Closure · Waiting for your decision');
   });
   it('a returned closure names who, when and why from the history row, and only what the row gives', () => {
@@ -123,10 +123,10 @@ describe('the Finance block', () => {
     expect(closureSections(confirmed, { state: 'waiting' }).find((s) => s.key === 'finance')!.items[0].text).toBe('Confirmed');
     expect(closureCommands(confirmed, ctx).some((c) => c.id === IDS.finance)).toBe(false);
   });
-  it('holds until the box is ticked, a served proof is chosen and a note is typed; a proof not on the list is refused', () => {
+  it('holds until the box is ticked and a note is typed; an unlisted proof is refused while blank proof is optional', () => {
     const rb = fixture(6204);
     expect(financeHeld(rb, emptyFinance())).toMatch(/Tick/);
-    expect(financeHeld(rb, { complete: true, proof: undefined, note: 'x' })).toBe(TEXT.noFinanceProof);
+    expect(financeHeld(rb, { complete: true, proof: undefined, note: 'x' })).toBeNull();
     rb.financeEvidence = [{ id: 9701, label: 'Receipt review' }];
     expect(financeHeld(rb, { complete: true, proof: '1', note: 'x' })).toMatch(/Choose a Finance proof/);
     expect(financeHeld(rb, { complete: true, proof: '9701', note: '  ' })).toMatch(/note/);
@@ -180,16 +180,16 @@ describe('the descriptors', () => {
     expect(decisionTask(rb.work, { version_id: 15, proofs: [], verdicts: [] })).toBeNull();
     expect(closureCommands({ ...rb, decision: { version_id: 15, proofs: [], verdicts: ['approve'] } }, ctx).some((x) => x.id === IDS.decide)).toBe(true);
   });
-  it('both close and return need a note (the server requires a rationale); nothing is trimmed in what is sent', () => {
+  it('both close and return need a note (the server requires a rationale); optional proof is validated when chosen', () => {
     const { proofs } = ids;
     expect(decideHeld('return', '  ', '9602', proofs)).toMatch(/note/);
     expect(decideHeld('return', 'x', '9602', proofs)).toBeNull();
     expect(decideHeld('approve', '', '9602', proofs)).toBe('Add a note to close the project.');
     expect(decideHeld('approve', 'x', '9602', proofs)).toBeNull();
     expect(decideHeld('return', 'x'.repeat(4001), '9602', proofs)).toMatch(/4000/);
-    expect(decideHeld('approve', '', undefined, proofs)).toBe('Choose a proof.');
-    expect(decideHeld('approve', '', '1', proofs)).toBe('Choose a proof.');
-    expect(decideHeld('approve', '', undefined, [])).toBe(TEXT.noDecisionProof);
+    expect(decideHeld('approve', 'x', undefined, proofs)).toBeNull();
+    expect(decideHeld('approve', 'x', '1', proofs)).toBe('Choose a proof.');
+    expect(decideHeld('approve', 'x', undefined, [])).toBeNull();
   });
   it('replace: described in the returned state with the report evidence from the check; a null previous stays null', () => {
     expect(closureCommands(fixture(6204), ctx).some((c) => c.id === IDS.replace)).toBe(false);

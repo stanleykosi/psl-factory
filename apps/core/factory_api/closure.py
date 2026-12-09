@@ -110,15 +110,30 @@ def finance_options(request, case_id, dossier_id):
 
 
 @endpoint(method='POST', request=obj({'revision': REVISION, 'milestone_ids': array(ID, limit=200),
-    'inventory_complete': {'const': True}, 'evidence_id': ID, 'note': {**TEXT, 'maxLength': 4000}}),
+    'inventory_complete': {'const': True}, 'evidence_id': nullable(ID), 'note': {**TEXT, 'maxLength': 4000}},
+    optional=('evidence_id',)),
     response=obj({'confirmation_id': ID, 'revision': REVISION}), status=201,
     summary='Confirm the complete milestone notification inventory with Finance proof')
+@transaction.atomic
 def finance_confirmation(request, case_id, dossier_id, *, body):
     actor = request.user
     case, dossier = finance_scope(actor, case_id, dossier_id)
-    get_object_or_404(public_evidence(case.evidence.all()), pk=body['evidence_id'])
+    case_rev = body['revision']
+    evidence_id = body.get('evidence_id')
+    if evidence_id is not None:
+        get_object_or_404(public_evidence(case.evidence.all()), pk=evidence_id)
+    else:
+        ev = add_evidence(actor, case.pk, 'finance_confirmation', body['note'],
+                          f'psl:finance-closure-confirm:{dossier.pk}', case_rev)
+        evidence_id = ev.pk
+        case.refresh_from_db(fields=['revision'])
+        case_rev = case.revision
     row = delivery_closure.confirm_finance(actor, case.pk, dossier.pk, body['milestone_ids'],
-                                          body['inventory_complete'], body['evidence_id'], body['note'], body['revision'])
+                                          body['inventory_complete'], evidence_id, body['note'], case_rev)
+    for wid in FactoryWork.objects.filter(
+        case=case, definition=factory_closure.DEFINITION, request__dossier=dossier.pk
+    ).values_list('pk', flat=True):
+        wake_waiting(wid)
     case.refresh_from_db(fields=['revision'])
     return {'confirmation_id': row.pk, 'revision': case.revision}
 
@@ -148,6 +163,18 @@ def checklist(request, case_id, dossier_id):
             checked = delivery_closure.recorded_closure_requirements(actor, dossier, closed)
         else:
             selection = {name: positive_id(request, name) for name in ('retrospective_id', 'report_evidence_id')}
+            if selection['retrospective_id'] is None or selection['report_evidence_id'] is None:
+                active_work = FactoryWork.objects.filter(
+                    case=case, definition=factory_closure.DEFINITION, request__dossier=dossier.pk
+                ).exclude(status='cancelled').order_by('-pk').first()
+                if active_work is not None:
+                    try:
+                        _, data, _ = factory_closure.source(active_work, actor, current=False)
+                        for name in ('retrospective_id', 'report_evidence_id'):
+                            if selection[name] is None:
+                                selection[name] = data['inputs'].get(name)
+                    except (ValidationError, PermissionDenied):
+                        pass
             public = public_evidence(case.evidence.all())
             if selection['retrospective_id'] is not None:
                 get_object_or_404(MeetingVersion.objects.filter(meeting__case=case, kind='retrospective',
@@ -220,3 +247,35 @@ def replace_report(request, work_id, *, body):
         {**data['inputs'], 'report_evidence_id': evidence.pk}, body['reason'])
     wake_waiting(revised.pk)
     return {**result(revised), 'report_evidence_id': evidence.pk}
+
+
+@endpoint(method='POST', request=obj({**VERSIONS, 'template_id': nullable(ID),
+    'retrospective_id': nullable(ID), 'report_evidence_id': nullable(ID),
+    'report_text': nullable({**TEXT, 'maxLength': 16000}), 'reason': {**TEXT, 'maxLength': 2000},
+}, optional=('template_id', 'retrospective_id', 'report_evidence_id', 'report_text')),
+    response=WORK_RESULT, status=200,
+    summary='Supply or update closure template, retrospective or PM report inputs on an open closure work item')
+@transaction.atomic
+def update_inputs(request, work_id, *, body):
+    actor = request.user
+    work = require_line(actor, work_id, factory_closure.DEFINITION)
+    work = FactoryWork.objects.select_for_update(of=('self',)).select_related('case', 'source_head').get(pk=work.pk)
+    if work.revision != body['expected_revision']:
+        raise ValidationError('STALE_VERSION: Open the current closure work before updating its inputs.')
+    factory.access(actor, work.case, 'factory.manage', work.definition)
+    case = lock_case(actor, work.case_id, 'evidence.add', body['case_revision'])
+    work.case = case
+    _, data, _ = factory_closure.source(work, actor, current=False)
+    updated = dict(data['inputs'])
+    for key in ('template_id', 'retrospective_id', 'report_evidence_id'):
+        if key in body and body[key] is not None:
+            updated[key] = body[key]
+    if body.get('report_text'):
+        text = body['report_text'].strip()
+        if text:
+            ev = add_evidence(actor, case.pk, 'closure_report', text,
+                              f'psl:closure-report:work-{work.pk}', case.revision)
+            updated['report_evidence_id'] = ev.pk
+            case.refresh_from_db(fields=['revision'])
+    revised = factory_closure.correct(actor, work.pk, work.revision, case.revision, updated, body['reason'])
+    return result(revised)

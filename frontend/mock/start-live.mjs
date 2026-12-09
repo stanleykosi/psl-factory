@@ -45,7 +45,12 @@ const CSRF_FAILED = { code: 'csrf_failed', message: 'Your session check failed. 
 const ID = { type: 'integer', minimum: 1, maximum: 9223372036854775807 };
 const NID = { anyOf: [ID, { type: 'null' }] };
 const obj = (properties, optional = []) => ({ type: 'object', properties, required: Object.keys(properties).filter((k) => !optional.includes(k)), additionalProperties: false });
-// API 1.80: no line asks for a typed reference; the server derives it from the project (engagement alone still takes one, not served here).
+// API 1.84: no line asks for a typed reference; the server derives it from the project. The lines below accept an optional one that is not needed.
+const OPTIONAL_REFERENCE = new Set([
+  'pmo-minutes/v1', 'engagement/v1', 'pmo-leadership-report/v1', 'pmo-emergency/v1',
+  'delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1',
+  'delivery-handover/v1', 'delivery-archive/v1', 'delivery-closure/v1',
+]);
 const work = (line, intake) =>
   obj(
     {
@@ -55,9 +60,9 @@ const work = (line, intake) =>
       idempotency_key: { type: 'string', minLength: 1, maxLength: 100, pattern: '^[ -~]+$' },
       background: { type: 'boolean' },
       intake,
-      ...(line === 'engagement/v1' ? { reference: { type: 'string', minLength: 1, maxLength: 160 } } : {}),
+      ...(OPTIONAL_REFERENCE.has(line) ? { reference: { type: 'string', minLength: 1, maxLength: 160 } } : {}),
     },
-    ['background', ...(line === 'engagement/v1' ? ['reference'] : [])],
+    ['background', ...(OPTIONAL_REFERENCE.has(line) ? ['reference'] : [])],
   );
 const EMERGENCY_INPUTS = obj({ template_id: NID, authorization_id: NID, outcome_id: NID, audience: { enum: ['internal', 'client', null] } });
 const CHANGE_INPUTS = obj({ template_id: NID, authorization_id: NID });

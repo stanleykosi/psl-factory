@@ -174,8 +174,10 @@ def snapshot(work,value,reader=None):
     for e in public_evidence(Evidence.objects.filter(case=work.case,pk__in=ids)).order_by('pk'):
         if e.kind not in latest or latest[e.kind].version<e.version:latest[e.kind]=e
     missing=[k for k in value['required_evidence_kinds'] if k not in latest]
-    stale=[k for k in value['required_evidence_kinds'] if k in latest and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
     jobs=list(PublicationJob.objects.filter(publication__factory_work=work).order_by('pk'));v=document(work);review={'status':'unprepared'}
+    # D-238: historical incident/change evidence does not expire once captured into an active emergency production fix.
+    past_intake = native_state['stage'] in ('implementation', 'retrospective', 'report', 'complete') or v is not None
+    stale=[] if past_intake else [k for k in value['required_evidence_kinds'] if k in latest and k == KIND and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
     if v:
         try:current_version(work.case,v.pk);r=validate_review(work.case,v);review={'status':'ready','id':r.pk}
         except (ValidationError,PermissionDenied) as exc:review={'status':'held','finding':finding(exc)}
@@ -286,11 +288,14 @@ def correct(actor,work_id,expected,case_expected,profile_id,inputs,reason):
 @transaction.atomic
 def review(actor,work_id,expected,case_expected,version_id,verdict,note):
     from .factory import access
+    from .factory_progress import wake_waiting
     from apps.documents.controlled import review_version
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
     access(actor,w.case,'factory.read',DEFINITION);source(w,actor);v=document(w)
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.lease_until and w.lease_until>timezone.now() or not v or v.pk!=version_id:raise ValidationError('STALE_VERSION: select exact current retrospective report')
-    return review_version(actor,w.case_id,version_id,verdict,note,case_expected)
+    result=review_version(actor,w.case_id,version_id,verdict,note,case_expected)
+    wake_waiting(w.pk)
+    return result
 
 def preauthorization_decisions(actor, case, profile):
     """Observe only the prescribed decisions for the current incident profile."""
@@ -339,10 +344,44 @@ def preauthorization_decisions(actor, case, profile):
     return options, current
 
 
+def _advance_source_head(work, actor, profile, updated_inputs):
+    """Advance work.source_head to bind newly recorded authorization/outcome/report setup without manual re-selection."""
+    from apps.identity.services import can
+
+    if can(actor, work.case, 'factory.manage') and can(actor, work.case, 'evidence.add'):
+        capturer, action = actor, 'factory.emergency_source'
+    elif can(work.actor, work.case, 'factory.manage') and can(work.actor, work.case, 'evidence.add'):
+        capturer, action = work.actor, 'factory.emergency_source'
+    elif can(work.actor, work.case, 'factory.start') and can(work.actor, work.case, 'evidence.add'):
+        capturer, action = work.actor, 'factory.emergency_intake'
+    else:
+        return
+    work.source_head = capture(capturer, work.case, profile, updated_inputs, action)
+    work.status = 'ready'
+    work.finding = ''
+    work.observation_hash = ''
+    work.revision += 1
+    work.save()
+
+
+def _default_report_inputs(case, inputs):
+    updated = dict(inputs)
+    if not updated.get('template_id'):
+        template = Template.objects.filter(
+            case=case, definition__document_type__in=['status_report', 'project_artifact']
+        ).order_by('-pk').first()
+        if template:
+            updated['template_id'] = template.pk
+    if not updated.get('audience') and updated.get('template_id'):
+        updated['audience'] = 'internal'
+    return updated
+
+
 @transaction.atomic
 def human_action(actor,work_id,expected,case_expected,profile_id,action,values,*,pending_only=False):
     """Explicit native human actions; not registered for agent dispatch."""
     from .factory import access
+    from .factory_progress import wake_waiting
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
     access(actor,w.case,'factory.read',DEFINITION);p,data=source(w,actor)
     if type(expected) is not int or w.revision!=expected or p.pk!=profile_id or w.cancel_requested or w.lease_until and w.lease_until>timezone.now():raise ValidationError('STALE_VERSION: refresh exact Emergency work')
@@ -359,16 +398,34 @@ def human_action(actor,work_id,expected,case_expected,profile_id,action,values,*
                     case=w.case, pk=values['evidence'], kind='emergency_decision')).exists():
                 raise ValidationError('Select the available emergency decision evidence.')
         result=native.decide_emergency(actor,w.case_id,p.pk,values['role'],values['authority_role'],values['verdict'],values['evidence'],values['note'],case_expected)
-    elif action=='authorize':result=native.authorize_emergency(actor,w.case_id,p.pk,case_expected)
+    elif action=='authorize':
+        result=native.authorize_emergency(actor,w.case_id,p.pk,case_expected)
+        w.case.refresh_from_db()
+        updated_inputs = dict(data['inputs'], authorization_id=result.pk)
+        _advance_source_head(w, actor, p, updated_inputs)
     elif action=='capture_outcome':
-        result=native.capture_outcome(actor,w.case_id,p.pk,data['inputs']['authorization_id'],values['implemented_at'],
+        auth_id = data['inputs']['authorization_id']
+        if not auth_id:
+            latest_auth = EmergencyAuthorization.objects.filter(profile=p).order_by('-pk').first()
+            auth_id = latest_auth.pk if latest_auth else None
+        result=native.capture_outcome(actor,w.case_id,p.pk,auth_id,values['implemented_at'],
             values['evidence'],values['note'],case_expected,customers_affected=values.get('customers_affected'),
             side_effects=values.get('side_effects'))
+        w.case.refresh_from_db()
+        updated_inputs = _default_report_inputs(w.case, dict(data['inputs'], authorization_id=auth_id, outcome_id=result.pk))
+        _advance_source_head(w, actor, p, updated_inputs)
     elif action=='record_review':result=native.record_review(actor,w.case_id,outcome(w,data).pk,values['evidence'],values['note'],case_expected)
     elif action=='retrospective_decision':result=native.decide_retrospective(actor,w.case_id,outcome(w,data).pk,values['role'],values['verdict'],values['evidence'],values['note'],case_expected)
-    elif action=='reconcile_retrospective':result=native.reconcile_retrospective(actor,w.case_id,outcome(w,data).pk,case_expected)
+    elif action=='reconcile_retrospective':
+        result=native.reconcile_retrospective(actor,w.case_id,outcome(w,data).pk,case_expected)
+        w.case.refresh_from_db()
+        updated_inputs = _default_report_inputs(w.case, data['inputs'])
+        if updated_inputs != data['inputs']:
+            _advance_source_head(w, actor, p, updated_inputs)
     else:raise ValidationError('Choose a native human Emergency action')
-    event(actor,w.case,'factory.emergency_human_action',work=w.pk,profile=p.pk,native_action=action,native_record=result.pk);return result
+    event(actor,w.case,'factory.emergency_human_action',work=w.pk,profile=p.pk,native_action=action,native_record=result.pk)
+    wake_waiting(w.pk)
+    return result
 
 def reconcile(actor,work_id,expected,adapter=None):
     from .factory import access,cancellation_status

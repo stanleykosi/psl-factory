@@ -78,7 +78,7 @@ def go_live_steps(actor, work):
     held = '' if owners else ('No Project Manager with delivery access is assigned to this project, so no one may '
                               'record the client sign-off yet. Ask the process owner to assign one.')
     try:
-        factory_go_live.published(work, actor)
+        factory_go_live.delivered(work, actor)
         delivered = True
     except (PermissionDenied, ValidationError):
         delivered = False
@@ -107,7 +107,10 @@ def go_live_steps(actor, work):
 
 def handover_steps(actor, work):
     case = work.case
-    factory_handover.source(work, actor, current=False)
+    dossier, _, _ = factory_handover.source(work, actor, current=False)
+    from apps.pmo import support_handover as support
+    if dossier.contract_handover or support.selected(dossier) is not None:
+        return [], []
     try:
         _, value = handover_replies.rules(case)
         held = ''
