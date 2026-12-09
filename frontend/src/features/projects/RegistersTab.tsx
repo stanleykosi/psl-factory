@@ -168,9 +168,6 @@ export function RegistersTab({ caseId, base }: { caseId: string; base: string })
           <Button ref={recordRef} kind="secondary" size={phone ? 'lg' : 'sm'} icon="plus" onClick={() => setRecording(true)}>
             Log an issue
           </Button>
-          <a href={`/api/v1/projects/${encodeURIComponent(caseId)}/issues/template`} download>
-            Download template (.xlsx)
-          </a>
         </div>
       )}
       {selected?.id === 'changes' && (

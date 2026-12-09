@@ -101,6 +101,7 @@ export function IssueWorkbookCard({ caseId, onUpload, reloadList }: { caseId: st
             <Button kind="secondary" size={size} busy={busy} busyLabel="Checking…" onClick={() => void checkNow()}>Check now</Button>
             {read.can_link && <Button ref={linkRef} kind="secondary" size={size} onClick={() => setLinking(true)}>Change</Button>}
             <Button kind="secondary" size={size} onClick={onUpload}>Upload a copy</Button>
+            <a href={`/api/v1/projects/${encodeURIComponent(caseId)}/issues/template`} download>Download template (.xlsx)</a>
           </div>
         </>
       )}
@@ -111,6 +112,7 @@ export function IssueWorkbookCard({ caseId, onUpload, reloadList }: { caseId: st
           <div className="ptabs__record">
             <Button ref={linkRef} kind="secondary" size={size} disabled={card.kind === 'missing_connection' || !read.can_link} onClick={() => setLinking(true)}>Link a workbook</Button>
             <Button kind="secondary" size={size} onClick={onUpload}>Upload a copy</Button>
+            <a href={`/api/v1/projects/${encodeURIComponent(caseId)}/issues/template`} download>Download template (.xlsx)</a>
           </div>
           {card.kind === 'not_linked' && !card.canLink && <p className="psl-hint">Only this project’s PM or a PMO lead links a workbook.</p>}
         </>
