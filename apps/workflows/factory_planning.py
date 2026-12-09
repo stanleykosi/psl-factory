@@ -163,15 +163,15 @@ def eligible(work,value,observed,latest,missing,stale,tasks,jobs):
     if report['status']!='source_referenced_ready':return [],report.get('finding','Waiting for source-owned planning decisions')
     if not report.get('readiness_id'):return ['ACT08'],'Prepare current planning readiness evidence'
     ready=report['readiness_id']
-    source=DeliverySource.objects.filter(dossier__case=work.case,kind='scope_baseline',evidence_id=ready).first()
-    if not source:return ['ACT11'],'Hand current planning readiness to delivery'
     if not work.case.synthetic and not Baseline.objects.filter(case=work.case,signed__isnull=False).exists():
-        # 9 Dec 2026 (Line 5): Planning finishes with the project's agreed baseline, adopted from Costing's approved, client-signed SOW.
+        # 9 Dec 2026 (Line 5): Planning finishes with the project's agreed baseline, adopted from Costing's approved, client-signed SOW. The hand-off to delivery needs it, so it waits here first (9 Dec race fix).
         from apps.pmo import planning_baseline
         try:view=planning_baseline.read(work.execution_actor,work.case)
         except (ValidationError,PermissionDenied):view=None
         held=view and view['held']
         return [],'The PM agrees the project baseline from the signed SOW to finish planning.'+(' '+held if held else '')
+    source=DeliverySource.objects.filter(dossier__case=work.case,kind='scope_baseline',evidence_id=ready).first()
+    if not source:return ['ACT11'],'Hand current planning readiness to delivery'
     return ['ACT13'],'Verify the current planning artifact and internal handoff'
 
 def act(work,choice,value,latest,missing,tasks,jobs):
@@ -427,4 +427,25 @@ def reconcile(actor,work_id,expected):
         work=Work.objects.select_for_update().get(pk=work_id);job.refresh_from_db()
         work.status='waiting_effect' if job.status=='unknown' else 'blocked' if job.status=='held' else 'ready'
         work.finding=job.error if job.status in ['unknown','held'] else '';work.observation_hash='';work.revision+=1;work.save()
+    return work
+
+RACE_FINDING='Project candidate and prepared plan/cost/SOW baseline required'
+
+def resumable_after_baseline(work):
+    """Why a blocked planning work cannot be resumed, or '' when the 9 Dec hand-off race block can be lifted."""
+    if work.definition!=DEFINITION:return 'Not a planning work'
+    if work.status!='blocked' or not work.finding.startswith(RACE_FINDING):return 'Not blocked by the missing project baseline'
+    if work.cancel_requested:return 'Cancelled intent cannot silently restart'
+    if work.lease_until and work.lease_until>timezone.now():return 'The current worker still owns this work'
+    if not Baseline.objects.filter(case_id=work.case_id,signed__isnull=False).exists():return 'The PM has not yet agreed the project baseline'
+    return ''
+
+@transaction.atomic
+def resume_after_baseline(work_id):
+    """Planning stopped only because delivery ran before the PM agreed the baseline: run the same work on, history kept."""
+    work=Work.objects.select_for_update().select_related('case').get(pk=work_id)
+    reason=resumable_after_baseline(work)
+    if reason:raise ValidationError(reason)
+    work.status='ready';work.finding='';work.revision+=1;work.save()
+    event(work.execution_actor,work.case,'factory.planning_resumed_after_baseline',work=work.pk,revision=work.revision)
     return work

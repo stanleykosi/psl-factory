@@ -1,5 +1,9 @@
 # Build decisions
 
+## 9 December 2026 · D-244 Planning hand-off race and Log an issue internal owner (engineering fix, API 1.89.1)
+- Planning hand-off race: for a Costing-backed project, `factory_planning.eligible` now waits for the PM's agreed baseline (a Baseline with the signed SOW) before handing readiness to delivery, so `open_dossier` is no longer reached early and the work is no longer set to terminal `blocked`. Synthetic cases behave as before. A work already blocked by the old race is resumed with `manage.py resume_blocked_planning --work <id> [--apply]` (list by default; only a planning/v1 work blocked with the missing-baseline finding whose project now has the agreed baseline; audited as `factory.planning_resumed_after_baseline`).
+- Log an issue: the assignment request schema accepts an empty `recorder_role` (internal owner sends `''`); team mode is still validated by `issue_teams.assign`. Contract patch bump 1.89.0 to 1.89.1.
+
 ## 9 December 2026 · D-242 RFP response removed from Start work (design engineer decision, PSL to confirm; API 1.87.0)
 - `rfp-response/v1` is no longer a Start work choice for any role: dropped from `PRE_SALE_LINES`, listed in `REMOVED_LINES` (`apps/identity/factory_access.py`), skipped by the chooser and the Django intake page, and refused for every account (including unmanaged and superusers) by the API start (`start_projects`), the Django create view and Assistant drafts with "RFP response now happens on the Costing line." The Assistant no longer proposes it as next work.
 - Kept: the process ID, definition, models, existing works, read and history pages, and the work-record check (`require_line` is unchanged, so existing data and seeds still create such works). Bids go Log a received bid → Costing → Engagement. No migration. Frontend form and mock entries removed.

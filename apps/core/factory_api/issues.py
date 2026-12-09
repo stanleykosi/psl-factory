@@ -446,7 +446,7 @@ def command(request, case_id, issue_id, *, body):
 
 
 @endpoint(method='POST', request=obj({'case_revision': REVISION, 'state_id': ID, 'mode': choice('team', 'internal'),
-    'team_key': {'type': 'string', 'maxLength': 100}, 'recorder_id': ID, 'recorder_role': ROLE, 'evidence_id': ID,
+    'team_key': {'type': 'string', 'maxLength': 100}, 'recorder_id': ID, 'recorder_role': choice(*ROLES, ''), 'evidence_id': ID,
     'reason': REASON, 'work_id': nullable(ID), 'source_id': nullable(ID)}, optional=('work_id', 'source_id')),
     response=obj({'id': ID, 'case_revision': REVISION}), status=201,
     summary='Assign the issue to an internal owner or external team with its exact active recorder')

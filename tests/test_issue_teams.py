@@ -199,6 +199,20 @@ class IssueTeamTests(TestCase):
         factory.run_until_wait(self.work.pk)
         self.assertTrue(factory_issues.tasks(self.work).filter(status='open').exists())
 
+    def test_api_internal_assignment_accepts_an_empty_recorder_role_and_team_mode_still_checks_it(self):
+        self.client.force_login(self.a)
+        root = f'/api/v1/projects/{self.c.pk}/issues'
+        listing = self.client.get(root).json()
+        command = {'case_revision': listing['case_revision'], 'state_id': listing['issues'][0]['state_id'], 'mode': 'internal',
+                   'team_key': '', 'recorder_id': self.a.pk, 'recorder_role': '',
+                   'evidence_id': self.e['requirements'].pk, 'reason': 'Synthetic internal owner.'}
+        url = f'{root}/{self.issue.pk}/assignment'
+        bad = self.client.post(url, {**command, 'mode': 'team', 'team_key': 'sample-engineering', 'recorder_role': 'Nobody'}, content_type='application/json')
+        self.assertEqual(bad.status_code, 422, bad.content)
+        assigned = self.client.post(url, command, content_type='application/json')
+        self.assertEqual(assigned.status_code, 201, assigned.content)
+        self.assertEqual(IssueTeamAssignment.objects.get(pk=assigned.json()['id']).mode, 'internal')
+
     def test_exact_source_refresh_is_idempotent_and_preserves_budget_and_human_pause(self):
         factory.run_until_wait(self.work.pk)
         self.work.refresh_from_db()
