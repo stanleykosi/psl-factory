@@ -333,3 +333,5 @@ OVERNIGHT PLAN (lines 1–10), at most 3 builders at once:
     - Change notice: no template, recipients or storage. Use the Minutes pattern.
     - A stall after the PMO Lead review: the work stayed blocked until the PM pressed Continue.
     Round 3 sent. Line 5 (Planning) is queued with the baseline gap in scope, waiting for a free lane (max 3: 6, 7, 10).
+
+117. 9 Dec ~02:00–08:10 — Internet/DNS outage: the Weekly report (10) and Request a change (7) builders were cut off mid-work, and the Log an issue (6) builder stalled. Resumed all three at 08:12 when the connection came back. Line 5 (Planning) is still queued for a free lane.
