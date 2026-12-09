@@ -15,6 +15,7 @@ from apps.documents.models import Publication
 from apps.pmo.models import EscalationRequest, EscalationSentRecord
 from apps.workflows import factory_escalation as domain, factory_escalation_sent as sent, factory_escalation_start as start_line
 
+from .document_helpers import artifact
 from .helpers import rev
 from .test_factory_escalation import FactoryEscalationTests as Base
 
@@ -110,6 +111,9 @@ class EscalationLineTests(TestCase):
             self.assertIn('record that the note was sent', domain.report(self.w).get('finding', '') + (self.w.finding or ''))
 
     def test_returned_note_goes_back_to_tola_with_the_note_and_the_new_version_needs_its_own_review_and_send(self):
+        # On a real project the organisation's return rule is put on the project at the start (apps/policy/return_rule); this one is bare.
+        artifact(self.a, self.c, 'D05.decision_action_matrix', 'schema:psl/decision-actions/v1',
+                 {'rules': [{'role': 'PMO Lead', 'actions': ['return']}]}, self.owner)
         with patch('apps.pmo.sow_sent.sending_set_up', return_value=False):
             self.raise_it()
             self.advance()
