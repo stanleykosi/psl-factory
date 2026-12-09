@@ -90,7 +90,7 @@ import { INCOME_SCHEDULES_PATH, incomeSchedulesLive, resetIncomeSchedulesLive } 
 import { SCHEDULE_ACTIONS_PATH, scheduleActionsLive, resetScheduleActionsLive } from './income-schedules-actions-live.mjs';
 import { INVOICE_RELEASE_PATH, invoiceReleaseLive, resetInvoiceRelease } from './invoice-release-live.mjs';
 import { issuesLog, issuesRoute, resetIssues } from './issues.mjs';
-import { issueRecord, RECORD_PATH, resetIssueRecord } from './issue-record.mjs';
+import { issueRecord, RECORD_PATH, resetIssueRecord, WORKBOOK_PATH, workbookRoute } from './issue-record.mjs';
 import { liveDecideRoute, ownsLiveDecide, resetLiveDecide } from './live-decide.mjs';
 import { CASE_FILES_PATH, resetWorkLive, WORK_LIVE_PATH, workLive, workLiveLog } from './work-live.mjs';
 import { RECOVERY_PATHS, recoveryRoute } from './recovery.mjs';
@@ -787,6 +787,13 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const cookies = parseCookies(req.headers.cookie);
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
         return send(res, ...retrospectiveRoute({ method, url, raw, token: req.headers['x-csrftoken'], expected: me[persona].csrf_token }));
+      }
+      if ((method === 'get' || method === 'post') && WORKBOOK_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        if (method === 'post' && req.headers['x-csrftoken'] !== me[persona].csrf_token) return send(res, 403, CSRF_FAILED);
+        const r = workbookRoute({ method, url, cookies });
+        return send(res, r.status, r.body);
       }
       // F-137 (not in v7): the register read with the owner and proof choices, and the write that records an issue (issue-record.mjs).
       if ((method === 'get' || method === 'post') && RECORD_PATH.test(url.pathname)) {

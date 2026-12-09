@@ -13,7 +13,6 @@ import { isStartable } from '@/features/start-work/LineChooser';
 import { pmoChange } from '@/features/start-work/lines/pmoChange';
 import { pmoEmergency } from '@/features/start-work/lines/pmoEmergency';
 import { pmoEscalation } from '@/features/start-work/lines/pmoEscalation';
-import { pmoIssues } from '@/features/start-work/lines/pmoIssues';
 import { pmoMinutes } from '@/features/start-work/lines/pmoMinutes';
 import { localMidnight, weeklyReport } from '@/features/start-work/lines/weeklyReport';
 import type { Values } from '@/features/start-work/intake';
@@ -28,15 +27,13 @@ const pick = (id: number) => ({ value: String(id), label: `Row ${id}` });
 const servedLines = (startLive({ method: 'get', url: new URL('http://m/api/v1/lines'), persona: 'pm' })[1] as { items: Line[] }).items;
 const served = (key: string) => servedLines.find((l) => l.key === key) as Line;
 
-const FORMS = { 'pmo-issues/v1': pmoIssues, 'pmo-escalation/v1': pmoEscalation, 'pmo-emergency/v1': pmoEmergency, 'pmo-change/v1': pmoChange };
+const FORMS = { 'pmo-escalation/v1': pmoEscalation, 'pmo-emergency/v1': pmoEmergency, 'pmo-change/v1': pmoChange };
 const VALUES: Record<string, Values> = {
-  'pmo-issues/v1': { issue_id: pick(12) },
-  'pmo-escalation/v1': { request_id: pick(23), reference: ' Escalate it ' },
-  'pmo-emergency/v1': { profile_id: pick(32), 'inputs.authorization_id': pick(42), 'inputs.audience': 'client', reference: 'Fire' },
-  'pmo-change/v1': { version_id: pick(72), reference: 'Change' },
+  'pmo-escalation/v1': { request_id: pick(23) },
+  'pmo-emergency/v1': { profile_id: pick(32), 'inputs.authorization_id': pick(42), 'inputs.audience': 'client' },
+  'pmo-change/v1': { version_id: pick(72) },
 };
 const EXPECTED: Record<string, unknown> = {
-  'pmo-issues/v1': { issue_id: 12 },
   'pmo-escalation/v1': { request_id: 23, template_id: null },
   'pmo-emergency/v1': { profile_id: 32, inputs: { template_id: null, authorization_id: 42, outcome_id: null, audience: 'client' } },
   'pmo-change/v1': { version_id: 72, inputs: { template_id: null, authorization_id: null } },
@@ -48,31 +45,23 @@ describe('fieldsOf: the served schema to controls (AC1)', () => {
     return plan === 'unsupported' ? plan : plan.fields.map((f) => [f.name, f.kind, f.required]);
   };
 
-  it('issues: one required record, and no reference (the server derives it)', () => {
-    const plan = planOf({ key: 'x', drawerTitle: '', startLabel: '', labels: { issue_id: { label: 'Issue' } }, sources: { issue_id: { kind: 'sources', field: 'issue_id' } }, needs: ['issue_id'] }, SCHEMAS['pmo-issues/v1']);
-    expect(plan).not.toBe('unsupported');
-    if (plan === 'unsupported') return;
-    expect(plan.fields.map((f) => [f.name, f.kind, f.required])).toEqual([['issue_id', 'record', true]]);
-    expect(plan.reference).toBeNull();
-  });
-
-  it('escalation: request required, template optional (null), reference 1..160', () => {
+  it('escalation: request required, template optional (null), no reference (the server derives it)', () => {
     expect(isStartable(served('pmo-escalation/v1'))).toBe(true);
     const form = pmoEscalation;
-    expect(form.missing({}, served('pmo-escalation/v1'))).toEqual([{ name: 'request_id', label: 'Escalation request' }, { name: 'reference', label: 'Reference' }]);
+    expect(form.missing({}, served('pmo-escalation/v1'))).toEqual([{ name: 'request_id', label: 'Escalation request' }]);
   });
 
   it('emergency: record required; authorisation, outcome, template and audience optional; audience values come from the schema', () => {
     const line = served('pmo-emergency/v1');
-    expect(pmoEmergency.missing({}, line)).toEqual([{ name: 'profile_id', label: 'Emergency record' }, { name: 'reference', label: 'Reference' }]);
+    expect(pmoEmergency.missing({}, line)).toEqual([{ name: 'profile_id', label: 'Emergency record' }]);
     expect(leavesOf(line.request_schema)).toContainEqual({ path: 'inputs.audience', kind: 'choice', nullable: true, optional: false, values: ['internal', 'client'] });
   });
 
   it('change: version required; authorisation and template optional', () => {
-    expect(pmoChange.missing({}, served('pmo-change/v1'))).toEqual([{ name: 'version_id', label: 'Change version' }, { name: 'reference', label: 'Reference' }]);
+    expect(pmoChange.missing({}, served('pmo-change/v1'))).toEqual([{ name: 'version_id', label: 'Change version' }]);
   });
 
-  it('minutes: template, audience and notes file required; reference and meeting optional (API 1.29)', () => {
+  it('minutes: template, audience and notes file required; meeting optional, no reference (API 1.80)', () => {
     expect(pmoMinutes.missing({}, served('pmo-minutes/v1')).map((m) => m.name)).toEqual(['template_id', 'audience', 'notes_file']);
   });
 
@@ -112,8 +101,7 @@ describe('buildBody: exactly the schema keys, valid against the served schema (A
       expect(body.line).toBe(key);
       expect(body.case_revision).toBe(4);
       expect(body.idempotency_key).toBe('key-1');
-      if (key === 'pmo-issues/v1') expect('reference' in body).toBe(false);
-      else expect(typeof body.reference).toBe('string');
+      expect('reference' in body).toBe(false);
     });
 
     it(`${key}: one extra key fails the same schema`, () => {
@@ -123,22 +111,23 @@ describe('buildBody: exactly the schema keys, valid against the served schema (A
     });
   }
 
-  it('trims the reference and sends the integer ids, not the labels', () => {
-    const body = pmoEscalation.buildBody(VALUES['pmo-escalation/v1'], CTX, served('pmo-escalation/v1')) as { reference: string; intake: { request_id: unknown } };
-    expect(body.reference).toBe('Escalate it');
+  it('sends the integer ids, not the labels, and never a reference', () => {
+    const body = pmoEscalation.buildBody(VALUES['pmo-escalation/v1'], CTX, served('pmo-escalation/v1')) as { reference?: string; intake: { request_id: unknown } };
+    expect(body.reference).toBeUndefined();
     expect(body.intake.request_id).toBe(23);
   });
 
   it('a body is never built for a schema the engine cannot draw', () => {
-    expect(() => pmoIssues.buildBody({}, CTX, served('pmo-leadership-report/v1'))).toThrow();
-    expect(() => pmoIssues.buildBody({}, CTX, undefined)).toThrow();
+    expect(() => pmoChange.buildBody({}, CTX, served('pmo-leadership-report/v1'))).toThrow();
+    expect(() => pmoChange.buildBody({}, CTX, undefined)).toThrow();
   });
 });
 
 describe('the weekly guard (AC3)', () => {
   it('the hand-built weekly body validates against the served weekly schema', () => {
     const line = served('pmo-weekly-report/v1');
-    const body = weeklyReport.buildBody({ week: { from: '2026-11-16', to: '2026-11-22' }, reference: 'Week 47' }, CTX, line);
+    const body = weeklyReport.buildBody({ week: { from: '2026-11-16', to: '2026-11-22' } }, CTX, line);
+    expect('reference' in body).toBe(false);
     const validate = ajv.compile(line.request_schema as object);
     expect(validate(body), JSON.stringify(validate.errors)).toBe(true);
     expect(localMidnight('2026-11-16')).toMatch(/^2026-11-16T00:00:00[+-]\d\d:\d\d$/);
@@ -161,7 +150,7 @@ describe('the 422 map (AC9)', () => {
     ['case_revision', 'project'],
     ['line', 'general'],
     ['idempotency_key', 'general'],
-    ['reference', 'reference'],
+    ['reference', undefined],
     ['intake.profile_id', 'profile_id'],
     ['profile_id', 'profile_id'],
     ['intake.inputs.authorization_id', 'inputs.authorization_id'],
@@ -180,7 +169,7 @@ describe('the 422 map (AC9)', () => {
     ['template_id', 'template_id'],
     ['audience', 'audience'],
     ['notes_file', 'notes_file'],
-    ['reference', 'reference'],
+    ['reference', undefined],
     ['meeting_version_id', 'meeting_version_id'],
     ['case_revision', 'project'],
     ['idempotency_key', 'general'],
@@ -201,13 +190,12 @@ describe('minutes parts (AC7)', () => {
   const line = served('pmo-minutes/v1');
   const file = new File(['notes'], 'notes.txt', { type: 'text/plain' });
 
-  it('sends case_revision, idempotency_key, reference, template_id, audience and notes_file; the meeting only when chosen; never background', () => {
-    const without = pmoMinutes.buildBody({ template_id: pick(54), audience: 'internal', notes_file: file, reference: ' Minutes ' }, CTX, line) as { caseId: string; form: FormData };
-    expect([...without.form.keys()].sort()).toEqual(['audience', 'case_revision', 'idempotency_key', 'notes_file', 'reference', 'template_id']);
-    expect(without.form.get('reference')).toBe('Minutes');
+  it('sends case_revision, idempotency_key, template_id, audience and notes_file; the meeting only when chosen; never background', () => {
+    const without = pmoMinutes.buildBody({ template_id: pick(54), audience: 'internal', notes_file: file }, CTX, line) as { caseId: string; form: FormData };
+    expect([...without.form.keys()].sort()).toEqual(['audience', 'case_revision', 'idempotency_key', 'notes_file', 'template_id']);
     expect(without.form.get('template_id')).toBe('54');
     expect(without.form.get('case_revision')).toBe('4');
-    const withMeeting = pmoMinutes.buildBody({ template_id: pick(54), meeting_version_id: pick(91), audience: 'client', notes_file: file, reference: 'm' }, CTX, line) as { form: FormData };
+    const withMeeting = pmoMinutes.buildBody({ template_id: pick(54), meeting_version_id: pick(91), audience: 'client', notes_file: file }, CTX, line) as { form: FormData };
     expect(withMeeting.form.get('meeting_version_id')).toBe('91');
     expect(withMeeting.form.has('background')).toBe(false);
   });
@@ -217,7 +205,7 @@ describe('minutes parts (AC7)', () => {
     expect(plan).not.toBe('unsupported');
     if (plan === 'unsupported') return;
     expect(missingOf(plan, {}).map((m) => m.name)).toEqual(['template_id', 'audience', 'notes_file']);
-    expect([...minutesParts(plan, { template_id: pick(1), audience: 'internal', notes_file: file, reference: 'r' }, CTX).form.keys()]).toContain('notes_file');
+    expect([...minutesParts(plan, { template_id: pick(1), audience: 'internal', notes_file: file }, CTX).form.keys()]).toContain('notes_file');
   });
 });
 

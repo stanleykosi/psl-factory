@@ -7,7 +7,6 @@ import { useEffect } from 'react';
 
 import { textOf } from '../engine/body';
 import { TextControl } from '../engine/controls';
-import { referenceOf } from '../engine/schema';
 import { SourcePicker } from '../SourcePicker';
 import type { FieldValue } from '../intake';
 import type { StartBody } from '../types';
@@ -32,7 +31,6 @@ const words = (kind: string) => {
 };
 
 function Form({ values, setValue, errors, readOnly, caseId, line, onRevision }: LineFormProps) {
-  const reference = referenceOf(line.request_schema);
   // The kinds are the project's own: read them once the project is chosen.
   useEffect(() => {
     if (!caseId) return;
@@ -89,7 +87,6 @@ function Form({ values, setValue, errors, readOnly, caseId, line, onRevision }: 
             />
           );
         })}
-      {reference && <TextControl name="reference" label="Reference" required maxLength={reference.maxLength} value={textOf(values.reference)} onChange={(v) => setValue('reference', v)} disabled={readOnly} error={errors.reference} />}
     </>
   );
 }
@@ -106,7 +103,6 @@ export const deliveryArchive: LineForm = {
     if (idOf(values.dossier_id) === null) out.push({ name: 'dossier_id', label: 'Delivery record' });
     // Without the project's kinds the inventory would be declared empty by mistake.
     else if (values[KINDS] === undefined) out.push({ name: 'inventory', label: 'Evidence inventory' });
-    if (line && referenceOf(line.request_schema) && !textOf(values.reference)) out.push({ name: 'reference', label: 'Reference' });
     return out;
   },
   buildBody(values, ctx, line) {
@@ -118,13 +114,11 @@ export const deliveryArchive: LineForm = {
       case_revision: ctx.caseRevision,
       idempotency_key: ctx.idempotencyKey,
       intake: { dossier_id: idOf(values.dossier_id), inventory },
-      ...(line && referenceOf(line.request_schema) ? { reference: textOf(values.reference) } : {}),
     } as unknown as StartBody;
   },
   target(name) {
     if (name === 'case_id' || name === 'case_revision') return 'project';
     if (name === 'line' || name === 'idempotency_key') return 'general';
-    if (name === 'reference') return 'reference';
     const bare = name.startsWith('intake.') ? name.slice('intake.'.length) : name;
     if (bare === 'dossier_id') return 'dossier_id';
     if (bare.startsWith(PREFIX)) return bare;

@@ -292,11 +292,11 @@ describe('check what happened', () => {
 
 describe('the start form', () => {
   const PROJECT = { caseId: '00000000-0000-4000-8000-000000000001', caseRevision: 4, idempotencyKey: 'k-1' };
-  const values = { kind: 'internal_tuesday', period: { from: '2026-11-16', to: '2026-11-22' }, reference: ' RPT-1 ', template: '3' };
+  const values = { kind: 'internal_tuesday', period: { from: '2026-11-16', to: '2026-11-22' }, template: '3' };
   it('buildBody is exactly the route\'s start body (AC1, AC2)', () => {
     const { leadership } = leadershipReport.buildBody(values, PROJECT) as { leadership: Record<string, unknown> };
-    expect(Object.keys(leadership).sort()).toEqual(['action', 'background', 'case_revision', 'key', 'reference', 'sections', 'selection']);
-    expect(leadership).toMatchObject({ action: 'start', case_revision: 4, key: 'k-1', reference: 'RPT-1', background: false, sections: null });
+    expect(Object.keys(leadership).sort()).toEqual(['action', 'background', 'case_revision', 'key', 'sections', 'selection']);
+    expect(leadership).toMatchObject({ action: 'start', case_revision: 4, key: 'k-1', background: false, sections: null });
     const selection = leadership.selection as Record<string, unknown>;
     expect(Object.keys(selection).sort()).toEqual(['audience', 'end_at', 'kind', 'scope', 'start_at', 'template_id']);
     expect(selection).toMatchObject({ template_id: 3, kind: 'internal_tuesday', audience: 'internal', scope: { domains: ['meetings', 'actions', 'milestones', 'issues', 'changes', 'escalations'] } });
@@ -315,18 +315,17 @@ describe('the start form', () => {
   });
   it('each missing control is named and the family of bad input is refused (AC6)', () => {
     const names = (v: Record<string, unknown>) => leadershipReport.missing(v as never).map((m) => m.name);
-    expect(names({})).toEqual(['kind', 'audience', 'period', 'template', 'reference']);
+    expect(names({})).toEqual(['kind', 'audience', 'period', 'template']);
     expect(names({ ...values, period: { from: '2026-11-22', to: '2026-11-16' } })).toEqual(['period']);
     expect(names({ ...values, period: { from: '', to: '2026-11-16' } })).toEqual(['period']);
     expect(names({ ...values, domains: '' })).toEqual(['domains']);
-    expect(names({ ...values, reference: '   ' })).toEqual(['reference']);
     expect(names({ ...values, kind: 'monthly_executive' })).toEqual(['audience']);
     expect(names(values)).toEqual([]);
     expect(domainsOf({})).toHaveLength(6);
   });
   it('the server\'s field names go to their controls (AC7)', () => {
     const t = (n: string) => leadershipReport.target(n);
-    expect([t('reference'), t('selection.start_at'), t('selection.end_at'), t('selection.kind'), t('selection.audience'), t('selection.scope'), t('selection.template_id'), t('case_revision')]).toEqual(['reference', 'period', 'period', 'kind', 'audience', 'domains', 'template', 'project']);
+    expect([t('selection.start_at'), t('selection.end_at'), t('selection.kind'), t('selection.audience'), t('selection.scope'), t('selection.template_id'), t('case_revision')]).toEqual(['period', 'period', 'kind', 'audience', 'domains', 'template', 'project']);
     expect(t('nothing.else')).toBeUndefined();
     expect(lineFormFor('pmo-leadership-report/v1')).toBe(leadershipReport);
   });
@@ -383,7 +382,6 @@ describe('the start press', () => {
       hook.result.current.setValue('kind', 'internal_tuesday');
       hook.result.current.setValue('period', { from: '2026-11-16', to: '2026-11-22' });
       hook.result.current.setValue('template', '3');
-      hook.result.current.setValue('reference', 'RPT-1');
     });
     return hook;
   }
@@ -401,11 +399,11 @@ describe('the start press', () => {
     expect(await bodies()).toHaveLength(1);
     expect(started).toHaveBeenCalledWith('7101');
   });
-  it('a 422 on the reference is drawn beside Reference; a refused press sends a new key next time (AC7)', async () => {
+  it('a 422 on the period is drawn beside Period; a refused press sends a new key next time (AC7)', async () => {
     scenario = 'start_422';
     const { result } = await ready();
     await act(() => result.current.submit());
-    expect(result.current.errors.reference).toBe('This reference is already used.');
+    expect(result.current.errors.period).toBe('This period is already covered.');
     expect(started).not.toHaveBeenCalled();
   });
   it('a 409 says the project changed and reads the project again; a 429 and a 503 say try again shortly (AC7)', async () => {
@@ -446,6 +444,6 @@ describe('the start press', () => {
     act(() => hook.result.current.chooseProject(PROJECT));
     await act(() => hook.result.current.submit());
     expect(starts()).toHaveLength(0);
-    expect(Object.keys(hook.result.current.errors).sort()).toEqual(['audience', 'kind', 'period', 'reference', 'template']);
+    expect(Object.keys(hook.result.current.errors).sort()).toEqual(['audience', 'kind', 'period', 'template']);
   });
 });

@@ -4,7 +4,6 @@ import { askPersonText, REFUSAL_SENTENCES, refusalOf, startLineLabel } from '@/f
 import { referenceOf, referenceProblem, REFERENCE_HINT } from '@/features/start-work/engine/schema';
 import { missingOf, jsonBody } from '@/features/start-work/engine/body';
 import { planOf } from '@/features/start-work/engine/plan';
-import { meetingReference } from '@/features/start-work/engine/engine';
 import { pmoMinutes } from '@/features/start-work/lines/pmoMinutes';
 import { EMPTY_DRAFT, recordCommand, recordedLine, recordHeld, recordInputs, stepCommandId, stepCommands, whoMayRecord, type StaffRecords, type StaffStep } from '@/features/staff-records/staffRecords';
 import { approvalLine, decisionCommands, decisionSections, myTurn, noteHeld, type Decisions } from '@/features/costing/commercialDecisions';
@@ -73,12 +72,6 @@ describe('minutes: reference is optional and a meeting fills it in', () => {
     expect(missingOf(plan, { template_id: { value: '1', label: 'T' }, audience: 'internal' }).map((m) => m.name)).not.toContain('reference');
     const body = jsonBody('pmo-minutes/v1', plan, { template_id: { value: '1', label: 'T' }, audience: 'internal' }, { caseId: CASE, caseRevision: 4, idempotencyKey: 'k' }) as Record<string, unknown>;
     expect('reference' in body).toBe(false);
-  });
-  it('reads the meeting`s reference from its label', () => {
-    expect(meetingReference('Kick-off (MTG-0004), v2, 1 Dec 2026')).toBe('MTG-0004');
-    expect(meetingReference('Sync (weekly) (MTG-5), v1, 3 Nov 2026')).toBe('MTG-5');
-    expect(meetingReference('No reference here')).toBeUndefined();
-    expect(meetingReference(undefined)).toBeUndefined();
   });
 });
 

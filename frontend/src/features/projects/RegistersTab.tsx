@@ -10,6 +10,7 @@ import { Button, ListToolbar, PriorityTag, Table, Tabs, Tag, useIsPhone, type Co
 import { LogChangeDrawer } from '@/features/change-request/LogChangeDrawer';
 
 import { ImportIssueWorkbookDrawer } from './ImportIssueWorkbookDrawer';
+import { IssueWorkbookCard } from './IssueWorkbookCard';
 import { MoreFooter } from './MoreFooter';
 import { PANEL_ID } from './ProjectTabs';
 import { RecordIssueDrawer } from './RecordIssueDrawer';
@@ -39,6 +40,7 @@ const columnsOf = (issues: boolean): Column<SectionItem>[] => [
   { key: 'severity', header: 'SEVERITY', cell: (row) => <Severity value={row.severity} /> },
   { key: 'owner', header: 'OWNER', cell: (row) => <Owner value={row.owner} issues={issues} /> },
   { key: 'state', header: 'STATE', cell: (row) => row.state },
+  ...(issues ? [{ key: 'follow_up', header: 'FOLLOW-UP', cell: (row: SectionItem) => row.follow_up ?? NONE }] : []),
   { key: 'age', header: 'AGE', num: true, cell: (row) => ageText(row.age_days) },
 ];
 
@@ -57,6 +59,7 @@ function RegisterCards({ rows, issues }: { rows: SectionItem[]; issues: boolean 
             </span>
             <span className="ptabs__cardtitle">{row.detail ?? row.title}</span>
             <span className="ptabs__cardhint">{[row.state, owner, age === '—' ? null : age].filter(Boolean).join(' · ')}</span>
+            {issues && row.follow_up && <span className="ptabs__cardhint">{row.follow_up}</span>}
           </div>
         );
       })}
@@ -160,13 +163,14 @@ export function RegistersTab({ caseId, base }: { caseId: string; base: string })
   return (
     <>
       {selected && tabs.length > 0 && <Tabs label="Register" className="ptabs__registers" strip={phone} tabs={tabs} selected={selected.id} panelId={PANEL_ID} />}
+      {selected?.id === 'issues' && <IssueWorkbookCard caseId={caseId} reloadList={retry} onUpload={() => setImporting(true)} />}
       {selected?.id === 'issues' && (
         <div className="ptabs__record">
           <Button ref={recordRef} kind="secondary" size={phone ? 'lg' : 'sm'} icon="plus" onClick={() => setRecording(true)}>
-            Record an issue
+            Log an issue
           </Button>
           <Button ref={importRef} kind="secondary" size={phone ? 'lg' : 'sm'} onClick={() => setImporting(true)}>
-            Import Excel tracker
+            Upload a copy
           </Button>
           <a href={`/api/v1/projects/${encodeURIComponent(caseId)}/issues/template`} download>
             Download template (.xlsx)

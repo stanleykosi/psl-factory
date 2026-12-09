@@ -1,6 +1,6 @@
 'use client';
 
-// F-122 (SCR-52 setup): Leadership report. Project (the shell's), then Report, Audience, Period, Include, Template and Reference.
+// F-122 (SCR-52 setup): Leadership report. Project (the shell's), then Report, Audience, Period, Include, Template.
 // It starts with the leadership intake route, not `POST /work`: the body is exactly the route's `start` action and the factory
 // chooses the projects (D-33). The intake read gives the templates and whether every project is available; the case revision sent
 // is the picker row's. Nothing here chooses an approver, an audience list or a source record.
@@ -41,7 +41,6 @@ export type LeadershipBody = {
   action: 'start';
   case_revision: number;
   key: string;
-  reference: string;
   background: false;
   selection: { template_id: number | null; start_at: string; end_at: string; kind: Kind; audience: Audience; scope: { domains: Domain[] } };
   sections: null;
@@ -54,12 +53,10 @@ const KIND = { name: 'kind', label: 'Report', type: 'choice', required: true, op
 const AUDIENCE = { name: 'audience', label: 'Audience', type: 'choice', required: true, options: [{ value: 'internal', label: 'Internal' }, { value: 'management', label: 'Management' }] } as Field;
 const FIXED_AUDIENCE = { name: 'audience', label: 'Audience', type: 'display', required: true, value: 'Internal' } as Field;
 const PERIOD = { name: 'period', label: 'Period', type: 'date_range', required: true } as Field;
-const REFERENCE = { name: 'reference', label: 'Reference', type: 'text', required: true } as Field;
 const TEMPLATE = { name: 'template', label: 'Template', type: 'choice', required: true } as Field;
 const NO_TEMPLATE = { name: 'template', label: 'Template', type: 'display', required: true, value: 'No template' } as Field;
 
 const rangeOf = (value: unknown): RangeValue => (value && typeof value === 'object' && 'from' in value ? (value as RangeValue) : { from: '', to: '' });
-const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
 export const kindOf = (values: Record<string, unknown>): Kind | null => (values.kind === 'internal_tuesday' || values.kind === 'monthly_executive' ? values.kind : null);
 /** Tuesday is always Internal; monthly has no default. */
 export const audienceOf = (values: Record<string, unknown>): Audience | null => (kindOf(values) === 'internal_tuesday' ? 'internal' : values.audience === 'internal' || values.audience === 'management' ? values.audience : null);
@@ -154,7 +151,6 @@ function LeadershipFields({ values, setValue, errors, readOnly, caseId }: LineFo
           {templates && templates.length > 0 ? field(templateField, templateValue, 'template') : field(NO_TEMPLATE, undefined, 'template')}
         </>
       )}
-      {field(REFERENCE, textOf(values.reference), 'reference')}
     </>
   );
 }
@@ -166,7 +162,6 @@ const TARGETS: Record<string, string> = {
   key: 'general',
   background: 'general',
   sections: 'general',
-  reference: 'reference',
   'selection.start_at': 'period',
   'selection.end_at': 'period',
   'selection.kind': 'kind',
@@ -190,7 +185,6 @@ export const leadershipReport: LineForm = {
       ...(range.from && range.to && !periodBackwards(range) ? [] : [{ name: 'period', label: 'A period ending on or after its start' }]),
       ...(domainsOf(values).length > 0 ? [] : [{ name: 'domains', label: 'At least one source' }]),
       ...(typeof values.template === 'string' ? [] : [{ name: 'template', label: 'Template' }]),
-      ...(textOf(values.reference).trim() ? [] : [{ name: 'reference', label: 'Reference' }]),
     ];
   },
   buildBody(values, ctx): LeadershipPrepared {
@@ -202,7 +196,6 @@ export const leadershipReport: LineForm = {
         action: 'start',
         case_revision: ctx.caseRevision,
         key: ctx.idempotencyKey,
-        reference: textOf(values.reference).trim(),
         background: false,
         selection: {
           template_id: template,

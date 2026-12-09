@@ -7,10 +7,10 @@ import { useCallback, useRef, useState } from 'react';
 
 import { call, liveApi } from '@/api/client';
 
-import { TextControl, WaitingRecord } from '../engine/controls';
+import { WaitingRecord } from '../engine/controls';
 import type { OptionSource } from '../RecordPicker';
 import type { LineOption, StartBody } from '../types';
-import { chosen, control, hasIntake, ListOne, missingOf, optionOf, Pick, targeter, textOf } from './financeControls';
+import { chosen, control, hasIntake, ListOne, missingOf, optionOf, Pick, targeter } from './financeControls';
 import type { LineForm, LineFormProps } from './index';
 
 const KEY = 'finance-payroll/v1';
@@ -103,7 +103,6 @@ function PayrollFields({ values, setValue, errors, readOnly, caseId, onRevision 
         />
       )}
       <p className="psl-hint">Only nominated HR readers can start payroll.</p>
-      <TextControl name="reference" label="Reference" required maxLength={160} value={textOf(values.reference)} onChange={(v) => setValue('reference', v)} disabled={readOnly} error={errors.reference} />
     </>
   );
 }
@@ -119,7 +118,6 @@ export const financePayroll: LineForm = {
     missingOf([
       ['request', 'Payroll request', chosen(values.request)],
       ['inputs', 'Accepted provider files', choicesOf(values.choices)?.inputs.length === 2],
-      ['reference', 'Reference', textOf(values.reference) !== ''],
     ]),
   buildBody: (values, ctx) =>
     ({
@@ -131,7 +129,6 @@ export const financePayroll: LineForm = {
         request_id: Number.parseInt(optionOf(values.request)!.value, 10),
         inputs: { input_ids: choicesOf(values.choices)!.inputs.map((i) => i.id), hr_snapshot_id: typeof values.snapshot === 'string' ? Number.parseInt(values.snapshot, 10) : null },
       },
-      reference: textOf(values.reference),
     }) as StartBody,
   target: targeter({ request_id: 'request', 'inputs.input_ids': 'inputs', 'inputs.hr_snapshot_id': 'snapshot', inputs: 'inputs' }),
 };

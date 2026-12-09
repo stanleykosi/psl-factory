@@ -9,7 +9,7 @@ import { projectTab } from '../mock/project-tabs.mjs';
 import { normaliseProjectPath } from '../mock/projects.mjs';
 
 const UUID = '00000000-0000-4000-8000-000000000101';
-const body = { case_revision: 7, reference: 'ISS-0400', title: 'New one', kind: 'defect', owner_id: 4, next_action: 'Look', evidence_id: 7901, note: 'n', severity: null, external_links: [] };
+const body = { case_revision: 7, title: 'New one', kind: 'defect', owner_id: 4, next_action: 'Look', evidence_id: 7901, note: 'n', severity: null, external_links: [] };
 const call = (method: string, id: string, raw = '', cookies = {}) => issueRecord({ method, url: new URL(normaliseProjectPath(`/api/v1/projects/${id}/issues`), 'http://m'), raw, persona: 'pm', cookies, canSee: () => true });
 const tab = (id: string) => projectTab({ url: new URL(normaliseProjectPath(`/api/v1/projects/${id}/registers`), 'http://m'), persona: 'pm' });
 
@@ -20,9 +20,9 @@ describe('mock record an issue', () => {
     expect(call('get', 'P-0101').body).toMatchObject({ case_revision: 7, issues: [], owners: [{ id: 4 }, { id: 5 }, { id: 6 }], proofs: [{ id: 7901 }, { id: 7902 }] });
     const created = call('post', UUID, JSON.stringify(body));
     expect(created.status).toBe(201);
-    expect(call('get', UUID).body.issues[0]).toMatchObject({ id: created.body.issue_id, reference: 'ISS-0400', status: 'Open' });
+    expect(call('get', UUID).body.issues[0]).toMatchObject({ id: created.body.issue_id, reference: 'RFP-0101-ISS-001', status: 'Open' });
     const issues = tab(UUID).body.sections.find((s: { key: string }) => s.key === 'issues');
-    expect(issues.items[0]).toMatchObject({ title: 'ISS-0400', detail: 'New one', record_id: created.body.issue_id });
+    expect(issues.items[0]).toMatchObject({ title: 'RFP-0101-ISS-001', detail: 'New one', record_id: created.body.issue_id });
     expect(issues.total).toBe(4);
   });
   it('refuses a stale revision, an unlisted owner or evidence, an over-long title and a bad severity', () => {

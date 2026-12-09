@@ -66,8 +66,8 @@ export function useRecordIssue(caseId: string, reloadList: () => Promise<void>) 
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const writing = useRef(false);
-  /** The reference sent when the result is unknown, so the check can look for it. */
-  const sent = useRef<{ reference: string; title: string } | null>(null);
+  /** What was sent when the result is unknown, so the check can look for a new issue with that title (the number is the server's). */
+  const sent = useRef<{ known: Set<number>; title: string } | null>(null);
 
   const lostOf = useCallback((error: ApiError): RecordView | null => {
     if (error.kind === 'unauthenticated') return { kind: 'lost', why: 'unauthenticated', message: error.message };
@@ -121,7 +121,7 @@ export function useRecordIssue(caseId: string, reloadList: () => Promise<void>) 
     setBusy(true);
     const mine = sent.current;
     try {
-      await settle((issues) => issues.find((i) => mine && i.reference === mine.reference && i.title === mine.title), { kind: 'problem', message: RECORD_TEXT.notFound });
+      await settle((issues) => issues.find((i) => mine && !mine.known.has(i.id) && i.title === mine.title), { kind: 'problem', message: RECORD_TEXT.notFound });
     } finally {
       writing.current = false;
       setBusy(false);
@@ -136,7 +136,7 @@ export function useRecordIssue(caseId: string, reloadList: () => Promise<void>) 
       setNotice(null);
       setErrors({});
       const body = bodyOf(draft, data.case_revision);
-      sent.current = { reference: body.reference, title: body.title };
+      sent.current = { known: new Set(data.issues.map((i) => i.id)), title: body.title };
       try {
         let created: unknown;
         try {

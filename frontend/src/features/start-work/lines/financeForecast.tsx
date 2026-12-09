@@ -7,9 +7,9 @@ import { useRef, useState } from 'react';
 
 import { call, liveApi } from '@/api/client';
 
-import { ChoiceControl, TextControl, WaitingRecord } from '../engine/controls';
+import { ChoiceControl, WaitingRecord } from '../engine/controls';
 import type { StartBody } from '../types';
-import { chosen, control, hasIntake, missingOf, optionOf, SourceOne, targeter, textOf } from './financeControls';
+import { chosen, control, hasIntake, missingOf, optionOf, SourceOne, targeter } from './financeControls';
 import type { LineForm, LineFormProps } from './index';
 
 const KEY = 'finance-forecast/v1';
@@ -66,7 +66,6 @@ function ForecastFields({ values, setValue, errors, readOnly, caseId, onRevision
       )}
       <ChoiceControl field={AUDIENCE} value={typeof values.audience === 'string' ? values.audience : undefined} onChange={(v) => setValue('audience', v)} disabled={readOnly} error={errors.audience} />
       {caseId ? <SourceOne {...common} field={TEMPLATE} sourceField="value.template_id" value={optionOf(values.template)} error={errors.template} onChange={(next) => setValue('template', next)} /> : <WaitingRecord field={TEMPLATE} why="Choose a project first." />}
-      <TextControl name="reference" label="Reference" required maxLength={160} value={textOf(values.reference)} onChange={(v) => setValue('reference', v)} disabled={readOnly} error={errors.reference} />
     </>
   );
 }
@@ -82,7 +81,6 @@ export const financeForecast: LineForm = {
     missingOf([
       ['scenario', 'Scenario', chosen(values.scenario) && selectionOf(values.selection) !== null],
       ['audience', 'Audience', typeof values.audience === 'string'],
-      ['reference', 'Reference', textOf(values.reference) !== ''],
     ]),
   buildBody(values, ctx) {
     const read = selectionOf(values.selection)!;
@@ -103,7 +101,6 @@ export const financeForecast: LineForm = {
           audience: values.audience,
         },
       },
-      reference: textOf(values.reference),
     } as StartBody;
   },
   target: targeter({ 'value.scenario_id': 'scenario', 'value.as_of': 'scenario', 'value.months': 'scenario', 'value.source_ids': 'scenario', 'value.protocol': 'scenario', 'value.template_id': 'template', 'value.audience': 'audience', value: 'scenario' }),

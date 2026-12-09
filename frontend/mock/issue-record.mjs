@@ -19,7 +19,7 @@ const PROOFS = [
   { id: 7901, version: 1, kind: 'meeting_minutes' },
   { id: 7902, version: 2, kind: 'test_report' },
 ];
-const LIMITS = { reference: 160, title: 240, kind: 100, next_action: 1000, note: 4000 };
+const LIMITS = { title: 240, kind: 100, next_action: 1000, note: 4000 };
 const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'];
 const BASE_REVISION = 7;
 
@@ -37,6 +37,8 @@ export function resetIssueRecord() {
 
 const heldOf = (caseId) => recorded.get(caseId) ?? [];
 const revisionOf = (caseId) => BASE_REVISION + heldOf(caseId).length;
+// The follow-up the server starts with the issue (Tola is the Issues line's first agent).
+const FOLLOW_UP = { state: 'investigating', label: 'Investigating', work_id: 4102, removed_from_workbook: false };
 const fail = (name, message) => ({ status: 422, body: { code: 'invalid', message: 'Check the fields.', fields: [{ name, message }] } });
 
 /** The Registers tab's rows for the issues recorded here, newest first (the tab's live item shape). */
@@ -56,6 +58,7 @@ export function recordedItems(caseId) {
     api_url: `/api/v1/projects/${uuid}/issues/${i.id}`,
     reference: i.reference,
     age_days: 0,
+    follow_up: FOLLOW_UP.label,
     origin_meeting: null,
   }));
 }
@@ -90,20 +93,37 @@ export function issueRecord({ method, url, raw, persona, cookies = {}, canSee })
   if (!PROOFS.some((p) => p.id === body.evidence_id)) return fail('evidence_id', 'Choose one of the listed evidence.');
   if (body.severity !== null && !SEVERITIES.includes(body.severity)) return fail('severity', 'Choose a listed severity.');
   if (!Array.isArray(body.external_links) || !Number.isInteger(body.case_revision)) return { status: 400, body: { code: 'bad_request', message: 'Check the request.' } };
-  if (scenario === 'invalid') return fail('reference', 'This reference is already used on this project.');
+  if (scenario === 'invalid') return fail('title', 'This title is already recorded on this project.');
   if (scenario === 'conflict' && !conflicted) {
     conflicted = true;
     return { status: 409, body: STALE };
   }
   if (body.case_revision !== revisionOf(caseId)) return { status: 409, body: STALE };
   if (scenario === 'uncertain') return { status: 503, body: SERVER_ERROR };
-  const issue = { id: nextId++, reference: body.reference, title: body.title, kind: body.kind, owner_id: body.owner_id, next_action: body.next_action, severity: body.severity };
+  const issue = { id: nextId++, reference: `RFP-0101-ISS-${String(heldOf(caseId).filter((i) => i.reference.startsWith('RFP-0101-ISS-')).length + 1).padStart(3, '0')}`, title: body.title, kind: body.kind, owner_id: body.owner_id, next_action: body.next_action, severity: body.severity };
   recorded.set(caseId, [issue, ...heldOf(caseId)]);
   if (scenario === 'uncertain-saved') return { status: 503, body: SERVER_ERROR };
-  return { status: 201, body: { issue_id: issue.id, state_id: issue.id + 1000, case_revision: revisionOf(caseId) } };
+  return { status: 201, body: { issue_id: issue.id, state_id: issue.id + 1000, case_revision: revisionOf(caseId), reference: issue.reference, follow_up: FOLLOW_UP } };
 }
 
 const toIssue = (i) => ({
   id: i.id, state_id: i.id + 1000, reference: i.reference, title: i.title, kind: i.kind, status: 'Open', severity: i.severity, owner_id: i.owner_id, next_action: i.next_action,
-  opened_at: '2026-11-25T09:00:00Z', age_days: 0, acknowledged_at: null, resolved_at: null,
+  opened_at: '2026-11-25T09:00:00Z', age_days: 0, acknowledged_at: null, resolved_at: null, follow_up: FOLLOW_UP,
 });
+
+// The Issues tab's workbook card (apps/core/factory_api/issues.py workbook, link_workbook, check_workbook). Cookie psl_mock_workbook:
+// none (default, connection ready) | linked | missing (PSL's Microsoft 365 connection isn't set up).
+export const WORKBOOK_PATH = /^\/api\/v1\/projects\/([^/]+)\/issues\/workbook(\/check)?$/;
+const linked = new Map();
+
+export function workbookRoute({ method, url, cookies = {} }) {
+  const [, , check] = WORKBOOK_PATH.exec(url.pathname);
+  const caseId = decodeURIComponent(WORKBOOK_PATH.exec(url.pathname)[1]);
+  const mode = cookies.psl_mock_workbook ?? 'none';
+  const base = { connection: mode === 'missing' ? 'missing' : 'ready', can_link: true, interval_minutes: 5 };
+  const link = mode === 'linked' || linked.has(caseId) ? { name: 'Support issues.xlsx', checked_at: new Date(Date.now() - 5 * 60000).toISOString(), ok: true, message: '' } : null;
+  if (method === 'get') return { status: 200, body: { ...base, link } };
+  if (check) return { status: 200, body: { ...base, link: link && { ...link, checked_at: new Date().toISOString() } } };
+  linked.set(caseId, true);
+  return { status: 201, body: { ...base, link: { name: 'Support issues.xlsx', checked_at: null, ok: false, message: '' } } };
+}
