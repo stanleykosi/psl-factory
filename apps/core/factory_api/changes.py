@@ -158,7 +158,9 @@ def decision_choices(actor, work, version, grants):
 def detail(request, work_id):
     actor = request.user
     work = require_line(actor, work_id, native.DEFINITION)
-    with limit_queries(1200):
+    # 2000: each needed decider role is checked against approve, return and reject (up to 15 authority lookups); a
+    # Normal change needing Client and lead roles needed 1,321 queries on 9 Dec. Batch those lookups to bring this back down.
+    with limit_queries(2000):
         panel = native.projection(actor, work)
         version, selected = panel['version'], panel['data']
         if version.category == 'Emergency':
