@@ -1,4 +1,5 @@
 """Typed intake over exact records owned by each factory line."""
+import re
 from datetime import date
 from django import forms
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -20,7 +21,9 @@ from apps.workflows import (
     factory_ppe, factory_progress, factory_reporting, factory_rfp, factory_schedules, factory_views,
 )
 
-from apps.pmo.models import MeetingVersion
+from apps.finance.settlement_models import Invoice
+from apps.pmo.models import Meeting, MeetingVersion
+from apps.pmo.project_reference import project_reference
 from apps.workflows import reference_rule
 
 from . import start_refusals
@@ -107,6 +110,8 @@ STARTS = {
     'delivery-go-live/v1': (factory_go_live.start, obj({'dossier_id': ID, 'inputs': ids(factory_go_live.FIELDS)}, optional=('inputs',))),
 }
 INTAKE_GRANTS = {key: grants for key, _, _, grants in factory_views.INTAKES}
+# Every line derives its reference from the project; engagement's schema keeps an optional `reference` that the server ignores.
+TYPED_REFERENCES = {'engagement/v1'}
 DERIVED_REFERENCES = {'pmo-issues/v1', 'finance-ledger/v1'}
 OPTIONAL_REFERENCE_LINES = {
     MINUTES, 'engagement/v1', LEADERSHIP, 'pmo-emergency/v1',
@@ -148,16 +153,36 @@ def derived_line_reference(case, line, inputs):
         return f'{DELIVERY_PREFIXES[line]} · {suffix}'[:limit]
     return f'{case.title} · {timezone.localdate().isoformat()}'[:100]
 
+NO_REFERENCE = DERIVED_REFERENCES
 
 
 def reference_field(line):
     return BOUNDED_REF if line in BOUNDED_REFERENCE_LINES else REF
 
 
+def derived_reference(case, line, inputs, key=None):
+    """One reference per project. Lines that may run many times on one project add the source record's own number."""
+    if line == MINUTES:
+        return minutes_reference(case, inputs['data'])
+    base = project_reference(case, 70)
+    if line == 'finance-schedules/v1':
+        return f"{base}-{inputs['kind']}-{inputs['evidence_id']}"
+    if line == 'pmo-finance/v1':
+        if inputs.get('invoice_id') is not None:
+            existing = Invoice.objects.filter(case=case, pk=inputs['invoice_id']).values_list('reference', flat=True).first()
+            if existing:
+                return existing
+        source = f"P{inputs['preparation_id']}" if inputs['mode'] == 'preparation' else f"H{inputs['handoff_id']}"
+        return f'{base}-INV-{source}'
+    if line == 'pmo-weekly-report/v1' and inputs['inputs'].get('start_at'):
+        return f"{base}-{re.sub(r'[^0-9-]', '', str(inputs['inputs']['start_at'])[:10])}".rstrip('-')
+    return project_reference(case)
+
+
 START_INPUT = {'oneOf': [
     obj({'line': {'type': 'string', 'const': line}, 'case_id': UUID, 'case_revision': REVISION,
          'idempotency_key': KEY, 'background': BOOLEAN, 'intake': schema,
-         **({} if line in DERIVED_REFERENCES else {'reference': reference_field(line)})},
+         **({'reference': reference_field(line)} if line in OPTIONAL_REFERENCE_LINES else {})},
         optional=('background', *(('reference',) if line in OPTIONAL_REFERENCE_LINES else ()))) for line, (_, schema) in STARTS.items()
 ]}
 INPUTS_BY_LINE = {schema['properties']['line']['const']: schema for schema in START_INPUT['oneOf']}
@@ -165,6 +190,8 @@ LINE = obj({'key': choice(*STARTS, factory_views.rfp_fresh_intake.LINE), 'title'
             'can_submit_via_api': BOOLEAN, 'django_url': TEXT, 'project_options_url': nullable(TEXT), 'submit_url': TEXT,
             'request_schema': {'type': 'object'},
             'content_type': choice('application/json', 'multipart/form-data')})
+# Recording an issue and chasing it are one action (design engineer decision, 8 Dec 2026).
+LINE_WORDS = {'pmo-issues/v1': {'title': 'Log an issue', 'description': 'Record an issue in the project register and start its follow-up'}}
 TRIGGER_GUIDE = obj({'action': TEXT, 'screen': TEXT, 'source_url': TEXT, 'tracking_url': TEXT})
 LINE_PROJECT = obj({'case_id': UUID, 'title': TEXT, 'case_revision': REVISION, 'sample': BOOLEAN, 'django_url': TEXT,
                     'source_options_url': TEXT, 'workflow_intake_url': nullable(TEXT)})
@@ -223,7 +250,7 @@ def lines(request):
     lead = is_report_lead(request.user)
 
     return {'items': [
-        {'key': item['definition'], 'title': item['title'], 'description': item['description'],
+        {'key': item['definition'], **LINE_WORDS.get(item['definition'], {'title': item['title'], 'description': item['description']}),
          'can_submit_via_api': item['definition'] in STARTS or item['definition'] == factory_views.rfp_fresh_intake.LINE,
          'django_url': reverse('factory_create') + '?definition=' + item['definition'],
          'project_options_url': '/api/v1/lines/projects?line=' + item['definition'] if item['definition'] in STARTS else None,
@@ -310,8 +337,10 @@ def start(request, *, body):
     if body['line'] == 'engagement/v1':
         # The reference is the project's own (its bid's reference); anything sent is ignored.
         inputs['reference'] = engagement_reference(case)
-    elif body['line'] not in DERIVED_REFERENCES:
+    elif body['line'] in OPTIONAL_REFERENCE_LINES:
         inputs['reference'] = body.get('reference') or derived_line_reference(case, body['line'], inputs)
+    elif body['line'] not in NO_REFERENCE:
+        inputs['reference'] = derived_reference(case, body['line'], inputs, body['idempotency_key'])
 
     def run():
         with transaction.atomic():
@@ -345,16 +374,15 @@ def minutes_reference(case, data):
 
 
 MINUTES_UPLOAD_FIELDS = obj({
-    'case_revision': REVISION, 'idempotency_key': KEY, 'reference': REF, 'template_id': ID, 'meeting_version_id': ID,
+    'case_revision': REVISION, 'idempotency_key': KEY, 'template_id': ID, 'meeting_version_id': ID,
     'audience': choice('internal', 'client'), 'background': choice('true', 'false'),
     'notes_file': {'type': 'string', 'format': 'binary'},
-}, optional=('meeting_version_id', 'background', 'reference', 'template_id'))
+}, optional=('meeting_version_id', 'background', 'template_id'))
 
 
 class MinutesUploadForm(forms.Form):
     case_revision = forms.IntegerField(min_value=1, max_value=REVISION['maximum'])
     idempotency_key = forms.RegexField(r'\A[A-Za-z0-9_.:-]{1,100}\Z', strip=False)
-    reference = forms.CharField(max_length=160, required=False)
     template_id = forms.IntegerField(min_value=1, max_value=ID['maximum'], required=False)
     meeting_version_id = forms.IntegerField(min_value=1, max_value=ID['maximum'], required=False)
     audience = forms.ChoiceField(choices=(('internal', 'Internal'), ('client', 'Client')))
@@ -390,7 +418,7 @@ def upload_minutes(request, case_id):
         values['case_revision'] = case.revision
     data = {'protocol': factory_minutes.PROTOCOL, 'evidence_id': None, 'meeting_version_id': values['meeting_version_id'],
             'template_id': template_id, 'audience': values['audience'], 'publish': values['audience'] == 'client'}
-    reference = values['reference'] or minutes_reference(case, data)
+    reference = minutes_reference(case, data)
     work = start_refusals.run(actor, factory_minutes.DEFINITION, case.pk, values['idempotency_key'], lambda: (
         factory_minutes.start_uploaded(actor, case.pk, values['idempotency_key'], reference, data,
                                        values['case_revision'], values['notes_file'])))

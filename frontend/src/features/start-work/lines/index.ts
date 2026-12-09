@@ -22,7 +22,7 @@ import { pmoChange } from './pmoChange';
 import { pmoEmergency, type EmergencyPrepared } from './pmoEmergency';
 import { pmoEscalation } from './pmoEscalation';
 import { pmoFinance } from './pmoFinance';
-import { pmoIssues } from './pmoIssues';
+import { logIssue } from './logIssue';
 import { planning } from './planning';
 import { pmoMinutes } from './pmoMinutes';
 import { receivedBid } from './receivedBid';
@@ -90,12 +90,12 @@ export type OwnLine = {
 };
 
 const FORMS: LineForm[] = [
-  weeklyReport, pmoIssues, pmoEscalation, pmoMinutes, pmoEmergency, pmoChange, financePpe, pmoFinance, leadershipReport,
+  weeklyReport, pmoEscalation, pmoMinutes, pmoEmergency, pmoChange, financePpe, pmoFinance, leadershipReport,
   ...deliveryLines, deliveryArchive,
   engagement, planning, rfpResponse, commercial,
   financeLedger, financeSchedules, financeForecast, financeBu, financePayroll, financeAccounts,
 ];
-const OWN: OwnLine[] = [receivedBid];
+const OWN: OwnLine[] = [receivedBid, logIssue];
 
 export function lineFormFor(key: string): LineForm | undefined {
   return FORMS.find((form) => form.key === key);

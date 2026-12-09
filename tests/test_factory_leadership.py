@@ -68,7 +68,7 @@ class FactoryLeadershipTests(TestCase):
         selected = dict(self.inputs, content_id=None)
         sections = json.loads(self.content.body)['sections']
         body = {'action': 'start', 'case_revision': options['revision'], 'selection': selected, 'sections': sections,
-                'key': 'API-LEADERSHIP', 'reference': 'Synthetic monthly report', 'background': False}
+                'key': 'API-LEADERSHIP', 'background': False}
         started = self.client.post(intake, body, content_type='application/json')
         self.assertEqual(started.status_code, 201, started.content)
         self.work = FactoryWork.objects.get(pk=started.json()['work_id'])

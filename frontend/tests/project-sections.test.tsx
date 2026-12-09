@@ -93,7 +93,7 @@ async function until(check: () => void, ms = 3000) {
   }
 }
 
-const tabCalls = () => calls.filter((u) => u.pathname.split('/').length > 5);
+const tabCalls = () => calls.filter((u) => u.pathname.split('/').length > 5 && !u.pathname.includes('/issues/workbook'));
 // a copy, so a test that edits a row never edits the fixture the next test reads
 const served = (url: URL) => structuredClone(projectTab({ url, persona, cookies: {} }).body) as Body;
 
@@ -138,11 +138,11 @@ describe('Registers (SCR-11)', () => {
 
   it('Issues rows: reference, issue title, severity as sent (Critical is its own tag), owner, age and state; no row is a link', async () => {
     await open('P-0101', 'registers');
-    expect([...document.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['ISSUE', 'WHAT', 'SEVERITY', 'OWNER', 'STATE', 'AGE']);
+    expect([...document.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['ISSUE', 'WHAT', 'SEVERITY', 'OWNER', 'STATE', 'FOLLOW-UP', 'AGE']);
     expect(rowsOf()).toEqual([
-      ['ISS-0233', 'Login fails on older Android phones', '■■■High', 'Tunde Bello', 'Fix in testing', '2d'],
-      ['ISS-0229', 'Report totals round differently', 'Critical', 'Engineering', 'Waiting on Engineering', '4d'],
-      ['ISS-0221', 'Slow search on patient list', '■□□Low', 'Owner needed', 'Closed by QA and PM', '—'],
+      ['ISS-0233', 'Login fails on older Android phones', '■■■High', 'Tunde Bello', 'Fix in testing', '—', '2d'],
+      ['ISS-0229', 'Report totals round differently', 'Critical', 'Engineering', 'Waiting on Engineering', '—', '4d'],
+      ['ISS-0221', 'Slow search on patient list', '■□□Low', 'Owner needed', 'Closed by QA and PM', '—', '—'],
     ]);
     expect(document.querySelector('.ptabs__noowner')!.textContent).toBe('Owner needed');
     expect(document.querySelector('tbody')!.querySelector('a')).toBeNull();
@@ -159,7 +159,7 @@ describe('Registers (SCR-11)', () => {
       return json(200, body);
     };
     await open('P-0101', 'registers');
-    expect(rowsOf().map((r) => r[5])).toEqual(['0d', '4d', '—']);
+    expect(rowsOf().map((r) => r[6])).toEqual(['0d', '4d', '—']);
   });
 
   it('Changes, Emergencies and RFPs: one set of columns, a dash where live has no value, no owner role text', async () => {

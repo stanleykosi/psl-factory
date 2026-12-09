@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
 import { LineChooser } from '@/features/start-work/LineChooser';
 import { StartWorkDrawer } from '@/features/start-work/StartWorkDrawer';
-import { lineFormFor } from '@/features/start-work/lines';
+import { lineFormFor, ownLineFor } from '@/features/start-work/lines';
 import { localMidnight, weeklyReport } from '@/features/start-work/lines/weeklyReport';
 import { mapProblems, useStart } from '@/features/start-work/useStart';
 import { fetchProjects, fetchSources, useLines } from '@/features/start-work/useStartWork';
@@ -103,7 +103,7 @@ describe('chooser', () => {
     expect(screen.getByRole('combobox', { name: 'Project' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Start report' })).toBeTruthy();
     expect(screen.getByText('Week')).toBeTruthy();
-    expect(screen.getByText('Reference')).toBeTruthy();
+    expect(screen.queryByText('Reference')).toBeNull();
     expect(screen.queryByText(/Evidence file|up to 8/i)).toBeNull();
   });
 
@@ -113,8 +113,8 @@ describe('chooser', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Start report' }));
     const summary = await screen.findByRole('alert');
-    expect(summary.textContent).toContain('3 things to fix');
-    for (const text of ['Project is required.', 'Week is required.', 'Reference is required.']) expect(within(summary).getByText(text)).toBeTruthy();
+    expect(summary.textContent).toContain('2 things to fix');
+    for (const text of ['Project is required.', 'Week is required.']) expect(within(summary).getByText(text)).toBeTruthy();
     expect(await bodies()).toEqual([]);
   });
 
@@ -140,7 +140,6 @@ describe('chooser', () => {
     fireEvent.blur(within(week).getByLabelText('From'));
     fireEvent.change(within(week).getByLabelText('To'), { target: { value: '22 Nov 2026' } });
     fireEvent.blur(within(week).getByLabelText('To'));
-    fireEvent.change(within(dialog).getByLabelText('Reference'), { target: { value: 'Week 47' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start report' }));
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith('4102'));
     expect(nav.push).not.toHaveBeenCalled();
@@ -229,7 +228,7 @@ describe('the period carries an explicit offset (QA-1-1)', () => {
   });
 
   it('the body ends the period at the midnight after the last day, so that day is included', () => {
-    const body = offsetMinutes([-60], () => weeklyReport.buildBody({ week: WEEK, reference: 'r' }, { caseId: PROJECT.case_id, caseRevision: 4, idempotencyKey: 'k' }) as WeeklyBody);
+    const body = offsetMinutes([-60], () => weeklyReport.buildBody({ week: WEEK }, { caseId: PROJECT.case_id, caseRevision: 4, idempotencyKey: 'k' }) as WeeklyBody);
     expect(body.intake).toEqual({ inputs: { template_id: null, content_id: null, start_at: '2026-11-16T00:00:00+01:00', end_at: '2026-11-23T00:00:00+01:00' } });
   });
 
@@ -237,7 +236,7 @@ describe('the period carries an explicit offset (QA-1-1)', () => {
     startLive({
       method: 'post',
       url: new URL('http://m/api/v1/work'),
-      raw: JSON.stringify({ line: 'pmo-weekly-report/v1', case_id: PROJECT.case_id, case_revision: 4, idempotency_key: `k-${Math.random()}`, intake: { inputs: { template_id: null, content_id: null, ...inputs } }, reference: 'r' }),
+      raw: JSON.stringify({ line: 'pmo-weekly-report/v1', case_id: PROJECT.case_id, case_revision: 4, idempotency_key: `k-${Math.random()}`, intake: { inputs: { template_id: null, content_id: null, ...inputs } } }),
       csrfOk: true,
       persona: 'pm',
     }) as [number, { code?: string; message?: string }];
@@ -263,22 +262,21 @@ describe('the period carries an explicit offset (QA-1-1)', () => {
 
 describe('the weekly body', () => {
   it('is exactly the schema branch, with null template and content and no background (AC5)', () => {
-    const body = weeklyReport.buildBody({ week: WEEK, reference: ' Week 47 ' }, { caseId: PROJECT.case_id, caseRevision: 4, idempotencyKey: 'k-1' });
+    const body = weeklyReport.buildBody({ week: WEEK }, { caseId: PROJECT.case_id, caseRevision: 4, idempotencyKey: 'k-1' });
     expect(body).toEqual({
       line: 'pmo-weekly-report/v1',
       case_id: PROJECT.case_id,
       case_revision: 4,
       idempotency_key: 'k-1',
       intake: { inputs: { template_id: null, content_id: null, start_at: localMidnight('2026-11-16'), end_at: localMidnight('2026-11-22', 1) } },
-      reference: 'Week 47',
     });
-    expect(Object.keys(body).sort()).toEqual(['case_id', 'case_revision', 'idempotency_key', 'intake', 'line', 'reference']);
+    expect(Object.keys(body).sort()).toEqual(['case_id', 'case_revision', 'idempotency_key', 'intake', 'line']);
   });
 
   it('lists what is missing in the order drawn', () => {
-    expect(weeklyReport.missing({}).map((m) => m.name)).toEqual(['week', 'reference']);
-    expect(weeklyReport.missing({ week: { from: '2026-11-16', to: '' }, reference: '   ' }).map((m) => m.name)).toEqual(['week', 'reference']);
-    expect(weeklyReport.missing({ week: WEEK, reference: 'x' })).toEqual([]);
+    expect(weeklyReport.missing({}).map((m) => m.name)).toEqual(['week']);
+    expect(weeklyReport.missing({ week: { from: '2026-11-16', to: '' } }).map((m) => m.name)).toEqual(['week']);
+    expect(weeklyReport.missing({ week: WEEK })).toEqual([]);
   });
 });
 
@@ -288,7 +286,6 @@ describe('server field names (AC8)', () => {
     ['case_revision', 'project'],
     ['line', 'general'],
     ['idempotency_key', 'general'],
-    ['reference', 'reference'],
     ['intake.inputs.start_at', 'week'],
     ['intake.inputs.end_at', 'week'],
     ['intake.inputs', 'week'],
@@ -308,8 +305,8 @@ describe('server field names (AC8)', () => {
     });
   }
   it('keeps every problem, none dropped', () => {
-    const mapped = mapProblems(weeklyReport, [{ name: 'reference', message: 'A' }, { name: 'x', message: 'B' }, { name: 'line', message: 'C' }, { name: 'start_at', message: 'D' }]);
-    expect(mapped).toEqual({ errors: { reference: 'A', week: 'D' }, unmatched: [{ name: 'x', message: 'B' }], general: ['C'] });
+    const mapped = mapProblems(weeklyReport, [{ name: 'x', message: 'B' }, { name: 'line', message: 'C' }, { name: 'start_at', message: 'D' }]);
+    expect(mapped).toEqual({ errors: { week: 'D' }, unmatched: [{ name: 'x', message: 'B' }], general: ['C'] });
   });
 });
 
@@ -321,7 +318,6 @@ describe('the start', () => {
     act(() => {
       hook.result.current.chooseProject(PROJECT);
       hook.result.current.setValue('week', WEEK);
-      hook.result.current.setValue('reference', 'Week 47');
     });
     return hook;
   }
@@ -388,7 +384,7 @@ describe('the start', () => {
     await act(() => result.current.submit());
     expect(result.current.notice).toMatchObject({ kind: 'stale' });
     expect(conflict).toHaveBeenCalled();
-    expect(result.current.values).toEqual({ week: WEEK, reference: 'Week 47' });
+    expect(result.current.values).toEqual({ week: WEEK });
     expect(result.current.project?.case_revision).toBe(5);
     expect(reads(/^\/api\/v1\/work$/).filter((r) => r.method === 'POST')).toHaveLength(1);
     const projectReads = reads(/lines\/projects$/);
@@ -404,13 +400,13 @@ describe('the start', () => {
   it('a 422 puts each message under its control and an unknown name in its own box (AC8)', async () => {
     override = (request) =>
       request.method === 'POST'
-        ? json(422, { code: 'invalid', message: 'No.', fields: [{ name: 'reference', message: 'Too long.' }, { name: 'intake.inputs.end_at', message: 'End is before start.' }, { name: 'zzz', message: 'Odd.' }, { name: 'line', message: 'Wrong line.' }] })
+        ? json(422, { code: 'invalid', message: 'No.', fields: [{ name: 'intake.inputs.end_at', message: 'End is before start.' }, { name: 'zzz', message: 'Odd.' }, { name: 'line', message: 'Wrong line.' }] })
         : undefined;
     const { result } = await ready();
     await act(() => result.current.submit());
-    expect(result.current.errors).toEqual({ reference: 'Too long.', week: 'End is before start.' });
+    expect(result.current.errors).toEqual({ week: 'End is before start.' });
     expect(result.current.notice).toEqual({ kind: 'invalid', unmatched: [{ name: 'zzz', message: 'Odd.' }], general: ['Wrong line.'] });
-    expect(result.current.values.reference).toBe('Week 47');
+    expect(result.current.values.week).toEqual(WEEK);
   });
 
   it('a 422 with no fields shows its message as the general text', async () => {
@@ -433,7 +429,7 @@ describe('the start', () => {
     await act(() => result.current.submit());
     expect(result.current.notice).toEqual({ kind: 'problem', message: 'Refresh your session and try again.' });
     expect(reads(/^\/api\/v1\/session$/)).toHaveLength(1);
-    expect(result.current.values.reference).toBe('Week 47');
+    expect(result.current.values.week).toEqual(WEEK);
   });
 
   it('any other 403 says the role does not let them start it', async () => {
@@ -488,7 +484,7 @@ describe('the start', () => {
   it('changing the project clears what is bound to the old case (none for the weekly line)', async () => {
     const { result } = await ready();
     act(() => result.current.chooseProject({ ...PROJECT, case_id: '00000000-0000-4000-8000-000000000002' }));
-    expect(result.current.values).toEqual({ week: WEEK, reference: 'Week 47' });
+    expect(result.current.values).toEqual({ week: WEEK });
   });
 });
 
@@ -530,7 +526,8 @@ describe('the registry and the source (AC15, AC16)', () => {
   it('knows the weekly line and the five engine lines, and gives nothing for any other key', () => {
     expect(lineFormFor('pmo-weekly-report/v1')?.startLabel).toBe('Start report');
     expect(lineFormFor('pmo-weekly-report/v1')?.drawerTitle).toBe('Weekly client report');
-    for (const key of ['pmo-issues/v1', 'pmo-escalation/v1', 'pmo-minutes/v1', 'pmo-emergency/v1', 'pmo-change/v1']) expect(lineFormFor(key)?.key).toBe(key);
+    expect(ownLineFor('pmo-issues/v1')?.drawerTitle).toBe('Log an issue');
+    for (const key of ['pmo-escalation/v1', 'pmo-minutes/v1', 'pmo-emergency/v1', 'pmo-change/v1']) expect(lineFormFor(key)?.key).toBe(key);
     expect(lineFormFor('pmo-leadership-report/v1')?.startLabel).toBe('Start report'); // F-122
     expect(lineFormFor('')).toBeUndefined();
   });

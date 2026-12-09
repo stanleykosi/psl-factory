@@ -25,29 +25,29 @@ describe('finance-ppe/v1 in the start drawer', () => {
     expect(financePpe.startLabel).toBe('Start schedule');
   });
 
-  it('needs the register and a reference; the prior schedule and ledger mapping are optional', () => {
-    expect(financePpe.missing({}, line)).toEqual([{ name: 'register_id', label: 'Register' }, { name: 'reference', label: 'Reference' }]);
-    expect(financePpe.missing({ register_id: pick(33), reference: 'FY25' }, line)).toEqual([]);
+  it('needs the register only (the reference comes from the project); the prior schedule and ledger mapping are optional', () => {
+    expect(financePpe.missing({}, line)).toEqual([{ name: 'register_id', label: 'Register' }]);
+    expect(financePpe.missing({ register_id: pick(33) }, line)).toEqual([]);
   });
 
-  it('sends line, case, revision, key, reference and intake with null for an unchosen prior and ledger', () => {
-    const body = financePpe.buildBody({ register_id: pick(33), reference: ' FY25 ' }, CTX, line) as Record<string, unknown>;
-    expect(body).toEqual({ line: 'finance-ppe/v1', case_id: CASE, case_revision: 4, idempotency_key: 'key-1', intake: { register_id: 33, prior_id: null, ledger_id: null }, reference: 'FY25' });
+  it('sends line, case, revision, key and intake with null for an unchosen prior and ledger', () => {
+    const body = financePpe.buildBody({ register_id: pick(33) }, CTX, line) as Record<string, unknown>;
+    expect(body).toEqual({ line: 'finance-ppe/v1', case_id: CASE, case_revision: 4, idempotency_key: 'key-1', intake: { register_id: 33, prior_id: null, ledger_id: null } });
     expect(ajv.compile(line.request_schema as object)(body)).toBe(true);
-    const chosen = financePpe.buildBody({ register_id: pick(33), prior_id: pick(41), ledger_id: pick(51), reference: 'FY25' }, CTX, line) as { intake: unknown };
+    const chosen = financePpe.buildBody({ register_id: pick(33), prior_id: pick(41), ledger_id: pick(51) }, CTX, line) as { intake: unknown };
     expect(chosen.intake).toEqual({ register_id: 33, prior_id: 41, ledger_id: 51 });
   });
 
   it('the same attempt sends the same key (the body is built from the one key it is given)', () => {
-    const a = financePpe.buildBody({ register_id: pick(33), reference: 'x' }, CTX, line) as { idempotency_key: string };
-    const b = financePpe.buildBody({ register_id: pick(33), reference: 'x' }, CTX, line) as { idempotency_key: string };
+    const a = financePpe.buildBody({ register_id: pick(33) }, CTX, line) as { idempotency_key: string };
+    const b = financePpe.buildBody({ register_id: pick(33) }, CTX, line) as { idempotency_key: string };
     expect(a.idempotency_key).toBe(b.idempotency_key);
   });
 });
 
 describe('the mock start for finance-ppe/v1 (AC17, AC18)', () => {
   const post = (body: unknown, scenario?: string) => startLive({ method: 'post', url: new URL('http://m/api/v1/work'), raw: JSON.stringify(body), scenario, csrfOk: true, persona: 'pm' }) as [number, { fields?: { name: string; message: string }[] }];
-  const good = () => financePpe.buildBody({ register_id: pick(33), reference: 'FY25' }, { ...CTX, caseRevision: 4 }, line) as object;
+  const good = () => financePpe.buildBody({ register_id: pick(33) }, { ...CTX, caseRevision: 4 }, line) as object;
 
   it('answers the work id once per key, and a stale revision 409', () => {
     resetStartLive();

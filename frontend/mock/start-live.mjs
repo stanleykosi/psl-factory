@@ -45,16 +45,13 @@ const CSRF_FAILED = { code: 'csrf_failed', message: 'Your session check failed. 
 const ID = { type: 'integer', minimum: 1, maximum: 9223372036854775807 };
 const NID = { anyOf: [ID, { type: 'null' }] };
 const obj = (properties, optional = []) => ({ type: 'object', properties, required: Object.keys(properties).filter((k) => !optional.includes(k)), additionalProperties: false });
-// API 1.29: Finance schedules, fixed assets and the invoice line serve a bounded reference; minutes' reference is optional.
-const BOUNDED_REFERENCE = new Set(['finance-schedules/v1', 'finance-ppe/v1', 'pmo-finance/v1']);
-const REFERENCE = (line) =>
-  BOUNDED_REFERENCE.has(line) ? { type: 'string', minLength: 1, maxLength: 100, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$' } : { type: 'string', minLength: 1, maxLength: 160 };
+// API 1.84: no line asks for a typed reference; the server derives it from the project. The lines below accept an optional one that is not needed.
 const OPTIONAL_REFERENCE = new Set([
   'pmo-minutes/v1', 'engagement/v1', 'pmo-leadership-report/v1', 'pmo-emergency/v1',
   'delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1',
   'delivery-handover/v1', 'delivery-archive/v1', 'delivery-closure/v1',
 ]);
-const work = (line, intake, derivedReference = false) =>
+const work = (line, intake) =>
   obj(
     {
       line: { type: 'string', const: line },
@@ -63,7 +60,7 @@ const work = (line, intake, derivedReference = false) =>
       idempotency_key: { type: 'string', minLength: 1, maxLength: 100, pattern: '^[ -~]+$' },
       background: { type: 'boolean' },
       intake,
-      ...(derivedReference ? {} : { reference: REFERENCE(line) }),
+      ...(OPTIONAL_REFERENCE.has(line) ? { reference: { type: 'string', minLength: 1, maxLength: 160 } } : {}),
     },
     ['background', ...(OPTIONAL_REFERENCE.has(line) ? ['reference'] : [])],
   );
@@ -72,7 +69,7 @@ const CHANGE_INPUTS = obj({ template_id: NID, authorization_id: NID });
 export const SCHEMAS = {
   ...Object.fromEntries(Object.entries(PMO_SCHEMAS).map(([key, intake]) => [key, work(key, intake)])),
   [WEEKLY]: work(WEEKLY, obj({ inputs: obj({ template_id: NID, content_id: NID, start_at: { type: 'string', maxLength: 64 }, end_at: { type: 'string', maxLength: 64 } }) })),
-  'pmo-issues/v1': work('pmo-issues/v1', obj({ issue_id: ID }), true),
+  'pmo-issues/v1': work('pmo-issues/v1', obj({ issue_id: ID })),
   'pmo-escalation/v1': work('pmo-escalation/v1', obj({ request_id: ID, template_id: NID })),
   'pmo-emergency/v1': work('pmo-emergency/v1', obj({ profile_id: ID, inputs: EMERGENCY_INPUTS })),
   'pmo-change/v1': work('pmo-change/v1', obj({ version_id: ID, inputs: CHANGE_INPUTS })),
@@ -116,7 +113,7 @@ const LINES = [
   line(WEEKLY, 'Weekly client report', 'Friday report for a client', true, 'pmo-weekly-report', true),
   line('pmo-minutes/v1', 'Minutes after a meeting', 'Formal minutes and action handoff', true, 'pmo-minutes', true),
   line('received-bid', 'Log a received RFP', 'Record an RFP a client sent, with its file', false, 'received-bid', false),
-  line('pmo-issues/v1', 'Chase an open issue', 'Issue investigation and owner follow-up', true, 'pmo-issues', true),
+  line('pmo-issues/v1', 'Log an issue', 'Record an issue in the project register and start its follow-up', true, 'pmo-issues', true),
   line('pmo-escalation/v1', 'Escalate an issue', 'Move an issue to the next level', true, 'pmo-escalation', true),
   line('pmo-emergency/v1', 'Record an emergency', 'Emergency change with its authorisation', true, 'pmo-emergency', true),
   line('pmo-change/v1', 'Start a change', 'Ordinary change for a project', true, 'pmo-change', true),
@@ -199,7 +196,7 @@ export const startLiveLog = () => ({ requests: log, started });
 const revisionOf = (project) => revisions.get(project.case_id) ?? project.case_revision;
 const send = (status, body) => [status, body];
 const isInt = (v) => Number.isSafeInteger(v);
-const WEEKLY_KEYS = ['case_id', 'case_revision', 'idempotency_key', 'intake', 'line', 'reference'];
+const WEEKLY_KEYS = ['case_id', 'case_revision', 'idempotency_key', 'intake', 'line'];
 
 function weeklyProblems(body) {
   const fields = [];
@@ -208,7 +205,6 @@ function weeklyProblems(body) {
   for (const k of keys) if (!WEEKLY_KEYS.includes(k)) problem(k, 'This field is not accepted.');
   for (const k of WEEKLY_KEYS) if (!(k in body)) problem(k, 'This field is required.');
   if ('idempotency_key' in body && !(typeof body.idempotency_key === 'string' && /^[\x20-\x7e]{1,100}$/.test(body.idempotency_key))) problem('idempotency_key', 'Use 1 to 100 printable characters.');
-  if ('reference' in body && !(typeof body.reference === 'string' && body.reference.length >= 1 && body.reference.length <= 160)) problem('reference', 'Use 1 to 160 characters.');
   if ('case_revision' in body && !isInt(body.case_revision)) problem('case_revision', 'This must be a whole number.');
   const inputs = body.intake?.inputs;
   if ('intake' in body) {
@@ -315,7 +311,7 @@ function start({ raw, scenario, csrfOk }) {
   return finish({ reply, scenario, caseId: body.case_id, key: body.idempotency_key, revision: body.case_revision });
 }
 
-const MINUTES_PARTS = ['case_revision', 'idempotency_key', 'reference', 'template_id', 'meeting_version_id', 'audience', 'background', 'notes_file'];
+const MINUTES_PARTS = ['case_revision', 'idempotency_key', 'template_id', 'meeting_version_id', 'audience', 'background', 'notes_file'];
 const MINUTES_LIMIT = 5 * 1024 * 1024;
 
 // POST /projects/{case_id}/minutes/intake: the multipart parts the server reads (apps/core/factory_api/intake.py MinutesUploadForm).

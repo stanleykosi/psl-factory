@@ -51,7 +51,7 @@ class FactoryIssueTests(TestCase):
     def test_api_issue_register_capture_and_exact_owner_acknowledgement(self):
         self.client.force_login(self.a)
         url = f'/api/v1/projects/{self.c.pk}/issues'
-        submitted = self.client.post(url, {'case_revision': rev(self.c), 'reference': 'ISS-API-1',
+        submitted = self.client.post(url, {'case_revision': rev(self.c),
             'title': 'Synthetic issue for a known owner', 'kind': 'Delivery', 'owner_id': self.a.pk,
             'next_action': 'Check the original evidence.', 'evidence_id': self.e['requirements'].pk,
             'note': 'Synthetic issue intake.', 'severity': None, 'external_links': []},

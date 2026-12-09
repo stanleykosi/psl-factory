@@ -66,7 +66,7 @@ class FactoryPayrollTests(TestCase):
         self.assertEqual([item['id'] for item in choices['hr_snapshots']], [f['hr'].pk])
         self.assertNotContains(response, 'E001')
         payload = {'line': payroll.DEFINITION, 'case_id': str(f['case'].pk), 'case_revision': choices['case_revision'],
-                   'idempotency_key': 'API matching payroll', 'reference': 'SAMPLE payroll',
+                   'idempotency_key': 'API matching payroll',
                    'background': False, 'intake': {'request_id': f['request'].pk,
                        'inputs': {'input_ids': [item['id'] for item in choices['inputs']], 'hr_snapshot_id': f['hr'].pk}}}
         response = self.client.post('/api/v1/work', payload, content_type='application/json')

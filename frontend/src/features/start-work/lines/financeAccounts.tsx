@@ -2,9 +2,9 @@
 
 // F-141: Management accounts (SCR-04-*-accounts). The accounts source the person chose, then the adjustments filed against it. The
 // server names no amount here and neither does this form.
-import { TextControl, WaitingRecord } from '../engine/controls';
+import { WaitingRecord } from '../engine/controls';
 import type { StartBody } from '../types';
-import { chosen, control, hasIntake, idsOf, ListMany, missingOf, optionOf, optionsOf, SourceOne, targeter, textOf } from './financeControls';
+import { chosen, control, hasIntake, idsOf, ListMany, missingOf, optionOf, optionsOf, SourceOne, targeter } from './financeControls';
 import type { LineForm, LineFormProps } from './index';
 
 const KEY = 'finance-accounts/v1';
@@ -32,7 +32,6 @@ function AccountsFields({ values, setValue, errors, readOnly, caseId, onRevision
       ) : (
         <WaitingRecord field={ADJUSTMENTS} why="Choose the accounts source first." />
       )}
-      <TextControl name="reference" label="Reference" required maxLength={160} value={textOf(values.reference)} onChange={(v) => setValue('reference', v)} disabled={readOnly} error={errors.reference} />
     </>
   );
 }
@@ -44,7 +43,7 @@ export const financeAccounts: LineForm = {
   projectBound: ['source_id', 'adjustment_ids'],
   Form: AccountsFields,
   available: hasIntake,
-  missing: (values) => missingOf([['source_id', 'Accounts source', chosen(values.source_id)], ['reference', 'Reference', textOf(values.reference) !== '']]),
+  missing: (values) => missingOf([['source_id', 'Accounts source', chosen(values.source_id)]]),
   buildBody: (values, ctx) =>
     ({
       line: KEY,
@@ -52,7 +51,6 @@ export const financeAccounts: LineForm = {
       case_revision: ctx.caseRevision,
       idempotency_key: ctx.idempotencyKey,
       intake: { source_id: Number.parseInt(optionOf(values.source_id)!.value, 10), adjustment_ids: idsOf(values.adjustment_ids) },
-      reference: textOf(values.reference),
     }) as StartBody,
   target: targeter({ source_id: 'source_id', adjustment_ids: 'adjustment_ids' }),
 };
