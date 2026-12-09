@@ -434,7 +434,7 @@ RACE_FINDING='Project candidate and prepared plan/cost/SOW baseline required'
 def resumable_after_baseline(work):
     """Why a blocked planning work cannot be resumed, or '' when the 9 Dec hand-off race block can be lifted."""
     if work.definition!=DEFINITION:return 'Not a planning work'
-    if work.status!='blocked' or not work.finding.startswith(RACE_FINDING):return 'Not blocked by the missing project baseline'
+    if work.status!='blocked' or RACE_FINDING not in work.finding:return 'Not blocked by the missing project baseline'
     if work.cancel_requested:return 'Cancelled intent cannot silently restart'
     if work.lease_until and work.lease_until>timezone.now():return 'The current worker still owns this work'
     if not Baseline.objects.filter(case_id=work.case_id,signed__isnull=False).exists():return 'The PM has not yet agreed the project baseline'
