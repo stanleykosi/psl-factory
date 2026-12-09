@@ -399,7 +399,47 @@ def start(request, *, body):
                 from apps.pmo import change_documents
                 change_documents.ensure_report_delivery(case, request.user, inputs['data']['template_id'])   # PM inbox stand-in
                 expected = case.revision if current else expected
-            work = starter(request.user, case_id=case.pk, key=body['idempotency_key'], expected=expected, **inputs)
+            work = None
+            if body['line'] in ('delivery-archive/v1', 'delivery-closure/v1') and inputs.get('dossier_id'):
+                from apps.workflows.models import FactoryWork
+                existing = FactoryWork.objects.filter(
+                    case=case, definition=body['line'], request__dossier=inputs['dossier_id'],
+                ).order_by('-pk').first()
+                if existing and existing.status not in ('verified', 'followup_needed'):
+                    if body['line'] == 'delivery-archive/v1':
+                        if existing.status == 'cancelled' and existing.cancel_requested:
+                            existing = factory_archive.restart(
+                                request.user, existing.pk, existing.revision, expected,
+                                'Restarted archive work from Start work',
+                            )
+                            case.refresh_from_db(fields=['revision'])
+                            expected = case.revision
+                        _, cur_data, _ = factory_archive.source(existing, request.user, current=False)
+                        if cur_data['inventory'] != inputs['inventory']:
+                            existing = factory_archive.correct(
+                                request.user, existing.pk, existing.revision, expected,
+                                inputs['inventory'], 'Updated archive inventory from Start work',
+                            )
+                        factory_progress.wake_waiting(existing.pk)
+                        work = existing
+                    else:
+                        if existing.status == 'cancelled' and existing.cancel_requested:
+                            existing = factory_closure.restart(
+                                request.user, existing.pk, existing.revision, expected,
+                                'Restarted closure work from Start work',
+                            )
+                            case.refresh_from_db(fields=['revision'])
+                            expected = case.revision
+                        _, cur_data, _ = factory_closure.source(existing, request.user, current=False)
+                        if cur_data['inputs'] != inputs['inputs']:
+                            existing = factory_closure.correct(
+                                request.user, existing.pk, existing.revision, expected,
+                                inputs['inputs'], 'Updated closure inputs from Start work',
+                            )
+                        factory_progress.wake_waiting(existing.pk)
+                        work = existing
+            if work is None:
+                work = starter(request.user, case_id=case.pk, key=body['idempotency_key'], expected=expected, **inputs)
             return progress_result(request.user, work, body.get('background', True))
 
     return start_refusals.run(request.user, body['line'], case.pk, body['idempotency_key'], run)

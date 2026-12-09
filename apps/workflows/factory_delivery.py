@@ -170,7 +170,16 @@ def planning_owners(case):
 
 def prepared(work):
     pk=Attempt.objects.filter(activity__work=work,phase='observed',result__head=work.source_head_id,result__has_key='release_ready').order_by('-pk').values_list('result__release_ready',flat=True).first()
-    return DeliveryRecord.objects.filter(pk=pk,dossier_id=work.request['dossier'],kind='release_ready').first() if pk else None
+    row=DeliveryRecord.objects.filter(pk=pk,dossier_id=work.request['dossier'],kind='release_ready').first() if pk else None
+    if row is not None:
+        return row
+    row=DeliveryRecord.objects.filter(dossier_id=work.request['dossier'],kind='release_ready').order_by('-pk').first()
+    if row is None:
+        return None
+    outcome=DeliveryRecord.objects.filter(dossier_id=work.request['dossier'],kind='release_outcome').order_by('-pk').first()
+    if outcome is not None and outcome.parent_id != row.pk:
+        return None
+    return row
 
 def snapshot(work,value,reader=None):
     from .factory import access

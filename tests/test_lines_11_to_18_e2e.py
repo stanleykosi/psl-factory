@@ -417,3 +417,33 @@ class Lines13To18IntakeArchiveAndClosureTests(TestCase):
         closing = next(p for p in proj['phases'] if p['name'] == 'Closure')
         report_check = next(c for c in closing['checks'] if c['key'] == 'report')
         self.assertEqual(report_check['owner'], 'PMO Lead')
+
+        # 6. Cancelled Archive work can be restarted with updated inventory via Start work
+        cancelled = self.client.post(
+            f'/api/v1/work/{w.pk}/control',
+            {'expected_revision': w.revision, 'action': 'cancel'},
+            content_type='application/json',
+        )
+        self.assertEqual(cancelled.status_code, 200, cancelled.content)
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'cancelled')
+        tech2 = add_evidence(f.actor, f.case.pk, 'technical_document', 'Final architecture spec v2', 'qa:tech-v2')
+        restarted = self.client.post(
+            '/api/v1/work',
+            {
+                'line': factory_archive.DEFINITION,
+                'case_id': str(f.case.pk),
+                'case_revision': rev(f.case),
+                'idempotency_key': f'ARCH-RESTART-{uuid4().hex[:10]}',
+                'intake': {
+                    'dossier_id': f.d.pk,
+                    'inventory': {'technical_document': None, 'test_results': None, 'project_artifact': None},
+                },
+            },
+            content_type='application/json',
+        )
+        self.assertEqual(restarted.status_code, 200, restarted.content)
+        self.assertEqual(restarted.json()['work_id'], w.pk)
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'ready')
+        self.assertEqual(json.loads(w.source_head.body)['inventory']['technical_document'], tech2.pk)
