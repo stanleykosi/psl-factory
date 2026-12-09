@@ -122,10 +122,10 @@ describe('reading', () => {
     expect(screen.queryByRole('link', { name: 'Review the closure report' })).toBeNull();
   });
 
-  it('6203 (awaiting): says the Head of PMO decides, draws no decision control, and gives the finding as the reason nothing can be confirmed', async () => {
+  it('6203 (awaiting): says the PMO Lead decides, draws no decision control, and gives the finding as the reason nothing can be confirmed', async () => {
     await open(6203);
-    expect(screen.getAllByText('Closure · Awaiting Head of PMO').length).toBeGreaterThan(0);
-    expect(screen.getByText('Next: The Head of PMO decides on closure.')).toBeTruthy();
+    expect(screen.getAllByText('Closure · Awaiting PMO Lead').length).toBeGreaterThan(0);
+    expect(screen.getByText('Next: The PMO Lead decides on closure.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Close the project|Return with a note/ })).toBeNull();
     expect(screen.getAllByText('Receipt missing for milestone 3').length).toBeGreaterThan(0);
     expect(button('Confirm milestone notifications').disabled).toBe(true);
@@ -143,7 +143,7 @@ describe('reading', () => {
     expect(screen.getByText('Closing the project doesn’t erase debt.')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/debts? (are |is )?confirmed/i);
   });
-  it('6204: the Finance block lists the milestones and says milestone notifications; with no proof served the form says so and stays held', async () => {
+  it('6204: the Finance block lists the milestones and allows confirmation without a proof once ticked and noted', async () => {
     unserved();
     await open(6204);
     expect(screen.getByText('Finance confirmation: milestone notifications')).toBeTruthy();
@@ -151,8 +151,7 @@ describe('reading', () => {
     expect(screen.getByText('Receipt 72')).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: 'These are all the milestone notifications' }));
     type(FINANCE_NOTE, 'Checked each one');
-    expect(screen.getAllByText('No Finance evidence available to attach').length).toBeGreaterThan(0);
-    expect(button('Confirm milestone notifications').disabled).toBe(true);
+    expect(button('Confirm milestone notifications').disabled).toBe(false);
     expect(writes()).toHaveLength(0);
   });
   it('6205 (returned): who, when and why from the history row, and the replace form', async () => {
@@ -197,14 +196,13 @@ describe('reading', () => {
 });
 
 describe('close or return', () => {
-  it('Close and Return stay held until a proof is chosen; nothing is preselected', async () => {
+  it('Close and Return stay held until a note is written; proof is optional and nothing is preselected', async () => {
     await open(6204);
     expect(screen.getByRole('combobox', { name: 'Proof to cite' }).textContent).toMatch(/Choose a proof record/);
     expect(button('Close the project').disabled).toBe(true);
-    expect(screen.getAllByText('Choose a proof.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Add a note to close the project.').length).toBeGreaterThan(0);
     pick();
     expect(button('Close the project').disabled).toBe(true);
-    expect(screen.getAllByText('Add a note to close the project.').length).toBeGreaterThan(0);
     type(DECIDE_NOTE, 'Closing.');
     expect(button('Close the project').disabled).toBe(false);
   });

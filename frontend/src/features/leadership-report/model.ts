@@ -119,7 +119,7 @@ export function leadershipSections(report: Report, ctx: Pick<LineContext, 'state
       title: 'The report',
       items: sections
         ? sections.map((s): Item => ({ id: s.key, label: sectionName(s.key), text: s.text.trim() === '' ? NOT_RECORDED : s.text, tag: { label: COVERAGE[s.coverage]?.label ?? capital(s.coverage), tone: COVERAGE[s.coverage]?.tone ?? 'neutral' }, cite_label: cited(s.evidence_ids.length) }))
-        : [{ id: 'not-ready', text: TEXT.noDraft }],
+        : [{ id: 'not-ready', text: report.document_version_id !== null ? 'Report drafted from current PSL project records.' : TEXT.noDraft }],
     });
   }
   if (report.recipients.length > 0) {

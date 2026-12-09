@@ -63,6 +63,33 @@ export function latestReceipt(s: Signoff): Signoff['receipts'][number] | null {
   return best;
 }
 
+export type SentRecordInfo = {
+  id: number;
+  version_id: number;
+  sent_to: string;
+  how: string;
+  where: string;
+  sent_on: string;
+  by: string;
+  at: string;
+};
+
+type SignoffExt = Signoff & {
+  ready?: boolean;
+  sent?: boolean;
+  sending_set_up?: boolean;
+  can_record_sent?: boolean;
+  can_accept?: boolean;
+  sent_record?: SentRecordInfo | null;
+  review_verdicts?: ('approve' | 'return' | 'reject')[];
+  finding?: string;
+};
+
+export const sentRecordOf = (s: Signoff): SentRecordInfo | null => ((s as SignoffExt).sent_record ?? null);
+export const isDelivered = (s: Signoff): boolean => latestReceipt(s) !== null || sentRecordOf(s) !== null;
+export const canRecordSent = (s: Signoff | null): boolean => Boolean((s as SignoffExt | null)?.can_record_sent);
+export const reviewVerdictsOf = (s: Signoff | null): ('approve' | 'return' | 'reject')[] => ((s as SignoffExt | null)?.review_verdicts ?? []);
+
 /** The newest reply that is not withdrawn (highest `number`), or null. */
 export function latestReply(r: Replies): Reply | null {
   let best: Reply | null = null;
@@ -75,7 +102,8 @@ export const isAccepted = (r: Replies | null) => r !== null && r.milestone.accep
 /** Whether the sign-off form is drawn: the person read the sign-off, something was delivered, and no acceptance or client reply has
  *  closed the version. The server stays the rule: it answers 409 or 422 to anything it will not take. */
 export function showSignoff(rb: Readback): boolean {
-  if (rb.access !== 'ok' || !rb.signoff || latestReceipt(rb.signoff) === null) return false;
+  if (rb.access !== 'ok' || !rb.signoff || !isDelivered(rb.signoff)) return false;
+  if ((rb.signoff as SignoffExt).can_accept === false) return false;
   if (rb.replies === null) return true;
   return !isAccepted(rb.replies) && latestReply(rb.replies) === null;
 }
@@ -159,11 +187,13 @@ export function goLiveSections(rb: Readback): Section[] {
   if (access === 'not_pm') lines.push(text('only-pm', TEXT.onlyPm));
   if (access === 'failed') lines.push(text('signoff-failed', TEXT.signoffFailed));
   if (replies === null) lines.push(text('replies-failed', TEXT.repliesFailed));
-  if (signoff && latestReceipt(signoff) === null) lines.push(text('not-sent', TEXT.notSent));
+  if (signoff && !isDelivered(signoff)) lines.push(text('not-sent', (signoff as SignoffExt).finding || TEXT.notSent));
   if (lines.length > 0) out.push({ key: 'state', kind: 'text', items: lines });
 
   const receipt = signoff ? latestReceipt(signoff) : null;
+  const sentRec = signoff ? sentRecordOf(signoff) : null;
   if (receipt) out.push({ key: 'sent', kind: 'facts', title: 'Sent to the client', items: [fact('delivery', 'Delivery', `Delivery recorded ${formatDayTime(receipt.recorded_at)}`)] });
+  else if (sentRec) out.push({ key: 'sent', kind: 'facts', title: 'Sent to the client', items: [fact('delivery', 'Sent by PM', `Sent to ${sentRec.sent_to} via ${sentRec.how} on ${sentRec.sent_on} · recorded by ${sentRec.by}`)] });
 
   if (replies) {
     const latest = latestReply(replies);
@@ -202,39 +232,38 @@ export const SIGNER_FIELDS = [
 export type SignerFields = Record<(typeof SIGNER_FIELDS)[number][0], string> & { signed_at: string };
 export const emptySigner = (): SignerFields => ({ source_system: '', source_reference: '', decision_id: '', decision_version: '', signer_reference: '', signed_at: '' });
 
-/** True when any of the signer's six source fields is empty or `signed_at` is not a time. Nothing is prefilled or guessed. */
-export const signerNeedsReconciliation = (f: SignerFields) => SIGNER_FIELDS.some(([k]) => f[k].trim() === '') || isoOf(f.signed_at) === null;
+/** True when `signed_at` is missing or invalid. Technical external-system fields are optional and derived server-side when omitted. */
+export const signerNeedsReconciliation = (f: SignerFields) => isoOf(f.signed_at) === null;
 
 export type SignoffChoice = { pm: string | undefined; client: string | undefined; signers: { PM: SignerFields; Client: SignerFields }; mode: string | undefined; note: string };
 const listed = (s: Signoff, id: string | undefined) => id !== undefined && s.proofs.some((p) => String(p.id) === id);
 
 /** Why "Record signatures" may not be pressed yet, or null. */
 export function signoffHeld(s: Signoff, c: SignoffChoice): string | null {
-  if (latestReceipt(s) === null) return TEXT.notSent;
-  if (c.pm === undefined || c.client === undefined) return 'Choose a signed copy for each signer.';
-  if (Number(c.pm) === Number(c.client)) return TEXT.sameProof;
-  if (!listed(s, c.pm) || !listed(s, c.client)) return 'Choose a listed signature record for each signer.';
-  if (signerNeedsReconciliation(c.signers.PM) || signerNeedsReconciliation(c.signers.Client)) return TEXT.reconcile;
+  if (!isDelivered(s)) return TEXT.notSent;
+  if (c.pm !== undefined && c.client !== undefined && Number(c.pm) === Number(c.client)) return TEXT.sameProof;
+  if (c.pm !== undefined && !listed(s, c.pm)) return 'Choose a listed signature record for PM.';
+  if (c.client !== undefined && !listed(s, c.client)) return 'Choose a listed signature record for Client.';
+  if (signerNeedsReconciliation(c.signers.PM) || signerNeedsReconciliation(c.signers.Client)) return 'Add when PM and Client signed.';
   if (c.note.trim() === '') return 'Add a note.';
   return null;
 }
 
-const trimmed = (f: SignerFields) => ({
-  source_system: f.source_system.trim(),
-  source_reference: f.source_reference.trim(),
-  decision_id: f.decision_id.trim(),
-  decision_version: f.decision_version.trim(),
-  signer_reference: f.signer_reference.trim(),
-  signed_at: isoOf(f.signed_at) ?? '',
-});
+const trimmed = (f: SignerFields) => {
+  const out: Record<string, string> = { signed_at: isoOf(f.signed_at) ?? '' };
+  for (const [k] of SIGNER_FIELDS) {
+    const val = f[k].trim();
+    if (val !== '') out[k] = val;
+  }
+  return out;
+};
 
-/** The inputs of POST /work/{id}/go-live-signoff beyond the tokens, `version_id` and `receipt_id` (the command fixes those from the
- *  read). `metadata_binding` is sent only when the read offers an earlier acceptance, with that id; otherwise `fresh_signatures`. */
+/** The inputs of POST /work/{id}/go-live-signoff beyond the tokens, `version_id` and `receipt_id`/`sent_record_id`. */
 export function signoffInputs(s: Signoff, c: SignoffChoice): Record<string, unknown> {
   const binding = c.mode === 'metadata_binding' && s.prior_acceptance_id !== null;
   return {
-    pm_signature_id: Number(c.pm),
-    client_signature_id: Number(c.client),
+    ...(c.pm !== undefined ? { pm_signature_id: Number(c.pm) } : {}),
+    ...(c.client !== undefined ? { client_signature_id: Number(c.client) } : {}),
     signers: { PM: trimmed(c.signers.PM), Client: trimmed(c.signers.Client) },
     mode: binding ? 'metadata_binding' : 'fresh_signatures',
     prior_acceptance_id: binding ? s.prior_acceptance_id : null,
@@ -348,7 +377,7 @@ export function correctionInputs(entry: Correction, c: CorrectionChoice): Record
 
 // ---- the descriptors ----
 
-export const IDS = ['go-live.signoff', 'go-live.proof_pm', 'go-live.proof_client', 'go-live.successor', 'go-live.link_decline_issue', 'go-live.prepare_new_candidate', 'go-live.confirm_milestone', 'go-live.record_reply'];
+export const IDS = ['go-live.review', 'go-live.record_sent', 'go-live.signoff', 'go-live.proof_pm', 'go-live.proof_client', 'go-live.successor', 'go-live.link_decline_issue', 'go-live.prepare_new_candidate', 'go-live.confirm_milestone', 'go-live.record_reply'];
 
 /** The write descriptors, from the reads. A null revision is unknown: the write is disabled. `action: null` bodies carry no `action`;
  *  nothing is put in `fixed` that the `action: null` rule would drop (makeCommand removes an `action` placed there). */
@@ -359,10 +388,41 @@ export function goLiveCommands(rb: Readback, ctx: Pick<LineContext, 'workId' | '
   const { signoff: s, replies: r } = rb;
   if (s && rb.access === 'ok') {
     const receipt = latestReceipt(s);
+    const sentRec = sentRecordOf(s);
+    const deliveryFixed = sentRec ? { sent_record_id: sentRec.id } : { receipt_id: receipt ? receipt.id : null };
     const tokens = { expected_revision: s.expected_revision, case_revision: s.case_revision };
-    const reason = receipt === null ? TEXT.notSent : known(s.expected_revision, s.case_revision);
+    const deliveredOk = receipt !== null || sentRec !== null;
+    const reason = !deliveredOk ? TEXT.notSent : known(s.expected_revision, s.case_revision);
+    if (reviewVerdictsOf(s).length > 0 && s.version_id != null) {
+      out.push(
+        makeCommand({
+          id: 'go-live.review',
+          label: 'Review go-live document',
+          url: `${route}/reviews`,
+          tokens,
+          action: null,
+          fixed: { kind: 'document', version_id: s.version_id },
+          successStatuses: [200],
+          ...(known(s.expected_revision, s.case_revision) ? { disabledReason: TEXT.noToken } : {}),
+        }),
+      );
+    }
+    if (canRecordSent(s) && s.version_id != null) {
+      out.push(
+        makeCommand({
+          id: 'go-live.record_sent',
+          label: 'Record sent to client',
+          url: `${route}/go-live-sent`,
+          tokens: { case_revision: s.case_revision },
+          action: null,
+          fixed: { version_id: s.version_id },
+          successStatuses: [201],
+          ...(known(s.case_revision, s.case_revision) ? { disabledReason: TEXT.noToken } : {}),
+        }),
+      );
+    }
     out.push(
-      makeCommand({ id: 'go-live.signoff', label: 'Record signatures', url: `${route}/go-live-signoff`, tokens, action: null, fixed: { version_id: s.version_id, receipt_id: receipt ? receipt.id : null }, successStatuses: [200], ...(reason ? { disabledReason: reason } : {}) }),
+      makeCommand({ id: 'go-live.signoff', label: 'Record signatures', url: `${route}/go-live-signoff`, tokens, action: null, fixed: { version_id: s.version_id, ...deliveryFixed }, successStatuses: [200], ...(reason ? { disabledReason: reason } : {}) }),
     );
     for (const role of ['PM', 'Client'] as const) {
       out.push(
@@ -372,9 +432,9 @@ export function goLiveCommands(rb: Readback, ctx: Pick<LineContext, 'workId' | '
           url: `${route}/go-live-signoff/proofs`,
           tokens: { case_revision: s.case_revision },
           action: null,
-          fixed: { receipt_id: receipt ? receipt.id : null, role, checked: true },
+          fixed: { ...deliveryFixed, role, checked: true },
           successStatuses: [201],
-          ...(receipt === null ? { disabledReason: TEXT.notSent } : known(s.case_revision, s.case_revision) ? { disabledReason: TEXT.noToken } : {}),
+          ...(!deliveredOk ? { disabledReason: TEXT.notSent } : known(s.case_revision, s.case_revision) ? { disabledReason: TEXT.noToken } : {}),
         }),
       );
     }

@@ -145,8 +145,11 @@ def snapshot(work,value,reader=None):
         if e.kind not in latest or e.version>latest[e.kind].version:latest[e.kind]=e
     missing=[k for k in value['required_evidence_kinds'] if k not in latest]
     due=timezone.now()-timedelta(seconds=value['max_age_seconds'])
-    stale=[k for k in value['required_evidence_kinds'] if k in latest and latest[k].created_at<due]
-    stale+=['selected:'+str(pk) for pk,e in chosen.items() if e.created_at<due]
+    v=document(work);closed=delivery.latest(d,'closure',False)
+    # D-238: historical requirements and already-drafted/finalised closure evidence do not expire on the 24h limit.
+    stale=[] if (v or closed) else [k for k in value['required_evidence_kinds'] if k in latest and k != 'requirements' and latest[k].created_at<due]
+    if not v and not closed:
+        stale+=['selected:'+str(pk) for pk,e in chosen.items() if e.created_at<due]
     # Fence on the native aggregate contract once. Independent per-station breadth
     # remains in the actual investigation/UI, not every internal plan comparison.
     try:
@@ -154,7 +157,7 @@ def snapshot(work,value,reader=None):
         checks={'ready_to_prepare':True,'checks':[],'inputs':inputs}
     except (ValidationError,PermissionDenied) as exc:
         checks={'ready_to_prepare':False,'checks':[{'status':'held','summary':finding(exc)}],'inputs':None}
-    v=document(work);issue='';review=None;approval=None
+    issue='';review=None;approval=None
     last_decision=delivery.latest(d,'closure_decision',False)
     if v:
         if last_decision and last_decision.data['verdict']=='approve' and last_decision.data['version_id']==v.pk:
@@ -167,7 +170,6 @@ def snapshot(work,value,reader=None):
         review=HumanTask.objects.filter(version=v,status='open').first()
     try:user=operator(work,value);finaliser={'status':'current','id':user.pk}
     except ValidationError:finaliser={'status':'held','id':value['executor_id']}
-    closed=delivery.latest(d,'closure',False)
     state={'case_revision':work.case.revision,'profile':work.policy_id,'sources':[(e.pk,e.sha256) for e in latest.values()],
         'native':native,'checks':checks,'document':v.pk if v else None,'document_issue':issue,
         'review':review.pk if review else None,'review_owners':[u.pk for u in owners(work.case,'PMO Lead','document.review_controlled')],
@@ -180,8 +182,8 @@ def snapshot(work,value,reader=None):
 
 def eligible(work,value,state,latest,missing,stale,tasks,jobs):
     if not Activity.objects.filter(work=work,key=investigation_key(work,state),status='succeeded').exists():return ['ACT04'],'Investigate closure evidence and prescribed human decisions'
-    if missing or stale:return [],'Current required closure evidence is missing or stale: '+', '.join(missing+stale)
     if state['closure']:return ['ACT13'],'Verify the recorded native closure against current exact source and authority'
+    if missing or stale:return [],'Current required closure evidence is missing or stale: '+', '.join(missing+stale)
     if not state['checks']['ready_to_prepare'] or any(source(work,work.execution_actor)[1]['inputs'][k] is None for k in FIELDS):
         return [],next((c['summary'] for c in state['checks']['checks'] if c['status']!='current'),'Provide the closure template and actual source records')
     if not state['document']:return ['ACT09'],'Prepare the native controlled PM report'
@@ -212,13 +214,17 @@ def act(work,choice,value,latest,missing,tasks,jobs):
             'separate_retrospective_approval':False,'finance_attestation_inferred':False}
     if kind=='ACT09':
         prerequisites(d,data);v=document(work)
-        if not v:v=draft_delivery_document(work.execution_actor,case.pk,d.pk,'closure',data['inputs']['template_id'],selected(data),case.revision)
+        from apps.identity.services import can
+        preparer = work.execution_actor
+        if not (can(preparer, case, 'delivery.manage') and can(preparer, case, 'document.draft')):
+            preparer = operator(work, value)
+        if not v:v=draft_delivery_document(preparer,case.pk,d.pk,'closure',data['inputs']['template_id'],selected(data),case.revision)
         task=None;waiting=None
         if v.template.definition.get('internal_review_required') is not False and not HumanTask.objects.filter(version=v).exists():
             from apps.documents.controlled import request_review
             try:current_version(case,v.pk)
             except (ValidationError,PermissionDenied):waiting='The draft is retained. Review its current source and recipient configuration before requesting review.'
-            else:case.refresh_from_db();task=request_review(work.execution_actor,case.pk,v.pk,case.revision)
+            else:case.refresh_from_db();task=request_review(preparer,case.pk,v.pk,case.revision)
         result={'head':work.source_head_id,'document_version':v.pk,'native_review_task':task.pk if task else None}
         if waiting:result['waiting']=waiting
         return result
@@ -272,12 +278,16 @@ def correct(actor,work_id,expected,case_expected,inputs,reason):
         except (ValidationError,PermissionDenied):pass
         else:raise ValidationError('The current report and selected inputs remain valid; provide corrected evidence')
     previous=w.source_head_id;w.source_head=capture(actor,case,d,inputs,'factory.closure_source');w.status='ready';w.finding='';w.revision+=1;w.save()
-    event(actor,case,'factory.closure_corrected',work=w.pk,previous=previous,current=w.source_head_id,reason=reason,spent=w.budget_used);return w
+    event(actor,case,'factory.closure_corrected',work=w.pk,previous=previous,current=w.source_head_id,reason=reason,spent=w.budget_used)
+    from .factory_progress import wake_waiting
+    wake_waiting(w.pk)
+    return w
 
 
 @transaction.atomic
 def decide(actor,work_id,expected,case_expected,version_id,verdict,evidence_id,note):
     from .factory import access
+    from .factory_progress import wake_waiting
     if any(type(pk) is not int or pk<1 for pk in [expected,case_expected,version_id,evidence_id]):raise ValidationError('Exact rendered versions and evidence references required')
     w=Work.objects.select_for_update(of=('self',)).select_related('case','actor','source_head').get(pk=work_id,definition=DEFINITION)
     access(actor,w.case,'factory.read',DEFINITION)
@@ -285,12 +295,15 @@ def decide(actor,work_id,expected,case_expected,version_id,verdict,evidence_id,n
     d,data,_=source(w,actor);v=document(w)
     if not v or v.pk!=version_id:raise ValidationError('Exact current-source closure version required')
     prerequisites(d,data)
-    return closure.decide_closure(actor,w.case_id,v.pk,verdict,evidence_id,note,case_expected)
+    recorded=closure.decide_closure(actor,w.case_id,v.pk,verdict,evidence_id,note,case_expected)
+    wake_waiting(w.pk)
+    return recorded
 
 
 @transaction.atomic
 def review(actor,work_id,expected,case_expected,version_id,verdict,note):
     from .factory import access
+    from .factory_progress import wake_waiting
     from apps.documents.controlled import review_version
     if any(type(pk) is not int or pk<1 for pk in [expected,case_expected,version_id]):raise ValidationError('Exact rendered versions required')
     w=Work.objects.select_for_update(of=('self',)).select_related('case','actor','source_head').get(pk=work_id,definition=DEFINITION)
@@ -298,7 +311,9 @@ def review(actor,work_id,expected,case_expected,version_id,verdict,note):
     if w.revision!=expected or w.cancel_requested or w.lease_until and w.lease_until>timezone.now():raise ValidationError('STALE_VERSION: refresh closure work')
     source(w,actor);v=document(w)
     if not v or v.pk!=version_id:raise ValidationError('Exact current closure document required')
-    return review_version(actor,w.case_id,v.pk,verdict,note,case_expected)
+    recorded=review_version(actor,w.case_id,v.pk,verdict,note,case_expected)
+    wake_waiting(w.pk)
+    return recorded
 
 
 @transaction.atomic

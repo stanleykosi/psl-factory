@@ -24,14 +24,14 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 | 8 | Formal minutes and action handoff | Design engineer | Delivery | ⏳ Not checked yet | Client-facing: check the sending step. |
 | 9 | Escalation decisions and verified communication | Design engineer | Delivery | ⏳ Not checked yet | Client-facing: check the sending step. |
 | 10 | Reviewed weekly client report | Design engineer | Delivery (weekly) | ⏳ Not checked yet | Client-facing: check the sending step. |
-| 11 | Internal Tuesday and monthly leadership report | Backend engineer | Delivery (weekly/monthly) | ⏳ Not checked yet | Internal only. |
-| 12 | Emergency preauthorization and retrospective evidence | Backend engineer | Delivery | ⏳ Not checked yet | Check the overlap with Request a change (line 7). |
-| 13 | Delivery gates and release evidence | Backend engineer | Release | ⏳ Not checked yet | |
-| 14 | Release observations and hypercare | Backend engineer | After release | ⏳ Not checked yet | |
-| 15 | Go-live acceptance | Backend engineer | Go-live | ⏳ Not checked yet | |
-| 16 | Support and Operations handover | Backend engineer | After go-live | ⏳ Not checked yet | |
-| 17 | Project artifact archive | Backend engineer | Closing | ⏳ Not checked yet | |
-| 18 | Project closure | Backend engineer | Closing | ⏳ Not checked yet | |
+| 11 | Internal Tuesday and monthly leadership report | Backend engineer | Delivery (weekly/monthly) | 🔨 Building | Internal only. Fixing 6-role/DB guards, start form, section display, and stale check. |
+| 12 | Emergency production fix (was "Emergency preauthorization and retrospective evidence") | Backend engineer | Delivery | 🔨 Building | Kept distinct from Line 7 (Change); cleaning overlap, one-step start, preauth UI, state sync, and CTO/6-role access. |
+| 13 | Delivery gates and release evidence | Backend engineer | Release | 🔨 Building | Fixing planning_owners, operational source/gate verification, stale check, auto-reference, and UI controls. |
+| 14 | Release observations and hypercare | Backend engineer | After Go-live | 🔨 Building | Runs after Go-live acceptance; fixing operational observation verification, CriteriaForm proofs, and stale check. |
+| 15 | Go-live acceptance | Backend engineer | After release | 🔨 Building | Adding D-233 optional PM-record-sent fallback, simplified signoff/reply UI, and stale check fix. |
+| 16 | Support and Operations handover | Backend engineer | After go-live | 🔨 Building | Cleaning contract-route start form, Delivery tab unification, DateField, and wake-ups. |
+| 17 | Project artifact archive | Backend engineer | Closing | 🔨 Building | Fixing operational technical_finalization verification, auto-inventory/reference, and stale check. |
+| 18 | Project closure | Backend engineer | Closing | 🔨 Building | Fixing binding.actor_id 500 crash, Finance Lead access, checklist/return rework, wake-ups, and stale check. |
 | 19 | Invoice preparation and delivery | — | Milestone done → Finance | 💤 Deferred | |
 | 20 | Supplied incumbent transaction reference | — | Finance | 💤 Deferred | |
 | 21 | Income detail and schedule inventory | — | Finance | 💤 Deferred | |

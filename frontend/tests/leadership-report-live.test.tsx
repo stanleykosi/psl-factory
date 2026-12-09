@@ -292,11 +292,11 @@ describe('check what happened', () => {
 
 describe('the start form', () => {
   const PROJECT = { caseId: '00000000-0000-4000-8000-000000000001', caseRevision: 4, idempotencyKey: 'k-1' };
-  const values = { kind: 'internal_tuesday', period: { from: '2026-11-16', to: '2026-11-22' }, reference: ' RPT-1 ', template: '3' };
+  const values = { kind: 'internal_tuesday', period: { from: '2026-11-16', to: '2026-11-22' }, template: '3' };
   it('buildBody is exactly the route\'s start body (AC1, AC2)', () => {
     const { leadership } = leadershipReport.buildBody(values, PROJECT) as { leadership: Record<string, unknown> };
-    expect(Object.keys(leadership).sort()).toEqual(['action', 'background', 'case_revision', 'key', 'reference', 'sections', 'selection']);
-    expect(leadership).toMatchObject({ action: 'start', case_revision: 4, key: 'k-1', reference: 'RPT-1', background: false, sections: null });
+    expect(Object.keys(leadership).sort()).toEqual(['action', 'background', 'case_revision', 'key', 'sections', 'selection']);
+    expect(leadership).toMatchObject({ action: 'start', case_revision: 4, key: 'k-1', background: true, sections: null });
     const selection = leadership.selection as Record<string, unknown>;
     expect(Object.keys(selection).sort()).toEqual(['audience', 'end_at', 'kind', 'scope', 'start_at', 'template_id']);
     expect(selection).toMatchObject({ template_id: 3, kind: 'internal_tuesday', audience: 'internal', scope: { domains: ['meetings', 'actions', 'milestones', 'issues', 'changes', 'escalations'] } });
@@ -315,11 +315,10 @@ describe('the start form', () => {
   });
   it('each missing control is named and the family of bad input is refused (AC6)', () => {
     const names = (v: Record<string, unknown>) => leadershipReport.missing(v as never).map((m) => m.name);
-    expect(names({})).toEqual(['kind', 'audience', 'period', 'template', 'reference']);
+    expect(names({})).toEqual(['kind', 'audience', 'period', 'template']);
     expect(names({ ...values, period: { from: '2026-11-22', to: '2026-11-16' } })).toEqual(['period']);
     expect(names({ ...values, period: { from: '', to: '2026-11-16' } })).toEqual(['period']);
     expect(names({ ...values, domains: '' })).toEqual(['domains']);
-    expect(names({ ...values, reference: '   ' })).toEqual(['reference']);
     expect(names({ ...values, kind: 'monthly_executive' })).toEqual(['audience']);
     expect(names(values)).toEqual([]);
     expect(domainsOf({})).toHaveLength(6);
@@ -446,6 +445,6 @@ describe('the start press', () => {
     act(() => hook.result.current.chooseProject(PROJECT));
     await act(() => hook.result.current.submit());
     expect(starts()).toHaveLength(0);
-    expect(Object.keys(hook.result.current.errors).sort()).toEqual(['audience', 'kind', 'period', 'reference', 'template']);
+    expect(Object.keys(hook.result.current.errors).sort()).toEqual(['audience', 'kind', 'period', 'template']);
   });
 });

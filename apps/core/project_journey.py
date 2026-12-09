@@ -284,7 +284,8 @@ def sections(actor, case, tab, grants, query='', pages=None, selected=None):
                 'at': item.created_at,
             }))
         if 'change.read' in grants:
-            changes = ChangeRequest.objects.filter(case=case, current__isnull=False).filter(
+            changes = ChangeRequest.objects.filter(case=case, current__isnull=False).exclude(
+                current__category='Emergency').filter(
                 Q(reference__icontains=query) | Q(current__module__icontains=query)).select_related('current').order_by('-pk')
             result.append(section('Changes', 'Open change requests', 'changes', changes, lambda change: {
                 'title': change.reference, 'state': f'Version {change.current.number}', 'detail': change.current.module,

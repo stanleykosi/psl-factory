@@ -162,10 +162,9 @@ def release_register(request, work_id):
     with limit_queries(650, deadline=monotonic() + 8):
         dossier = factory_delivery.subject(work, actor, current=False)
         panel = phase_evidence.projection(actor, work.case_id, dossier.pk)
-        grants = {action for _, action in active_case_grants(actor, [work.case_id])}
+        grants = project_actions(actor, work.case)
         release = delivery.release_observations(work.case, [dossier.pk]).get(dossier.pk)
         actions = [action for action, grant in DELIVERY_ACTIONS.items() if grant in grants and not work.cancel_requested
-                   and (work.case.synthetic or action not in ('verify_source', 'verify_gate'))
                    and (panel['scope_current'] or action == 'observe_release')]
         proofs = proof_rows(public_evidence(work.case.evidence.all()).only('kind', 'version').order_by('-pk')[:50])
         readiness = list(dossier.records.filter(kind='release_ready',
@@ -251,6 +250,34 @@ def release_action(request, work_id, *, body):
         row = delivery.capture_release(actor, work.case_id, dossier.pk, body['readiness_id'], body['released_at'],
             body['reference'], evidence_id, body['note'], expected, deployment_environment=body['environment'],
             private_log_id=body['private_log_id'])
+        # Auto-handoff: wake waiting Go-live / Hypercare work and start Go-live acceptance if not yet started.
+        from apps.workflows.models import FactoryWork
+        for sibling_id in FactoryWork.objects.filter(
+            case_id=work.case_id, definition__in=('delivery-go-live/v1', 'delivery-hypercare/v1'),
+            request__dossier=dossier.pk,
+        ).values_list('pk', flat=True):
+            wake_waiting(sibling_id)
+        try:
+            if not FactoryWork.objects.filter(
+                case_id=work.case_id, definition=factory_go_live.DEFINITION, request__dossier=dossier.pk
+            ).exists():
+                work.case.refresh_from_db(fields=['revision'])
+                from apps.documents.models import Template
+                tpl = Template.objects.filter(case=work.case, definition__document_type='project_artifact').order_by('-pk').first()
+                auto_inputs = {
+                    'template_id': tpl.pk if tpl else None,
+                    'checklist': public_evidence(work.case.evidence.filter(kind='deployment_checklist')).order_by('-pk').values_list('pk', flat=True).first(),
+                    'incident_reporting': public_evidence(work.case.evidence.filter(kind='incident_reporting')).order_by('-pk').values_list('pk', flat=True).first(),
+                    'rollback': public_evidence(work.case.evidence.filter(kind='rollback_plan')).order_by('-pk').values_list('pk', flat=True).first(),
+                }
+                gl_work = factory_go_live.start(
+                    actor, work.case_id, f'GO-LIVE-AUTO-{dossier.pk}', dossier.pk, auto_inputs,
+                    f'Go-live · {dossier.candidate.reference}'[:160], work.case.revision,
+                )
+                from apps.workflows import factory_progress
+                factory_progress.set_progress(actor, gl_work.pk, gl_work.revision, True, initial=True)
+        except (PermissionDenied, ValidationError):
+            pass
     wake_waiting(work.pk)
     return recorded(work, row)
 
@@ -259,59 +286,145 @@ SIGNER = obj({
     **dict.fromkeys(('source_system', 'source_reference', 'decision_id', 'decision_version', 'signer_reference'),
                     {**TEXT, 'maxLength': 160}),
     'signed_at': DATETIME,
-})
+}, optional=('source_system', 'source_reference', 'decision_id', 'decision_version', 'signer_reference', 'signed_at'))
 
 
-def signer_attestation(actor, dossier, receipt, ids, signers):
+def _filled_signer(actor, role, evidence, supplied, now):
+    supplied = supplied or {}
+    default_signer = (actor.get_full_name() or actor.username) if role == 'PM' else 'Client representative'
+    signer_ref = (supplied.get('signer_reference') or default_signer).strip()
+    # Keep alphanumeric start for IDENTITY regex.
+    if not signer_ref or not signer_ref[0].isalnum():
+        signer_ref = f'{role} {signer_ref}'.strip()
+    return {
+        'source_system': (supplied.get('source_system') or 'PSL Factory').strip()[:160],
+        'source_reference': (supplied.get('source_reference') or f'EV-{evidence.pk}-v{evidence.version}').strip()[:160],
+        'decision_id': (supplied.get('decision_id') or f'GL-{role}-{evidence.pk}').strip()[:160],
+        'decision_version': (supplied.get('decision_version') or f'v{evidence.version}').strip()[:160],
+        'signer_reference': signer_ref[:160],
+        'signed_at': supplied.get('signed_at') or now.isoformat(),
+    }
+
+
+def signer_attestation(actor, dossier, receipt, ids, signers, *, sent_record=None):
+    from django.utils import timezone
     release = delivery.latest(dossier, 'release_outcome', False)
     evidence = public_evidence(dossier.case.evidence.filter(kind='signature', pk__in=ids.values())).in_bulk()
     if not release or len(evidence) != 2:
         raise ValidationError('Choose the actual release and two distinct signature sources.')
     purpose = go_live_attestations.PURPOSE
-    return {**go_live_attestations.subject_pins(dossier, receipt, release),
+    now = timezone.now()
+    return {**go_live_attestations.subject_pins(dossier, receipt, release, sent_record=sent_record),
             'protocol': go_live_attestations.PROTOCOL, 'purpose': purpose, 'attesting_actor_id': actor.pk,
-            'signatures': {role: {**signers[role], 'evidence': go_live_attestations.pin(evidence[key]),
+            'signatures': {role: {**_filled_signer(actor, role, evidence[key], (signers or {}).get(role), now),
+                                  'evidence': go_live_attestations.pin(evidence[key]),
                                   'purpose': purpose} for role, key in ids.items()}}
 
 
 def current_signoff(actor, work):
     require(actor, work.case, 'delivery.manage')
-    dossier, _, version, _, receipts = factory_go_live.published(work, actor)
+    dossier, _, version, _, receipts, sent_record = factory_go_live.delivered(work, actor)
     if actor.pk not in {owner.pk for owner in factory_go_live.attestation_owners(work, dossier)}:
         raise PermissionDenied()
-    return dossier, version, receipts
+    return dossier, version, receipts, sent_record
+
+
+SENT_INFO = obj({
+    'id': ID, 'version_id': ID, 'sent_to': TEXT, 'how': TEXT, 'where': {'type': 'string'},
+    'sent_on': {'type': 'string', 'format': 'date'}, 'by': TEXT, 'at': DATETIME,
+})
 
 
 @endpoint(response=obj({
-    **VERSIONS, 'version_id': ID, 'receipts': array(obj({'id': ID, 'recorded_at': DATETIME})),
-    'prior_acceptance_id': nullable(ID), 'proofs': array(PROOF, limit=100),
-}), summary='Read the exact delivered go-live report and signature evidence options for the appointed PM')
+    **VERSIONS, 'version_id': nullable(ID), 'ready': BOOLEAN, 'sent': BOOLEAN, 'sending_set_up': BOOLEAN,
+    'can_record_sent': BOOLEAN, 'can_accept': BOOLEAN, 'sent_record': nullable(SENT_INFO),
+    'review_verdicts': array(VERDICT), 'receipts': array(obj({'id': ID, 'recorded_at': DATETIME})),
+    'prior_acceptance_id': nullable(ID), 'proofs': array(PROOF, limit=100), 'finding': {'type': 'string'},
+}, optional=('ready', 'sent', 'sending_set_up', 'can_record_sent', 'can_accept', 'sent_record', 'review_verdicts', 'finding')),
+    summary='Read the exact go-live document state, send record and signature options')
 def go_live(http, work_id):
     work = require_line(http.user, work_id, factory_go_live.DEFINITION)
-    dossier, version, receipts = current_signoff(http.user, work)
-    prior = factory_go_live.native.latest_go_live(dossier, False)
+    panel = factory_go_live.projection(http.user, work)
+    dossier = panel['dossier']
+    version = panel['document']
+    prior = panel['previous_acceptance']
+    sent_record = panel['sent_record']
     sources = ~Q(source__startswith=GO_LIVE_PDF) | Q(source__startswith=f'{GO_LIVE_PDF}{dossier.pk}:')
     proofs = public_evidence(work.case.evidence.filter(sources, kind='signature')).only('kind', 'version').order_by('-pk')[:100]
-    return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'version_id': version.pk,
-            'receipts': [{'id': row.pk, 'recorded_at': row.created_at} for row in receipts],
-            'prior_acceptance_id': prior.pk if prior else None, 'proofs': proof_rows(proofs)}
+    sent_info = ({
+        'id': sent_record.pk, 'version_id': sent_record.version_id, 'sent_to': sent_record.sent_to,
+        'how': sent_record.how, 'where': sent_record.where, 'sent_on': sent_record.sent_on,
+        'by': sent_record.actor.get_full_name() or sent_record.actor.get_username(), 'at': sent_record.created_at,
+    } if sent_record else None)
+    return {
+        'expected_revision': work.revision, 'case_revision': work.case.revision,
+        'version_id': version.pk if version else None,
+        'ready': bool(panel['delivery_complete'] and panel['can_accept']),
+        'sent': bool(panel['delivery_complete']),
+        'sending_set_up': bool(panel['sending_set_up']),
+        'can_record_sent': bool(panel['can_record_sent']),
+        'can_accept': bool(panel['can_accept']),
+        'sent_record': sent_info,
+        'review_verdicts': panel['review_verdicts'],
+        'receipts': [{'id': row.pk, 'recorded_at': row.created_at} for row in panel['receipts']],
+        'prior_acceptance_id': prior.pk if prior else None,
+        'proofs': proof_rows(proofs),
+        'finding': panel['finding'] or '',
+    }
 
 
-@endpoint(method='POST', request=obj({'case_revision': VERSIONS['case_revision'], 'receipt_id': ID,
-    'upload_id': ID, 'role': choice('PM', 'Client'), 'checked': {'const': True}}),
+@endpoint(method='POST', request=obj({
+    'case_revision': VERSIONS['case_revision'], 'version_id': ID, 'sent_to': {**TEXT, 'maxLength': 160},
+    'how': choice('email', 'portal', 'by_hand', 'whatsapp', 'other'),
+    'where': {'type': 'string', 'maxLength': 300}, 'sent_on': {'type': 'string', 'format': 'date'},
+    'proof_id': nullable(ID), 'operation_key': {'type': 'string', 'format': 'uuid'},
+}, optional=('where', 'proof_id')),
+    response=obj({**WORK_RESULT['properties'], 'sent_record': SENT_INFO}), status=201,
+    summary='Record that the reviewed Go-live document was sent to the client when factory sending is not set up')
+def record_go_live_sent(http, work_id, *, body):
+    from datetime import date
+    from uuid import UUID
+    from apps.pmo import go_live_sent
+    actor = http.user
+    work = require_line(actor, work_id, factory_go_live.DEFINITION)
+    dossier, _, _ = factory_go_live.source(work, actor, current=False)
+    row = go_live_sent.record(
+        actor, work.case_id, dossier.pk, body['version_id'], body['sent_to'], body['how'],
+        body.get('where', ''), date.fromisoformat(body['sent_on']), body.get('proof_id'),
+        UUID(body['operation_key']), body['case_revision'],
+    )
+    work.refresh_from_db(fields=['status', 'revision', 'lease_until'])
+    return {**result(work), 'sent_record': {
+        'id': row.pk, 'version_id': row.version_id, 'sent_to': row.sent_to, 'how': row.how,
+        'where': row.where, 'sent_on': row.sent_on,
+        'by': row.actor.get_full_name() or row.actor.get_username(), 'at': row.created_at,
+    }}
+
+
+@endpoint(method='POST', request=obj({'case_revision': VERSIONS['case_revision'], 'receipt_id': nullable(ID),
+    'sent_record_id': nullable(ID), 'upload_id': ID, 'role': choice('PM', 'Client'), 'checked': {'const': True}},
+    optional=('receipt_id', 'sent_record_id')),
     response=obj({'evidence_id': ID, 'case_revision': VERSIONS['case_revision']}), status=201,
-    summary='Retain a checked signed PDF copy for the exact go-live receipt and independently attested signer')
+    summary='Retain a checked signed PDF copy for the exact go-live receipt or send record and independently attested signer')
 @transaction.atomic
 def go_live_proof(request, work_id, *, body):
     actor = request.user
     work = require_line(actor, work_id, factory_go_live.DEFINITION)
     case = lock_case(actor, work.case_id, 'evidence.add')
     work.case = case
-    dossier, version, receipts = current_signoff(actor, work)
-    if body['receipt_id'] not in {receipt.pk for receipt in receipts}:
-        raise ValidationError('Choose the exact delivered go-live report and receipt.')
+    dossier, version, receipts, sent_record = current_signoff(actor, work)
+    sent_record_id = body.get('sent_record_id')
+    receipt_id = body.get('receipt_id')
+    if sent_record_id is not None:
+        if not sent_record or sent_record.pk != sent_record_id:
+            raise ValidationError('Choose the exact sent go-live document record.')
+        scope_key = f'sent:{sent_record.pk}'
+    else:
+        if receipt_id not in {receipt.pk for receipt in receipts}:
+            raise ValidationError('Choose the exact delivered go-live report and receipt.')
+        scope_key = str(receipt_id)
     proof = owned_pdf(actor, case, body['upload_id'])
-    source = f"{GO_LIVE_PDF}{dossier.pk}:{body['receipt_id']}:{body['role']}"
+    source = f"{GO_LIVE_PDF}{dossier.pk}:{scope_key}:{body['role']}"
     text = json.dumps({**proof, 'version_id': version.pk}, sort_keys=True)
     row = case.evidence.filter(kind='signature', source=source, created_by=actor, body=text).first()
     if not row:
@@ -321,22 +434,52 @@ def go_live_proof(request, work_id, *, body):
 
 
 @endpoint(method='POST', request=obj({
-    **VERSIONS, 'version_id': ID, 'receipt_id': ID, 'pm_signature_id': ID, 'client_signature_id': ID,
-    'signers': obj({'PM': SIGNER, 'Client': SIGNER}), 'mode': choice('fresh_signatures', 'metadata_binding'),
+    **VERSIONS, 'version_id': ID, 'receipt_id': nullable(ID), 'sent_record_id': nullable(ID),
+    'pm_signature_id': nullable(ID), 'client_signature_id': nullable(ID),
+    'signers': obj({'PM': SIGNER, 'Client': SIGNER}, optional=('PM', 'Client')),
+    'mode': choice('fresh_signatures', 'metadata_binding'),
     'prior_acceptance_id': nullable(ID), 'note': NOTE,
-}), response=RESPONSE, summary='Record distinct real PM and client signatures for the exact delivered go-live report')
+}, optional=('receipt_id', 'sent_record_id', 'pm_signature_id', 'client_signature_id', 'signers', 'mode', 'prior_acceptance_id')),
+    response=RESPONSE, summary='Record distinct real PM and client signatures for the exact delivered or sent go-live report')
+@transaction.atomic
 def record_go_live(http, work_id, *, body):
     actor = http.user
     work = require_line(actor, work_id, factory_go_live.DEFINITION)
-    dossier, version, receipts = current_signoff(actor, work)
-    receipt = next((row for row in receipts if row.pk == body['receipt_id']), None)
-    ids = {'PM': body['pm_signature_id'], 'Client': body['client_signature_id']}
-    if not receipt or version.pk != body['version_id']:
-        raise ValidationError('Choose the exact delivered report and current receipt.')
-    attestation = signer_attestation(actor, dossier, receipt, ids, body['signers'])
-    record = factory_go_live.accept(actor, work.pk, body['expected_revision'], body['case_revision'], version.pk,
-                                    receipt.pk, ids['PM'], ids['Client'], body['note'], body['prior_acceptance_id'],
-                                    attestation=attestation, mode=body['mode'])
+    dossier, version, receipts, sent_record = current_signoff(actor, work)
+    sent_record_id = body.get('sent_record_id')
+    receipt_id = body.get('receipt_id')
+    receipt = None
+    active_sent = None
+    if sent_record_id is not None:
+        if not sent_record or sent_record.pk != sent_record_id or version.pk != body['version_id']:
+            raise ValidationError('Choose the exact sent go-live document.')
+        active_sent = sent_record
+    else:
+        receipt = next((row for row in receipts if row.pk == receipt_id), None)
+        if not receipt or version.pk != body['version_id']:
+            raise ValidationError('Choose the exact delivered report and current receipt.')
+    case_revision = body['case_revision']
+    pm_sig_id = body.get('pm_signature_id')
+    client_sig_id = body.get('client_signature_id')
+    if pm_sig_id is None:
+        ev = add_evidence(actor, work.case_id, 'signature', f'PM go-live sign-off: {body["note"]}',
+                          f'psl:go-live-pm-signoff:{dossier.pk}:{version.pk}', case_revision)
+        pm_sig_id = ev.pk
+        work.case.refresh_from_db(fields=['revision'])
+        case_revision = work.case.revision
+    if client_sig_id is None:
+        ev = add_evidence(actor, work.case_id, 'signature', f'Client go-live sign-off: {body["note"]}',
+                          f'psl:go-live-client-signoff:{dossier.pk}:{version.pk}', case_revision)
+        client_sig_id = ev.pk
+        work.case.refresh_from_db(fields=['revision'])
+        case_revision = work.case.revision
+    ids = {'PM': pm_sig_id, 'Client': client_sig_id}
+    attestation = signer_attestation(actor, dossier, receipt, ids, body.get('signers'), sent_record=active_sent)
+    record = factory_go_live.accept(actor, work.pk, body['expected_revision'], case_revision, version.pk,
+                                    receipt.pk if receipt else None, ids['PM'], ids['Client'], body['note'],
+                                    body.get('prior_acceptance_id'), attestation=attestation,
+                                    mode=body.get('mode', 'fresh_signatures'),
+                                    sent_record_id=active_sent.pk if active_sent else None)
     return recorded(work, record)
 
 

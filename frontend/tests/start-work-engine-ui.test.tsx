@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
 import { StartWorkDrawer } from '@/features/start-work/StartWorkDrawer';
-import { pmoEmergency } from '@/features/start-work/lines/pmoEmergency';
+import { pmoChange } from '@/features/start-work/lines/pmoChange';
 import { pmoMinutes } from '@/features/start-work/lines/pmoMinutes';
 import type { Line } from '@/features/start-work/types';
 import { useStart } from '@/features/start-work/useStart';
@@ -136,39 +136,20 @@ describe('escalation', () => {
 });
 
 describe('dependent pickers (AC6)', () => {
-  it('Authorisation and Outcome wait for the record, ask with its id as parent_id, and clear when it changes or the project does', async () => {
-    const dialog = await openLine('Record an emergency', 'Record an emergency');
-    expect(within(dialog).getByText('Choose a project first.', { selector: '#sw-field-profile_id *' })).toBeTruthy();
+  it('Authorisation waits for the change version, asks with its id as parent_id, and clears when it changes or the project does', async () => {
+    const dialog = await openLine('Start a change', 'Start a change');
+    expect(within(dialog).getByText('Choose a project first.', { selector: '#sw-field-version_id *' })).toBeTruthy();
     await choose(dialog, 'Project', 'Project 01');
-    expect(within(dialog).getAllByText('Choose emergency record first.')).toHaveLength(2);
+    expect(within(dialog).getByText('Choose change version first.')).toBeTruthy();
     expect(within(dialog).queryByRole('combobox', { name: /^Authorisation/ })).toBeNull();
-    await choose(dialog, 'Emergency record', 'CHG-0007 · v2');
-    await choose(dialog, 'Authorisation', 'Authorised 14 November');
-    expect(sourceReads('inputs.authorization_id').map((u) => u.searchParams.get('parent_id'))).toEqual(['32']);
-    // a different record: the choice under the first is gone and the list is read for the new parent
-    await choose(dialog, 'Emergency record', 'CHG-0003 · v1');
-    expect(within(dialog).getByRole('combobox', { name: /^Authorisation/ }).textContent).not.toContain('Authorised 14 November');
-    fireEvent.click(within(dialog).getByRole('combobox', { name: /^Authorisation/ }));
-    await option('Authorised 2 November');
-    expect(sourceReads('inputs.authorization_id').map((u) => u.searchParams.get('parent_id'))).toEqual(['32', '31']);
-    // a different project: the record and everything under it are cleared
-    await choose(dialog, 'Project', 'Project 02');
-    expect(within(dialog).getByRole('combobox', { name: /^Emergency record/ }).textContent).not.toContain('CHG-0003');
-    expect(within(dialog).getAllByText('Choose emergency record first.')).toHaveLength(2);
-  });
-
-  it('sends the chosen ids, null for the rest, and the audience the schema offers', async () => {
-    const dialog = await openLine('Record an emergency', 'Record an emergency');
-    await choose(dialog, 'Project', 'Project 01');
-    await choose(dialog, 'Emergency record', 'CHG-0007 · v2');
-    await choose(dialog, 'Outcome', 'Implemented 15 November');
-    fireEvent.click(within(dialog).getByRole('radio', { name: 'Client' }));
-    expect(within(dialog).queryByRole('radio', { name: 'Management' })).toBeNull();
-    fireEvent.change(within(dialog).getByLabelText('Reference'), { target: { value: 'Fire' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Start emergency' }));
+    await choose(dialog, 'Change version', 'CHG-0011 · Normal · 2');
+    await choose(dialog, 'Authorisation', 'CHG-0011 authorised');
+    expect(sourceReads('inputs.authorization_id').map((u) => u.searchParams.get('parent_id'))).toEqual(['72']);
+    fireEvent.change(within(dialog).getByLabelText('Reference'), { target: { value: 'Change 1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start change' }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/4102'));
     const [sent] = await bodies();
-    expect(sent.intake).toEqual({ profile_id: 32, inputs: { template_id: null, authorization_id: null, outcome_id: 62, audience: 'client' } });
+    expect(sent.intake).toEqual({ version_id: 72, inputs: { template_id: null, authorization_id: 82 } });
   });
 });
 
@@ -293,13 +274,13 @@ describe('minutes (AC7, AC10, AC12)', () => {
 describe('a JSON engine line answers like F-86 (AC10, AC12)', () => {
   const started = vi.fn();
   const conflict = vi.fn();
-  const line = () => served('pmo-emergency/v1');
+  const line = () => served('pmo-change/v1');
   async function ready() {
-    const hook = renderHook(() => useStart(pmoEmergency, started, conflict, line()));
+    const hook = renderHook(() => useStart(pmoChange, started, conflict, line()));
     act(() => {
       hook.result.current.chooseProject(PROJECT);
-      hook.result.current.setValue('profile_id', { value: '32', label: 'CHG' } as never);
-      hook.result.current.setValue('reference', 'Fire');
+      hook.result.current.setValue('version_id', { value: '72', label: 'CHG' } as never);
+      hook.result.current.setValue('reference', 'Change');
     });
     return hook;
   }
@@ -342,11 +323,10 @@ describe('a JSON engine line answers like F-86 (AC10, AC12)', () => {
   });
 
   it('maps the mock\'s own 422 names (the server\'s typed names) to the controls', async () => {
-    // no profile: the schema's own required check names intake.profile_id
-    const hook = renderHook(() => useStart(pmoEmergency, started, conflict, line()));
+    const hook = renderHook(() => useStart(pmoChange, started, conflict, line()));
     act(() => {
       hook.result.current.chooseProject(PROJECT);
-      hook.result.current.setValue('profile_id', { value: '32', label: 'CHG' } as never);
+      hook.result.current.setValue('version_id', { value: '72', label: 'CHG' } as never);
       hook.result.current.setValue('reference', 'x'.repeat(200));
     });
     await act(() => hook.result.current.submit());

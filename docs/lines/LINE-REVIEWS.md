@@ -44,4 +44,92 @@ Each line gets a section written with [LINE-REVIEW-PLAYBOOK.md](LINE-REVIEW-PLAY
   - The Changes tab is a list only.
   - **PSL to confirm:** how a change with a price or timeline impact is re-priced.
 
-<!-- Lines 2, 5, 8, 9, 10 (design engineer) and 11–18 (backend engineer): add a section when you start the line. -->
+<!-- Lines 2, 5, 8, 9, 10 (design engineer): add a section when you start the line. -->
+
+## 11. Internal Tuesday and monthly leadership report
+- **Starts:** weekly on Tuesday (internal PMO update, no separate review) or monthly (executive leadership report, requires review), started by the PMO Lead or Finance Lead.
+- **What it used to ask for vs what we already know:**
+  - Asked the lead to pick a random project even though a department lead report automatically covers **all PSL projects**; should pre-select the organisation home workspace.
+  - Required a typed **Reference**; should be derived automatically from report type and date/period.
+  - Showed 6 **Include** domain checkboxes that the server overwrote with all 6 domains for `all_psl_projects`.
+  - Sent `end_at = tomorrow 00:00` (rejected by `end > now` when selecting today) and hardcoded `background: false`.
+  - Monthly review allowed empty note in UI while backend rejected empty note (422); `all_psl_projects` hid drafted sections (`"The draft isn't ready yet."`) and hid refresh/rework controls.
+- **Duplication / role & factory stalls found:**
+  - Dual start endpoints (`POST /api/v1/work` vs `POST /leadership-report-intake`); Finance Lead was omitted from `ROLE_LINES`, CEO saw the line then got 403, and `LEAD_ACTIONS['pmo-lead']` lacked `report.draft`, `document.draft`, `document.request_review`, `document.publish`.
+  - PostgreSQL guard `psl_leadership_principals` rejected D-218 org execution settings (`preparer_id`/`executor_id = null` resolved from D05) and raw `identity_grant` checks blocked role-managed reviewers and CEO recipients.
+  - 24h `max_age_seconds` stalled approved monthly reports waiting > 24h for review.
+- **PSL to confirm:** exact internal/management recipient list (`OPS.leadership_audience` + `D11.recipient_grant_refs`) and whether monthly executive review requires CEO/separate reviewer beyond PMO Lead.
+
+## 12. Emergency production fix (was "Emergency preauthorization and retrospective evidence")
+- **Starts:** when an urgent production incident requires an immediate fix ahead of normal change control, started by PM, PMO Lead, or CTO.
+- **Overlap with Line 7 (Request a change):**
+  - Keep as a distinct line (clearer name: **"Emergency production fix"**) because P61/P62 have distinct preauthorisation, 24h implementation logging, working-days retrospective SLA, and DB triggers, preserving all 122 process IDs.
+  - Clean the seam: exclude `category='Emergency'` from the `Changes` register query (`project_journey.py`) so emergencies don't appear in both `Changes` and `Emergencies`; make follow-up changes hand off directly to Line 7 (`pmo-change/v1`).
+- **What it used to ask for / two-step friction:**
+  - Start work demanded a pre-existing `EmergencyProfile`, which ZERO Next.js screens could create (required 4 separate prior records + `DeliveryCandidate` + typed `Reference` + premature `authorization_id`/`outcome_id`).
+  - **Decision:** one Start work form records the emergency (project, affected module/service, incident summary & plan, critical production, P1), auto-assigns `EMG-001`, and starts `pmo-emergency/v1` with `background: true`.
+- **Factory & UI stalls found:**
+  - Preauthorisation decision form was completely missing from `EmergencyActions.tsx`.
+  - `authorize` and `capture_outcome` never updated `work.source_head` or called `wake_waiting`, trapping the line before Stations 3–5.
+  - `CTO` had no `CTO_ACTIONS` in `factory_access.py`; `needs_me` was never set; every human action blocked when no pre-existing typed `Evidence` existed; 24h staleness blocked multi-day retrospectives; `adapters/emergencies.py` queried raw `Grant`.
+- **PSL to confirm:** `D01.emergency_glpi_relationship` mode (recommended `replace` while GLPI is not connected), retrospective working-days SLA, and how `Security Lead`/`Engineering Lead`/`Product` map onto PSL's 6 login roles.
+
+## 13. Delivery gates and release evidence
+- **Starts:** after `planning/v1` verifies the scope baseline (should auto-start on handoff, or start in one click with auto-derived reference and pre-selected single dossier).
+- **What it used to ask for / duplication:**
+  - Required typed `Reference` and manual `dossier_id` picker with dead-end empty message.
+  - Recording actual release (`release_outcome`) was duplicated across Line 13 and Line 14; `ReleaseActions.tsx` used browser `datetime-local` and had no UI to capture/verify planning sources, kickoff, upstream gates, or GLPI request/approvals.
+- **Factory & live stalls found:**
+  - `planning_owners(case)` queried raw `Grant` table instead of D05 `PMO Lead` + `can()`, stalling `ACT10` forever on live projects.
+  - `release_register` used `active_case_grants` and hid `verify_source`/`verify_gate` on non-synthetic projects even though operational owner-attested adapters exist (`D-230`).
+  - 24h `max_age_seconds` stalled on historical `requirements`; `ACT08` crashed if PMO Lead started the line.
+
+## 14. Release observations and hypercare (runs after Go-live acceptance)
+- **Starts:** **after** actual release (`release_outcome`) **and** Go-live acceptance (`delivery-go-live/v1`), because both `hypercare_inputs()` and DB trigger `psl_gl_verified_factory` require an accepted Go-live record first. Should auto-start when Go-live verifies.
+- **What it used to ask for / duplication:**
+  - Required typed `Reference` on both start form and observation form, manual `dossier_id`, and browser `datetime-local`.
+  - Duplicated actual-release and Go-live acceptance recording from Lines 13 and 15 (with read-only placeholder panels in React).
+- **Factory & live stalls found:**
+  - **Fatal:** non-synthetic observations could NEVER be verified through any API endpoint (`verify_sample=True` rejected, `release-register` excluded hypercare kinds), making Line 14 impossible to finish on live data.
+  - **Fatal:** `CriteriaForm` had zero `policy_decision` proofs whenever criteria were not yet configured (`if owners` was empty!).
+  - 24h `requirements` staleness stalled live projects; `ACT08` crashed if started by PMO Lead.
+- **PSL to confirm:** standard hypercare stability criteria (`D11.hypercare_criteria_ref`: minimum hours, confirmation owners, metric thresholds).
+
+## 15. Go-live acceptance (runs after actual release, before Hypercare)
+- **Starts:** after actual release (`release_outcome`) is recorded on Line 13 (auto-start when release is recorded, or start with derived reference and pre-selected dossier/template).
+- **What it used to ask for / duplication:**
+  - Required typed `Reference`, manual `dossier_id`, and 3 un-uploadable evidence pickers (`deployment_checklist`, `incident_reporting`, `rollback_plan`) with no `correct()` UI if omitted.
+  - Signoff form forced 12 opaque manual metadata fields (`source_system`, `decision_id`, etc.) + 2 browser `datetime-local` inputs; client reply capture was stubbed out; `GET /go-live-signoff` returned 422 before send, showing an error banner on pre-send stations.
+- **Client-facing step (D-233) & live stalls found:**
+  - **Fatal:** unlike SOW (`D-233`), Go-live had NO PM-record-sent fallback; both Python and PostgreSQL triggers (`0048_go_live_attestation_binding`, `0047_factory_go_live`) hard-required a `PublicationReceipt` (client portal account + `D11.recipient_grant_refs` + `D11.template_storage_retention_rules`).
+  - 24h staleness blocked any checklist/requirements > 24h old.
+
+## 16. Support and Operations handover
+- **Starts:** after Go-live acceptance (and archive for Support receipt confirmation, or earlier to record the contract's Support route). Should auto-start when Go-live verifies or when contract Support terms are saved.
+- **What it used to ask for / duplication:**
+  - Start work required typed `Reference`, manual `dossier_id`, and 3 legacy fields (`template_id`, `support_document`, `escalation_document`) that are completely ignored on all `contract_handover=True` projects.
+  - Duplicated between the Delivery tab (`ProjectHandover`) and Start work (`delivery-handover/v1`); `SupportContract.tsx` used browser `<TextField type="date">`.
+- **Factory & live stalls found:**
+  - `staff_records.py` surfaced bogus `OPS.handover_reply_capture` hold on `contract_handover=True` work items; `line_stations.py` pointed to the legacy `support-receipt` panel instead of `support-contract`.
+  - Go-live and Archive verification did not wake waiting `delivery-handover/v1` work.
+- **PSL to confirm:** whether confirming Support receipt truly requires Project Archive to complete first (currently enforced by `support_handover.py` & `0115_contract_handover`).
+
+## 17. Project artifact archive
+- **Starts:** after Go-live acceptance and Engineering technical finalisation (auto-start when Go-live verifies, or start with derived reference, pre-selected dossier, and auto-filled inventory).
+- **What it used to ask for / duplication:**
+  - Required typed `Reference`, manual `dossier_id`, and 3 inventory pickers labelled "(optional)" that permanently stalled the line if left empty (with no REST API to update them later).
+- **Factory & live stalls found:**
+  - **Fatal:** `technical_finalization` could not be verified on operational projects (`release_register` hid `verify_source`), making Line 17 impossible to finish in Next.js.
+  - 24h staleness blocked `requirements` and deliverables > 24h old; `D11.template_storage_retention_rules` v2 missing exposed raw policy code; work page hid native archive checks behind the optional `archive-files` panel.
+- **PSL to confirm:** archive `retention_days` policy value and optional external object-store file transfer limits (`OPS.archive_file_transfer`).
+
+## 18. Project closure
+- **Starts:** when closing prerequisites are complete (or tracked alongside Archive/Handover/Hypercare), with derived reference, pre-selected open dossier (excluding already-closed dossiers!), and optional inline report/retrospective attachment.
+- **What it used to ask for / duplication:**
+  - Required typed `Reference`, allowed picking already-closed dossiers, required pre-existing `closure_report` / `retrospective` / `template` with no REST API to supply them before a return, required proof pickers on Finance confirmation and PMO Lead closure decision, and forced PMO Lead to approve twice (controlled-document review + closure decision).
+- **Factory & live stalls found (8 blockers):**
+  - **500 `AttributeError` crash:** `delivery_closure.py:536` accessed nonexistent `binding.actor_id` whenever any role-managed PMO Lead approved closure!
+  - **Finance Lead blocked:** `LEAD_ACTIONS['finance-lead']` lacked `delivery.read` & `delivery.finance_confirm`, and `work_grant_scope` hid `delivery-closure/v1` from Finance Lead; UI also disabled Finance confirmation when a project had 0 milestones!
+  - **Checklist & return rework broken:** `closure-checklist` dropped `retrospective_id`/`report_evidence_id`, `history?kind=decision` omitted `closure_decision` records (so `ReplaceForm` never rendered on return), and `closureModel.ts` still said `"Head of PMO"` instead of `"PMO Lead"`.
+  - `ACT09` ran as starter instead of PM; 24h staleness ran even after closure finalised; `decide`/`review`/`finance_confirmation`/`documents.decide` never called `wake_waiting()`.
+- **PSL to confirm:** whether Finance members (not just Finance Lead) may confirm milestone notifications, and confirmation that PMO Lead's closure decision is a single approval (no separate controlled-document review).

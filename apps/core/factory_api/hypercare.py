@@ -7,8 +7,9 @@ from django.db import transaction
 from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.core.read_observation import read_observation
-from apps.core.services import lock_case
-from apps.identity.services import active_case_grants, require
+from apps.core.services import add_evidence, lock_case
+from apps.identity.factory_access import project_actions
+from apps.identity.services import require
 from apps.pmo.delivery_closure import hypercare_inputs
 from apps.pmo.release_proofs import own_pdfs
 from apps.policy.change_drafts import draft_standard_policy
@@ -106,7 +107,7 @@ def detail(request, work_id):
     work = require_line(actor, work_id, domain.DEFINITION)
     with limit_queries(800, deadline=monotonic() + 8):
         dossier = domain.subject(work, actor, current=False)
-        grants = {action for _, action in active_case_grants(actor, [work.case_id])}
+        grants = project_actions(actor, work.case)
         checks = domain.checks(dossier)
         state = checks['stability'].get('inputs', {})
         configuration = None
@@ -128,12 +129,13 @@ def detail(request, work_id):
                 verified = domain.verify(work, actor)['verified']
             except (PermissionDenied, ValidationError):
                 pass
-        proofs = proof_rows(public_evidence(work.case.evidence.all()).only('kind', 'version').order_by('-pk')[:50]) if owners else []
+        can_draft_criteria = 'policy.configure' in grants
+        proofs = proof_rows(public_evidence(work.case.evidence.all()).only('kind', 'version').order_by('-pk')[:50]) if (owners or can_draft_criteria) else []
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'dossier_id': dossier.pk,
             'checks': [{'name': name, 'status': check['status'], 'finding': check.get('finding') or None}
                        for name, check in checks.items()], 'proofs': proofs,
             'configuration_id': configuration.pk if configuration else None, 'criteria': criteria,
-            'can_draft_criteria': 'policy.configure' in grants, 'observation_owners': owners,
+            'can_draft_criteria': can_draft_criteria, 'observation_owners': owners,
             'assessment_id': assessment.pk if current else None, 'qualified': state.get('qualified'),
             'criterion_results': criterion_results,
             'observations': [{'owner': owner, 'source_id': ids[0], 'verification_id': ids[1]}
@@ -142,11 +144,12 @@ def detail(request, work_id):
 
 
 @endpoint(method='POST', request=obj({**VERSIONS, 'configuration_id': ID, 'owner': OWNER, 'observed_at': DATETIME,
-    'confirmed': CONFIRMED, 'reference': {**TEXT, 'maxLength': 240}, 'evidence_id': ID,
+    'confirmed': CONFIRMED, 'reference': {**TEXT, 'maxLength': 240}, 'evidence_id': nullable(ID),
     'verify_sample': BOOLEAN, 'metrics': {'type': 'object', 'propertyNames': METRIC_KEY,
                                         'maxProperties': 20, 'additionalProperties': nullable({'type': 'number'})},
-}, optional=('verify_sample',)), response=RESPONSE, status=201,
+}, optional=('verify_sample', 'evidence_id')), response=RESPONSE, status=201,
           summary='Capture exact supplied stability observations against the current reviewed metric definitions')
+@transaction.atomic
 def observe(request, work_id, *, body):
     work = require_line(request.user, work_id, domain.DEFINITION)
     form = next((row for row in observation_forms(request.user, work) if row.owner_name == body['owner']), None)
@@ -159,11 +162,19 @@ def observe(request, work_id, *, body):
         raise ValidationError('Supply each metric in the current rule. Use null for an unknown value.')
     if body.get('verify_sample') and not work.case.synthetic:
         raise ValidationError('Synthetic verification requires a sample project.')
+    case_revision = body['case_revision']
+    evidence_id = body.get('evidence_id')
+    if evidence_id is None:
+        summary = f"Hypercare observation ({body['owner']}): {body['reference']} at {body['observed_at']} (confirmed={body['confirmed']})"
+        ev = add_evidence(request.user, work.case_id, 'hypercare_observation', summary, f"psl:hypercare:{body['owner'].lower()}", case_revision)
+        evidence_id = ev.pk
+        work.case.refresh_from_db(fields=['revision'])
+        case_revision = work.case.revision
     data = {'configuration': body['configuration_id'], 'owner': body['owner'], 'observed_at': body['observed_at'],
             'confirmed': {True: 'yes', False: 'no', None: 'unknown'}[body['confirmed']],
-            'reference': body['reference'], 'evidence': body['evidence_id'], 'verify_sample': body.get('verify_sample', False),
+            'reference': body['reference'], 'evidence': evidence_id, 'verify_sample': body.get('verify_sample', False),
             **{f'metric_{i}': body['metrics'][key] for i, key in enumerate(keys)}}
-    source = domain.record_stability(request.user, work.pk, body['expected_revision'], body['case_revision'], data)
+    source = domain.record_stability(request.user, work.pk, body['expected_revision'], case_revision, data)
     return recorded(work, source)
 
 
@@ -178,4 +189,6 @@ def draft_criteria(request, work_id, *, body):
     if not public_evidence(case.evidence.filter(pk=body['evidence_id'], kind='policy_decision')).exists():
         raise ValidationError('Choose an available project policy decision.')
     configuration = draft_standard_policy(actor, case.pk, COMPONENT, body['criteria'], body['evidence_id'], body['effective_from'])
+    from apps.workflows.factory_progress import wake_waiting
+    wake_waiting(work.pk)
     return {'configuration_id': configuration.pk}

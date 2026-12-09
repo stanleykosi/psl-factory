@@ -6,11 +6,11 @@
 // the re-read shows.
 import { useState } from 'react';
 
-import { Checkbox, Select, TextArea, TextField, type SelectOption } from '@/components';
+import { Checkbox, DateField, Disclosure, Select, TextArea, TextField, type SelectOption } from '@/components';
 import { EvidencePicker } from '@/features/workspace/EvidencePicker';
 import type { UploadedFile } from '@/features/workspace/evidence';
 
-import { emptySigner, FIELD_LIMIT, latestReceipt, NOTE_LIMIT, signerNeedsReconciliation, signoffHeld, signoffInputs, SIGNER_FIELDS, TEXT, type SignerFields, type Signoff } from './goLiveModel';
+import { emptySigner, FIELD_LIMIT, isDelivered, NOTE_LIMIT, signoffHeld, signoffInputs, SIGNER_FIELDS, TEXT, type SignerFields, type Signoff } from './goLiveModel';
 import { Press, type Send } from './Press';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 
@@ -56,13 +56,13 @@ function Signer({ who, s, caseId, send, proofCommand, fields, onFields, value, o
       <EvidencePicker caseId={caseId} value={file} onChange={setFile} accept={['.pdf']} label={`${who} signed copy`} disabledReason={send.busy ? 'Wait for the press to finish.' : undefined} />
       <Checkbox label="I checked this is the signed copy of this go-live document for this signer" checked={checked} onChange={(ev) => setChecked(ev.target.checked)} />
       {proofCommand && <Press send={send} command={proofCommand} label="Add signed copy" kind="secondary" held={heldUpload} onPress={() => void upload()} />}
-      <Select label={`${who} signature record`} placeholder="Choose a signature record" options={options} value={value} onChange={onPick} error={error} />
-      {s.proofs.length === 0 && <p className="wr-line">No signature record is on file yet. Add a signed copy first.</p>}
-      {SIGNER_FIELDS.map(([key, label]) => (
-        <TextField key={key} label={`${who} ${label.toLowerCase()}`} value={fields[key]} maxLength={FIELD_LIMIT} onChange={set(key)} />
-      ))}
-      <TextField label={`${who} signed at`} type="datetime-local" value={fields.signed_at} onChange={set('signed_at')} />
-      {signerNeedsReconciliation(fields) && <p className="wr-line">{TEXT.reconcile}</p>}
+      <Select label={`${who} signature record`} optional placeholder="Choose a signature record (or leave blank to record from note)" options={options} value={value} onChange={onPick} error={error} />
+      <DateField time label={`${who} signed at`} value={fields.signed_at} onChange={(signed_at) => onFields({ ...fields, signed_at })} />
+      <Disclosure summary={`Optional ${who} external signature details`}>
+        {SIGNER_FIELDS.map(([key, label]) => (
+          <TextField key={key} label={`${who} ${label.toLowerCase()}`} optional value={fields[key]} maxLength={FIELD_LIMIT} onChange={set(key)} />
+        ))}
+      </Disclosure>
     </section>
   );
 }
@@ -82,7 +82,7 @@ export function SignoffForm({ s, caseId, send, commands }: { s: Signoff; caseId:
   const [mode, setMode] = useState<string | undefined>('fresh_signatures');
   const [note, setNote] = useState('');
   const command = commands.find((c) => c.id === 'go-live.signoff');
-  if (!command || latestReceipt(s) === null) return null;
+  if (!command || !isDelivered(s)) return null;
 
   const choice = { pm, client, signers, mode, note };
   const held = signoffHeld(s, choice);

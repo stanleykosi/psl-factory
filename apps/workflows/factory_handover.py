@@ -139,10 +139,13 @@ def snapshot(work,value,reader=None):
     for e in records:
         if e.kind not in latest or e.version>latest[e.kind].version:latest[e.kind]=e
     missing=[k for k in value['required_evidence_kinds'] if k not in latest]
-    stale=[k for k in value['required_evidence_kinds'] if k in latest and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
-    stale+=['input:'+e.kind for e in chosen.values() if e.created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
     from apps.pmo import support_handover as support
     contract_state = support.status(d) if d.contract_handover or support.selected(d) else None
+    v=document(work);p,receipts=receipt_state(work,v);jobs=list(PublicationJob.objects.filter(publication__factory_work=work).order_by('pk'))
+    # D-238: historical requirements and already-prepared/contract-routed handovers do not expire on 24h max_age.
+    stale=[] if (contract_state or v) else [k for k in value['required_evidence_kinds'] if k in latest and k != 'requirements' and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
+    if not contract_state and not v:
+        stale+=['input:'+e.kind for e in chosen.values() if e.created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
     if contract_state:
         try:
             support.verified_outcome(d)
@@ -152,7 +155,6 @@ def snapshot(work,value,reader=None):
     else:
         try:inputs=prerequisites(d,data);checks={'status':'ready','inputs':inputs}
         except (ValidationError,PermissionDenied) as exc:checks={'status':'held','finding':finding_text(exc)}
-    v=document(work);p,receipts=receipt_state(work,v);jobs=list(PublicationJob.objects.filter(publication__factory_work=work).order_by('pk'))
     review={'status':'unprepared'}
     if v:
         try:current_version(work.case,v.pk);r=validate_review(work.case,v);review={'status':'ready','id':r.pk if r else None}
@@ -234,7 +236,14 @@ def act(work,choice,value,latest,missing,tasks,jobs):
         if not v:raise ValidationError('Exact native handover document required')
         p=reserve_publication(user,case.pk,v.pk,case.revision,factory_work_id=work.pk)
         return {'head':work.source_head_id,'publication':p.pk,'publisher':user.pk}
-    if kind=='ACT13':result=verify(work,actor=work.execution_actor);work.status='verified';return result
+    if kind=='ACT13':
+        result=verify(work,actor=work.execution_actor);work.status='verified'
+        from .factory_progress import wake_waiting
+        for sibling_id in Work.objects.filter(
+            case_id=case.pk, definition='delivery-closure/v1', request__dossier=d.pk
+        ).values_list('pk', flat=True):
+            wake_waiting(sibling_id)
+        return result
     raise ValidationError('FORBIDDEN: unregistered handover activity')
 
 

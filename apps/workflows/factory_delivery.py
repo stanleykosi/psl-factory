@@ -151,11 +151,20 @@ def design_signoff_hold(actor, dossier, observed):
 
 def planning_owners(case):
     from django.contrib.auth import get_user_model
-    candidates=list(get_user_model().objects.filter(is_active=True,grant__case=case,grant__active=True,grant__action='delivery.planning_decide').distinct()[:101])
+    from apps.policy.services import active_component, reference_values
+    candidate_ids = set(Grant.objects.filter(case=case, active=True, action='delivery.planning_decide').values_list('user_id', flat=True)[:101])
+    try:
+        assignments = reference_values(active_component('D05.role_principal_assignments', case))
+        candidate_ids.update(row['user_id'] for row in assignments if row.get('role') in ('PMO Lead', 'Head of PMO'))
+    except (ValidationError, PermissionDenied):
+        pass
+    candidates = list(get_user_model().objects.filter(pk__in=candidate_ids, is_active=True).order_by('pk')[:101])
     if len(candidates)>100:raise ValidationError('Planning owner candidate budget exceeded')
     result=[]
     for actor in candidates:
-        try:require(actor,case,'case.read');require(actor,case,'delivery.read');decision_authority(actor,case,'PMO Lead');result.append(actor.pk)
+        try:
+            require(actor,case,'case.read');require(actor,case,'delivery.read');require(actor,case,'delivery.planning_decide')
+            decision_authority(actor,case,'PMO Lead');result.append(actor.pk)
         except (ValidationError,PermissionDenied):pass
     return result
 
@@ -173,7 +182,8 @@ def snapshot(work,value,reader=None):
     for e in records:
         if e.kind not in latest or e.version>latest[e.kind].version:latest[e.kind]=e
     missing=[k for k in value['required_evidence_kinds'] if k not in latest]
-    stale=[k for k in value['required_evidence_kinds'] if k in latest and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
+    # D-238: historical project requirements do not expire while release gates and approvals are collected.
+    stale=[k for k in value['required_evidence_kinds'] if k in latest and k != 'requirements' and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
     from apps.pmo.progress import optional_report
     from apps.pmo.phase_evidence import projection as phase_projection
     data['progress_tracking']=optional_report(actor,d)
@@ -225,7 +235,18 @@ def act(work,choice,value,latest,missing,tasks,jobs):
         old=delivery.latest(d,'release_ready',False)
         if old and old.snapshot==current:
             require(old.actor,case,'delivery.manage');ready=old
-        else:ready=delivery.prepare_readiness(work.execution_actor,case.pk,d.pk,case.revision)
+        else:
+            from apps.identity.services import can
+            actor_for_readiness = work.execution_actor
+            if not can(actor_for_readiness, case, 'delivery.manage'):
+                from django.contrib.auth import get_user_model
+                from apps.policy import execution_settings
+                try:
+                    pm_id = execution_settings.holder(case, execution_settings.PM)
+                    actor_for_readiness = get_user_model().objects.get(pk=pm_id)
+                except (ValidationError, get_user_model().DoesNotExist):
+                    pass
+            ready=delivery.prepare_readiness(actor_for_readiness,case.pk,d.pk,case.revision)
         return {'head':work.source_head_id,'dossier':d.pk,'release_ready':ready.pk,'deployment_authorized':False}
     if kind=='ACT13':
         result=verify(work,actor=work.execution_actor);work.status='verified';return result
@@ -389,7 +410,10 @@ def decide(actor,work_id,expected,verdict,evidence_id,note,case_expected,packet_
     if evidence_id is not None and not public_evidence(Evidence.objects.filter(case=case,pk=evidence_id)).exists():
         raise ValidationError('Choose an available public delivery decision source')
     result=delivery.decide_planning(actor,case.pk,work.request['dossier'],verdict,evidence_id,note,case.revision,issue_id=issue_id)
-    work.revision+=1;work.status='ready';work.finding='';work.save();return result
+    work.revision+=1;work.status='ready';work.finding='';work.save()
+    from .factory_progress import wake_waiting
+    wake_waiting(work.pk)
+    return result
 
 @transaction.atomic
 def reassess(actor,work_id,expected,reason):

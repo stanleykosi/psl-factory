@@ -664,6 +664,21 @@ def history(request, work_id):
                 if kind == 'evidence' and type(event.data.get('evidence')) is int and event.data['evidence'] in proofs:
                     entry['evidence_id'] = event.data['evidence']
                 items.append(entry)
+            if kind == 'decision' and work.definition == 'delivery-closure/v1' and work.request.get('dossier'):
+                from apps.pmo.models import DeliveryRecord
+                decisions = DeliveryRecord.objects.filter(
+                    dossier_id=work.request['dossier'], kind='closure_decision'
+                ).select_related('actor').order_by('-pk')[:20]
+                for row in decisions:
+                    verdict = row.data.get('verdict', 'recorded')
+                    items.append({
+                        'entry_id': row.pk, 'actor_kind': 'person', 'at': row.created_at,
+                        'station': 'Closure decision', 'status': verdict,
+                        'actor': row.actor.get_full_name() or row.actor.get_username(),
+                        'reason': row.data.get('note', ''),
+                    })
+                items.sort(key=lambda item: item['at'], reverse=True)
+                items = items[:30]
     return {'items': items, 'as_of': timezone.now(), 'next_before': next_before}
 
 

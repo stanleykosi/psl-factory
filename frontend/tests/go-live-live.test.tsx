@@ -9,6 +9,7 @@ import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
+import { setWhen } from './controls';
 
 // @ts-expect-error plain ESM module without type declarations
 import { GO_LIVE_PATH, goLiveLive, resetGoLiveLive } from '../mock/go-live.mjs';
@@ -79,8 +80,10 @@ const press = (name: string | RegExp) => fireEvent.click(button(name));
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const SIGNER = { 'source system': 'DocuSign', 'source reference': 'ENV-1', 'decision id': 'D-9', 'decision version': '2', 'signer reference': 'S-1' };
 const fillSigner = (role: 'PM' | 'Client', skip?: string) => {
+  const details = screen.getByText(`Optional ${role} external signature details`);
+  if (!details.closest('details')?.open) fireEvent.click(details);
   for (const [name, value] of Object.entries(SIGNER)) if (name !== skip) type(`${role} ${name}`, value);
-  type(`${role} signed at`, '2026-11-25T11:00');
+  setWhen(`${role} signed at`, '2026-11-25T11:00');
 };
 const pdf = () => new File(['%PDF-1.4 signed'], 'signed.pdf', { type: 'application/pdf' });
 const fileInput = (n: number) => document.querySelectorAll('input[type="file"]')[n] as HTMLInputElement;
@@ -121,7 +124,7 @@ describe('reading', () => {
       expect(screen.getByLabelText(`${role} signed at`)).toBeTruthy();
     }
     expect(button('Record signatures').disabled).toBe(true);
-    expect(screen.getAllByText(/Needs reconciliation: add the source system, reference, decision id and version from the signed record\./).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Add a note\./).length).toBeGreaterThan(0);
     expect(calls().some((c) => c.path.endsWith('/decline'))).toBe(false);
     expect(screen.queryByRole('combobox', { name: 'How to record' })).toBeNull();
   });
@@ -247,23 +250,16 @@ describe('recording the signatures (AC3 to AC8, AC24)', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(writes()).toHaveLength(0);
   });
-  it('any empty signer field keeps it off with "Needs reconciliation", for either signer; nothing is prefilled', async () => {
-    for (const role of ['PM', 'Client'] as const) {
-      cleanup();
-      resetScopedWriteLocks();
-      await open(4411);
-      fillSigner('PM');
-      fillSigner('Client');
-      choose(/PM signature record/, /#61/);
-      choose(/Client signature record/, /#62/);
-      type(/^Note/, 'ok');
-      expect(button('Record signatures').disabled).toBe(false);
-      type(`${role} decision version`, '  ');
-      expect(button('Record signatures').disabled).toBe(true);
-      expect(screen.getAllByText(/Needs reconciliation/).length).toBeGreaterThan(0);
-      press('Record signatures');
-      expect(writes()).toHaveLength(0);
-    }
+  it('optional external signature fields stay blank unless opened and filled', async () => {
+    await open(4411);
+    type(/^Note/, 'Confirmed with client');
+    expect(button('Record signatures').disabled).toBe(false);
+    fillSigner('PM');
+    fillSigner('Client');
+    choose(/PM signature record/, /#61/);
+    choose(/Client signature record/, /#62/);
+    expect(button('Record signatures').disabled).toBe(false);
+    expect(writes()).toHaveLength(0);
   });
   it('a note is needed, and a chosen record must be listed', async () => {
     await open(4411);

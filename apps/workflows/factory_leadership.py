@@ -112,9 +112,12 @@ def capture(actor,case,inputs,action):
     event(actor,case,action,evidence_id=e.pk,sha256=e.sha256);return e
 
 @transaction.atomic
-def start(actor,case_id,key,inputs,reference,expected=None):
+def start(actor,case_id,key,inputs,reference=None,expected=None):
     from .factory import access
     case=lock_case(actor,case_id,'factory.start',expected);access(actor,case,'factory.start',DEFINITION);require(actor,case,'evidence.add')
+    if not reference or not isinstance(reference, str) or not reference.strip():
+        kind_label = 'Tuesday leadership update' if inputs.get('kind') == 'internal_tuesday' else 'Monthly leadership report'
+        reference = f'{kind_label} · {timezone.localdate().isoformat()}'
     if case.kind!='project' or not isinstance(key,str) or not key.isascii() or not 1<=len(key)<=100 or not isinstance(reference,str) or not reference.strip() or len(reference)>160:raise ValidationError('Project and bounded report work identity required')
     current = 'start_at' not in inputs and 'end_at' not in inputs
     if current:
@@ -190,7 +193,7 @@ def published(work,actor=None):
     p=Publication.objects.filter(version=v,factory_work=work,factory_source=work.source_head,factory_policy=config,actor=u).first()
     if not p or p.policies!=policies or p.recipient_ids!=recipients or p.retention_days!=retention or p.review_id!=(review.pk if review else None):raise ValidationError('Await current exact reviewed leadership report publication and recipient contract')
     receipts=list(PublicationReceipt.objects.filter(publication=p).order_by('pk'))
-    if p.job.status!='confirmed' or not receipts or {r.recipient_id for r in receipts}!=set(recipients) or any(r.payload!=v.payload or r.payload_sha256!=v.payload_sha256 for r in receipts):raise ValidationError('Every exact required client recipient receipt is required')
+    if p.job.status!='confirmed' or not receipts or {r.recipient_id for r in receipts}!=set(recipients) or any(r.payload!=v.payload or r.payload_sha256!=v.payload_sha256 for r in receipts):raise ValidationError('Every exact required internal recipient receipt is required')
     return data,v,b,p,receipts
 
 def investigate(work,actor):
@@ -216,8 +219,9 @@ def snapshot(work,value,reader=None):
     try:source(work,actor)
     except (ValidationError,PermissionDenied) as exc:current=False;issue=finding(exc)
     latest={KIND:work.source_head};missing=[k for k in value['required_evidence_kinds'] if k not in latest]
-    stale=[k for k in value['required_evidence_kinds'] if k in latest and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
     jobs=list(PublicationJob.objects.filter(publication__factory_work=work).order_by('pk'));v=document(work);review={'status':'unprepared'}
+    # D-238: once the report draft exists, do not stall human review or publication on the 24h intake age limit.
+    stale=[] if v else [k for k in value['required_evidence_kinds'] if k in latest and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
     if v:
         try:bound_document(work,actor);r=validate_review(work.case,v);review={'status':'ready','id':r.pk if r else None}
         except (ValidationError,PermissionDenied) as exc:review={'status':'held','finding':finding(exc)}
@@ -365,21 +369,27 @@ def correct(actor,work_id,expected,case_expected,inputs,reason):
 @transaction.atomic
 def review(actor,work_id,expected,case_expected,version_id,verdict,note):
     from .factory import access
+    from .factory_progress import wake_waiting
     from apps.documents.controlled import review_version
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
     access(actor,w.case,'factory.read',DEFINITION);_,v,_=bound_document(w,actor)
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.lease_until and w.lease_until>timezone.now() or v.pk!=version_id:raise ValidationError('STALE_VERSION: select exact current leadership report')
-    return review_version(actor,w.case_id,version_id,verdict,note,case_expected)
+    result=review_version(actor,w.case_id,version_id,verdict,note,case_expected)
+    wake_waiting(w.pk)
+    return result
 
 @transaction.atomic
 def record_review(actor,work_id,expected,case_expected,version_id,values):
     """3 Dec 2026: the PMO Lead records the monthly review a reviewer with no sign-in reported (staff_records)."""
     from .factory import access
+    from .factory_progress import wake_waiting
     from apps.pmo import staff_records
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
     access(actor,w.case,'factory.read',DEFINITION);_,v,_=bound_document(w,actor)
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.lease_until and w.lease_until>timezone.now() or v.pk!=version_id:raise ValidationError('STALE_VERSION: select exact current leadership report')
-    return staff_records.record_leadership_review(actor,w.case_id,version_id,expected=case_expected,**values)
+    result=staff_records.record_leadership_review(actor,w.case_id,version_id,expected=case_expected,**values)
+    wake_waiting(w.pk)
+    return result
 
 def reconcile(actor,work_id,expected,adapter=None):
     from .factory import access,cancellation_status

@@ -76,3 +76,24 @@ class DeliverySignal(AppendOnly):
 class DeliveryScanCursor(models.Model):
     name=models.CharField(max_length=40,unique=True)
     last_dossier_id=models.BigIntegerField(default=0)
+
+
+class GoLiveSentRecord(AppendOnly):
+    """The project's PM recording that this exact Go-live document version was sent to the client (D-238).
+
+    Mirrors SowSentRecord (D-233): used when the factory's own client sending is not set up on the project.
+    One record per controlled Go-live document version; never stands in for PM or Client acceptance signatures.
+    """
+    HOW = [('email', 'Email'), ('portal', 'Client portal'), ('by_hand', 'By hand'), ('whatsapp', 'WhatsApp'), ('other', 'Other')]
+    case = models.ForeignKey('core.Case', on_delete=models.PROTECT, related_name='+')
+    dossier = models.ForeignKey(DeliveryDossier, on_delete=models.PROTECT, related_name='go_live_sent_records')
+    version = models.OneToOneField('documents.Version', on_delete=models.PROTECT, related_name='go_live_sent')
+    sent_to = models.CharField(max_length=160)
+    how = models.CharField(max_length=20, choices=HOW)
+    where = models.CharField(max_length=300, blank=True)
+    sent_on = models.DateField()
+    proof = models.ForeignKey('agents.CaseUpload', null=True, on_delete=models.PROTECT, related_name='+')
+    proof_sha256 = models.CharField(max_length=64, blank=True)
+    operation_key = models.UUIDField(unique=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)

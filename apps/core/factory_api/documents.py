@@ -100,6 +100,10 @@ def decide(request, case_id, version_id, *, body):
         raise Problem(422, 'action_unavailable', 'Resolve the document checks before recording a decision.')
     result = controlled.review_version(request.user, case.pk, version.pk, body['verdict'], body['note'],
                                        body['expected_revision'], body['delegated'])
+    from apps.workflows.factory_progress import wake_waiting
+    from apps.workflows.models import FactoryWork
+    for wid in FactoryWork.objects.filter(case=case, status='waiting').values_list('pk', flat=True):
+        wake_waiting(wid)
     return {'review_id': result.pk, 'verdict': result.verdict}
 
 

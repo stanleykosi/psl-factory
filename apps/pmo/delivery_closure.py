@@ -80,15 +80,22 @@ def accepted_go_live(d):
     require(accepted.actor,d.case,'delivery.manage')
     authority=decision_authority(accepted.actor,d.case,'PM','reaffirm_go_live' if accepted.kind=='go_live_reaffirmation' else 'approve')
     if accepted.data.get('authority')!=authority:raise ValidationError('Go-live evidence reaffirmation authority changed; obtain a current exact human attestation')
-    receipt=PublicationReceipt.objects.get(pk=accepted.data['receipt_id'])
     from apps.documents.controlled import current_version
-    current_version(d.case,receipt.publication.version_id)
-    binding=DeliveryDocumentBinding.objects.get(version=receipt.publication.version)
+    sent_record_id = accepted.data.get('sent_record_id')
+    if sent_record_id is not None:
+        from .delivery_models import GoLiveSentRecord
+        sr = GoLiveSentRecord.objects.select_related('version').get(pk=sent_record_id, dossier=d)
+        current_version(d.case, sr.version_id)
+        binding = DeliveryDocumentBinding.objects.get(version=sr.version)
+    else:
+        receipt = PublicationReceipt.objects.get(pk=accepted.data['receipt_id'])
+        current_version(d.case, receipt.publication.version_id)
+        binding = DeliveryDocumentBinding.objects.get(version=receipt.publication.version)
     if binding.purpose!='go_live' or binding.snapshot!=go_live_inputs(d,binding.data) or accepted.snapshot!=binding.snapshot:
         raise ValidationError('Go-live acceptance source changed; preserve history and reconcile explicitly')
-    go_live_evidence(d.case,d,accepted.data['receipt_id'],accepted.data['pm_signature_id'],accepted.data['client_signature_id'],
+    go_live_evidence(d.case,d,accepted.data.get('receipt_id'),accepted.data['pm_signature_id'],accepted.data['client_signature_id'],
         accepted.data.get('attestation'),accepted.actor_id,previous=accepted.parent if accepted.kind=='go_live_reaffirmation' else None,
-        mode=accepted.data.get('mode','fresh_signatures'),current=accepted)
+        mode=accepted.data.get('mode','fresh_signatures'),current=accepted,sent_record_id=sent_record_id)
     from django.db import connection
     with connection.cursor() as cursor:
         cursor.execute('SELECT psl_gl_attestation(r) FROM pmo_deliveryrecord r WHERE id=%s',[accepted.pk])
@@ -101,41 +108,61 @@ def latest_go_live(d,required=True):
     if required and not current:raise ValidationError('Missing actual go-live sign-off evidence')
     return current
 
-def go_live_evidence(case,d,receipt_id,pm_signature_id,client_signature_id,attestation,actor_id,previous=None,mode="fresh_signatures",current=None):
-    if any(type(pk) is not int or pk<1 for pk in [receipt_id,pm_signature_id,client_signature_id]):raise ValidationError('Exact actual receipt and signature references required')
-    receipt=PublicationReceipt.objects.filter(pk=receipt_id,publication__version__deliverydocumentbinding__dossier=d,
-        publication__version__deliverydocumentbinding__purpose='go_live',publication__version__audience='client').first()
-    if not receipt:raise ValidationError('Select the exact delivered client go-live document')
+def go_live_evidence(case,d,receipt_id,pm_signature_id,client_signature_id,attestation,actor_id,previous=None,mode="fresh_signatures",current=None,*,sent_record_id=None):
+    if any(type(pk) is not int or pk<1 for pk in [pm_signature_id,client_signature_id]):raise ValidationError('Exact actual receipt and signature references required')
     from apps.documents.controlled import current_version
-    current_version(case,receipt.publication.version_id)
     from .services import GO_LIVE_PDF
-    proof_scope=f'{GO_LIVE_PDF}{d.pk}:{receipt.pk}:'
+    receipt = None
+    sent_record = None
+    if sent_record_id is not None:
+        if type(sent_record_id) is not int or sent_record_id < 1:
+            raise ValidationError('Exact go-live send record reference required')
+        from .delivery_models import GoLiveSentRecord
+        sent_record = GoLiveSentRecord.objects.select_related('version').filter(
+            pk=sent_record_id, dossier=d, version__deliverydocumentbinding__dossier=d,
+            version__deliverydocumentbinding__purpose='go_live', version__audience='client'
+        ).first()
+        if not sent_record:
+            raise ValidationError('Select the exact sent client go-live document')
+        current_version(case, sent_record.version_id)
+        proof_scope = f'{GO_LIVE_PDF}{d.pk}:sent:{sent_record.pk}:'
+        binding = DeliveryDocumentBinding.objects.get(version=sent_record.version)
+    else:
+        if type(receipt_id) is not int or receipt_id < 1:
+            raise ValidationError('Exact actual receipt and signature references required')
+        receipt=PublicationReceipt.objects.filter(pk=receipt_id,publication__version__deliverydocumentbinding__dossier=d,
+            publication__version__deliverydocumentbinding__purpose='go_live',publication__version__audience='client').first()
+        if not receipt:raise ValidationError('Select the exact delivered client go-live document')
+        current_version(case,receipt.publication.version_id)
+        proof_scope=f'{GO_LIVE_PDF}{d.pk}:{receipt.pk}:'
+        binding=DeliveryDocumentBinding.objects.get(version=receipt.publication.version)
     pm=subject(case,pm_signature_id,'signature',proof_scope=proof_scope+'PM')
     client=subject(case,client_signature_id,'signature',proof_scope=proof_scope+'Client')
     if pm.pk==client.pk:raise ValidationError('PM and Client require distinct exact signature evidence')
-    binding=DeliveryDocumentBinding.objects.get(version=receipt.publication.version)
     if binding.snapshot!=go_live_inputs(d,binding.data):raise ValidationError('Go-live evidence changed; prepare a current exact report')
     from .go_live_attestations import validate_current_attestation
-    validate_current_attestation(d,receipt,pm,client,binding,valid_release(d),attestation,actor_id,previous,mode,current)
-    return receipt,pm,client,binding
+    validate_current_attestation(d,receipt,pm,client,binding,valid_release(d),attestation,actor_id,previous,mode,current,sent_record=sent_record)
+    return (sent_record or receipt),pm,client,binding
 
 
 @transaction.atomic
-def accept_go_live(actor,case_id,dossier_id,receipt_id,pm_signature_id,client_signature_id,note,expected,*,attestation=None):
+def accept_go_live(actor,case_id,dossier_id,receipt_id,pm_signature_id,client_signature_id,note,expected,*,attestation=None,sent_record_id=None):
     case=lock_case(actor,case_id,'delivery.manage',expected);d=dossier_for(case,dossier_id);ensure_open(d);authority=decision_authority(actor,case,'PM');note_required(note)
     if latest_go_live(d,False):raise ValidationError('Go-live is already recorded; reviewed evidence changes need explicitly configured reaffirmation authority')
-    receipt,pm,client,binding=go_live_evidence(case,d,receipt_id,pm_signature_id,client_signature_id,attestation,actor.pk)
-    return record(actor,case,d,'go_live',pm,{'receipt_id':receipt.pk,'pm_signature_id':pm.pk,'client_signature_id':client.pk,'note':note,'authority':authority,'attestation':attestation},binding.snapshot,valid_release(d))
+    delivery_obj,pm,client,binding=go_live_evidence(case,d,receipt_id,pm_signature_id,client_signature_id,attestation,actor.pk,sent_record_id=sent_record_id)
+    delivery_key = {'sent_record_id': delivery_obj.pk} if sent_record_id is not None else {'receipt_id': delivery_obj.pk}
+    return record(actor,case,d,'go_live',pm,{**delivery_key,'pm_signature_id':pm.pk,'client_signature_id':client.pk,'note':note,'authority':authority,'attestation':attestation},binding.snapshot,valid_release(d))
 
 @transaction.atomic
-def reaffirm_go_live(actor,case_id,dossier_id,previous_acceptance_id,receipt_id,pm_signature_id,client_signature_id,note,expected,*,attestation=None,mode="fresh_signatures"):
+def reaffirm_go_live(actor,case_id,dossier_id,previous_acceptance_id,receipt_id,pm_signature_id,client_signature_id,note,expected,*,attestation=None,mode="fresh_signatures",sent_record_id=None):
     """Explicitly authorised human evidence successor; never a second go-live event."""
     case=lock_case(actor,case_id,'delivery.manage',expected);d=dossier_for(case,dossier_id);ensure_open(d);note_required(note)
     authority=decision_authority(actor,case,'PM','reaffirm_go_live')
     previous=latest_go_live(d)
     if type(previous_acceptance_id) is not int or previous.pk!=previous_acceptance_id:raise ValidationError('STALE_VERSION: review the exact current go-live evidence head')
-    receipt,pm,client,binding=go_live_evidence(case,d,receipt_id,pm_signature_id,client_signature_id,attestation,actor.pk,previous,mode)
-    return record(actor,case,d,'go_live_reaffirmation',pm,{'receipt_id':receipt.pk,'pm_signature_id':pm.pk,'client_signature_id':client.pk,
+    delivery_obj,pm,client,binding=go_live_evidence(case,d,receipt_id,pm_signature_id,client_signature_id,attestation,actor.pk,previous,mode,sent_record_id=sent_record_id)
+    delivery_key = {'sent_record_id': delivery_obj.pk} if sent_record_id is not None else {'receipt_id': delivery_obj.pk}
+    return record(actor,case,d,'go_live_reaffirmation',pm,{**delivery_key,'pm_signature_id':pm.pk,'client_signature_id':client.pk,
         'previous_acceptance_id':previous.pk,'authority':authority,'note':note,'attestation':attestation,'mode':mode},binding.snapshot,previous)
 
 
@@ -219,7 +246,7 @@ def evaluate_hypercare(actor,case_id,dossier_id,evidence_id,note,expected):
 def archive_inputs(d,inventory):
     outcome=valid_release(d);accepted=accepted_go_live(d)
     config=active_component('D11.template_storage_retention_rules',d.case);rules=reference_values(config)[0]
-    if 'closure_inventory' not in rules:raise ValidationError('D11.template_storage_retention_rules.closure_inventory is unconfigured; storage v2 interface required')
+    if 'closure_inventory' not in rules:raise ValidationError('Archive rules need setup: add required archive document types in Setup before creating the archive index.')
     required=rules['closure_inventory']['required_kinds']
     if not isinstance(inventory,dict) or set(inventory)!=set(required):raise ValidationError('Supply each exact configured closure inventory kind, without unknown additions')
     refs={}
@@ -529,11 +556,11 @@ def _closure_authority(actor, case, verdict=None):
 def decide_closure(actor,case_id,version_id,verdict,evidence_id,note,expected):
     from apps.identity.factory_access import role_managed
     case=lock_case(actor,case_id,'delivery.closure_decide',expected);note_required(note)
-    binding=DeliveryDocumentBinding.objects.filter(version_id=version_id,dossier__case=case,purpose='closure').first()
+    binding=DeliveryDocumentBinding.objects.select_related('version').filter(version_id=version_id,dossier__case=case,purpose='closure').first()
     if not binding:raise ValidationError('Select this case exact prepared closure report')
     d=dossier_for(case,binding.dossier_id);ensure_open(d)
     if verdict not in ['approve','return','reject']:raise ValidationError('Choose explicit closure verdict')
-    if verdict == 'approve' and role_managed(actor) and actor.pk == binding.actor_id:
+    if verdict == 'approve' and role_managed(actor) and actor.pk == binding.version.created_by_id:
         raise PermissionDenied('You prepared this closure report, so PMO Lead approval needs someone else.')
     role, authority=_closure_authority(actor,case,verdict)
     from apps.documents.controlled import current_version, validate_review
