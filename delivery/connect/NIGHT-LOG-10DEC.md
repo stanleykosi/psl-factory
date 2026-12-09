@@ -1,0 +1,7 @@
+# Night log, 10 Dec 2026
+
+Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
+
+- 00:30 Removed four merged or superseded worktrees (contact proof, transcript minutes, walkthrough fixes, old escalation). Disk went from 4.1 GB to 8.7 GB free.
+- 00:30 The canvas index now places each phone board under its desktop board.
+- 00:30 Live check of transcript minutes on Lendora: Tola read a check-in transcript on the real model. The summary, 1 decision and 5 actions were right; client actions went to Ojowa, and dates were set where the call gave them. Confirmed as Camala (work 17). Gap: "Who was there" lists only PSL staff.

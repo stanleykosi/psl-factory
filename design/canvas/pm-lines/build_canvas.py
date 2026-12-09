@@ -37,12 +37,22 @@ def main():
             continue
         pid = code.lower()
         pages.append({'id': pid, 'name': f'{code[1:]} · {name}'})
-        x = 0
-        for f in files:
+        desk = [f for f in files if not f.name.endswith('-phone.dc.html')]
+        x, xs, tallest = 0, {}, 0
+        for f in desk:
             w, h = preview(f)
             boards[f.name] = {'x': x, 'y': 0, 'w': w, 'h': h, 'page': pid, 'title': title(f), 'expand': 'fill'}
+            order.append(f.name); xs[f.name.replace('-desktop.dc.html', '')] = x
+            x += w + 80; tallest = max(tallest, h)
+        for f in files:
+            if not f.name.endswith('-phone.dc.html'):
+                continue
+            w, h = preview(f)
+            key = f.name.replace('-phone.dc.html', '')
+            boards[f.name] = {'x': xs.get(key, x), 'y': tallest + 160, 'w': w, 'h': h, 'page': pid, 'title': title(f)}
             order.append(f.name)
-            x += w + 80
+            if key not in xs:
+                x += w + 80
     canvas = {
         'v': 3,
         'createdOnFiles': old.get('createdOnFiles', {'v': 1, 'at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}),
