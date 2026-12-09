@@ -74,3 +74,4 @@ Links between a line's stations: each station chip in the station row links to t
 - Edit by clicking into the field; keep by leaving it; × removes. No Keep / Edit / Remove buttons.
 - A removed row shows struck through with "Put back" in the last column.
 - The summary panel on the right is only as tall as its content and sticky while scrolling.
+- A change marker never moves the layout: one small "Changed · was …" tag floats on the field's top-right edge.
