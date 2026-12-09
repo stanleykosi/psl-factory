@@ -267,7 +267,9 @@ describe('planning reads (SCR-42)', () => {
     expect(screen.getByText('Kora delivery dossier, version 1')).toBeTruthy();
     expect(screen.getByText('Not reviewed yet')).toBeTruthy();
     expect(screen.getByText('new costing')).toBeTruthy();
-    expect(screen.queryByRole('button')).toBeNull();
+    // 9 Dec (D-243): the only actions here are the PM's — confirm Tola's plan and agree the baseline; nothing records for a department.
+    const names = screen.queryAllByRole('button').map((b) => b.textContent?.trim());
+    for (const name of names) expect(['Confirm Tola’s plan', 'Agree the baseline']).toContain(name);
   });
 
   it('a packet the person cannot read says so; the department’s own requests still draw', async () => {
