@@ -205,7 +205,7 @@ def act(work,choice,value,latest,missing,tasks,jobs):
             try:require(actor,case,'rfp.read')
             except PermissionDenied:packet=planning.capture(actor,case.pk,empty_planning_payload())
             else:
-                packet=engagement_won.adopt(actor,case.pk) if engagement_won.read(actor,case) else planning.capture(actor,case.pk,empty_planning_payload())
+                packet=engagement_won.adopt(actor,case.pk) if engagement_won.read(actor,case) or engagement_won.costing_sources(actor,case) else planning.capture(actor,case.pk,empty_planning_payload())
         else:packet=planning.capture(actor,case.pk,empty_planning_payload())
         # 8 Dec 2026 (D-236): a project with one current PM needs no second confirmation of that PM.
         automatic=None if engagement.latest(case,'assignment') and not _stale(case) else engagement.auto_assign(actor,case)

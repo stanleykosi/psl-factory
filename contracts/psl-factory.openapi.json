@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.88.0",
+    "version": "1.89.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -16421,6 +16421,11 @@
                           "packet_id"
                         ],
                         "additionalProperties": false
+                      },
+                      "reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
                       }
                     },
                     "required": [
@@ -102562,6 +102567,9 @@
                             },
                             "collect_department_inputs": {
                               "type": "boolean"
+                            },
+                            "costing_backed": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -102755,6 +102763,160 @@
                           "type": "integer",
                           "minimum": 1,
                           "maximum": 9223372036854775807
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "baseline": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "adopted",
+                                "ready",
+                                "held",
+                                "not_ready"
+                              ]
+                            },
+                            "revision": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 2147483647
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "held": {
+                              "type": "string"
+                            },
+                            "steps": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "done",
+                                      "waiting",
+                                      "held"
+                                    ]
+                                  },
+                                  "detail": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "label",
+                                  "state",
+                                  "detail"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 10
+                            },
+                            "sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "evidence_id": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9223372036854775807
+                                  }
+                                },
+                                "required": [
+                                  "label",
+                                  "evidence_id"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 10
+                            },
+                            "can_agree": {
+                              "type": "boolean"
+                            },
+                            "methods": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "maxItems": 20
+                            },
+                            "signer": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "signer_named": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "revision",
+                            "held",
+                            "steps",
+                            "sources",
+                            "can_agree",
+                            "methods",
+                            "signer"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "plan_confirmation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "confirmed": {
+                              "type": "boolean"
+                            },
+                            "can_confirm": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "confirmed",
+                            "can_confirm"
+                          ],
+                          "additionalProperties": false
                         },
                         {
                           "type": "null"
@@ -103201,6 +103363,9 @@
                           },
                           "collect_department_inputs": {
                             "type": "boolean"
+                          },
+                          "costing_backed": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -103287,6 +103452,71 @@
                       "revision",
                       "packet_id",
                       "upload_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "confirm_plan"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "packet_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "revision",
+                      "packet_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "agree_baseline"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "method": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "sow_locator": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "prd_locator": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "signer_name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "revision",
+                      "method",
+                      "sow_locator",
+                      "prd_locator"
                     ],
                     "additionalProperties": false
                   },

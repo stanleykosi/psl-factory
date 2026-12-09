@@ -16,6 +16,9 @@ CORRELATIONS = {'type': 'array', 'maxItems': 50, 'items': CORRELATION_ROW}
 # Optional at intake, never an implicit source binding or readiness exemption.
 INPUT['properties']['source_correlations']=CORRELATIONS
 INPUT['properties']['collect_department_inputs']={'type':'boolean'}
+# 9 Dec 2026 (design engineer decision, PSL to confirm): a packet drafted from the approved Costing proposal rests on Costing's own
+# departmental approvals; the PM confirms it instead of Planning asking the departments again.
+INPUT['properties']['costing_backed']={'type':'boolean'}
 SOURCE_KINDS={'prd_id':['prd','requirements'],'scope_id':['scope_baseline','requirements','plan'],
  'engineering_estimate_id':['engineering_estimate'],'security_estimate_id':['security_estimate']}
 PURPOSES=['prd_walkthrough','scope_estimate_alignment']

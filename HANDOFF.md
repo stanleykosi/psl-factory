@@ -6,6 +6,14 @@ Design engineer decision, PSL to confirm: `rfp-response/v1` is no longer a Start
 - Migrations: pmo 0104 (`WeeklySentRecord`), workflows 0125 (weekly verified guard accepts the PM's recorded send); set to depend on pmo 0101 and workflows 0124 at push; the coordinator sequences against other open lines.
 - Dry run on a copy of live (AMG) reached verified with a recorded send and a client answer. Tola used the repo's mock completion; a real OpenRouter run is still to do. Backend tests (`tests/test_weekly_line.py`) were written but not run locally because the machine was overloaded; CI must run them. Frontend: tsc, eslint and vitest (191 + 3) passed.
 - Next: PSL to confirm the cadence and scheduler, the template wording and the sending owner; turn on `start_weekly_reports` if wanted.
+## 9 December 2026 · Line 5 Planning and delivery handoff (D-243, API 1.89.0)
+
+- Planning starts by itself from Engagement; Start work needs no typed reference. Tola drafts the packet from the costing proposal (`engagement_won.costing_sources`); the PM can still correct it.
+- The project baseline is agreed from Costing's approved, client-signed SOW (`apps/pmo/planning_baseline.py`, `POST /projects/{id}/planning` action `agree_baseline`; read in the planning GET as `baseline`). No second approval. Operational Planning waits for it before verifying.
+- **Update (design engineer "yes to both"):** the department steps are gone for a plan from Costing. Flow: Engagement verified, Planning auto-starts, Tola drafts, the PM confirms (`confirm_plan`), the PM agrees the baseline (signer in one field), Planning verified, delivery hand-off. Client signer = whoever the PM records, by email or signed PDF (Demo value: PSL to confirm). Migration pmo 0106 (readiness guard) depends on pmo 0104; if Request a change (pmo 0105) merges first, point 0106 at 0105.
+- **Commands to run on live after the merge** (organisation set-up account, in this order): `manage.py migrate`, then `manage.py apply_client_signature_rules --tenant psl` (lists), then the same with `--apply`. Nothing else: no planning rule is needed for a plan from Costing.
+- **Held for PSL:** confirm the two Demo values (signer by the PM's record; email or signed PDF). `D11.planning_alignment` still governs a packet that did not come from Costing.
+- Dry run: `psl_check_l05` (fresh copy of live, main 2a211485) as `chealsea`: reached verified with the delivery hand-off (see BUILD-LOG).
 
 ## 9 December 2026 · PMO Lines 11–18 end-to-end completion & API 1.83.0 (D-238)
 

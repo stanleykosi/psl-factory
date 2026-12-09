@@ -10648,6 +10648,7 @@ export interface operations {
                     intake: {
                         packet_id: number;
                     };
+                    reference?: string;
                 } | {
                     /** @constant */
                     line: "commercial/v1";
@@ -34022,6 +34023,7 @@ export interface operations {
                                 resolution_id: number | null;
                             }[];
                             collect_department_inputs?: boolean;
+                            costing_backed?: boolean;
                         } | null;
                         finding: string;
                         can_record_input: boolean;
@@ -34054,6 +34056,31 @@ export interface operations {
                         } | null;
                         can_attach_plan?: boolean;
                         agreed_plan_id?: number | null;
+                        baseline?: {
+                            /** @enum {string} */
+                            state: "adopted" | "ready" | "held" | "not_ready";
+                            revision: number | null;
+                            held: string;
+                            steps: {
+                                key: string;
+                                label: string;
+                                /** @enum {string} */
+                                state: "done" | "waiting" | "held";
+                                detail: string;
+                            }[];
+                            sources: {
+                                label: string;
+                                evidence_id: number;
+                            }[];
+                            can_agree: boolean;
+                            methods: string[];
+                            signer: string | null;
+                            signer_named?: boolean;
+                        } | null;
+                        plan_confirmation?: {
+                            confirmed: boolean;
+                            can_confirm: boolean;
+                        } | null;
                     };
                 };
             };
@@ -34129,6 +34156,7 @@ export interface operations {
                             resolution_id: number | null;
                         }[];
                         collect_department_inputs?: boolean;
+                        costing_backed?: boolean;
                     };
                 } | {
                     /** @constant */
@@ -34144,6 +34172,19 @@ export interface operations {
                     revision: number;
                     packet_id: number;
                     upload_id: number;
+                } | {
+                    /** @constant */
+                    action: "confirm_plan";
+                    revision: number;
+                    packet_id: number;
+                } | {
+                    /** @constant */
+                    action: "agree_baseline";
+                    revision: number;
+                    method: string;
+                    sow_locator: string;
+                    prd_locator: string;
+                    signer_name?: string;
                 } | {
                     /** @constant */
                     action: "prepare_readiness";

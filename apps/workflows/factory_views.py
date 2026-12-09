@@ -337,7 +337,11 @@ def _presentation(actor,work,*,focus=None,include_progress=False):
     state={'ready':'Ready to continue','waiting':'Waiting','blocked':'Action needed','owner_needed':'Owner needed','configuration_needed':'Setup needed','verified':'Verified','cancelled':'Cancelled','waiting_effect':'Awaiting reconciliation','followup_needed':'Stopped; invoice follow-up needed'}.get(work.status,'Check required')
     blocker=work.finding
     if work.finding:
-        if work.status=='owner_needed':blocker='No eligible owner is configured for the dependent action.'
+        if work.status=='owner_needed':
+            blocker='No eligible owner is configured for the dependent action.'
+            if work.definition=='planning/v1' and 'owner_needed:' in work.finding:
+                # 9 Dec 2026 (Line 5): the Planning stop says what is missing and who sets it, not a code.
+                blocker=work.finding.split('owner_needed:',1)[1].strip().strip('[]\'" ').rstrip('.')+'.'
         elif work.status=='configuration_needed':blocker='A valid execution profile is needed before agent work can begin.'
         elif 'BUDGET_EXHAUSTED' in work.finding:blocker='This work has used its configured execution allowance.'
         elif any(s in work.finding for s in ['STALE','policy_changed','changed']):blocker='Source information or authority changed. Recheck it before continuing.'
