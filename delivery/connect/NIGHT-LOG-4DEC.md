@@ -335,3 +335,7 @@ OVERNIGHT PLAN (lines 1–10), at most 3 builders at once:
     Round 3 sent. Line 5 (Planning) is queued with the baseline gap in scope, waiting for a free lane (max 3: 6, 7, 10).
 
 117. 9 Dec ~02:00–08:10 — Internet/DNS outage: the Weekly report (10) and Request a change (7) builders were cut off mid-work, and the Log an issue (6) builder stalled. Resumed all three at 08:12 when the connection came back. Line 5 (Planning) is still queued for a free lane.
+
+118. 9 Dec 08:20 — The backend engineer pushed lines 11–18 directly to main (3e2c2d5e), all rows 🟢. They took API 1.83.0, D-238, pmo 0101_go_live_sent_record and workflows 0124. Backed up (psl_fresh-2026-12-09-pre-lines-11-18.dump), deployed main to both checkouts, migrated, backend and worker restarted. Live now matches main.
+    Renumbered the open lanes: #292 issues → 1.84.0, D-239, pmo 0102. #293 change → 1.85.0, D-240, pmo 0103. Weekly report → 1.86.0, D-241, pmo 0104 / workflows 0125.
+    Note: row 13 says "Planning handoff auto-start". Check that it doesn't overlap line 5 (Planning, still queued with the baseline gap).
