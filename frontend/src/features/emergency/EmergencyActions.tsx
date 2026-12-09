@@ -24,6 +24,7 @@ import {
   noteError,
   NOTE_LIMIT,
   offers,
+  preauthInputs,
   PROOF_KINDS,
   proofLabel,
   proofsOf,
@@ -75,16 +76,70 @@ function ProofSelect({
   value,
   onChange,
   error,
-  label = 'Proof',
+  label = 'Proof (optional)',
+  optional = true,
 }: {
   label?: string;
   proofs: { id: number; kind: string; version: number }[];
   value: string;
   onChange: (v: string) => void;
   error?: string;
+  optional?: boolean;
 }) {
-  if (proofs.length === 0) return <p className="wr-line">{TEXT.noProof}</p>;
-  return <Select label={label} placeholder="Choose a proof record" options={proofOptions(proofs)} value={value || undefined} onChange={onChange} error={error} />;
+  if (proofs.length === 0) return <p className="wr-line">{optional ? 'Your note will be recorded as evidence.' : TEXT.noProof}</p>;
+  return <Select label={label} optional={optional} placeholder="Choose a proof record" options={proofOptions(proofs)} value={value || undefined} onChange={onChange} error={error} />;
+}
+
+function PreauthForm({ readback, send, go, command }: { readback: Readback; send: Send; go: Go; command: CommandDescriptor }) {
+  const options = readback.emergency.options;
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [proof, setProof] = useState('');
+  const [note, setNote] = useState('');
+  const [tried, setTried] = useState(false);
+  const proofs = proofsOf(readback.emergency, PROOF_KINDS.preauth);
+  const option = options[selectedIdx] ?? options[0];
+  if (!option) return null;
+  const press = async (verdict: ReportVerdict) => {
+    setTried(true);
+    if (noteError(note) !== null) return;
+    if ((await go(command, preauthInputs(option.role, option.authority_role, verdict, proof, note))) === 'sent') {
+      setProof('');
+      setNote('');
+      setTried(false);
+    }
+  };
+  return (
+    <section className="wr-block" aria-label="Preauthorise the emergency fix">
+      <h3 className="wr-head">Preauthorise the emergency fix</h3>
+      {options.length > 1 && (
+        <Select
+          label="Deciding as"
+          placeholder="Choose your role"
+          options={options.map((o, idx) => ({ value: String(idx), label: o.role === o.authority_role ? o.role : `${o.role} (${o.authority_role})` }))}
+          value={String(selectedIdx)}
+          onChange={(v) => setSelectedIdx(Number(v))}
+        />
+      )}
+      {options.length === 1 && (
+        <p className="wr-line">Deciding as {option.role === option.authority_role ? option.role : `${option.role} (${option.authority_role})`}</p>
+      )}
+      <TextArea label="Note" limit={NOTE_LIMIT} value={note} error={tried ? (noteError(note) ?? undefined) : undefined} onChange={(ev) => setNote(ev.target.value)} />
+      <ProofSelect proofs={proofs} value={proof} onChange={setProof} />
+      <div className="wr-buttons">
+        {option.verdicts.map((v) => (
+          <Press
+            key={v}
+            send={send}
+            command={command}
+            label={v === 'approve' ? 'Preauthorise' : v === 'return' ? 'Return' : 'Refuse'}
+            held={null}
+            kind={v === 'approve' ? 'primary' : 'secondary'}
+            onPress={() => void press(v as ReportVerdict)}
+          />
+        ))}
+      </div>
+    </section>
+  );
 }
 
 function RecordForm({ readback, send, go, command }: { readback: Readback; send: Send; go: Go; command: CommandDescriptor }) {
@@ -118,7 +173,7 @@ function RecordForm({ readback, send, go, command }: { readback: Readback; send:
       <TextField label="Side effects" optional hint="Leave blank if you don’t know." value={form.side} onChange={(ev) => setForm({ ...form, side: ev.target.value })} />
       <ProofSelect proofs={proofs} value={form.proof} error={errors.proof} onChange={(proof) => setForm({ ...form, proof })} />
       <div className="wr-buttons">
-        <Press send={send} command={command} label="Record outcome" held={proofs.length === 0 ? TEXT.noProof : null} onPress={() => void press()} />
+        <Press send={send} command={command} label="Record outcome" held={null} onPress={() => void press()} />
       </div>
     </section>
   );
@@ -131,8 +186,8 @@ function ReviewForm({ readback, send, go, command }: { readback: Readback; send:
   const proofs = proofsOf(readback.emergency, PROOF_KINDS.review);
   const press = async () => {
     setTried(true);
-    if (proof === '' || noteError(note) !== null) return;
-    if ((await go(command, { evidence_id: Number(proof), note: note.trim() })) === 'sent') {
+    if (noteError(note) !== null) return;
+    if ((await go(command, { ...(proof ? { evidence_id: Number(proof) } : {}), note: note.trim() })) === 'sent') {
       setProof('');
       setNote('');
       setTried(false);
@@ -142,9 +197,9 @@ function ReviewForm({ readback, send, go, command }: { readback: Readback; send:
     <section className="wr-block" aria-label="Review the outcome">
       <h3 className="wr-head">Review the outcome</h3>
       <TextArea label="Note" limit={NOTE_LIMIT} value={note} error={tried ? (noteError(note) ?? undefined) : undefined} onChange={(ev) => setNote(ev.target.value)} />
-      <ProofSelect proofs={proofs} value={proof} error={tried && proof === '' ? 'Choose the proof' : undefined} onChange={setProof} />
+      <ProofSelect proofs={proofs} value={proof} onChange={setProof} />
       <div className="wr-buttons">
-        <Press send={send} command={command} label="Confirm outcome" held={proofs.length === 0 ? TEXT.noProof : null} onPress={() => void press()} />
+        <Press send={send} command={command} label="Confirm outcome" held={null} onPress={() => void press()} />
       </div>
     </section>
   );
@@ -158,7 +213,7 @@ function RetroForm({ readback, send, go, command }: { readback: Readback; send: 
   const proofs = proofsOf(readback.emergency, PROOF_KINDS.decide);
   const press = async (verdict: RetroVerdict) => {
     setTried(true);
-    if (role === '' || proof === '' || noteError(note) !== null) return;
+    if (role === '' || noteError(note) !== null) return;
     if ((await go(command, retroInputs(role, verdict, proof, note))) === 'sent') {
       setRole('');
       setProof('');
@@ -166,7 +221,6 @@ function RetroForm({ readback, send, go, command }: { readback: Readback; send: 
       setTried(false);
     }
   };
-  const held = proofs.length === 0 ? TEXT.noProof : null;
   return (
     <section className="wr-block" aria-label="Retrospective decision">
       <h3 className="wr-head">Retrospective decision</h3>
@@ -178,10 +232,10 @@ function RetroForm({ readback, send, go, command }: { readback: Readback; send: 
         error={tried && role === '' ? 'Choose a role' : undefined}
       />
       <TextArea label="Note" limit={NOTE_LIMIT} value={note} error={tried ? (noteError(note) ?? undefined) : undefined} onChange={(ev) => setNote(ev.target.value)} />
-      <ProofSelect proofs={proofs} value={proof} error={tried && proof === '' ? 'Choose the proof' : undefined} onChange={setProof} />
+      <ProofSelect proofs={proofs} value={proof} onChange={setProof} />
       <div className="wr-buttons">
         {(['approve', 'return'] as const).map((v) => (
-          <Press key={v} send={send} command={command} label={RETRO_BUTTON[v]} held={held} kind={v === 'approve' ? 'primary' : 'secondary'} onPress={() => void press(v)} />
+          <Press key={v} send={send} command={command} label={RETRO_BUTTON[v]} held={null} kind={v === 'approve' ? 'primary' : 'secondary'} onPress={() => void press(v)} />
         ))}
       </div>
     </section>
@@ -192,7 +246,7 @@ function ReportForm({ send, go, command }: { send: Send; go: Go; command: Comman
   const [note, setNote] = useState('');
   const press = async (verdict: ReportVerdict) => {
     if (reportNoteHeld(verdict, note) !== null) return;
-    if ((await go(command, { verdict, note: note.trim() })) === 'sent') setNote('');
+    if ((await go(command, { verdict, note })) === 'sent') setNote('');
   };
   return (
     <section className="wr-block" aria-label="Review the report">
@@ -237,7 +291,7 @@ function FollowupForm({ data, send, go, command }: { data: Followups; send: Send
       <TextField label="Module" maxLength={FOLLOWUP_SHORT} value={form.module} error={errors.module} onChange={(ev) => setForm({ ...form, module: ev.target.value })} />
       <TextArea label="Description" limit={NOTE_LIMIT} value={form.description} error={errors.description} onChange={(ev) => setForm({ ...form, description: ev.target.value })} />
       <TextArea label="Follow-up note" limit={NOTE_LIMIT} value={form.note} error={errors.note} onChange={(ev) => setForm({ ...form, note: ev.target.value })} />
-      <ProofSelect label="Follow-up proof" proofs={proofs} value={form.proof} error={errors.proof} onChange={(proof) => setForm({ ...form, proof })} />
+      <ProofSelect label="Follow-up proof" optional={false} proofs={proofs} value={form.proof} error={errors.proof} onChange={(proof) => setForm({ ...form, proof })} />
       <div className="wr-buttons">
         <Press send={send} command={command} label="Add follow-up change" held={proofs.length === 0 ? TEXT.noProof : null} onPress={() => void press()} />
       </div>
@@ -327,6 +381,7 @@ export function EmergencyActions({ readback, ctx, commands, reload, onAccessLost
     return out;
   };
 
+  const preauth = cmd(IDS.preauth);
   const authorize = cmd(IDS.authorize);
   const capture = cmd(IDS.capture);
   const review = cmd(IDS.review);
@@ -344,6 +399,9 @@ export function EmergencyActions({ readback, ctx, commands, reload, onAccessLost
 
   return (
     <div className="wr-actions">
+      {preauth && offers(e, 'preauthorization_decision') && e.options.length > 0 && (
+        <PreauthForm readback={readback} send={send} go={go} command={preauth} />
+      )}
       {authorize && offers(e, 'authorize') && (
         <section className="wr-block" aria-label="Authorise the change">
           {confirming ? (

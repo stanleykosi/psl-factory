@@ -38,5 +38,5 @@ def swap(schema_editor, forward):
 
 
 class Migration(migrations.Migration):
-    dependencies = [('workflows', '0123_minutes_verified_by_recorded_send'), ('pmo', '0103_weekly_sent_record')]
+    dependencies = [('workflows', '0124_lines_11_to_18_guards'), ('pmo', '0104_weekly_sent_record')]
     operations = [migrations.RunPython(lambda apps, editor: swap(editor, True), lambda apps, editor: swap(editor, False))]

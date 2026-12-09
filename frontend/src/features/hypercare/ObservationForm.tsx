@@ -5,7 +5,7 @@
 // told from a re-read of the stability read, never from the 201. The stability request has no note field, so none is drawn.
 import { useState } from 'react';
 
-import { Checkbox, RadioGroup, Select, TextField } from '@/components';
+import { Checkbox, DateField, RadioGroup, Select, TextField } from '@/components';
 import { readPanel, type CommandDescriptor } from '@/features/workspace/adapter';
 import { WORK_COMMAND_TEXT } from '@/features/workspace/useWorkCommand';
 
@@ -20,7 +20,6 @@ import {
   parseNumber,
   proofOptions,
   REFERENCE_LIMIT,
-  TEXT,
   type ObservationForm as Form,
 } from './hypercareForms';
 import { HypercarePress, type Outcome, type Send } from './HypercarePress';
@@ -29,7 +28,10 @@ import type { Stability } from './hypercareModel';
 export const readStability = (workId: number) => readPanel<Stability>({ key: 'stability', url: `/api/v1/work/${workId}/stability` }).catch(() => null);
 
 export function ObservationForm({ readback, workId, send, command, onStart, onOutcome }: { readback: Stability; workId: number; send: Send; command: CommandDescriptor; onStart: () => void; onOutcome: (o: Outcome) => void }) {
-  const [form, setForm] = useState<Form>(emptyObservation);
+  const [form, setForm] = useState<Form>(() => ({
+    ...emptyObservation(),
+    owner: readback.observation_owners.length === 1 ? readback.observation_owners[0] : '',
+  }));
   const held = observationHeld(readback, form);
   const metrics = metricsOf(readback, form.owner);
   const notice = send.notice?.kind === 'error' ? send.notice : null;
@@ -63,7 +65,7 @@ export function ObservationForm({ readback, workId, send, command, onStart, onOu
     <section className="wr-block" aria-label="Log an observation">
       <h3 className="wr-head">Log an observation</h3>
       <Select label="Who" placeholder="Choose who is recording this" options={readback.observation_owners.map((o) => ({ value: o, label: o }))} value={form.owner || undefined} onChange={(owner) => setForm({ ...form, owner, readings: {} })} />
-      <TextField label="Observed at" type="datetime-local" value={form.observedAt} onChange={(ev) => setForm({ ...form, observedAt: ev.target.value })} />
+      <DateField time label="Observed at" value={form.observedAt} onChange={(observedAt) => setForm({ ...form, observedAt })} />
       <RadioGroup
         legend="Confirmed stable?"
         options={[
@@ -92,7 +94,7 @@ export function ObservationForm({ readback, workId, send, command, onStart, onOu
         );
       })}
       <TextField label="Reference" maxLength={REFERENCE_LIMIT} hint={`Up to ${REFERENCE_LIMIT} characters`} value={form.reference} onChange={(ev) => setForm({ ...form, reference: ev.target.value })} />
-      {proofs.length === 0 ? <p className="wr-line">{TEXT.noProof}</p> : <Select label="Proof" placeholder="Choose a proof record" options={proofs} value={form.proof || undefined} onChange={(proof) => setForm({ ...form, proof })} />}
+      {proofs.length === 0 ? <p className="wr-line">Your observation details will be recorded as evidence.</p> : <Select label="Proof" optional placeholder="Choose a proof record" options={proofs} value={form.proof || undefined} onChange={(proof) => setForm({ ...form, proof })} />}
       <div className="wr-buttons">
         <HypercarePress send={send} command={command} label="Record observation" held={held} onPress={() => void press()} />
       </div>

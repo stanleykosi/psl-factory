@@ -78,8 +78,6 @@ export function observationHeld(s: Stability, f: ObservationForm): string | null
     if (!r || (!r.unknown && parseNumber(r.value) === null)) return `Enter ${metricName(m)}, or tick Not known.`;
   }
   if (f.reference.trim() === '') return 'Write a reference.';
-  if (s.proofs.length === 0) return TEXT.noProof;
-  if (f.proof === '') return 'Choose a proof.';
   return null;
 }
 
@@ -100,7 +98,7 @@ export function observationInputs(s: Stability, f: ObservationForm): Record<stri
     observed_at: isoOf(f.observedAt),
     confirmed: f.confirmed === 'yes' ? true : f.confirmed === 'no' ? false : null,
     reference: f.reference.trim(),
-    evidence_id: Number(f.proof),
+    ...(f.proof ? { evidence_id: Number(f.proof) } : {}),
     metrics: observationMetrics(s, f),
   };
 }

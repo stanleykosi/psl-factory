@@ -116,6 +116,23 @@ def attestation_owners(work,d):
         except (ValidationError,PermissionDenied):pass
     return result
 
+def delivered(work, actor=None):
+    """Exact delivery proof: either factory publication receipts or PM's GoLiveSentRecord (D-238)."""
+    from apps.pmo import go_live_sent
+    d, data, _ = source(work, actor)
+    prerequisites(d, data)
+    v = document(work)
+    if not v or v.audience != 'client':
+        raise ValidationError('Exact controlled client go-live document required')
+    current_version(work.case, v.pk)
+    validate_review(work.case, v)
+    sent = go_live_sent.for_version(v)
+    if sent is not None and not publication(work, v):
+        return d, data, v, None, [], sent
+    d, data, v, p, receipts = published(work, actor)
+    return d, data, v, p, receipts, None
+
+
 def published(work,actor=None):
     """Exact publication/receipts only; this never infers PM or Client sign-off."""
     from .factory import profile
@@ -148,11 +165,15 @@ def snapshot(work,value,reader=None):
             e=public_evidence(Evidence.objects.filter(case=work.case,pk=item['evidence_id'])).first()
             if e:latest['client_reply:'+str(item['id'])]=e
     missing=[k for k in value['required_evidence_kinds'] if k not in latest]
-    stale=[k for k in value['required_evidence_kinds'] if k in latest and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
-    stale+=['input:'+e.kind for e in chosen.values() if e.created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
+    v=document(work);p=publication(work,v);jobs=list(PublicationJob.objects.filter(publication__factory_work=work).order_by('pk'))
+    # D-238: historical requirements and already-drafted go-live evidence do not expire on the 24h age limit.
+    stale=[] if v else [k for k in value['required_evidence_kinds'] if k in latest and k != 'requirements' and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
+    if not v:
+        stale+=['input:'+e.kind for e in chosen.values() if e.created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
     try:checks={'status':'ready','inputs':prerequisites(d,data)}
     except (ValidationError,PermissionDenied) as exc:checks={'status':'held','finding':finding(exc)}
-    v=document(work);p=publication(work,v);jobs=list(PublicationJob.objects.filter(publication__factory_work=work).order_by('pk'))
+    from apps.pmo import go_live_sent
+    sent_record = go_live_sent.for_version(v) if v else None
     review={'status':'unprepared'}
     if v:
         try:current_version(work.case,v.pk);r=validate_review(work.case,v);review={'status':'ready','id':r.pk}
@@ -160,6 +181,7 @@ def snapshot(work,value,reader=None):
     accepted=native.latest_go_live(d,False)
     state={'case_revision':work.case.revision,'profile':work.policy_id,'sources':[(e.pk,e.sha256) for e in latest.values()],
         'native':current,'checks':checks,'document':v.pk if v else None,'review':review,'publication':p.pk if p else None,
+        'sent_record':sent_record.pk if sent_record else None,
         'jobs':[(j.pk,j.status) for j in jobs],'receipts':list(PublicationReceipt.objects.filter(publication=p).order_by('pk').values_list('pk','payload_sha256')) if p else [],
         'acceptance':accepted.pk if accepted else None,'pm_owners':[u.pk for u in attestation_owners(work,d)],
         'client_responses':replies['items']}
@@ -183,11 +205,14 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
         except (ValidationError,PermissionDenied) as exc:return [],finding(exc)
         return ['ACT09'],'Request native review of the retained exact draft'
     if state['review']['status']!='ready':return [],'Await the prescribed exact document review or corrected source evidence'
-    if not state['publication']:
+    from apps.pmo import go_live_sent
+    if not state['publication'] and not state.get('sent_record'):
+        if not go_live_sent.sending_set_up(work.case):
+            return [], 'Record that the go-live document was sent to the client'
         try:principal(work,value,'executor_id')
         except ValidationError:return ['ACT10'],'Resolve the current controlled-document publisher'
         return ['ACT11'],'Reserve the exact reviewed client publication'
-    try:published(work,actor=work.execution_actor)
+    try:delivered(work,actor=work.execution_actor)
     except (ValidationError,PermissionDenied) as exc:return [],finding(exc)
     try:verify(work,actor=work.execution_actor)
     except (ValidationError,PermissionDenied) as exc:
@@ -240,7 +265,28 @@ def act(work,choice,value,latest,missing,tasks,jobs):
         if not v:raise ValidationError('Exact native go-live document required')
         p=reserve_publication(user,case.pk,v.pk,case.revision,factory_work_id=work.pk)
         return {'head':work.source_head_id,'publication':p.pk,'publisher':user.pk}
-    if kind=='ACT13':result=verify(work,actor=work.execution_actor);work.status='verified';return result
+    if kind=='ACT13':
+        result=verify(work,actor=work.execution_actor);work.status='verified'
+        # Auto-handoff: wake waiting downstream delivery lines and open Hypercare if not yet started.
+        from .factory_progress import set_progress, wake_waiting
+        for sibling_id in Work.objects.filter(
+            case_id=case.pk,
+            definition__in=('delivery-hypercare/v1', 'delivery-archive/v1', 'delivery-handover/v1', 'delivery-closure/v1'),
+            request__dossier=d.pk,
+        ).values_list('pk', flat=True):
+            wake_waiting(sibling_id)
+        try:
+            if not Work.objects.filter(case_id=case.pk, definition='delivery-hypercare/v1', request__dossier=d.pk).exists():
+                case.refresh_from_db(fields=['revision'])
+                from . import factory_hypercare
+                hc_work = factory_hypercare.start(
+                    work.execution_actor, case.pk, f'HYPERCARE-AUTO-{d.pk}', d.pk,
+                    f'Hypercare · {d.candidate.reference}'[:100], case.revision,
+                )
+                set_progress(work.execution_actor, hc_work.pk, hc_work.revision, True, initial=True)
+        except (PermissionDenied, ValidationError):
+            pass
+        return result
     raise ValidationError('FORBIDDEN: no registered go-live activity; human sign-off cannot be executed by a model')
 
 def publication_scope(actor,case,version,work_id):
@@ -258,18 +304,23 @@ def publication_scope(actor,case,version,work_id):
     return {'factory_work_id':w.pk,'factory_policy_id':config.pk,'factory_source_id':w.source_head_id}
 
 def verify(work,actor=None):
-    d,data,v,p,receipts=published(work,actor)
-    accepted=accepted_publication(d,receipts)
+    d,data,v,p,receipts,sent_record=delivered(work,actor)
+    accepted=accepted_publication(d,receipts,sent_record=sent_record)
     return {'verified':True,'verification_scope':'synthetic_native_go_live_delivery_and_human_signature_attestation','head':work.source_head_id,
-        'document_version':v.pk,'publication':p.pk,'receipt_ids':[r.pk for r in receipts],'acceptance':accepted.pk,
+        'document_version':v.pk,'publication':p.pk if p else None,'sent_record':sent_record.pk if sent_record else None,
+        'receipt_ids':[r.pk for r in receipts],'acceptance':accepted.pk,
         'pm_signature':accepted.data['pm_signature_id'],'client_signature':accepted.data['client_signature_id'],
         'sign_off_inferred':False,'deployment_authorized':False,'financial_release_granted':False,'external_authenticity_verified':False}
 
 
-def accepted_publication(dossier, receipts):
+def accepted_publication(dossier, receipts, *, sent_record=None):
     try:accepted=native.accepted_go_live(dossier)
     except (ValidationError,PermissionDenied) as exc:raise ValidationError('Await actual PM attestation of distinct PM and Client signature evidence: '+finding(exc)) from None
-    if accepted.data['receipt_id'] not in [r.pk for r in receipts]:raise ValidationError('Actual PM and Client sign-off must cover this exact delivered document')
+    if sent_record is not None:
+        if accepted.data.get('sent_record_id') != sent_record.pk:
+            raise ValidationError('Actual PM and Client sign-off must cover this exact sent document')
+    elif accepted.data.get('receipt_id') not in [r.pk for r in receipts]:
+        raise ValidationError('Actual PM and Client sign-off must cover this exact delivered document')
     return accepted
 
 @transaction.atomic
@@ -286,22 +337,27 @@ def review(actor,work_id,expected,case_expected,version_id,verdict,note):
     return decision
 
 @transaction.atomic
-def accept(actor,work_id,expected,case_expected,version_id,receipt_id,pm_signature_id,client_signature_id,note,previous_acceptance_id=None,*,attestation=None,mode="fresh_signatures"):
+def accept(actor,work_id,expected,case_expected,version_id,receipt_id,pm_signature_id,client_signature_id,note,previous_acceptance_id=None,*,attestation=None,mode="fresh_signatures",sent_record_id=None):
     """Human-only console command. It is deliberately absent from agent dispatch."""
     from .factory import access
-    if any(type(pk) is not int or pk<1 for pk in [expected,case_expected,version_id,receipt_id,pm_signature_id,client_signature_id]):raise ValidationError('Exact rendered versions, receipt and signature references required')
+    required_ids = [expected,case_expected,version_id,pm_signature_id,client_signature_id] + ([sent_record_id] if sent_record_id is not None else [receipt_id])
+    if any(type(pk) is not int or pk<1 for pk in required_ids):raise ValidationError('Exact rendered versions, receipt and signature references required')
     w=Work.objects.select_for_update(of=('self',)).select_related('case','actor','source_head').get(pk=work_id,definition=DEFINITION)
     access(actor,w.case,'factory.read',DEFINITION);require(actor,w.case,'delivery.manage');source(w,actor)
     if w.revision!=expected or w.cancel_requested or w.lease_until and w.lease_until>timezone.now():raise ValidationError('STALE_VERSION: refresh current go-live work')
-    d,data,v,p,receipts=published(w,actor)
-    if version_id!=v.pk or receipt_id not in [r.pk for r in receipts]:raise ValidationError('Select an actual receipt of this exact current document')
+    d,data,v,p,receipts,sent_record=delivered(w,actor)
+    if version_id!=v.pk:raise ValidationError('Select the exact current go-live document')
+    if sent_record_id is not None:
+        if not sent_record or sent_record.pk!=sent_record_id:raise ValidationError('Select the recorded send for this exact current document')
+    elif receipt_id not in [r.pk for r in receipts]:
+        raise ValidationError('Select an actual receipt of this exact current document')
     previous=native.latest_go_live(d,False)
     if previous:
-        accepted=native.reaffirm_go_live(actor,w.case_id,d.pk,previous_acceptance_id,receipt_id,pm_signature_id,client_signature_id,note,case_expected,attestation=attestation,mode=mode)
+        accepted=native.reaffirm_go_live(actor,w.case_id,d.pk,previous_acceptance_id,receipt_id,pm_signature_id,client_signature_id,note,case_expected,attestation=attestation,mode=mode,sent_record_id=sent_record_id)
     else:
         if mode!='fresh_signatures':raise ValidationError('Metadata binding requires an existing unchanged go-live acceptance')
         if previous_acceptance_id is not None:raise ValidationError('STALE_VERSION: this dossier has no prior acceptance to reaffirm')
-        accepted=native.accept_go_live(actor,w.case_id,d.pk,receipt_id,pm_signature_id,client_signature_id,note,case_expected,attestation=attestation)
+        accepted=native.accept_go_live(actor,w.case_id,d.pk,receipt_id,pm_signature_id,client_signature_id,note,case_expected,attestation=attestation,sent_record_id=sent_record_id)
     w.status='ready';w.finding='Actual human sign-off recorded; verify the native evidence head';w.observation_hash='';w.revision+=1;w.save()
     event(actor,w.case,'factory.go_live_signoff_recorded',work=w.pk,acceptance=accepted.pk,previous=previous.pk if previous else None)
     from .factory_progress import wake_waiting
@@ -476,7 +532,7 @@ def _sign_off_readback(case, acceptance):
         rows.append(row)
     return {'confirmed_at': acceptance.created_at, 'signatures': rows,
             'report_number': attestation['report']['number'], 'report_version_id': attestation['report']['version_id'],
-            'receipt_id': acceptance.data['receipt_id']}
+            'receipt_id': acceptance.data.get('receipt_id'), 'sent_record_id': acceptance.data.get('sent_record_id')}
 
 
 @read_observation
@@ -497,8 +553,8 @@ def reply_state(actor, work, *, include_milestone=False):
     acceptance = None
     if include_milestone and previous and work.status == 'verified':
         try:
-            exact_dossier, _, _, _, proved_receipts = published(work, actor)
-            acceptance = accepted_publication(exact_dossier, proved_receipts)
+            exact_dossier, _, _, _, proved_receipts, sent_rec = delivered(work, actor)
+            acceptance = accepted_publication(exact_dossier, proved_receipts, sent_record=sent_rec)
         except (ValidationError, PermissionDenied):
             pass
     return {'dossier': dossier, 'client_responses': reply_projection(actor, dossier), 'receipts': receipts,
@@ -518,17 +574,20 @@ def projection(actor,work):
     if intake_current:
         try:prerequisites(d,data)
         except (ValidationError,PermissionDenied) as exc:issue=finding(exc)
+    from apps.pmo import go_live_sent
+    sent_record = go_live_sent.for_version(v) if v else None
+    sending_configured = go_live_sent.sending_set_up(work.case)
     delivery_complete=False;verified_acceptance=None
-    if receipts or work.status=='verified':
+    if receipts or sent_record or work.status=='verified':
         try:
-            exact_dossier,_,_,_,exact_receipts=published(work,actor)
+            exact_dossier,_,_,_,exact_receipts,exact_sent=delivered(work,actor)
             delivery_complete=True
-            verified_acceptance=accepted_publication(exact_dossier,exact_receipts)
+            verified_acceptance=accepted_publication(exact_dossier,exact_receipts,sent_record=exact_sent)
         except (ValidationError,PermissionDenied) as exc:
             if work.status=='verified':changed=True;issue=finding(exc)
     live=not work.cancel_requested and not (work.lease_until and work.lease_until>timezone.now())
     previous=native.latest_go_live(d,False)
-    pending_review=bool(v and HumanTask.objects.filter(version=v,status='open').exists());review_verdicts=[];can_accept=False;can_correct=False;can_restart=False
+    pending_review=bool(v and HumanTask.objects.filter(version=v,status='open').exists());review_verdicts=[];can_accept=False;can_correct=False;can_restart=False;can_record_sent=False
     if live:
         if pending_review and intake_current:
             try:
@@ -537,6 +596,13 @@ def projection(actor,work):
                     try:decision_authority(actor,work.case,'PMO Lead',verdict);review_verdicts.append(verdict)
                     except (ValidationError,PermissionDenied):pass
             except (ValidationError,PermissionDenied):pass
+        if v and not pending_review and not sending_configured and not sent_record and not p:
+            try:
+                current_version(work.case, v.pk); validate_review(work.case, v)
+                require(actor, work.case, 'delivery.manage'); decision_authority(actor, work.case, 'PM'); delivery.ensure_open(d)
+                can_record_sent = True
+            except (ValidationError, PermissionDenied):
+                pass
         if delivery_complete and not verified_acceptance:
             try:
                 require(actor,work.case,'delivery.manage');decision_authority(actor,work.case,'PM','reaffirm_go_live' if previous else 'approve');delivery.ensure_open(d)
@@ -572,7 +638,11 @@ def projection(actor,work):
                 job.can_retry=original.policies==policies and original.recipient_ids==recipients and original.review_id==r.pk
         except (ValidationError,PermissionDenied):pass
     accepted=previous
-    if accepted and accepted.data['receipt_id'] not in [r.pk for r in receipts]:accepted=None
+    if accepted:
+        if sent_record is not None and accepted.data.get('sent_record_id') != sent_record.pk and accepted.data.get('receipt_id') not in [r.pk for r in receipts]:
+            accepted = None
+        elif sent_record is None and accepted.data.get('receipt_id') not in [r.pk for r in receipts]:
+            accepted = None
     from apps.pmo.go_live_replies import projection as reply_projection
     responses=reply_projection(actor,d)
     for item in responses['items']:
@@ -583,7 +653,8 @@ def projection(actor,work):
         for item in responses['items']))
     return {'dossier':d,'data':data,'report':LocalDeliveryAdapter().read_go_live(d,selected(data),data['inputs']['template_id']),
         'client_responses':responses,'can_prepare_reply_successor':can_prepare_reply,
-        'document':v,'publication':p,'receipts':receipts,'delivery_complete':delivery_complete,'jobs':jobs,'acceptance':accepted,'previous_acceptance':previous,
+        'document':v,'publication':p,'sent_record':sent_record,'sending_set_up':sending_configured,'can_record_sent':can_record_sent,
+        'receipts':receipts,'delivery_complete':delivery_complete,'jobs':jobs,'acceptance':accepted,'previous_acceptance':previous,
         'sign_off':_sign_off_readback(work.case, verified_acceptance) if verified_acceptance else None,
         'verified_acceptance_id':verified_acceptance.pk if verified_acceptance else None,
         'legacy_unbound':bool(previous and not previous.data.get('attestation')),'finding':issue,'readiness_changed':changed,'intake_current':intake_current,'pending_review':pending_review,

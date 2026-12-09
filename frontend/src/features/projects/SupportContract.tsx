@@ -4,7 +4,7 @@ import './supportContract.css';
 import { useEffect, useState } from 'react';
 import { call, csrfHeader, liveApi } from '@/api/client';
 import type { paths } from '@/api/live-schema';
-import { Button, Panel, Segmented, Select, TextField, formatDateTime } from '@/components';
+import { Button, DateField, Panel, Segmented, Select, TextField, formatDateTime } from '@/components';
 import { readPanel, type LineAdapter } from '@/features/workspace/adapter';
 import { safeHref } from '@/features/work-item/live/model';
 
@@ -70,7 +70,7 @@ function ContractForm({ data, onSave }: { data: Data; onSave: (data: Data) => vo
       </fieldset>
       {required && <>
         <TextField label="When does Support start?" value={timing} maxLength={1000} onChange={e => setTiming(e.target.value)} />
-        <TextField label="Start date, if the contract sets one" type="date" value={startsOn} onChange={e => setStartsOn(e.target.value)} />
+        <DateField label="Start date, if the contract sets one" value={startsOn} onChange={setStartsOn} />
         <TextField label="How long does Support last?" value={duration} maxLength={1000} required onChange={e => setDuration(e.target.value)} />
       </>}
       <div className="contract-handover__actions">

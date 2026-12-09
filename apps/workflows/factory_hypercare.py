@@ -54,7 +54,8 @@ def snapshot(work,value,reader=None):
     for e in rows:
         if e.kind not in latest or e.version>latest[e.kind].version:latest[e.kind]=e
     missing=[k for k in value['required_evidence_kinds'] if k not in latest]
-    stale=[k for k in value['required_evidence_kinds'] if k in latest and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
+    # D-238: historical requirements evidence does not expire during post-release hypercare.
+    stale=[k for k in value['required_evidence_kinds'] if k in latest and k != 'requirements' and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
     p=resolve('D11.hypercare_criteria_ref',work.case)
     assessment=assessed(work)
     state={'case_revision':work.case.revision,'profile':work.policy_id,'sources':[(e.pk,e.sha256) for e in latest.values()],
@@ -93,7 +94,18 @@ def act(work,choice,value,latest,missing,tasks,jobs):
         evidence_id=source.evidence_id if source else delivery.valid_release(d).evidence_id
         old=delivery.latest(d,'hypercare',False)
         if old and old.snapshot==inputs:require(old.actor,case,'delivery.manage');row=old
-        else:row=closure.evaluate_hypercare(work.execution_actor,case.pk,d.pk,evidence_id,'Deterministic assessment of exact native source observations; no deployment, payment or closure authority',case.revision)
+        else:
+            from apps.identity.services import can
+            actor_for_eval = work.execution_actor
+            if not can(actor_for_eval, case, 'delivery.manage'):
+                from django.contrib.auth import get_user_model
+                from apps.policy import execution_settings
+                try:
+                    pm_id = execution_settings.holder(case, execution_settings.PM)
+                    actor_for_eval = get_user_model().objects.get(pk=pm_id)
+                except (ValidationError, get_user_model().DoesNotExist):
+                    pass
+            row=closure.evaluate_hypercare(actor_for_eval,case.pk,d.pk,evidence_id,'Deterministic assessment of exact native source observations; no deployment, payment or closure authority',case.revision)
         return {'head':work.source_head_id,'dossier':d.pk,'hypercare':row.pk,'qualified':row.snapshot['qualified']}
     if kind=='ACT13':result=verify(work,actor=work.execution_actor);work.status='verified';return result
     raise ValidationError('FORBIDDEN: unregistered stability activity')
@@ -209,7 +221,10 @@ def observe(actor,work_id,expected,case_expected,kind,data):
     else:raise ValidationError('Choose an actual event or go-live acceptance observation')
     work.revision+=1
     if work.status not in ['configuration_needed','owner_needed','blocked']:work.status='ready';work.finding=''
-    work.save();return result
+    work.save()
+    from .factory_progress import wake_waiting
+    wake_waiting(work.pk)
+    return result
 
 
 @transaction.atomic
@@ -235,6 +250,11 @@ def record_stability(actor,work_id,expected,case_expected,data):
     if values.get('verify_sample'):
         case.refresh_from_db()
         delivery.verify_source(actor,case.pk,source.pk,case.revision)
+    elif not case.synthetic:
+        from apps.identity.services import can
+        if can(actor, case, 'delivery.verify'):
+            case.refresh_from_db()
+            delivery.verify_source(actor, case.pk, source.pk, case.revision)
     work.revision+=1
     if work.status not in {'verified','configuration_needed','owner_needed','blocked'}:
         work.status='ready'

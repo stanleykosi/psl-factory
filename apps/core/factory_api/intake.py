@@ -101,13 +101,52 @@ STARTS = {
     'commercial/v1': (factory_commercial.start, obj({'head_id': ID})),
     'delivery-release/v1': (factory_delivery.start, obj({'dossier_id': ID})),
     'delivery-hypercare/v1': (factory_hypercare.start, obj({'dossier_id': ID})),
-    'delivery-archive/v1': (factory_archive.start, obj({'dossier_id': ID, 'inventory': factory_archive.INVENTORY})),
-    'delivery-handover/v1': (factory_handover.start, obj({'dossier_id': ID, 'inputs': ids(factory_handover.FIELDS)})),
-    'delivery-closure/v1': (factory_closure.start, obj({'dossier_id': ID, 'inputs': ids(factory_closure.FIELDS)})),
-    'delivery-go-live/v1': (factory_go_live.start, obj({'dossier_id': ID, 'inputs': ids(factory_go_live.FIELDS)})),
+    'delivery-archive/v1': (factory_archive.start, obj({'dossier_id': ID, 'inventory': factory_archive.INVENTORY}, optional=('inventory',))),
+    'delivery-handover/v1': (factory_handover.start, obj({'dossier_id': ID, 'inputs': ids(factory_handover.FIELDS)}, optional=('inputs',))),
+    'delivery-closure/v1': (factory_closure.start, obj({'dossier_id': ID, 'inputs': ids(factory_closure.FIELDS)}, optional=('inputs',))),
+    'delivery-go-live/v1': (factory_go_live.start, obj({'dossier_id': ID, 'inputs': ids(factory_go_live.FIELDS)}, optional=('inputs',))),
 }
 INTAKE_GRANTS = {key: grants for key, _, _, grants in factory_views.INTAKES}
 DERIVED_REFERENCES = {'pmo-issues/v1', 'finance-ledger/v1'}
+OPTIONAL_REFERENCE_LINES = {
+    MINUTES, 'engagement/v1', LEADERSHIP, 'pmo-emergency/v1', 'pmo-weekly-report/v1',
+    'delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1',
+    'delivery-handover/v1', 'delivery-archive/v1', 'delivery-closure/v1',
+}
+DELIVERY_PREFIXES = {
+    'delivery-release/v1': 'Release',
+    'delivery-hypercare/v1': 'Hypercare',
+    'delivery-go-live/v1': 'Go-live',
+    'delivery-handover/v1': 'Handover',
+    'delivery-archive/v1': 'Archive',
+    'delivery-closure/v1': 'Closure',
+}
+
+
+def derived_line_reference(case, line, inputs):
+    if line == MINUTES:
+        return minutes_reference(case, inputs['data'])
+    if line == LEADERSHIP:
+        kind = inputs.get('inputs', {}).get('kind')
+        label = 'Tuesday leadership update' if kind == 'internal_tuesday' else 'Monthly leadership report'
+        return f'{label} · {timezone.localdate().isoformat()}'
+    if line == 'pmo-emergency/v1':
+        from apps.pmo.models import EmergencyProfile
+        profile = EmergencyProfile.objects.select_related('version__change').filter(
+            pk=inputs.get('profile_id'), version__change__case=case
+        ).first()
+        if profile:
+            return f'{profile.version.change.reference} · {profile.version.module}'[:160]
+        return f'Emergency fix · {timezone.localdate().isoformat()}'
+    if line in DELIVERY_PREFIXES:
+        from apps.pmo.models import DeliveryDossier
+        dossier = DeliveryDossier.objects.select_related('candidate').filter(
+            pk=inputs.get('dossier_id'), case=case
+        ).first()
+        suffix = dossier.candidate.reference if dossier else case.title
+        limit = 100 if line in ('delivery-release/v1', 'delivery-hypercare/v1') else 160
+        return f'{DELIVERY_PREFIXES[line]} · {suffix}'[:limit]
+    return f'{case.title} · {timezone.localdate().isoformat()}'[:100]
 
 
 
@@ -119,7 +158,7 @@ START_INPUT = {'oneOf': [
     obj({'line': {'type': 'string', 'const': line}, 'case_id': UUID, 'case_revision': REVISION,
          'idempotency_key': KEY, 'background': BOOLEAN, 'intake': schema,
          **({} if line in DERIVED_REFERENCES else {'reference': reference_field(line)})},
-        optional=('background', *(('reference',) if line in (MINUTES, 'engagement/v1', 'pmo-weekly-report/v1') else ()))) for line, (_, schema) in STARTS.items()
+        optional=('background', *(('reference',) if line in OPTIONAL_REFERENCE_LINES else ()))) for line, (_, schema) in STARTS.items()
 ]}
 INPUTS_BY_LINE = {schema['properties']['line']['const']: schema for schema in START_INPUT['oneOf']}
 LINE = obj({'key': choice(*STARTS, factory_views.rfp_fresh_intake.LINE), 'title': TEXT, 'description': TEXT,
@@ -237,6 +276,37 @@ def start(request, *, body):
     inputs = dict(body['intake'])
     if body['line'] == LEADERSHIP:
         inputs['inputs'] = lead_inputs(inputs['inputs'])
+    elif body['line'] == 'delivery-archive/v1' and not inputs.get('inventory'):
+        from apps.core.evidence_access import public_evidence
+        public = public_evidence(case.evidence.all())
+        inputs['inventory'] = {
+            kind: public.filter(kind=kind).order_by('-pk').values_list('pk', flat=True).first()
+            for kind in factory_archive.required_kinds(case)
+        }
+    elif body['line'] == 'delivery-handover/v1' and 'inputs' not in inputs:
+        inputs['inputs'] = dict.fromkeys(factory_handover.FIELDS)
+    elif body['line'] == 'delivery-go-live/v1' and 'inputs' not in inputs:
+        from apps.core.evidence_access import public_evidence
+        from apps.documents.models import Template
+        public = public_evidence(case.evidence.all())
+        tpl = Template.objects.filter(case=case, definition__document_type='project_artifact').order_by('-pk').first()
+        inputs['inputs'] = {
+            'template_id': tpl.pk if tpl else None,
+            'checklist': public.filter(kind='deployment_checklist').order_by('-pk').values_list('pk', flat=True).first(),
+            'incident_reporting': public.filter(kind='incident_reporting').order_by('-pk').values_list('pk', flat=True).first(),
+            'rollback': public.filter(kind='rollback_plan').order_by('-pk').values_list('pk', flat=True).first(),
+        }
+    elif body['line'] == 'delivery-closure/v1' and 'inputs' not in inputs:
+        from apps.core.evidence_access import public_evidence
+        from apps.documents.models import Template
+        public = public_evidence(case.evidence.all())
+        tpl = Template.objects.filter(case=case, definition__document_type='project_artifact').order_by('-pk').first()
+        retro = MeetingVersion.objects.filter(meeting__case=case, kind='retrospective', evidence__in=public).order_by('-pk').values_list('pk', flat=True).first()
+        inputs['inputs'] = {
+            'template_id': tpl.pk if tpl else None,
+            'retrospective_id': retro,
+            'report_evidence_id': public.filter(kind='closure_report').order_by('-pk').values_list('pk', flat=True).first(),
+        }
     if body['line'] == 'engagement/v1':
         # The reference is the project's own (its bid's reference); anything sent is ignored.
         inputs['reference'] = engagement_reference(case)
@@ -244,8 +314,7 @@ def start(request, *, body):
         # 9 Dec 2026: the project's template, the last whole week and the work's name are known; nothing is typed.
         inputs['reference'] = body.get('reference')
     elif body['line'] not in DERIVED_REFERENCES:
-        # Minutes: the meeting's own reference, or the next MTG-nnn, unless one is sent.
-        inputs['reference'] = body.get('reference') or minutes_reference(case, inputs['data'])
+        inputs['reference'] = body.get('reference') or derived_line_reference(case, body['line'], inputs)
 
     def run():
         with transaction.atomic():

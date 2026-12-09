@@ -2,17 +2,21 @@
 
 from uuid import UUID
 
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
+from apps.core.services import add_evidence, lock_case
 from apps.core.views import accessible_case
-from apps.identity.services import active_case_grants, require
-from apps.pmo.models import ChangeClosure, DeliveryCandidate, EmergencyAuthorization, EmergencyFollowup
+from apps.documents.models import Template
+from apps.identity.factory_access import project_actions
+from apps.identity.services import require
+from apps.pmo.models import ChangeClosure, ChangeRequest, DeliveryCandidate, EmergencyAuthorization, EmergencyFollowup
 from apps.pmo.models import EmergencyFollowupCompletion, EmergencyOutcome, EmergencyProfile
-from apps.pmo import emergency_followups
+from apps.pmo import changes, emergencies, emergency_followups
 from apps.policy.document_validators import ROLES
 from apps.workflows import factory_emergency as workflow, factory_emergency_intake as intake
 
@@ -34,7 +38,7 @@ HUMAN_ACTIONS = {
     'retrospective_decision': ('emergency.retrospective_decide', 'emergency_decision'),
     'reconcile_retrospective': ('emergency.manage', None),
 }
-PROOF_AND_NOTE = {'evidence_id': ID, 'note': NOTE}
+PROOF_AND_NOTE = {'evidence_id': nullable(ID), 'note': NOTE}
 IMPACT = {'customers_affected': nullable({'type': 'integer', 'minimum': 0, 'maximum': 2**31 - 1}),
           'side_effects': nullable(NOTE)}
 FIELDS = {
@@ -88,7 +92,7 @@ def classification(request, case_id, version_id):
     revision = intake._request_scope(actor, case, version_id)
     profile_id = EmergencyProfile.objects.filter(version=revision).order_by('-pk').values_list('pk', flat=True).first()
     work = intake._work_for(case, revision)
-    can_classify = bool(active_case_grants(actor, [case.pk], actions=['emergency.manage']))
+    can_classify = 'emergency.manage' in project_actions(actor, case)
     candidates = list(DeliveryCandidate.objects.filter(case=case).order_by('-pk').values('id', 'reference')[:40]) if can_classify else []
     return {'revision': case.revision, 'incident_id': revision.incident_id, 'module': revision.module,
             'plan': revision.description, 'profile_id': profile_id, 'work_id': work.pk if work else None,
@@ -113,6 +117,78 @@ def classify(request, case_id, version_id, *, body):
     return progress_result(actor, work, True)
 
 
+@endpoint(method='POST', request=obj({
+    'case_revision': REVISION, 'request_id': UUID_SCHEMA, 'module': REF, 'plan': NOTE,
+    'incident_id': nullable(ID), 'incident_summary': nullable(NOTE),
+    'candidate_id': nullable(ID), 'critical_production': nullable(BOOLEAN), 'p1': nullable(BOOLEAN),
+    'background': BOOLEAN,
+}, optional=('incident_id', 'incident_summary', 'candidate_id', 'background')),
+    response=START_RESULT, status=201,
+    summary='Log and classify an urgent production fix in one step and start the Emergency production fix line')
+@transaction.atomic
+def start_one_step(request, case_id, *, body):
+    actor = request.user
+    case = accessible_case(actor, case_id)
+    if case.kind != 'project':
+        raise Http404
+    for action in ('case.read', 'factory.start', 'factory.read', 'emergency.read', 'emergency.manage', 'change.manage', 'evidence.add'):
+        require(actor, case, action)
+    case = lock_case(actor, case.pk, 'factory.start', body['case_revision'])
+    key = UUID(body['request_id'])
+    module = body['module'].strip()
+    plan = body['plan'].strip()
+    if not module or not plan:
+        raise Problem(422, 'invalid_input', 'Describe the affected service or module and what needs to change.')
+    incident_id = body.get('incident_id')
+    if incident_id is not None:
+        if not intake._sources(case, 'incident').filter(pk=incident_id).exists():
+            raise Problem(422, 'invalid_input', 'Choose an available incident record on this project.')
+    else:
+        summary = (body.get('incident_summary') or f'Emergency incident on {module}: {plan}').strip()[:4000]
+        incident_ev = add_evidence(actor, case.pk, 'incident', summary, f'psl:emergency-incident/{key.hex}', case.revision)
+        incident_id = incident_ev.pk
+        case.refresh_from_db(fields=['revision'])
+    candidate_id = body.get('candidate_id')
+    if candidate_id is not None:
+        candidate = get_object_or_404(DeliveryCandidate, case=case, pk=candidate_id)
+    else:
+        candidate = DeliveryCandidate.objects.filter(case=case).order_by('-pk').first()
+        if candidate is None:
+            req = public_evidence(case.evidence.filter(kind='requirements')).order_by('-pk').first()
+            if req is None:
+                raise Problem(422, 'missing_prerequisite',
+                              'Attach project requirements or create a release candidate before starting an emergency fix.')
+            from apps.pmo import gates as pmo_gates
+            candidate = pmo_gates.register_candidate(actor, case.pk, f'REL-EMG-{key.hex[:8].upper()}', req.pk, case.revision)
+            case.refresh_from_db(fields=['revision'])
+    existing_count = ChangeRequest.objects.filter(case=case, reference__startswith='EMG-').count()
+    reference = f'EMG-{existing_count + 1:03d}'
+    while ChangeRequest.objects.filter(case=case, reference=reference).exists():
+        existing_count += 1
+        reference = f'EMG-{existing_count + 1:03d}'
+    change_ev = add_evidence(actor, case.pk, 'change_request', plan, f'psl:emergency-request/{key.hex}', case.revision)
+    case.refresh_from_db(fields=['revision'])
+    version = changes.log_change(actor, case.pk, reference, 'Emergency', module, plan,
+                                 'Emergency production fix preauthorisation request.', change_ev.pk,
+                                 case.revision, incident_id)
+    case.refresh_from_db(fields=['revision'])
+    cls_text = (f'Emergency classification for {module}: critical_production={body["critical_production"]}, '
+                f'p1={body["p1"]}. {plan}')[:4000]
+    cls_ev = add_evidence(actor, case.pk, 'incident_classification', cls_text, f'psl:emergency-classification/{key.hex}', case.revision)
+    case.refresh_from_db(fields=['revision'])
+    profile = emergencies.capture_profile(actor, case.pk, version.pk, candidate.pk, body['critical_production'],
+                                          body['p1'], cls_ev.pk, cls_text[:2000], case.revision)
+    case.refresh_from_db(fields=['revision'])
+    template = Template.objects.filter(
+        case=case, definition__document_type__in=['status_report', 'project_artifact']
+    ).order_by('-pk').first()
+    inputs = {'template_id': template.pk if template else None, 'authorization_id': None,
+              'outcome_id': None, 'audience': 'internal' if template else None}
+    work = workflow.start(actor, case.pk, f'EMG-START-{key.hex}', profile.pk, inputs,
+                          f'{reference} · {module}'[:160], case.revision)
+    return progress_result(actor, work, body.get('background', True))
+
+
 @endpoint(response=obj({**VERSIONS, 'profile_id': ID, 'change_version_id': ID, 'incident_id': ID,
     'critical_production': nullable(BOOLEAN), 'p1': nullable(BOOLEAN), 'stage': TEXT, 'finding': {'type': 'string'},
     'actions': array(choice(*HUMAN_ACTIONS)), 'options': array(OPTION), 'decisions': array(RECORD),
@@ -131,7 +207,7 @@ def detail(request, work_id):
         panel = workflow.projection(actor, work, include_worker=False)
         profile = panel['profile']
         status = panel['status']
-        grants = {action for _, action in active_case_grants(actor, [work.case_id])}
+        grants = project_actions(actor, work.case)
         allowed, current = workflow.preauthorization_decisions(actor, work.case, profile)
         actions = [name for name, (action, _) in HUMAN_ACTIONS.items() if panel['human'].get(name) and action in grants]
         if 'preauthorization_decision' in actions and not allowed:
@@ -166,20 +242,30 @@ def detail(request, work_id):
 
 
 @endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, 'profile_id': ID, **fields},
-    optional=tuple(IMPACT) if action == 'capture_outcome' else ())
+    optional=(*(() if 'evidence_id' not in fields else ('evidence_id',)), *(tuple(IMPACT) if action == 'capture_outcome' else ())))
     for action, fields in FIELDS.items()]}, response=obj({**WORK_RESULT['properties'], 'record_id': ID}), status=201,
     summary='Record the exact human Emergency decision, implementation evidence or retrospective')
+@transaction.atomic
 def command(request, work_id, *, body):
     actor = request.user
     work = require_line(actor, work_id, workflow.DEFINITION)
     action = body['action']
     values = {key: body[key] for key in FIELDS[action] if key in body}
-    if 'evidence_id' in values:
-        evidence_id = values.pop('evidence_id')
-        if not public_evidence(work.case.evidence.filter(pk=evidence_id, kind=HUMAN_ACTIONS[action][1])).exists():
-            raise Problem(422, 'invalid_input', 'Choose available evidence for this Emergency step.')
-        values['evidence'] = evidence_id
-    row = workflow.human_action(actor, work.pk, body['expected_revision'], body['case_revision'], body['profile_id'],
+    case_revision = body['case_revision']
+    required_kind = HUMAN_ACTIONS[action][1]
+    if required_kind:
+        evidence_id = values.pop('evidence_id', None)
+        if evidence_id is not None:
+            if not public_evidence(work.case.evidence.filter(pk=evidence_id, kind=required_kind)).exists():
+                raise Problem(422, 'invalid_input', 'Choose available evidence for this Emergency step.')
+            values['evidence'] = evidence_id
+        else:
+            note_text = (values.get('note') or f'Recorded {action}').strip()
+            ev = add_evidence(actor, work.case_id, required_kind, note_text, f'psl:emergency-{action}', case_revision)
+            values['evidence'] = ev.pk
+            work.case.refresh_from_db(fields=['revision'])
+            case_revision = work.case.revision
+    row = workflow.human_action(actor, work.pk, body['expected_revision'], case_revision, body['profile_id'],
                                 action, values, pending_only=True)
     return recorded(work, row)
 
@@ -205,7 +291,7 @@ def followup_scope(actor, case_id, outcome_id):
     query={'page': PAGE}, summary='Read ordinary scope or cost changes linked to the exact Emergency outcome')
 def followups(request, case_id, outcome_id):
     case, outcome = followup_scope(request.user, case_id, outcome_id)
-    manage = bool(active_case_grants(request.user, [case.pk], actions=['emergency.followup']))
+    manage = 'emergency.followup' in project_actions(request.user, case)
     page = page_number(request)
     offset = (page - 1) * 20
     rows = list(EmergencyFollowup.objects.filter(outcome=outcome).order_by('-pk')[offset:offset + 21])

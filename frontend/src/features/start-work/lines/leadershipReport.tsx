@@ -41,8 +41,8 @@ export type LeadershipBody = {
   action: 'start';
   case_revision: number;
   key: string;
-  reference: string;
-  background: false;
+  reference?: string;
+  background: boolean;
   selection: { template_id: number | null; start_at: string; end_at: string; kind: Kind; audience: Audience; scope: { domains: Domain[] } };
   sections: null;
 };
@@ -54,12 +54,10 @@ const KIND = { name: 'kind', label: 'Report', type: 'choice', required: true, op
 const AUDIENCE = { name: 'audience', label: 'Audience', type: 'choice', required: true, options: [{ value: 'internal', label: 'Internal' }, { value: 'management', label: 'Management' }] } as Field;
 const FIXED_AUDIENCE = { name: 'audience', label: 'Audience', type: 'display', required: true, value: 'Internal' } as Field;
 const PERIOD = { name: 'period', label: 'Period', type: 'date_range', required: true } as Field;
-const REFERENCE = { name: 'reference', label: 'Reference', type: 'text', required: true } as Field;
 const TEMPLATE = { name: 'template', label: 'Template', type: 'choice', required: true } as Field;
 const NO_TEMPLATE = { name: 'template', label: 'Template', type: 'display', required: true, value: 'No template' } as Field;
 
 const rangeOf = (value: unknown): RangeValue => (value && typeof value === 'object' && 'from' in value ? (value as RangeValue) : { from: '', to: '' });
-const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
 export const kindOf = (values: Record<string, unknown>): Kind | null => (values.kind === 'internal_tuesday' || values.kind === 'monthly_executive' ? values.kind : null);
 /** Tuesday is always Internal; monthly has no default. */
 export const audienceOf = (values: Record<string, unknown>): Audience | null => (kindOf(values) === 'internal_tuesday' ? 'internal' : values.audience === 'internal' || values.audience === 'management' ? values.audience : null);
@@ -128,17 +126,19 @@ function LeadershipFields({ values, setValue, errors, readOnly, caseId }: LineFo
       {kind === 'internal_tuesday' ? field(FIXED_AUDIENCE, undefined, 'audience') : field(AUDIENCE, typeof values.audience === 'string' ? values.audience : undefined, 'audience')}
       {field(PERIOD, range, 'period')}
       {backwards && <p className="psl-error">To can’t be before From.</p>}
-      <fieldset className="psl-field sw-field" data-field="domains" aria-describedby={errors.domains ? `${domainsId}-error` : undefined}>
-        <legend className="psl-label">Include</legend>
-        {DOMAINS.map(([domain, label]) => (
-          <Checkbox key={domain} label={label} checked={domains.includes(domain)} disabled={readOnly} onChange={(e) => toggle(domain, e.target.checked)} />
-        ))}
-        {errors.domains && (
-          <span className="psl-error" id={`${domainsId}-error`}>
-            {errors.domains}
-          </span>
-        )}
-      </fieldset>
+      {!(intake.status === 'ready' && intake.data.automatic_project_scope) && (
+        <fieldset className="psl-field sw-field" data-field="domains" aria-describedby={errors.domains ? `${domainsId}-error` : undefined}>
+          <legend className="psl-label">Include</legend>
+          {DOMAINS.map(([domain, label]) => (
+            <Checkbox key={domain} label={label} checked={domains.includes(domain)} disabled={readOnly} onChange={(e) => toggle(domain, e.target.checked)} />
+          ))}
+          {errors.domains && (
+            <span className="psl-error" id={`${domainsId}-error`}>
+              {errors.domains}
+            </span>
+          )}
+        </fieldset>
+      )}
       {intake.status === 'loading' && <Skeleton aria-label="Loading the template and scope" />}
       {intake.status === 'error' && (
         <Callout kind="problem">
@@ -154,7 +154,6 @@ function LeadershipFields({ values, setValue, errors, readOnly, caseId }: LineFo
           {templates && templates.length > 0 ? field(templateField, templateValue, 'template') : field(NO_TEMPLATE, undefined, 'template')}
         </>
       )}
-      {field(REFERENCE, textOf(values.reference), 'reference')}
     </>
   );
 }
@@ -190,24 +189,24 @@ export const leadershipReport: LineForm = {
       ...(range.from && range.to && !periodBackwards(range) ? [] : [{ name: 'period', label: 'A period ending on or after its start' }]),
       ...(domainsOf(values).length > 0 ? [] : [{ name: 'domains', label: 'At least one source' }]),
       ...(typeof values.template === 'string' ? [] : [{ name: 'template', label: 'Template' }]),
-      ...(textOf(values.reference).trim() ? [] : [{ name: 'reference', label: 'Reference' }]),
     ];
   },
   buildBody(values, ctx): LeadershipPrepared {
     const range = rangeOf(values.period);
     const template = typeof values.template === 'string' && /^\d+$/.test(values.template) ? Number(values.template) : null;
+    const rawEnd = Date.parse(localMidnight(range.to, 1));
+    const endAt = Number.isNaN(rawEnd) ? localMidnight(range.to, 1) : new Date(Math.min(rawEnd, Date.now())).toISOString();
     return {
       caseId: ctx.caseId,
       leadership: {
         action: 'start',
         case_revision: ctx.caseRevision,
         key: ctx.idempotencyKey,
-        reference: textOf(values.reference).trim(),
-        background: false,
+        background: true,
         selection: {
           template_id: template,
           start_at: localMidnight(range.from),
-          end_at: localMidnight(range.to, 1),
+          end_at: endAt,
           kind: kindOf(values) as Kind,
           audience: audienceOf(values) as Audience,
           scope: { domains: domainsOf(values) },

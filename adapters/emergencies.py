@@ -62,8 +62,12 @@ class LocalEmergencyEvidenceAdapter:
             gate=profile.candidate.gates.filter(kind=kind).order_by('-pk').first()
             verification=gate.verifications.order_by('-pk').first() if gate else None
             if verification:required_grants.add((verification.actor_id,'pmo.gate_verify'))
-        authority_grants=[[user,action,Grant.objects.filter(case=case,user_id=user,action=action,active=True).exists(),
-            get_user_model().objects.filter(pk=user,is_active=True).exists()] for user,action in sorted(required_grants)]
+        from apps.identity.services import can
+        from django.contrib.auth import get_user_model
+        users_by_id = {u.pk: u for u in get_user_model().objects.filter(pk__in={u for u, _ in required_grants})}
+        authority_grants=[[user,action,
+            bool(users_by_id.get(user) and can(users_by_id[user], case, action)),
+            bool(users_by_id.get(user) and users_by_id[user].is_active)] for user,action in sorted(required_grants)]
         manifest={'profile_id':profile.pk,'current_profile_id':latest_profile.pk,'change_current_id':profile.version.change.current_id,
             'outcome_id':outcome.pk,'authorization_id':outcome.authorization_id,
             'preauthorization_decision_ids':[d.pk for d in pre],'review_ids':[r.pk for r in reviews],

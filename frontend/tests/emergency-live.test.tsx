@@ -234,7 +234,7 @@ describe('the boards', () => {
   it('8002 record: Authorised by from the newest row and only implementation proof is offered', async () => {
     await open(8002, 'Record what happened');
     expect(pageText()).toMatch(/Authorised by Segun Okoro · 13 Nov \d\d:\d\d/);
-    fireEvent.click(screen.getByRole('combobox', { name: 'Proof' }));
+    fireEvent.click(screen.getByRole('combobox', { name: /^Proof/ }));
     const options = screen.getAllByRole('option').map((o) => o.textContent);
     expect(options).toEqual(['Implementation proof · version 1']);
   });
@@ -286,7 +286,7 @@ describe('the writes', () => {
     fireEvent.click(screen.getByRole('button', { name: /Implemented at/ }));
     // the date-time field is a dropdown; the value is set through its own "Use now"
     fireEvent.click(screen.getByRole('button', { name: 'Use now' }));
-    choose('Proof', /Implementation proof/);
+    choose(/^Proof/, /Implementation proof/);
     fireEvent.click(button('Record outcome'));
     await waitFor(() => expect(writes()).toHaveLength(1));
     const [{ body, path }] = await sent();
@@ -310,7 +310,7 @@ describe('the writes', () => {
     fireEvent.click(button('Confirm outcome'));
     expect(writes()).toHaveLength(0);
     type('Note', 'Checked the logs');
-    choose('Proof', /Review proof/);
+    choose(/^Proof/, /Review proof/);
     fireEvent.click(button('Confirm outcome'));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect((await sent())[0].body).toMatchObject({
@@ -328,7 +328,7 @@ describe('the writes', () => {
     expect(screen.getAllByRole('radio').map((r) => (r as HTMLInputElement).value)).toEqual(expect.arrayContaining(['Product', 'Engineering Lead']));
     fireEvent.click(screen.getByLabelText('Product'));
     type('Note', 'Handled');
-    choose('Proof', /Decision proof/);
+    choose(/^Proof/, /Decision proof/);
     fireEvent.click(button('Needs follow-up work'));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect((await sent())[0].body).toMatchObject({
@@ -395,7 +395,7 @@ describe('the writes', () => {
     type('What was done', 'Typed before');
     fireEvent.click(screen.getByRole('button', { name: /Implemented at/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Use now' }));
-    choose('Proof', /Implementation proof/);
+    choose(/^Proof/, /Implementation proof/);
     fireEvent.click(button('Record outcome'));
     await screen.findByText('This changed while you were working. Check it and press again.');
     expect(writes()).toHaveLength(1);

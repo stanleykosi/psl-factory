@@ -92,6 +92,19 @@ def read(http, case_id, dossier_id):
 def change(http, case_id, dossier_id, *, body):
     d = dossier_for(http.user, case_id, dossier_id)
     support.save(http.user, d.case, d.pk, body)
+    d.case.refresh_from_db()
+    # Auto-start Support handover work for this dossier when contract terms are saved and no handover work exists.
+    if not FactoryWork.objects.filter(case=d.case, definition='delivery-handover/v1', request__dossier=d.pk).exists():
+        from apps.workflows import factory_handover, factory_progress
+        try:
+            hw = factory_handover.start(
+                http.user, d.case_id, f'HANDOVER-AUTO-{d.pk}', d.pk,
+                {'template_id': None, 'support_document': None, 'escalation_document': None},
+                f'Handover · {d.candidate.reference}'[:160], d.case.revision,
+            )
+            factory_progress.set_progress(http.user, hw.pk, hw.revision, True, initial=True)
+        except (PermissionDenied, ValidationError):
+            pass
     for pk in FactoryWork.objects.filter(case=d.case, definition__in=('delivery-closure/v1','delivery-handover/v1'),
                                          request__dossier=d.pk).values_list('pk', flat=True):
         wake_waiting(pk)

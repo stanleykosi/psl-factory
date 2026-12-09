@@ -175,7 +175,7 @@ def work_grant_scope(actor, *, include_native=False):
         scope |= Q(definition__in=work_definitions(persona), case_id__in=department_cases(actor, role).values('pk'))
     scope |= Q(definition='pmo-leadership-report/v1', actor=actor,
                case_id__in=department_cases(actor, 'finance-lead', heads_only=True).values('pk'))
-    from apps.identity.factory_access import PAYROLL_READ, ceo_cases, payroll_reader_cases
+    from apps.identity.factory_access import CTO_LINES, PAYROLL_READ, ceo_cases, cto_cases, payroll_reader_cases
 
     # The CEO finds the work they started themselves; BU totals and payroll are never theirs to start.
     scope |= Q(actor=actor, case_id__in=ceo_cases(actor).values('pk')) & ~Q(
@@ -186,6 +186,10 @@ def work_grant_scope(actor, *, include_native=False):
     scope |= Q(definition='commercial/v1', case_id__in=department_cases(actor, 'finance-lead', heads_only=True).values('pk'))
     # 3 Dec 2026: the CEO decides closure where a project names her Head of PMO, so she finds its closure work.
     scope |= Q(definition='delivery-closure/v1', case_id__in=ceo_cases(actor).values('pk'))
+    # 9 Dec 2026 (Line 18): Finance Lead confirms financial closure, so she finds closure work on her department's projects.
+    scope |= Q(definition='delivery-closure/v1', case_id__in=department_cases(actor, 'finance-lead', heads_only=True).values('pk'))
+    # 9 Dec 2026 (Lines 12–15): the CTO finds emergency and technical delivery work across her organisation.
+    scope |= Q(definition__in=CTO_LINES, case_id__in=cto_cases(actor).values('pk'))
 
     scope |= Q(definition='finance-payroll/v1', case_id__in=payroll_reader_cases(actor, PAYROLL_READ).values('pk'))
     # The invoice the Finance Lead assigned this person to prepare, and a PMO starter's own invoice on a project they run
@@ -757,12 +761,38 @@ def _presentation(actor,work,*,focus=None,include_progress=False):
         row['can_manage']=row['can_manage'] and profile_available and not work.cancel_requested and work.status not in ['verified','cancelled','followup_needed'] and not (work.lease_until and work.lease_until>timezone.now())
         row['can_cancel']=row['can_cancel'] and work.status!='followup_needed'
     if work.definition=='pmo-emergency/v1':
-        from .factory_emergency import projection
+        from .factory_emergency import preauthorization_decisions, projection
         row['emergency']=projection(actor,work);panel=row['emergency'];row['jobs']=panel['jobs']
         row.update(next_action=panel['next_action'],blocker=panel['finding'],readiness_changed=panel['readiness_changed'])
-        if panel['status']['stage']=='refused':row['state']='Preauthorization refused'
+        stage = panel['status']['stage']
+        if stage=='refused':row['state']='Preauthorization refused'
         row['can_advance']=row['can_advance'] and bool(panel['next_options'])
         row['can_reconcile']=recovery_available and controlled and not (work.lease_until and work.lease_until>timezone.now()) and any(d.uncertain_job(j) for j in panel['jobs'])
+        if work.status not in ('verified','cancelled','followup_needed') and not work.cancel_requested:
+            actor_name = actor.get_full_name() or actor.username
+            if panel['review_verdicts']:
+                row.update(state='Awaiting retrospective report review', owner=actor_name,
+                           next_action='Review the retrospective report', needs_me=True, department_wait=True)
+            elif stage == 'preauthorization':
+                preauth_options, _ = preauthorization_decisions(actor, work.case, panel['profile'])
+                if preauth_options:
+                    row.update(state='Awaiting preauthorisation decision', owner=actor_name,
+                               next_action='Decide whether the emergency fix may go ahead', needs_me=True, department_wait=True)
+                elif panel['human'].get('authorize') and not panel['data']['inputs']['authorization_id']:
+                    try:
+                        from apps.pmo import emergencies as emg_native
+                        emg_native.preauthorization_inputs(work.case, panel['profile'])
+                    except (ValidationError, PermissionDenied):
+                        pass
+                    else:
+                        row.update(state='Ready for emergency authorisation', owner=actor_name,
+                                   next_action='Authorise the preauthorised emergency fix', needs_me=True, department_wait=True)
+            elif stage == 'implementation' and panel['human'].get('capture_outcome'):
+                row.update(state='Awaiting implementation outcome', owner=actor_name,
+                           next_action='Record what was actually implemented', needs_me=True, department_wait=True)
+            elif stage == 'retrospective' and any(panel['human'].get(k) for k in ('record_review', 'retrospective_decision', 'reconcile_retrospective')):
+                row.update(state='Awaiting retrospective review', owner=actor_name,
+                           next_action='Record the post-implementation review and retrospective decision', needs_me=True, department_wait=True)
         if panel['readiness_changed']:row['state']='Retrospective evidence needs review'
     if work.definition=='pmo-change/v1':
         from .factory_change import projection
@@ -780,6 +810,10 @@ def _presentation(actor,work,*,focus=None,include_progress=False):
         if panel['pending_review'] and not work.cancel_requested:
             row.update(state='Awaiting document review',owner=', '.join(panel['review_names']) or 'Unassigned',
                 needs_me=bool(panel['review_verdicts']),department_wait=bool(panel['review_verdicts']))
+        elif panel.get('can_record_sent') and not work.cancel_requested:
+            row.update(state='Ready to send to client',owner=', '.join(panel['pm_names']) or 'Unassigned',
+                next_action='Record that the go-live document was sent to the client',
+                needs_me=True,department_wait=True)
         elif panel['delivery_complete'] and not panel['acceptance'] and not work.cancel_requested:
             row.update(state='Awaiting PM and Client sign-off',owner=', '.join(panel['pm_names']) or 'Unassigned',
                 needs_me=panel['can_accept'],department_wait=panel['can_accept'])

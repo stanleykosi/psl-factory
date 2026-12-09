@@ -28,17 +28,15 @@ const pick = (id: number) => ({ value: String(id), label: `Row ${id}` });
 const servedLines = (startLive({ method: 'get', url: new URL('http://m/api/v1/lines'), persona: 'pm' })[1] as { items: Line[] }).items;
 const served = (key: string) => servedLines.find((l) => l.key === key) as Line;
 
-const FORMS = { 'pmo-issues/v1': pmoIssues, 'pmo-escalation/v1': pmoEscalation, 'pmo-emergency/v1': pmoEmergency, 'pmo-change/v1': pmoChange };
+const FORMS = { 'pmo-issues/v1': pmoIssues, 'pmo-escalation/v1': pmoEscalation, 'pmo-change/v1': pmoChange };
 const VALUES: Record<string, Values> = {
   'pmo-issues/v1': { issue_id: pick(12) },
   'pmo-escalation/v1': { request_id: pick(23), reference: ' Escalate it ' },
-  'pmo-emergency/v1': { profile_id: pick(32), 'inputs.authorization_id': pick(42), 'inputs.audience': 'client', reference: 'Fire' },
   'pmo-change/v1': { version_id: pick(72), reference: 'Change' },
 };
 const EXPECTED: Record<string, unknown> = {
   'pmo-issues/v1': { issue_id: 12 },
   'pmo-escalation/v1': { request_id: 23, template_id: null },
-  'pmo-emergency/v1': { profile_id: 32, inputs: { template_id: null, authorization_id: 42, outcome_id: null, audience: 'client' } },
   'pmo-change/v1': { version_id: 72, inputs: { template_id: null, authorization_id: null } },
 };
 
@@ -62,9 +60,9 @@ describe('fieldsOf: the served schema to controls (AC1)', () => {
     expect(form.missing({}, served('pmo-escalation/v1'))).toEqual([{ name: 'request_id', label: 'Escalation request' }, { name: 'reference', label: 'Reference' }]);
   });
 
-  it('emergency: record required; authorisation, outcome, template and audience optional; audience values come from the schema', () => {
+  it('emergency: one-step custom form requires module, plan and classification without typed reference', () => {
     const line = served('pmo-emergency/v1');
-    expect(pmoEmergency.missing({}, line)).toEqual([{ name: 'profile_id', label: 'Emergency record' }, { name: 'reference', label: 'Reference' }]);
+    expect(pmoEmergency.missing({}, line).map((m) => m.name)).toEqual(['module', 'plan']);
     expect(leavesOf(line.request_schema)).toContainEqual({ path: 'inputs.audience', kind: 'choice', nullable: true, optional: false, values: ['internal', 'client'] });
   });
 

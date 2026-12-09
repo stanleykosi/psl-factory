@@ -1,5 +1,18 @@
 # Actual test execution ledger
 
+## 9 December 2026 · PMO Lines 11–18 end-to-end completion & API 1.83.0 (GitHub Actions CI — PostgreSQL 16 & Node 24)
+- **Backend CI (`backend-checks` run `48208867551`, post-PR-#291 commit `afabd36e`, PostgreSQL 16, Python 3.13):** **PASS** (10m 41s, exit 0; supersedes pre-merge `48205239784`):
+  - `python manage.py makemigrations --check --dry-run` → **No changes detected** (`pmo.0101_go_live_sent_record`, `workflows.0124_lines_11_to_18_guards`).
+  - `PSL_ENV=production DJANGO_DEBUG=0 python manage.py check --deploy` → **0 issues (0 silenced)**.
+  - Contract, guard & E2E suites (`PSL_DJANGO_UI=0`, 99 tests): `tests.test_factory_api.ContractTests` (exact OpenAPI `1.83.0` parity across 328 paths), `tests.test_phase0_hardening`, `tests.test_phase1_hardening`, `tests.test_phase2_hardening`, `tests.test_railway_worker`, `tests.test_upload_text`, `tests.test_organisation_templates`, `tests.test_preparation_handoff`, `tests.test_issue_workbook_template`, `tests.test_contract_support`, `tests.test_pmo_meeting_trackers`, `tests.test_finance_lead_guards` (aligned to `0124`), and `tests.test_lines_11_to_18_e2e` → **99/99 PASS**.
+  - Legacy Django issue register & role chooser suites (`PSL_DJANGO_UI=1`): `tests.test_issues`, `tests.test_project_issue_register`, `tests.test_lines_by_role` → **ALL PASS**.
+- **Frontend CI (`frontend-checks` run `48208852539`, post-PR-#291 commit `afabd36e`, Node 24, Next.js 16.4.6):** **PASS** (5m 46s, exit 0; supersedes pre-merge `48205234894`):
+  - `python manage.py check` → **OK**.
+  - `npm run lint` (`eslint . --max-warnings 0`) → **0 errors, 0 warnings**.
+  - `npm run typecheck` (`tsc --noEmit`) → **0 errors**.
+  - `npm test` (Vitest) → **272/272 test files passed** (including `tests/api-live-schema-drift.test.ts` byte-for-byte parity with `openapi-typescript`).
+  - `npm run build` (`next build`) → **PASS**.
+
 ## 9 December 2026 - Formal minutes line (line 8)
 - Backend, real PostgreSQL 16 (`test_psl_check_l08`, `--keepdb`): new `tests.test_minutes_line` (4 tests: automatic meeting and action references with names in the draft; client minutes through review, PM-recorded send (refused before approval, a future date refused) and optional client answer to verified; one PMO Lead return back to the PM with history and a new version; template resolution) plus the updated `tests.test_factory_minutes` return and external-review tests and `tests.test_start_contract.StartThroughTheApiTests`: 40 tests, OK. A wider run of `tests.test_factory_minutes tests.test_minutes_migration tests.test_start_contract` showed 5 problems; 3 were old tests for the replaced behaviour (updated), and 2 are not from this change: `test_start_contract.ServedSchemaTests` expects API 1.29.0 (stale on main too, main is 1.81.0) and `tests.test_minutes_migration` hits an irreversible `pmo.0050` on reverse. Neither was touched.
 - Frontend: eslint and tsc clean on the changed files; vitest start-work engine (70), minutes fixtures (107 in 4 files), line stations (8): all pass.

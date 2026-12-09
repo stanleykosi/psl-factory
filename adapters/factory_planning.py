@@ -36,7 +36,24 @@ class NativePlanningAdapter:
             work.case.refresh_from_db()
             dossier=delivery.open_dossier(work.execution_actor,work.case_id,value['inputs']['candidate_id'],ready.pk,
                 'Source-referenced planning readiness; delivery verification remains separate.',work.case.revision)
-        return planning.bridge(work.execution_actor,work.case_id,ready.pk,dossier.pk)
+        source = planning.bridge(work.execution_actor,work.case_id,ready.pk,dossier.pk)
+        # Auto-handoff: open Release gates work for this dossier if not already started.
+        from django.core.exceptions import PermissionDenied
+        from apps.workflows import factory_delivery, factory_progress
+        from apps.workflows.models import FactoryWork
+        try:
+            if not FactoryWork.objects.filter(
+                case_id=work.case_id, definition=factory_delivery.DEFINITION, request__dossier=dossier.pk
+            ).exists():
+                work.case.refresh_from_db(fields=['revision'])
+                rel_work = factory_delivery.start(
+                    work.execution_actor, work.case_id, f'RELEASE-AUTO-{dossier.pk}', dossier.pk,
+                    f'Release · {dossier.candidate.reference}'[:100], work.case.revision,
+                )
+                factory_progress.set_progress(work.execution_actor, rel_work.pk, rel_work.revision, True, initial=True)
+        except (PermissionDenied, ValidationError):
+            pass
+        return source
 
     def verify(self,work,ready,source):
         value=planning.current_readiness(work.case,ready.pk)
