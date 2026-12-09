@@ -17,7 +17,7 @@ import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { AssessForm } from './AssessForm';
 import { FollowActions } from './FollowActions';
 import { FOLLOW_IDS } from './followSections';
-import { authorizeInputs, authorizeOffered, decideHeld, decideInputs, IDS, NOTE_LIMIT, proofLabel, TEXT, type Change, type Decider, type Readback, type Verdict } from './changeModel';
+import { authorizeHeld, authorizeInputs, authorizeOffered, decideHeld, decideInputs, IDS, NOTE_LIMIT, proofLabel, TEXT, type Change, type Decider, type Readback, type Verdict } from './changeModel';
 
 const VERDICT_WORDS: Record<Verdict, string> = { approve: 'Approve', return: 'Return', reject: 'Reject' };
 /** Return and reject ask for one more confirmation before they are sent. */
@@ -142,7 +142,7 @@ export function ChangeActions({ readback, ctx, commands, reload, onAccessLost }:
           {choices.length > 0 && <Select label="Linked commercial item" optional placeholder="None" options={choices} value={commercial} onChange={setCommercial} />}
           <div className="wr-buttons">
             {(() => {
-              const reason = authorize.disabledReason ?? blocked(authorize.id);
+              const reason = authorize.disabledReason ?? blocked(authorize.id) ?? authorizeHeld(c, commercial);
               return (
                 <Button disabled={send.busy || reason !== null} busy={send.pending === authorize.id} busyLabel="Working…" reason={reason} onClick={() => setConfirm({ kind: 'authorize' })}>
                   Record authorisation

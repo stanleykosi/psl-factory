@@ -261,7 +261,7 @@ describe('recording an assessment', () => {
     expect(bodies.map((b) => [b.contributor, b.expected_revision, b.case_revision])).toEqual([['Engineering', 6, 41], ['QA', 7, 42]]);
   });
   it('a team the read does not list is never sent: the body builder refuses it', async () => {
-    const { assessHeld, emptyOutputs } = await import('@/features/change-request/changeModel');
+    const { assessHeld } = await import('@/features/change-request/changeModel');
     const change = (await import('./change-fixture')).start(4901);
     const choice = { team: 'QA' as const, note: 'n', effort: '', cost: 'no' as const, timeline: 'no' as const, clientFacing: 'no' as const, production: 'no' as const, scope: '', outputs: { discipline: 'a', timeline: 'b', cost_resource: 'c', risk: 'd', dependency: 'e' }, evidence: '7901' };
     expect(assessHeld(change, choice)).toMatch(/isn’t open to you/);
@@ -394,6 +394,15 @@ describe('recording the authorisation', () => {
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Record authorisation' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect((await sent())[0].body.commercial).toBeNull();
+  });
+  it('a change that adds cost cannot be authorised without a linked item: the button is off and the reason is in words', async () => {
+    await open(4913);
+    expect(button('Record authorisation').disabled).toBe(true);
+    expect(screen.getAllByText(/adds cost, so it needs an approved commercial item linked first/).length).toBeGreaterThan(0);
+    press('Record authorisation');
+    await quiet();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(writes()).toHaveLength(0);
   });
   it('a commercial item the read does not list is never sent', async () => {
     const { authorizeInputs, authorizeOffered } = await import('@/features/change-request/changeModel');

@@ -250,6 +250,15 @@ export function decideHeld(c: Change, d: DecideChoice): string | null {
 
 export const decideInputs = (d: DecideChoice): Record<string, unknown> => ({ role: d.role, verdict: d.verdict, evidence: Number(d.evidence), note: d.note.trim() });
 
+/** Why the authorisation may not be recorded yet, or null: a change that adds cost is refused without a linked commercial item,
+ *  so the button is not offered and the reason is given in words. */
+export function authorizeHeld(c: Change, commercial: string | undefined): string | null {
+  if (!c.commercial_required || c.authorization_choices.some((id) => String(id) === commercial)) return null;
+  return c.authorization_choices.length === 0
+    ? 'This change adds cost, so it needs an approved commercial item linked first. None is recorded yet, and PSL has not confirmed how changes are re-priced.'
+    : 'This change adds cost. Choose the commercial item to link before recording the authorisation.';
+}
+
 export const authorizeOffered = (c: Change) => c.can_authorize && c.authorization_id === null;
 
 /** `commercial` is one of the read's choices or null; a value the read does not list is never sent. */
