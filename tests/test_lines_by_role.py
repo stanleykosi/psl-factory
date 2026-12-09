@@ -242,12 +242,12 @@ class RoleLineStartTests(TestCase):
         place(admin, case, user, role, mode, team)
         return root, user
 
-    def start(self, user, case, line, intake_value, reference='D-217 start'):
+    def start(self, user, case, line, intake_value):
         self.client.force_login(user)
         case.refresh_from_db()
         response = self.client.post('/api/v1/work', {
             'line': line, 'case_id': str(case.pk), 'case_revision': case.revision, 'idempotency_key': f"{line.replace('/', '-')}-{user.pk}",
-            'reference': reference, 'background': False, 'intake': intake_value}, content_type='application/json')
+            'background': False, 'intake': intake_value}, content_type='application/json')
         self.assertEqual(response.status_code, 200, response.content)
         work = FactoryWork.objects.get(pk=response.json()['work_id'])
         self.assertEqual((work.actor_id, work.definition), (user.pk, line))
@@ -331,7 +331,7 @@ class RoleLineStartTests(TestCase):
         self.assertNotIn('finance-bu/v1', {row['key'] for row in self.client.get('/api/v1/lines').json()['items']})
         response = self.client.post('/api/v1/work', {
             'line': 'finance-bu/v1', 'case_id': str(f['case'].pk), 'case_revision': rev(f['case']),
-            'idempotency_key': 'unnamed', 'reference': 'unnamed', 'background': False, 'intake': self.event(source)},
+            'idempotency_key': 'unnamed', 'background': False, 'intake': self.event(source)},
             content_type='application/json')
         self.assertEqual(response.status_code, 404, response.content)
 
