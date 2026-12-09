@@ -169,9 +169,10 @@ class Line15GoLiveSentFallbackAndAutoHandoffTests(TestCase):
         self.assertEqual(rev_resp.status_code, 200, rev_resp.content)
 
         # Revoke D11 client recipients so factory sending is NOT set up (D-233 fallback path)
-        from apps.policy.models import Configuration
-        for cfg in Configuration.objects.filter(case=f.case, component='D11.recipient_grant_refs', status='active'):
-            transition(f.actor, cfg.pk, 'revoked')
+        from apps.policy.services import resolve
+        resolved = resolve('D11.recipient_grant_refs', f.case)
+        if resolved.status == 'ACTIVE' and resolved.configuration is not None:
+            transition(f.actor, resolved.configuration.pk, 'revoked')
 
         # Now PM records sent via D-233 fallback POST /go-live-sent (no factory publication needed!)
         sent_resp = self.client.post(
