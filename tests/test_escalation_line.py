@@ -28,7 +28,7 @@ class EscalationLineTests(TestCase):
 
     def raise_it(self, destination='client', key='L9-1', reason='The client has not answered for two weeks.'):
         self.w = start_line.raise_escalation(self.a, self.c.pk, key, self.state.issue_id, destination, reason, rev(self.c))
-        self.r = EscalationRequest.objects.get(pk=self.w.request['request_id'])
+        self.r = EscalationRequest.objects.filter(profile__state__issue_id=self.w.request['issue']).latest('pk')
         return self.w
 
     def record(self, key):

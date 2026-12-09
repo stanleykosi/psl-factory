@@ -60,7 +60,7 @@ class EscalationTests(TestCase):
         pub=publish(a,c,r,self.t)
         receipt=PublicationReceipt.objects.get(publication=pub)
         self.assertEqual(receipt.recipient_id,self.recipient.pk)
-        self.assertEqual(receipt.payload['sections'][0]['text'],'Blocking dependency: escalate requested.')
+        self.assertEqual(receipt.payload['sections'][0]['text'],'Issue ESC-001, Blocking dependency: escalation to the client is requested.')
         self.assertEqual(Publication.objects.count(),1)
         self.assertEqual(timing(p)['clock_status'],'UNCONFIGURED')
 
@@ -191,8 +191,7 @@ class EscalationTests(TestCase):
     def test_return_requires_its_independent_policy_and_cannot_turn_into_approval(self):
         p=profile(self.a,self.c,self.state,self.source,'client_dependent')
         r=request_escalation(self.a,self.c.pk,p.pk,'escalate','Client',self.source.pk,'Investigate',rev(self.c))
-        with self.assertRaises(PolicyHold):decide_escalation(self.a,self.c.pk,r.pk,'PMO Lead','return','Needs revision',rev(self.c))
-        artifact(self.a,self.c,'D05.decision_action_matrix','schema:psl/decision-actions/v1',{'rules':[{'role':'PMO Lead','actions':['return']}]},self.owner)
+        # 9 Dec 2026 (line 9): a return is the assigned PMO Lead's own call; it no longer waits for a decision-action matrix.
         decide_escalation(self.a,self.c.pk,r.pk,'PMO Lead','return','Needs revision',rev(self.c))
         with self.assertRaises(ValidationError):decide_escalation(self.a,self.c.pk,r.pk,'PMO Lead','approve','No new source',rev(self.c))
         self.assertEqual(r.decisions.count(),1)
