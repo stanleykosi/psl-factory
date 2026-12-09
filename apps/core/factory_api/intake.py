@@ -77,7 +77,7 @@ STARTS = {
         obj({'route': choice('A', 'B', 'C'), 'evidence_id': ID, 'rfp_disposition': NID}, optional=('rfp_disposition',))]}),
     'pmo-minutes/v1': (factory_minutes.start, obj({'data': factory_minutes.SELECTION})),
     'pmo-escalation/v1': (factory_escalation.start, obj({'request_id': ID, 'template_id': NID})),
-    'pmo-weekly-report/v1': (factory_reporting.start, obj({'inputs': factory_reporting.INPUT})),
+    'pmo-weekly-report/v1': (factory_reporting.start, obj({'inputs': factory_reporting.START_INPUT})),
     'finance-schedules/v1': (factory_schedules.start, obj({
         'kind': choice('income', 'inventory'), 'parent_id': NID, 'evidence_id': ID, 'payload': nullable(DETAIL),
     })),
@@ -119,7 +119,7 @@ START_INPUT = {'oneOf': [
     obj({'line': {'type': 'string', 'const': line}, 'case_id': UUID, 'case_revision': REVISION,
          'idempotency_key': KEY, 'background': BOOLEAN, 'intake': schema,
          **({} if line in DERIVED_REFERENCES else {'reference': reference_field(line)})},
-        optional=('background', *(('reference',) if line in (MINUTES, 'engagement/v1') else ()))) for line, (_, schema) in STARTS.items()
+        optional=('background', *(('reference',) if line in (MINUTES, 'engagement/v1', 'pmo-weekly-report/v1') else ()))) for line, (_, schema) in STARTS.items()
 ]}
 INPUTS_BY_LINE = {schema['properties']['line']['const']: schema for schema in START_INPUT['oneOf']}
 LINE = obj({'key': choice(*STARTS, factory_views.rfp_fresh_intake.LINE), 'title': TEXT, 'description': TEXT,
@@ -240,13 +240,28 @@ def start(request, *, body):
     if body['line'] == 'engagement/v1':
         # The reference is the project's own (its bid's reference); anything sent is ignored.
         inputs['reference'] = engagement_reference(case)
+    elif body['line'] == 'pmo-weekly-report/v1':
+        # 9 Dec 2026: the project's template, the last whole week and the work's name are known; nothing is typed.
+        inputs['reference'] = body.get('reference')
     elif body['line'] not in DERIVED_REFERENCES:
         # Minutes: the meeting's own reference, or the next MTG-nnn, unless one is sent.
         inputs['reference'] = body.get('reference') or minutes_reference(case, inputs['data'])
 
     def run():
         with transaction.atomic():
-            work = starter(request.user, case_id=case.pk, key=body['idempotency_key'], expected=body['case_revision'], **inputs)
+            expected = body['case_revision']
+            if body['line'] == 'pmo-weekly-report/v1':
+                # Loading the organisation's template onto a project moves its revision; the start still answers the page's own.
+                current = case.revision == expected
+                from apps.policy import return_rule
+                return_rule.ensure(case)   # the PMO Lead may return the report for rework (company-wide rule)
+                fresh = factory_reporting.derive_start(case, inputs['inputs'])
+                inputs['inputs'] = fresh
+                inputs['reference'] = body.get('reference') or 'Weekly report, ' + factory_reporting.week_label(
+                    fresh['start_at'], fresh['end_at'])
+                case.refresh_from_db(fields=['revision'])
+                expected = case.revision if current else expected
+            work = starter(request.user, case_id=case.pk, key=body['idempotency_key'], expected=expected, **inputs)
             return progress_result(request.user, work, body.get('background', True))
 
     return start_refusals.run(request.user, body['line'], case.pk, body['idempotency_key'], run)

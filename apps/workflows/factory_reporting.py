@@ -28,8 +28,32 @@ PROTOCOL='factory-weekly-report-intake/v1'
 ID={'anyOf':[{'type':'integer','minimum':1,'maximum':9223372036854775807},{'type':'null'}]}
 INPUT={'type':'object','properties':{'template_id':ID,'content_id':ID,'start_at':{'type':'string','maxLength':64},'end_at':{'type':'string','maxLength':64}},'required':['template_id','content_id','start_at','end_at'],'additionalProperties':False}
 SCHEMA={'type':'object','properties':{'protocol':{'const':PROTOCOL},'inputs':INPUT,'manifest':{'type':'object'},'captured_at':{'type':'string'}},'required':['protocol','inputs','manifest','captured_at'],'additionalProperties':False}
+START_INPUT={'type':'object','properties':INPUT['properties'],'required':[],'additionalProperties':False}
 SECTIONS={'executive_summary','scope','status','risks','timeline','dependencies','next_steps'}
 TEMPLATE_REQUIRED = 'Choose a client report template before Tola can prepare the report.'
+
+def default_week(now=None):
+    """The reporting week the factory reports on (9 Dec 2026): the last whole Monday-to-Sunday week, in PSL's own time (Lagos)."""
+    from datetime import datetime, time
+    from zoneinfo import ZoneInfo
+    zone=ZoneInfo('Africa/Lagos');today=(now or timezone.now()).astimezone(zone).date()
+    end=datetime.combine(today-timedelta(days=today.weekday()),time(0),tzinfo=zone);start=end-timedelta(days=7)
+    return start.isoformat(),end.isoformat()
+
+def week_label(start_at,end_at):
+    """'30 Nov to 6 Dec 2026' for a report's period (the end instant is the midnight after the last day)."""
+    from zoneinfo import ZoneInfo
+    zone=ZoneInfo('Africa/Lagos');a=aware(start_at,'Period start').astimezone(zone);b=(aware(end_at,'Period end')-timedelta(seconds=1)).astimezone(zone)
+    return f'{a.day} {a:%b} to {b.day} {b:%b %Y}'
+
+def derive_start(case,inputs):
+    """Fill what the product already knows (9 Dec 2026): the project's template, the last whole week, no narrative yet."""
+    from apps.pmo import weekly_template
+    inputs=dict(inputs)
+    if not inputs.get('start_at') or not inputs.get('end_at'):inputs['start_at'],inputs['end_at']=default_week()
+    if inputs.get('template_id') is None:inputs['template_id']=weekly_template.ensure(case).pk
+    inputs.setdefault('content_id',None)
+    return inputs
 
 def finding(exc):return '; '.join(exc.messages) if isinstance(exc,ValidationError) else str(exc)
 
@@ -203,6 +227,10 @@ def _snapshot(work, value, data, current_inventory, issue, v, jobs):
         'checks':{'inventory_current':current},'native':{'stage':'report','manifest':data['manifest']},'document':v.pk if v else None,'review':review,
         'publication':Publication.objects.filter(version=v,factory_work=work).values_list('pk',flat=True).first() if v else None,
         'jobs':[(j.pk,j.status) for j in jobs],'receipts':list(PublicationReceipt.objects.filter(publication__factory_work=work).values_list('pk','payload_sha256'))}
+    if v:
+        from .factory_reporting_sent import sent_record
+        sent=sent_record(work,v)
+        if sent:state['sent_record']=sent.pk
     if not v and data['inputs']['content_id'] and work.weekly_writing.filter(status='ready', evidence_id=data['inputs']['content_id']).exists():
         state['awaiting_review_copy'] = data['inputs']['content_id']
     if v and HumanTask.objects.filter(version=v, status='open').exists():
@@ -230,6 +258,10 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
         return ['ACT09'],'Prepare the native client-safe weekly report'
     if not HumanTask.objects.filter(version_id=state['document']).exists():return ['ACT09'],'Request native PMO Lead review of the retained exact report'
     if state['review']['status']!='ready':return [],'Await current exact PMO Lead review or deliberate source-owned rework'
+    from .factory_reporting_sent import uses_record
+    if not state['publication'] and uses_record(work):
+        if not state.get('sent_record'):return [],'Record that the report was sent to the client.'
+        return ['ACT13'],'Verify the exact approved report and the recorded send'
     if not state['publication']:return ['ACT11'],'Reserve the exact reviewed weekly client report'
     try:published(work,work.execution_actor)
     except (ValidationError,PermissionDenied) as exc:return [],finding(exc)
@@ -287,6 +319,12 @@ def publication_scope(actor,case,version,work_id):
     return {'factory_work_id':w.pk,'factory_policy_id':config.pk,'factory_source_id':w.source_head_id}
 
 def verify(work,actor=None):
+    from .factory_reporting_sent import uses_record,sent_record
+    if uses_record(work):
+        data,v,b=bound_document(work,actor);validate_review(work.case,v);row=sent_record(work,v)
+        if not row:raise ValidationError('Record that the report was sent to the client.')
+        return {'verified':True,'verification_scope':'selected_local_weekly_client_report_and_pm_recorded_send','head':work.source_head_id,'document_version':v.pk,'report':b.report_id,'publication':None,'receipt_ids':[],'sent_record':row.pk,
+            'source_manifest':data['manifest'],'complete_project_coverage':False,'external_delivery_verified':False,'business_approval_granted':False}
     data,v,b,p,receipts=published(work,actor)
     return {'verified':True,'verification_scope':'selected_local_weekly_client_report_and_exact_native_recipient_receipts','head':work.source_head_id,'document_version':v.pk,'report':b.report_id,'publication':p.pk,'receipt_ids':[r.pk for r in receipts],
         'source_manifest':data['manifest'],'complete_project_coverage':False,'external_delivery_verified':False,'business_approval_granted':False}
@@ -343,11 +381,30 @@ def review(actor,work_id,expected,case_expected,version_id,verdict,note,*,scoped
         reader = w.source_head.created_by
     _,v,_=bound_document(w,reader)
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.lease_until and w.lease_until>timezone.now() or v.pk!=version_id:raise ValidationError('STALE_VERSION: select exact current weekly report')
+    from apps.identity.lead_review import store_review_grant
+    store_review_grant(w.case,actor)
     review = review_version(actor,w.case_id,version_id,verdict,note,case_expected,weekly_work=w,weekly_source_check=source_check)
     if verdict == 'approve':
         from .factory_progress import wake_waiting
         wake_waiting(w.pk)
+    if verdict == 'return':
+        ask_tola_again(w, note)
     return review
+
+def ask_tola_again(work, note):
+    """A returned report goes back to Tola to be written again, with the PMO Lead's note (9 Dec 2026, the SOW's D-230 pattern).
+
+    Every earlier version and review stays. If Tola is not available the PM edits the update by hand, as before.
+    """
+    from apps.agents import weekly_writer
+    from apps.core.services import event
+    try:
+        data=source(work,work.actor,False)
+        job=weekly_writer.reserve(work.actor,work,{'template_id':data['inputs']['template_id'],'objective':'','dependencies':'','review_note':note})
+    except (ValidationError,PermissionDenied):
+        return None
+    event(work.actor,work.case,'factory.reporting_rewrite_requested',work=work.pk,request=job.pk)
+    return job
 
 def reconcile(actor,work_id,expected,adapter=None):
     from .factory import access,cancellation_status
