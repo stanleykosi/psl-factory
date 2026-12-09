@@ -14,17 +14,33 @@ RULE = 'change-decider/v1'
 
 
 def is_project_pm(actor, case):
+    from apps.core.read_observation import observed_value
     from apps.policy.services import active_component, reference_values
     try:
-        return any(row['role'] == 'PM' and row['user_id'] == actor.pk
-                   for row in reference_values(active_component('D05.role_principal_assignments', case)))
+        values = observed_value(('d05-assignment-list', case.pk),
+                                lambda: reference_values(active_component('D05.role_principal_assignments', case)))
+        return any(row['role'] == 'PM' and row['user_id'] == actor.pk for row in values)
     except Exception:  # an unset assignment list is "not the PM"
         return False
 
 
 def is_pmo_lead(actor, case):
+    from apps.core.read_observation import observed_value
     from apps.identity.factory_access import leads
-    return leads(actor).filter(role='pmo-lead', case__tenant=case.tenant, case__synthetic=case.synthetic).exists()
+    return observed_value(('pmo-lead', actor.pk, case.tenant, case.synthetic), lambda: leads(actor).filter(
+        role='pmo-lead', case__tenant=case.tenant, case__synthetic=case.synthetic).exists())
+
+
+def decide_grants(actor, case, grants):
+    """The stored grants, plus `change.decide` for a PMO Lead, who holds it through the role on every project (not stored).
+
+    Reads of who may decide (the API) start from stored grants; this keeps them in step with `require`, which also
+    counts the role. Only the PMO Lead role is added: nobody else gains the action here.
+    """
+    from apps.identity.services import can
+    if 'change.decide' not in grants and is_pmo_lead(actor, case) and can(actor, case, 'change.decide'):
+        return {*grants, 'change.decide'}
+    return grants
 
 
 def qualifies(actor, case):
