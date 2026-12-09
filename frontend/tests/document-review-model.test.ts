@@ -32,6 +32,7 @@ describe('isVersionId', () => {
 describe('verdictsOf', () => {
   it('keeps only approve and return, in that order, never reject', () => {
     expect(verdictsOf(doc({ decisions: ['return', 'reject', 'approve'] }) as LiveDocument)).toEqual(['approve', 'return']);
+    expect(verdictsOf(doc({ decisions: ['approve:0', 'return:0', 'reject:0'] }) as LiveDocument)).toEqual(['approve', 'return']);
     expect(verdictsOf(doc({ decisions: ['reject'] }) as LiveDocument)).toEqual([]);
     expect(verdictsOf(doc({ decisions: [] }) as LiveDocument)).toEqual([]);
   });

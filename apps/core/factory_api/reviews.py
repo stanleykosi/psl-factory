@@ -67,18 +67,20 @@ def review(request, work_id, *, body):
         recorded = rfp_command(*args, body['subject'], body['target_id'], body['role'], verdict,
                                body['evidence_id'] or 0, note)
     elif job == 'closure' and work.definition == 'delivery-closure/v1':
+        from django.db import transaction
         evidence_id = body.get('evidence_id')
         case_rev = body['case_revision']
-        if evidence_id is None:
-            from apps.core.services import add_evidence
-            ev = add_evidence(request.user, work.case_id, 'closure_decision',
-                              note.strip() or f'Closure decision: {verdict}',
-                              f'psl:closure-decision:{body["version_id"]}', case_rev)
-            evidence_id = ev.pk
-            work.case.refresh_from_db(fields=['revision'])
-            case_rev = work.case.revision
-        recorded = factory_closure.decide(request.user, work.pk, body['expected_revision'], case_rev,
-                                          body['version_id'], verdict, evidence_id, note)
+        with transaction.atomic():
+            if evidence_id is None:
+                from apps.core.services import add_evidence
+                ev = add_evidence(request.user, work.case_id, 'closure_decision',
+                                  note.strip() or f'Closure decision: {verdict}',
+                                  f'psl:closure-decision:{body["version_id"]}', case_rev)
+                evidence_id = ev.pk
+                work.case.refresh_from_db(fields=['revision'])
+                case_rev = work.case.revision
+            recorded = factory_closure.decide(request.user, work.pk, body['expected_revision'], case_rev,
+                                              body['version_id'], verdict, evidence_id, note)
     elif job == 'asset' and work.definition == 'finance-ppe/v1':
         recorded = factory_ppe.review(*args, body['target_id'], body['purpose'], verdict, body['evidence_id'], note)
     elif job == 'schedule' and work.definition == 'finance-schedules/v1':

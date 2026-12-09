@@ -46,7 +46,7 @@ def closure_decision(actor, case, dossier, recorded):
     work = FactoryWork.objects.filter(case=case, definition=factory_closure.DEFINITION, request__dossier=dossier.pk
                                       ).exclude(status='cancelled').order_by('-pk').first()
     version = factory_closure.document(work) if work else None
-    if version is None:
+    if version is None or HumanTask.objects.filter(version=version, status='open').exists():
         return None
     # 3 Dec 2026 / 7 Dec 2026: the decisions this person may make here, as the project's PMO Lead (D05),
     # with legacy fallback for historical 'Head of PMO' records.

@@ -40,8 +40,10 @@ export function publicationOf(body: unknown): Publication | null {
 /** The `version_id` in the URL: 1 to 9223372036854775807 written without a sign, a leading zero or a decimal point. */
 export const isVersionId = (value: string): boolean => /^[1-9]\d{0,18}$/.test(value) && (value.length < 19 || value <= '9223372036854775807');
 
-/** The verdicts the response offers that this page draws; any other (reject) is not a control. */
-export const verdictsOf = (doc: LiveDocument): Verdict[] => (['approve', 'return'] as const).filter((v) => doc.decisions.includes(v));
+/** The verdicts the response offers that this page draws; any other (reject) is not a control.
+ *  The live document-review preview sends non-delegated keys with a `:0` suffix (e.g. `approve:0`, `return:0`). */
+export const verdictsOf = (doc: LiveDocument): Verdict[] =>
+  (['approve', 'return'] as const).filter((v) => doc.decisions.includes(v) || doc.decisions.includes(`${v}:0`));
 
 /** Paragraphs split on blank lines; plain text only. */
 export const paragraphsOf = (text: string): string[] => text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
