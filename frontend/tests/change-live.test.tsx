@@ -79,15 +79,18 @@ const press = (name: string | RegExp) => fireEvent.click(button(name));
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const quiet = () => new Promise((r) => setTimeout(r, 30));
 
-const fillAssessment = (opts: { effort?: string; answers?: [RegExp, RegExp, RegExp, RegExp] } = {}) => {
+const fillAssessment = (opts: { effort?: string; answers?: [RegExp, RegExp, RegExp]; notes?: boolean } = {}) => {
   type('Assessment', 'Uses the existing SMS provider.');
   if (opts.effort !== undefined) type(/^Effort in person-days/, opts.effort);
-  const [cost, timeline, client, production] = opts.answers ?? [/^No$/, /^No$/, /^Yes$/, /^Not known$/];
+  const [cost, timeline, client] = opts.answers ?? [/: No$/, /: No$/, /: Yes$/];
   choose('Changes the cost', cost);
   choose('Changes the timeline', timeline);
   choose('The client will see it', client);
-  choose('Affects production', production);
   choose('Proof', /security assessment/);
+  if (opts.notes === false) return;
+  for (const k of ['Discipline', 'Timeline', 'Cost and resource', 'Risk', 'Dependency']) type(new RegExp(`^${k} note`), `${k} text`);
+  const scope = screen.queryByLabelText(/^Scope items, one per line/);
+  if (scope) fireEvent.change(scope, { target: { value: 'Reminder texts' } });
 };
 const rowOf = (name: string) => screen.getByText(name, { selector: 'td, [role="cell"]' }).closest('tr') as HTMLElement;
 
@@ -186,7 +189,7 @@ describe('recording an assessment', () => {
           client_facing: true,
           production_impact: null,
           scope_items: null,
-          outputs: null,
+          outputs: { discipline: 'Discipline text', timeline: 'Timeline text', cost_resource: 'Cost and resource text', risk: 'Risk text', dependency: 'Dependency text' },
           effort_person_days: '0.5',
           evidence: 7901,
           note: 'Uses the existing SMS provider.',
@@ -207,15 +210,20 @@ describe('recording an assessment', () => {
     expect(within(rowOf('Security')).getByText('Not recorded')).toBeTruthy();
     expect(within(rowOf('Security')).queryByText(/^0\b/)).toBeNull();
   });
-  it('scope items and the five output notes go as lists and an object with the blanks null', async () => {
+  it('a Normal change needs all five notes: with one missing the button is off with its reason; Security is not asked about production', async () => {
     await open(4901);
     press('Record an assessment');
-    fillAssessment();
-    type(/^Scope items, one per line/, 'Reminder texts\n\n  Opt-out link  ');
-    type(/^Risk note/, 'Provider outage');
-    press('Record assessment');
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect((await sent())[0].body).toMatchObject({ scope_items: ['Reminder texts', 'Opt-out link'], outputs: { discipline: null, timeline: null, cost_resource: null, risk: 'Provider outage', dependency: null } });
+    fillAssessment({ notes: false });
+    expect(screen.queryByRole('combobox', { name: 'Affects production' })).toBeNull();
+    expect(button('Record assessment').disabled).toBe(true);
+    expect(screen.getAllByText(/Fill in all five notes/).length).toBeGreaterThan(0);
+    type(/^Discipline note/, 'd');
+    type(/^Timeline note/, 't');
+    type(/^Cost and resource note/, 'c');
+    type(/^Risk note/, 'r');
+    expect(button('Record assessment').disabled).toBe(true);
+    type(/^Dependency note/, 'x');
+    expect(button('Record assessment').disabled).toBe(false);
   });
   it('no answer is chosen ahead: until every question is answered the button is off with its reason', async () => {
     await open(4901);
@@ -255,7 +263,7 @@ describe('recording an assessment', () => {
   it('a team the read does not list is never sent: the body builder refuses it', async () => {
     const { assessHeld, emptyOutputs } = await import('@/features/change-request/changeModel');
     const change = (await import('./change-fixture')).start(4901);
-    const choice = { team: 'QA' as const, note: 'n', effort: '', cost: 'no' as const, timeline: 'no' as const, clientFacing: 'no' as const, production: 'no' as const, scope: '', outputs: emptyOutputs(), evidence: '7901' };
+    const choice = { team: 'QA' as const, note: 'n', effort: '', cost: 'no' as const, timeline: 'no' as const, clientFacing: 'no' as const, production: 'no' as const, scope: '', outputs: { discipline: 'a', timeline: 'b', cost_resource: 'c', risk: 'd', dependency: 'e' }, evidence: '7901' };
     expect(assessHeld(change, choice)).toMatch(/isn’t open to you/);
     expect(assessHeld(change, { ...choice, team: 'Security' })).toBeNull();
     expect(assessHeld(change, { ...choice, team: 'Security', evidence: '9999' })).toBe('Choose the proof for this assessment.');
