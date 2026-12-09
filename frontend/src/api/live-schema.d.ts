@@ -26249,7 +26249,7 @@ export interface operations {
                         review_verdicts: ("approve" | "return" | "reject")[];
                         client_decisions: {
                             /** @enum {string} */
-                            role: "PMO Lead" | "Head of PMO";
+                            role: "PM" | "PMO Lead" | "Head of PMO";
                             verdicts: ("approve" | "return" | "reject")[];
                         }[];
                         history: {
@@ -26282,6 +26282,37 @@ export interface operations {
                             state: string;
                             operations: ("cancel" | "retry")[];
                         }[];
+                        sending: {
+                            /** @enum {string} */
+                            mode: "none" | "factory" | "record";
+                            can_record_sent: boolean;
+                            record_reason: string | null;
+                            sent: {
+                                to: string;
+                                how: string;
+                                where: string | null;
+                                sent_on: string;
+                                by: string;
+                                /** Format: date-time */
+                                recorded_at: string;
+                            } | null;
+                            can_record_answer: boolean;
+                            answers: {
+                                id: number;
+                                text: string;
+                                answered_on: string;
+                                by: string;
+                                /** Format: date-time */
+                                recorded_at: string;
+                            }[];
+                        };
+                        rework: {
+                            note: string;
+                            by: string;
+                            can_write_again: boolean;
+                            asked: boolean;
+                        } | null;
+                        deciders: string[];
                         next_action: string;
                     };
                 };
@@ -26326,7 +26357,7 @@ export interface operations {
                     case_revision: number;
                     request_id: number;
                     /** @enum {string} */
-                    role: "PMO Lead" | "Head of PMO";
+                    role: "PM" | "PMO Lead" | "Head of PMO";
                     /** @enum {string} */
                     verdict: "approve" | "return" | "reject";
                     note: string;
@@ -26351,6 +26382,33 @@ export interface operations {
                     action: "check_original_delivery";
                     expected_revision: number;
                     case_revision: number;
+                } | {
+                    /** @constant */
+                    action: "record_sent";
+                    expected_revision: number;
+                    case_revision: number;
+                    sent_to: string;
+                    /** @enum {string} */
+                    how: "email" | "portal" | "by_hand" | "whatsapp" | "other";
+                    where?: string;
+                    /** Format: date */
+                    sent_on: string;
+                    /** Format: uuid */
+                    operation_key: string;
+                } | {
+                    /** @constant */
+                    action: "write_again";
+                    expected_revision: number;
+                    case_revision: number;
+                    reason: string;
+                } | {
+                    /** @constant */
+                    action: "record_answer";
+                    expected_revision: number;
+                    case_revision: number;
+                    answer: string;
+                    /** Format: date */
+                    answered_on: string;
                 };
             };
         };

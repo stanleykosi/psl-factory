@@ -24,7 +24,7 @@ PM_PROJECT_ACTIONS = frozenset({
     'planning.compare', 'delivery.planning_decide', 'baseline.prepare', 'baseline.sign', 'decision.record',
     'approval.read', 'approval.request', 'approval.route',
     # PMO: issues, minutes, escalation, weekly client report, change and emergency.
-    'issue.read', 'issue.manage', 'issue.own', 'issue.work', 'issue.escalate', 'issue.close_log', 'issue.reopen',
+    'issue.read', 'issue.manage', 'issue.own', 'issue.work', 'issue.escalate', 'issue.escalation_decide', 'issue.close_log', 'issue.reopen',
     'issue.reference.observe', 'issue.reference.risk.read', 'issue.reference.incident.read',
     'issue.reference.change.read', 'issue.message.read', 'issue.message.prepare', 'issue.message.review',
     'issue.message.release', 'issue.message.recover', 'action.own', 'action.work', 'action.manage', 'meeting.read', 'meeting.record',

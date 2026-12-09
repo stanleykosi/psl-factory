@@ -13,16 +13,17 @@ from apps.identity.services import active_case_grants, require
 from apps.pmo import escalations as native
 from apps.pmo.issue_access import public_current_issues
 from apps.pmo.models import EscalationDecision, EscalationProfile, EscalationRequest
-from apps.workflows import factory_escalation as factory
+from apps.workflows import factory_escalation as factory, factory_escalation_sent as sent, factory_escalation_start as start_line
 
 from .commands import require_line
 from .delivery import NOTE, PROOF, proof_rows
-from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, array, choice, endpoint, nullable, obj
+from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
+from .intake import START_RESULT, progress_result
 from .reviews import VERDICT, VERSIONS
 from .work import PAGE, WORK_RESULT, page_number, result
 
 
-ROLE = choice('PMO Lead', 'Head of PMO')
+ROLE = choice('PM', 'PMO Lead', 'Head of PMO')
 DIRECTION = choice('escalate', 'de_escalate')
 DESTINATION = choice('Client', 'PMO', 'CTO')
 CLASSIFICATION = choice('unclassified', 'internal', 'client_dependent')
@@ -31,7 +32,19 @@ COMMANDS = {
     'request_communication_review': {'version_id': ID},
     'recover_delivery': {'job_id': ID, 'operation': choice('cancel', 'retry'), 'reason': NOTE},
     'check_original_delivery': {},
+    'record_sent': {'sent_to': {**TEXT, 'maxLength': 160}, 'how': choice(*[key for key, _ in sent.EscalationSentRecord.HOW]),
+                    'where': {**TEXT, 'maxLength': 300}, 'sent_on': {'type': 'string', 'format': 'date'}, 'operation_key': UUID},
+    'write_again': {'reason': {**TEXT, 'maxLength': 2000}},
+    'record_answer': {'answer': {**TEXT, 'maxLength': 2000}, 'answered_on': {'type': 'string', 'format': 'date'}},
 }
+SENDING = obj({'mode': choice('none', 'factory', 'record'), 'can_record_sent': BOOLEAN, 'record_reason': nullable(TEXT),
+    'sent': nullable(obj({'to': TEXT, 'how': TEXT, 'where': nullable(TEXT), 'sent_on': TEXT, 'by': TEXT, 'recorded_at': DATETIME})),
+    'can_record_answer': BOOLEAN,
+    'answers': array(obj({'id': ID, 'text': TEXT, 'answered_on': TEXT, 'by': TEXT, 'recorded_at': DATETIME}))})
+DESTINATION_CHOICE = choice('internal', 'client')
+REWORK = obj({'note': {'type': 'string'}, 'by': TEXT, 'can_write_again': BOOLEAN, 'asked': BOOLEAN})
+OPTION = obj({'id': ID, 'reference': TEXT, 'title': TEXT, 'severity': nullable(TEXT), 'status': TEXT, 'owner': TEXT, 'days_open': {'type': 'integer', 'minimum': 0},
+              'can_escalate': BOOLEAN, 'reason': nullable(TEXT), 'work_id': nullable(ID)})
 DECISION = obj({'id': ID, 'request_id': ID, 'role': TEXT, 'verdict': VERDICT, 'created_at': DATETIME})
 COMMUNICATION = obj({'title': TEXT, 'version': ID, 'sections': array(
     obj({'heading': TEXT, 'text': {'type': 'string'}})), 'recipients': nullable(array(TEXT))})
@@ -118,7 +131,8 @@ def prepare(request, case_id, *, body):
     'history': array(obj({**DECISION['properties'], 'note': nullable({'type': 'string'})}), limit=30),
     'communication': nullable(COMMUNICATION), 'receipts': array(RECEIPT, limit=30),
     'jobs': array(obj({'id': ID, 'state': TEXT, 'operations': array(choice('cancel', 'retry'))}), limit=30),
-    'next_action': TEXT}), summary='Read the scoped client decision, communication review and original delivery records')
+    'sending': SENDING, 'rework': nullable(REWORK), 'deciders': array(TEXT), 'next_action': TEXT}),
+    summary='Read the scoped client decision, communication review and original delivery records')
 def detail(request, work_id):
     actor = request.user
     work = require_line(actor, work_id, factory.DEFINITION)
@@ -151,6 +165,8 @@ def detail(request, work_id):
             'document_version_id': panel['document'].pk if panel['document'] else None,
             'can_request_communication_review': panel['can_request_review'], 'review_verdicts': panel['review_verdicts'],
             'client_decisions': eligible, 'next_action': panel['next_action'], 'communication': communication,
+            'sending': {key: value for key, value in panel['sending'].items() if key != 'waiting_for_record'},
+            'deciders': panel['owner_names'], 'rework': panel['rework'],
             'history': [{'id': decision.pk, 'request_id': decision.request_id, 'role': decision.role,
                          'verdict': decision.verdict, 'created_at': decision.created_at,
                          'note': decision.note if eligible or actor.pk in (row.actor_id, decision.actor_id) else None}
@@ -162,7 +178,7 @@ def detail(request, work_id):
                      for job in panel['jobs'][-30:]]}
 
 
-@endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, **fields})
+@endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, **fields}, optional=('where',) if action == 'record_sent' else ())
     for action, fields in COMMANDS.items()]}, response=obj({**WORK_RESULT['properties'], 'record_id': nullable(ID)}),
     summary='Record the exact client decision or advance and reconcile the reviewed communication')
 def command(request, work_id, *, body):
@@ -178,6 +194,18 @@ def command(request, work_id, *, body):
     elif action == 'request_communication_review':
         row = factory.request_communication_review(*args, rev, body['version_id'])
         record_id = row.pk
+    elif action == 'write_again':
+        row = factory.request_redraft(*args, rev, body['reason'])
+        record_id = row.pk
+    elif action == 'record_sent':
+        from django.utils.dateparse import parse_date
+        row = sent.record_sent(actor, work.pk, body['expected_revision'], rev, body['sent_to'], body['how'], body.get('where', ''),
+                               parse_date(body['sent_on']), body['operation_key'])
+        record_id = row.pk
+    elif action == 'record_answer':
+        from django.utils.dateparse import parse_date
+        row = sent.record_answer(actor, work.pk, body['expected_revision'], rev, body['answer'], parse_date(body['answered_on']))
+        record_id = row.pk
     elif action == 'recover_delivery':
         factory.operate(*args, rev, body['job_id'], body['operation'], body['reason'])
         record_id = body['job_id']
@@ -185,3 +213,67 @@ def command(request, work_id, *, body):
         factory.reconcile(*args)
     work.refresh_from_db(fields=['status', 'revision', 'lease_until'])
     return {**result(work), 'record_id': record_id}
+
+
+@endpoint(response=obj({'revision': REVISION, 'issues': array(OPTION, limit=100), 'can_raise': BOOLEAN,
+    'deciders': array(TEXT), 'new_issue_url': TEXT}),
+    summary='List the project’s issues an escalation can start from, and who decides a client escalation')
+def start_options(request, case_id):
+    actor = request.user
+    case = accessible_case(actor, case_id, source_action='issue.read')
+    require(actor, case, 'issue.read')
+    try:
+        for action in ('issue.escalate', 'factory.start', 'evidence.add'):
+            require(actor, case, action)
+        can_raise = True
+    except PermissionDenied:
+        can_raise = False
+    from apps.policy.services import active_component, reference_values
+    names = []
+    try:
+        for row in reference_values(active_component('D05.role_principal_assignments', case)):
+            if row['role'] in native.DECIDER_ROLES:
+                user = get_user_model().objects.filter(pk=row['user_id'], is_active=True).first()
+                if user and (user.get_full_name() or user.username) not in names:
+                    names.append(user.get_full_name() or user.username)
+    except (ValidationError, PermissionDenied):
+        pass
+    return {'revision': case.revision, 'issues': start_line.options(actor, case), 'can_raise': can_raise, 'deciders': names,
+            'new_issue_url': f'/api/v1/projects/{case.pk}/issues'}
+
+
+@endpoint(response=obj({'reason': TEXT, 'why': array(TEXT), 'written_by': TEXT}),
+          query={'issue_id': ID, 'to': DESTINATION_CHOICE}, required_query=('issue_id', 'to'),
+          summary='Tola’s suggested reason for escalating an issue, with the records it was written from')
+def start_suggestion(request, case_id):
+    actor = request.user
+    case = accessible_case(actor, case_id, source_action='issue.read')
+    require(actor, case, 'issue.read')
+    issue_id, destination = request.GET.get('issue_id', ''), request.GET.get('to', '')
+    if not issue_id.isdecimal() or destination not in ('internal', 'client'):
+        raise Problem(422, 'invalid_filter', 'Choose one of the project’s issues and where it goes.')
+    try:
+        return start_line.suggestion(actor, case, int(issue_id), destination)
+    except ValidationError as exc:
+        raise Problem(422, 'invalid_input', ' '.join(exc.messages)) from exc
+
+
+@endpoint(method='POST', request=obj({'case_revision': REVISION, 'request_id': UUID, 'issue_id': ID, 'to': DESTINATION_CHOICE,
+    'reason': {**TEXT, 'maxLength': 2000}, 'background': BOOLEAN}, optional=('background',)),
+    response=START_RESULT, status=201,
+    summary='Raise an escalation from one of the project’s issues: record the request and start the line in one step')
+def start_one_step(request, case_id, *, body):
+    from uuid import UUID as Uuid
+
+    from apps.core.factory_api import start_refusals
+    actor = request.user
+    case = accessible_case(actor, case_id)
+    if case.kind != 'project':
+        raise Problem(404, 'not_found', 'Choose one of your projects.')
+    key = 'ESC-' + Uuid(body['request_id']).hex
+
+    def run():
+        return start_line.raise_escalation(actor, case.pk, key, body['issue_id'], body['to'], body['reason'], body['case_revision'])
+
+    work = start_refusals.run(actor, factory.DEFINITION, case.pk, key, run)
+    return progress_result(actor, work, body.get('background', True))

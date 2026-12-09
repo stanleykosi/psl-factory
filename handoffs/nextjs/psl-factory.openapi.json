@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.93.0",
+    "version": "1.95.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -74841,6 +74841,7 @@
                           "role": {
                             "type": "string",
                             "enum": [
+                              "PM",
                               "PMO Lead",
                               "Head of PMO"
                             ]
@@ -75043,6 +75044,173 @@
                       },
                       "maxItems": 30
                     },
+                    "sending": {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "factory",
+                            "record"
+                          ]
+                        },
+                        "can_record_sent": {
+                          "type": "boolean"
+                        },
+                        "record_reason": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "sent": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "to": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "how": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "where": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "sent_on": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "by": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "recorded_at": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                }
+                              },
+                              "required": [
+                                "to",
+                                "how",
+                                "where",
+                                "sent_on",
+                                "by",
+                                "recorded_at"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "can_record_answer": {
+                          "type": "boolean"
+                        },
+                        "answers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              "text": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "answered_on": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "by": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "recorded_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text",
+                              "answered_on",
+                              "by",
+                              "recorded_at"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "can_record_sent",
+                        "record_reason",
+                        "sent",
+                        "can_record_answer",
+                        "answers"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "rework": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "note": {
+                              "type": "string"
+                            },
+                            "by": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "can_write_again": {
+                              "type": "boolean"
+                            },
+                            "asked": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "note",
+                            "by",
+                            "can_write_again",
+                            "asked"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "deciders": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
                     "next_action": {
                       "type": "string",
                       "minLength": 1
@@ -75063,6 +75231,9 @@
                     "communication",
                     "receipts",
                     "jobs",
+                    "sending",
+                    "rework",
+                    "deciders",
                     "next_action"
                   ],
                   "additionalProperties": false
@@ -75268,6 +75439,7 @@
                       "role": {
                         "type": "string",
                         "enum": [
+                          "PM",
                           "PMO Lead",
                           "Head of PMO"
                         ]
@@ -75396,6 +75568,127 @@
                       "action",
                       "expected_revision",
                       "case_revision"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "record_sent"
+                      },
+                      "expected_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "sent_to": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
+                      },
+                      "how": {
+                        "type": "string",
+                        "enum": [
+                          "email",
+                          "portal",
+                          "by_hand",
+                          "whatsapp",
+                          "other"
+                        ]
+                      },
+                      "where": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "sent_on": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "operation_key": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "expected_revision",
+                      "case_revision",
+                      "sent_to",
+                      "how",
+                      "sent_on",
+                      "operation_key"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "write_again"
+                      },
+                      "expected_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "expected_revision",
+                      "case_revision",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "record_answer"
+                      },
+                      "expected_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "answer": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "answered_on": {
+                        "type": "string",
+                        "format": "date"
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "expected_revision",
+                      "case_revision",
+                      "answer",
+                      "answered_on"
                     ],
                     "additionalProperties": false
                   }

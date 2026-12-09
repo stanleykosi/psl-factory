@@ -13,16 +13,21 @@ ACTION = 'document.review_controlled'
 
 
 def store_review_grant(case, actor):
-    held = Grant.objects.filter(case=case, user=actor, action=ACTION).first()
+    return store_grant(case, actor, ACTION)
+
+
+def store_grant(case, actor, action):
+    """Store the grant the person's role already gives on this project, once. Nothing is stored where the role does not give it."""
+    held = Grant.objects.filter(case=case, user=actor, action=action).first()
     if held is not None and held.active:
         return False
     from .factory_access import role_cases
-    if not role_cases(actor, [ACTION]).filter(pk=case.pk).exists():
+    if not role_cases(actor, [action]).filter(pk=case.pk).exists():
         return False
     if held is None:
-        Grant.objects.create(case=case, user=actor, action=ACTION)
+        Grant.objects.create(case=case, user=actor, action=action)
     else:
         held.active = True
         held.save(update_fields=['active'])
-    event(actor, case, 'identity.review_access_stored', granted=ACTION, reason='The PMO Lead role gives this review on the project.')
+    event(actor, case, 'identity.review_access_stored', granted=action, reason='The PMO Lead role gives this on the project.')
     return True
