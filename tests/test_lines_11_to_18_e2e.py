@@ -390,3 +390,30 @@ class Lines13To18IntakeArchiveAndClosureTests(TestCase):
         self.assertEqual(body['inventory']['technical_document'], tech.pk)
         self.assertEqual(body['inventory']['test_results'], tests.pk)
         self.assertEqual(body['inventory']['project_artifact'], art.pk)
+
+        # 4. Held/blocked work exposes 'resume' in available_control and wakes held FactoryProgress on resume
+        from apps.workflows.models import FactoryProgress
+        w.status = 'blocked'
+        w.save(update_fields=['status'])
+        FactoryProgress.objects.update_or_create(
+            work=w, defaults={'requested_by': f.actor, 'status': 'held', 'available_at': timezone.now()},
+        )
+        detail = self.client.get(f'/api/v1/work/{w.pk}')
+        self.assertEqual(detail.status_code, 200, detail.content)
+        self.assertIn('resume', detail.json()['available_control'])
+        resumed = self.client.post(
+            f'/api/v1/work/{w.pk}/control',
+            {'expected_revision': w.revision, 'action': 'resume'},
+            content_type='application/json',
+        )
+        self.assertEqual(resumed.status_code, 200, resumed.content)
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'ready')
+        self.assertEqual(FactoryProgress.objects.get(work=w).status, 'waiting')
+
+        # 5. Phase evidence uses 'PMO Lead' (not legacy 'Head of PMO')
+        from apps.pmo import phase_evidence
+        proj = phase_evidence.projection(f.actor, f.case.pk, f.d.pk)
+        closing = next(p for p in proj['phases'] if p['name'] == 'Closure')
+        report_check = next(c for c in closing['checks'] if c['key'] == 'report')
+        self.assertEqual(report_check['owner'], 'PMO Lead')

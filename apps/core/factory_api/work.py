@@ -544,7 +544,8 @@ def detail(request, work_id):
     control = []
     if row.get('can_cancel'):
         control.append('cancel')
-    if row.get('can_manage') and work.status not in factory.TERMINAL and not work.cancel_requested:
+    if (row.get('can_manage') and work.status not in ('verified', 'cancelled', 'followup_needed')
+            and not work.cancel_requested and not (work.lease_until and work.lease_until > timezone.now())):
         control.append('resume')
     if row.get('adoption'):
         control.append('adopt_profile')

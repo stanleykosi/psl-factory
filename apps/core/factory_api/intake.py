@@ -317,10 +317,21 @@ def start(request, *, body):
         inputs['inputs'] = lead_inputs(inputs['inputs'])
     elif body['line'] == 'delivery-archive/v1':
         from apps.core.evidence_access import public_evidence
+        from apps.pmo.models import DeliverySource
         public = public_evidence(case.evidence.all())
         supplied = dict(inputs.get('inventory') or {})
+        final_tech = None
+        if inputs.get('dossier_id'):
+            final_tech = DeliverySource.objects.filter(
+                dossier_id=inputs['dossier_id'], dossier__case=case,
+                kind='technical_finalization', evidence_id__in=public.values('pk'),
+            ).order_by('-pk').values_list('evidence_id', flat=True).first()
         inputs['inventory'] = {
-            kind: supplied.get(kind) or public.filter(kind=kind).order_by('-pk').values_list('pk', flat=True).first()
+            kind: (
+                supplied.get(kind)
+                or (final_tech if kind == 'technical_document' and final_tech else None)
+                or public.filter(kind=kind).order_by('-pk').values_list('pk', flat=True).first()
+            )
             for kind in factory_archive.required_kinds(case)
         }
     elif body['line'] == 'delivery-handover/v1':

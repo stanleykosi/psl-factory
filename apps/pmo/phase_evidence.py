@@ -142,7 +142,7 @@ def projection(actor, case_id, dossier_id):
           lambda: list(DeliveryRecord.objects.filter(dossier=d, pk__in=closure.received_handover(d)).order_by('pk')))
     check(closing, 'finance', 'Finance notification coverage, not debt forgiveness', 'Finance',
           lambda: [closure.current_finance_confirmation(d)], permission='finance.read')
-    check(closing, 'report', 'Current PM report and closure decision', 'Head of PMO', closure_report)
+    check(closing, 'report', 'Current PM report and closure decision', 'PMO Lead', closure_report)
     for phase in phases:
         phase['coverage'] = {'current': sum(c['status'] == 'current' for c in phase['checks']),
                              'checked': len(phase['checks']), 'scope': 'bounded_native_child_evidence'}

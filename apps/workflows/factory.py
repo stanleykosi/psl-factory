@@ -935,6 +935,9 @@ def manage(actor,work_id,expected,operation,*,draft_stop=None):
         profile(work);work.status='ready';work.finding=''
     else:raise ValidationError('Unknown operator action')
     work.revision+=1;work.save();event(actor,work.case,'factory.'+operation,work=work.pk,**audit_data)
+    if operation=='resume':
+        from .factory_progress import wake_waiting
+        wake_waiting(work.pk)
     return work
 
 @transaction.atomic
