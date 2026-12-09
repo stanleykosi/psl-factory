@@ -284,7 +284,8 @@ def sections(actor, case, tab, grants, query='', pages=None, selected=None):
                 'at': item.created_at,
             }))
         if 'change.read' in grants:
-            changes = ChangeRequest.objects.filter(case=case, current__isnull=False).filter(
+            changes = ChangeRequest.objects.filter(case=case, current__isnull=False).exclude(
+                current__category='Emergency').filter(
                 Q(reference__icontains=query) | Q(current__module__icontains=query)).select_related('current').order_by('-pk')
             from apps.pmo import change_register
             from apps.workflows.models import FactoryWork

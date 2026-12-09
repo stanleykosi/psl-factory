@@ -83,7 +83,7 @@ const choose = (label: string | RegExp, option: RegExp) => {
 };
 const DECIDE_NOTE = /^Note \(needed to close or return\)/;
 const FINANCE_NOTE = 'Note';
-const pick = () => choose('Proof to cite', /closure report · version 1/);
+const pick = () => choose(/Proof to cite/, /closure report · version 1/);
 const quiet = () => new Promise((r) => setTimeout(r, 30));
 
 describe('reading', () => {
@@ -122,10 +122,10 @@ describe('reading', () => {
     expect(screen.queryByRole('link', { name: 'Review the closure report' })).toBeNull();
   });
 
-  it('6203 (awaiting): says the Head of PMO decides, draws no decision control, and gives the finding as the reason nothing can be confirmed', async () => {
+  it('6203 (awaiting): says the PMO Lead decides, draws no decision control, and gives the finding as the reason nothing can be confirmed', async () => {
     await open(6203);
-    expect(screen.getAllByText('Closure · Awaiting Head of PMO').length).toBeGreaterThan(0);
-    expect(screen.getByText('Next: The Head of PMO decides on closure.')).toBeTruthy();
+    expect(screen.getAllByText('Closure · Awaiting PMO Lead').length).toBeGreaterThan(0);
+    expect(screen.getByText('Next: The PMO Lead decides on closure.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Close the project|Return with a note/ })).toBeNull();
     expect(screen.getAllByText('Receipt missing for milestone 3').length).toBeGreaterThan(0);
     expect(button('Confirm milestone notifications').disabled).toBe(true);
@@ -143,7 +143,7 @@ describe('reading', () => {
     expect(screen.getByText('Closing the project doesn’t erase debt.')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/debts? (are |is )?confirmed/i);
   });
-  it('6204: the Finance block lists the milestones and says milestone notifications; with no proof served the form says so and stays held', async () => {
+  it('6204: the Finance block lists the milestones and allows confirmation without a proof once ticked and noted', async () => {
     unserved();
     await open(6204);
     expect(screen.getByText('Finance confirmation: milestone notifications')).toBeTruthy();
@@ -151,8 +151,7 @@ describe('reading', () => {
     expect(screen.getByText('Receipt 72')).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: 'These are all the milestone notifications' }));
     type(FINANCE_NOTE, 'Checked each one');
-    expect(screen.getAllByText('No Finance evidence available to attach').length).toBeGreaterThan(0);
-    expect(button('Confirm milestone notifications').disabled).toBe(true);
+    expect(button('Confirm milestone notifications').disabled).toBe(false);
     expect(writes()).toHaveLength(0);
   });
   it('6205 (returned): who, when and why from the history row, and the replace form', async () => {
@@ -197,14 +196,13 @@ describe('reading', () => {
 });
 
 describe('close or return', () => {
-  it('Close and Return stay held until a proof is chosen; nothing is preselected', async () => {
+  it('Close and Return stay held until a note is written; proof is optional and nothing is preselected', async () => {
     await open(6204);
-    expect(screen.getByRole('combobox', { name: 'Proof to cite' }).textContent).toMatch(/Choose a proof record/);
-    expect(button('Close the project').disabled).toBe(true);
-    expect(screen.getAllByText('Choose a proof.').length).toBeGreaterThan(0);
-    pick();
+    expect(screen.getByRole('combobox', { name: /Proof to cite/ }).textContent).toMatch(/Choose a proof record/);
     expect(button('Close the project').disabled).toBe(true);
     expect(screen.getAllByText('Add a note to close the project.').length).toBeGreaterThan(0);
+    pick();
+    expect(button('Close the project').disabled).toBe(true);
     type(DECIDE_NOTE, 'Closing.');
     expect(button('Close the project').disabled).toBe(false);
   });
@@ -359,7 +357,7 @@ describe('replace the report', () => {
     await open(6205);
     fillReport('x'.repeat(16000));
     fireEvent.click(button('Replace the report'));
-    await screen.findAllByText('Closure · Awaiting Head of PMO');
+    await screen.findAllByText('Closure · Awaiting PMO Lead');
     expect(await sent()).toEqual([{ path: '/api/v1/work/6205/closure-report', body: { expected_revision: 8, case_revision: 41, previous_evidence_id: 107, report_text: 'x'.repeat(16000), source_reference: 'PM archive', reason: 'The sign-off was missing' } }]);
     expect(screen.queryByRole('region', { name: 'Replace the report' })).toBeNull();
   });
@@ -377,7 +375,7 @@ describe('replace the report', () => {
     const b = button('Replace the report');
     fireEvent.click(b);
     fireEvent.click(b);
-    await screen.findAllByText('Closure · Awaiting Head of PMO');
+    await screen.findAllByText('Closure · Awaiting PMO Lead');
     expect(writes()).toHaveLength(3);
   });
   it('a lost answer locks the form', async () => {
@@ -395,7 +393,7 @@ describe('replace the report', () => {
 describe('confirm milestone notifications', () => {
   const ready = () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'These are all the milestone notifications' }));
-    choose('Finance proof', /receipt review · version 1/);
+    choose(/Finance proof/, /receipt review · version 1/);
     type(FINANCE_NOTE, ' Checked each ');
   };
   it('stays off until the box is ticked, a served proof is chosen and a note is typed', async () => {
@@ -404,7 +402,7 @@ describe('confirm milestone notifications', () => {
     expect(b().disabled).toBe(true);
     fireEvent.click(screen.getByRole('checkbox', { name: 'These are all the milestone notifications' }));
     expect(b().disabled).toBe(true);
-    choose('Finance proof', /receipt review · version 1/);
+    choose(/Finance proof/, /receipt review · version 1/);
     expect(b().disabled).toBe(true);
     type(FINANCE_NOTE, 'x');
     expect(b().disabled).toBe(false);

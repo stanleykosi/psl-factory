@@ -7,7 +7,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 
-import { Button, Callout, Checkbox, Select, TextArea, TextField, type SelectOption } from '@/components';
+import { Button, Callout, Checkbox, DateField, Select, TextArea, TextField, type SelectOption } from '@/components';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
 import { EvidencePicker } from '@/features/workspace/EvidencePicker';
 import type { EvidenceId, UploadedFile } from '@/features/workspace/evidence';
@@ -140,7 +140,7 @@ export function ReleaseActions({ readback, ctx, commands, reload, onAccessLost }
       {showObserve && observe && (
         <section className="wr-block" aria-label="Record the release">
           <h3 className="wr-head">Record the release</h3>
-          <TextField label="Release date and time" type="datetime-local" value={releasedAt} onChange={(ev) => setReleasedAt(ev.target.value)} />
+          <DateField time label="Release date and time" value={releasedAt} onChange={setReleasedAt} />
           <TextField label="Reference" value={reference} maxLength={REFERENCE_LIMIT} onChange={(ev) => setReference(ev.target.value)} />
           <TextField label="Environment" optional value={environment} maxLength={ENVIRONMENT_LIMIT} onChange={(ev) => setEnvironment(ev.target.value)} />
           <TextArea label="Note" limit={NOTE_LIMIT} value={releaseNote} onChange={(ev) => setReleaseNote(ev.target.value)} />

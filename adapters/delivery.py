@@ -71,9 +71,13 @@ class LocalDeliveryAdapter:
             heads=list(binding_query.order_by('purpose','-pk').distinct('purpose').values_list('pk',flat=True)[:101])
             if len(heads)>100:raise ValidationError('Delivery investigation exceeds the current document-kind budget')
             from apps.documents.models import PublicationReceipt
-            receipt_ids=[r.data['receipt_id'] for r in records if r.kind in ['go_live','go_live_reaffirmation','handover']]
+            from apps.pmo.models import GoLiveSentRecord
+            receipt_ids=[r.data['receipt_id'] for r in records if r.kind in ['go_live','go_live_reaffirmation','handover'] and r.data.get('receipt_id')]
+            sent_ids=[r.data['sent_record_id'] for r in records if r.kind in ['go_live','go_live_reaffirmation'] and r.data.get('sent_record_id')]
             versions=[r.data['version_id'] for r in records if 'version_id' in r.data]
             versions+=list(PublicationReceipt.objects.filter(pk__in=receipt_ids).values_list('publication__version_id',flat=True))
+            if sent_ids:
+                versions+=list(GoLiveSentRecord.objects.filter(pk__in=sent_ids).values_list('version_id',flat=True))
             from django.db.models import Q
             binding_query=binding_query.filter(Q(pk__in=heads)|Q(version_id__in=versions))
         bindings=list(binding_query.select_related('version').order_by('pk')[:101])

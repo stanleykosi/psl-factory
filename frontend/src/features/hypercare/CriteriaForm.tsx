@@ -5,7 +5,7 @@
 // clearance is not drawn: it needs a reader no read here names. The policy decision is chosen from the proofs the read serves.
 import { useState } from 'react';
 
-import { Button, Checkbox, Select, TextField } from '@/components';
+import { Button, Checkbox, DateField, Select, TextField } from '@/components';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 
 import {
@@ -76,7 +76,7 @@ export function CriteriaForm({ readback, send, command, onStart, onDrafted }: { 
       </div>
       <p className="wr-line">Financial controls stay independent</p>
       {policyProofs.length === 0 ? <p className="wr-line">{TEXT.noPolicyProof}</p> : <Select label="Policy decision" placeholder="Choose a policy decision" options={policyProofs} value={form.proof || undefined} onChange={(proof) => setForm({ ...form, proof })} />}
-      <TextField label="Effective from" type="datetime-local" value={form.effectiveFrom} onChange={(ev) => setForm({ ...form, effectiveFrom: ev.target.value })} />
+      <DateField time label="Effective from" value={form.effectiveFrom} onChange={(effectiveFrom) => setForm({ ...form, effectiveFrom })} />
       <div className="wr-buttons">
         <HypercarePress send={send} command={command} label="Save the draft" held={held} onPress={() => void press()} />
       </div>

@@ -24,14 +24,14 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 | 8 | Formal minutes and action handoff | Design engineer | Delivery | 🟢 Ready to test | Run end to end 9 Dec on a fresh copy of live as the PM and the PMO Lead: internal minutes verified with an action in the project list; client minutes returned once, confirmed again, approved, send recorded by the PM, client answer recorded, verified. Meeting and action references and the template are automatic (template is a demo one, PSL to replace). Held: Tola reading the notes (PSL question). |
 | 9 | Escalation decisions and verified communication | Design engineer | Delivery | ⏳ Not checked yet | Client-facing: check the sending step. |
 | 10 | Reviewed weekly client report | Design engineer | Delivery (weekly) | ⏳ Not checked yet | Client-facing: check the sending step. |
-| 11 | Internal Tuesday and monthly leadership report | Backend engineer | Delivery (weekly/monthly) | ⏳ Not checked yet | Internal only. |
-| 12 | Emergency preauthorization and retrospective evidence | Backend engineer | Delivery | ⏳ Not checked yet | Check the overlap with Request a change (line 7). |
-| 13 | Delivery gates and release evidence | Backend engineer | Release | ⏳ Not checked yet | |
-| 14 | Release observations and hypercare | Backend engineer | After release | ⏳ Not checked yet | |
-| 15 | Go-live acceptance | Backend engineer | Go-live | ⏳ Not checked yet | |
-| 16 | Support and Operations handover | Backend engineer | After go-live | ⏳ Not checked yet | |
-| 17 | Project artifact archive | Backend engineer | Closing | ⏳ Not checked yet | |
-| 18 | Project closure | Backend engineer | Closing | ⏳ Not checked yet | |
+| 11 | Internal Tuesday and monthly leadership report | Backend engineer | Delivery (weekly/monthly) | 🟢 Ready to test | Internal only. 6-role/DB guards (`0124`), no typed reference, automatic project scope, clamped end date, section display, stale-check fix, wake-ups. |
+| 12 | Emergency production fix (was "Emergency preauthorization and retrospective evidence") | Backend engineer | Delivery | 🟢 Ready to test | Kept distinct from Line 7 (Change); excluded from Changes register; one-step `/emergency-start`, `PreauthForm`, optional proofs, auto-advancing `source_head`, CTO/PMO Lead 6-role access & DB guards (`0124`). |
+| 13 | Delivery gates and release evidence | Backend engineer | Release | 🟢 Ready to test | Planning handoff auto-start, `planning_owners` includes D05 PMO Lead, operational verify_source/gate, `DateField time`, auto-start Go-live on release, stale-check fix. |
+| 14 | Release observations and hypercare | Backend engineer | After Go-live | 🟢 Ready to test | Runs after Go-live acceptance; auto-started on Go-live verify; operational auto-verification, optional proofs, `CriteriaForm` proofs fix, `DateField time`, stale-check fix. |
+| 15 | Go-live acceptance | Backend engineer | After release | 🟢 Ready to test | D-233 `GoLiveSentRecord` (`pmo.0101` + `workflows.0124`) PM-record-sent fallback when factory sending is not set up, clean 200 pre-send state, simplified signoff (`DateField time`, optional proofs/technical details), auto-start Hypercare. |
+| 16 | Support and Operations handover | Backend engineer | After go-live | 🟢 Ready to test | Auto-start on Support contract save, contract-route start cleanup, `DateField`, `/reviews` support, wake Closure on verify, stale-check fix. |
+| 17 | Project artifact archive | Backend engineer | Closing | 🟢 Ready to test | Plain-English storage error, optional inventory/reference on start, `/archive-inventory` update endpoint, checks exposed, wake Handover/Closure on verify, stale-check fix. |
+| 18 | Project closure | Backend engineer | Closing | 🟢 Ready to test | Fixed `binding.actor_id` 500 crash (`binding.version.created_by_id`), Finance Lead 6-role + DB guard (`0124`) + 0 milestones + optional proof, `/closure-inputs`, history closure decisions, `PMO Lead` label, stale-check fix. |
 | 19 | Invoice preparation and delivery | — | Milestone done → Finance | 💤 Deferred | |
 | 20 | Supplied incumbent transaction reference | — | Finance | 💤 Deferred | |
 | 21 | Income detail and schedule inventory | — | Finance | 💤 Deferred | |
@@ -42,6 +42,7 @@ A line moves to **🟢 Ready to test** only when the factory has been shown to r
 | 26 | Restricted payroll and BU staff-cost receipt | — | HR / Finance | 💤 Deferred | |
 
 ## Change log
+- 9 Dec (02:45): Lines 11–18 completed & CI-verified on PostgreSQL 16 + Next.js (D-238, API 1.83.0, `pmo.0101`, `workflows.0124`); moving to live multi-role browser testing on `design-acceptance`.
 - 9 Dec (01:00): Engagement ready to test (#287). RFP response reviewed; the proposal to fold it into Costing is held for the design engineer (PR #289).
 - 9 Dec: Formal minutes ready to test (PR #291): confirm form, PM action rights, automatic references, return to the PM, PM-recorded client send. Tola reading notes held for PSL.
 - 8 Dec (night): Split agreed. Design engineer: lines 1–10. Backend engineer: lines 11–18. Finance and HR (19–26) deferred until after the demo. Playbook written.

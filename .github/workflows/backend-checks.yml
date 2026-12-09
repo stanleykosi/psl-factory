@@ -75,11 +75,14 @@ jobs:
           tests.test_issue_workbook_template
           tests.test_contract_support
           tests.test_pmo_meeting_trackers
+          tests.test_finance_lead_guards
+          tests.test_lines_11_to_18_e2e
 
-      - name: backend · legacy issue register suites (PostgreSQL 16)
+      - name: backend · legacy issue register & role chooser suites (PostgreSQL 16)
         env:
           PSL_DJANGO_UI: '1'
         run: >-
           python manage.py test --noinput -v 1
           tests.test_issues
           tests.test_project_issue_register
+          tests.test_lines_by_role

@@ -35,7 +35,7 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
     if (!decide || decideHeld(v, note, proof, proofs) !== null) return;
     setLastId(IDS.decide);
     // the note goes as typed; it is kept when the press is refused, and cleared only when the write was accepted
-    if ((await send.run(decide, { verdict: v, note, evidence_id: Number(proof) })) === 'sent') {
+    if ((await send.run(decide, { verdict: v, note, ...(proof ? { evidence_id: Number(proof) } : {}) })) === 'sent') {
       setNote('');
       setProof(undefined);
     }
@@ -48,7 +48,7 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
 
   return (
     <div className="wr-actions">
-      {retro?.status === 'held' && (
+      {(retro?.status === 'held' || retro?.status === 'unknown') && (
         <p className="wr-line">
           <Link href={`/projects/${readback.caseId}/retrospective?dossier=${readback.dossierId}`}>Write the retrospective</Link>
         </p>
@@ -63,9 +63,9 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
           <h3 className="wr-head">Close or return</h3>
           <p className="wr-line">Closing the project doesn’t erase debt.</p>
           {proofs.length === 0 ? (
-            <p className="wr-line">{TEXT.noDecisionProof}</p>
+            <p className="wr-line">Your note will be recorded as closure decision proof.</p>
           ) : (
-            <Select label="Proof to cite" placeholder="Choose a proof record" options={proofs.map((p) => ({ value: String(p.id), label: proofLabel(p) }))} value={proof} onChange={setProof} />
+            <Select label="Proof to cite" optional placeholder="Choose a proof record" options={proofs.map((p) => ({ value: String(p.id), label: proofLabel(p) }))} value={proof} onChange={setProof} />
           )}
           <TextArea label="Note (needed to close or return)" limit={NOTE_LIMIT} value={note} onChange={(ev) => setNote(ev.target.value)} />
           <div className="wr-buttons">

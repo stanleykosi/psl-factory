@@ -47,6 +47,12 @@ LEAD_ACTIONS = {
         'commercial.decide', 'costing.rule.review',
         # 4 Dec 2026: department leads read the organisation's rules in Setup (read-only; never configure or activate).
         'policy.read',
+        # 9 Dec 2026 (Lines 11–18): PMO Lead runs leadership reports, emergency fixes and delivery readiness/verification
+        # on the projects in her department. Native D05 role, independence and decision authority checks stay enforced.
+        'report.draft', 'document.draft', 'document.request_review', 'document.publish',
+        'change.manage', 'emergency.manage', 'emergency.decide', 'emergency.authorize',
+        'emergency.record_outcome', 'emergency.review', 'emergency.retrospective_decide', 'emergency.followup',
+        'delivery.source', 'delivery.verify',
     }),
     'finance-lead': frozenset({
         'case.read', 'factory.read', 'factory.start', 'agent.extract', 'evidence.add',
@@ -77,6 +83,8 @@ LEAD_ACTIONS = {
         'commercial.read', 'commercial.decide',
         # 4 Dec 2026: department leads read the organisation's rules in Setup (read-only; never configure or activate).
         'policy.read',
+        # 9 Dec 2026 (Line 18): Finance Lead reads delivery closure work and records financial confirmation of closure.
+        'delivery.read', 'delivery.finance_confirm',
     }),
     'hr': frozenset({'case.read', 'agent.extract', 'evidence.add', 'hrfinance.read'}),
     # 3 Dec 2026: the Administration lead writes, reviews and switches on the organisation's rules on the home workspace
@@ -109,6 +117,15 @@ CEO_ACTIONS = frozenset({
     'commercial.read', 'commercial.decide',
     # 3 Dec 2026: the CEO decides closure where a project names her Head of PMO (D05), as on the older demo projects.
     'delivery.closure_decide',
+})
+
+# 9 Dec 2026 (Lines 12–15): the CTO's standalone role reads technical delivery and emergency work across the organisation
+# and records technical decisions/verifications where Who does what (D05) names them CTO. Starting actions remain per-project
+# grants (D-217: CTO does not gain factory.start across every project).
+CTO_ACTIONS = frozenset({
+    'case.read', 'factory.read', 'evidence.add', 'change.read', 'document.read',
+    'emergency.read', 'emergency.decide', 'emergency.authorize', 'emergency.review', 'emergency.retrospective_decide',
+    'delivery.read', 'delivery.verify', 'pmo.gate_verify',
 })
 
 # D-217 (2 Dec 2026): Start work offers lines by base role. One map, used by the Start work list, the API and Django
@@ -345,12 +362,23 @@ def ceo_cases(actor):
     return Case.objects.filter(organisation_scope(ceo_memberships(actor)), kind='project')
 
 
+def cto_memberships(actor):
+    return StaffMembership.objects.filter(user=actor, user__is_active=True, active=True, role='cto', mode='standalone',
+                                          case__kind='project')
+
+
+def cto_cases(actor):
+    return Case.objects.filter(organisation_scope(cto_memberships(actor)), kind='project')
+
+
 def role_cases(actor, actions):
     eligible = authorized_leads(actor, actions)
     query = Q(pk__in=eligible.values('case_id')) | (
         Q(kind='project') & organisation_scope(eligible.filter(role__in=DEPARTMENT_LEADS)))
     if actions and set(actions) <= CEO_ACTIONS:
         query |= Q(pk__in=ceo_cases(actor).values('pk'))
+    if actions and set(actions) <= CTO_ACTIONS:
+        query |= Q(pk__in=cto_cases(actor).values('pk'))
     if actions and set(actions) <= PAYROLL_READ:
         query |= Q(pk__in=payroll_reader_cases(actor, actions).values('pk'))
     elif actions and set(actions) <= PAYROLL_HR:
@@ -390,6 +418,8 @@ def project_actions(actor, case):
         actions.update(LEAD_ACTIONS[role])
     if ceo_memberships(actor).filter(case__tenant=case.tenant, case__synthetic=case.synthetic).exists():
         actions.update(CEO_ACTIONS)
+    if cto_memberships(actor).filter(case__tenant=case.tenant, case__synthetic=case.synthetic).exists():
+        actions.update(CTO_ACTIONS)
     if leads(actor).filter(case=case, role='pmo-lead').exists():
         actions.add('team.actions.read')
     return actions

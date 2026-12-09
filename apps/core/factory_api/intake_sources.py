@@ -107,9 +107,8 @@ def source_choices(actor, case, line, parent_id):
         for field, kinds in EVIDENCE_FIELDS.get(line, {}).items()
     }
     if line in DELIVERY_LINES:
-        dossiers = DeliveryDossier.objects.filter(case=case)
-        if line in ('delivery-handover/v1', 'delivery-archive/v1', 'delivery-release/v1'):
-            dossiers = dossiers.exclude(Exists(DeliveryRecord.objects.filter(dossier_id=OuterRef('pk'), kind='closure')))
+        dossiers = DeliveryDossier.objects.filter(case=case).exclude(
+            Exists(DeliveryRecord.objects.filter(dossier_id=OuterRef('pk'), kind='closure')))
         choices['dossier_id'] = (dossiers, ('candidate__reference', 'created_at'), lambda name, made: f'{name}, {day(made)}')
     if line in TEMPLATE_FIELDS:
         # A line grant does not admit a restricted template or a bound report.

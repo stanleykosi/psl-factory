@@ -155,7 +155,7 @@ export function headline(rb: Readback, ctxState: string | undefined): { label: s
     case 'decision':
       return { label: 'Closure · Waiting for your decision', tone: 'person', next: 'Close the project, or return it with a note.', detail: null };
     case 'awaiting':
-      return { label: 'Closure · Awaiting Head of PMO', tone: 'person', next: 'The Head of PMO decides on closure.', detail: null };
+      return { label: 'Closure · Awaiting PMO Lead', tone: 'person', next: 'The PMO Lead decides on closure.', detail: null };
     case 'ready':
       return { label: 'Closure · Ready to prepare', tone: 'neutral', next: null, detail: null };
     default: {
@@ -247,7 +247,15 @@ export const previousReport = (checklist: Checklist): number | null => {
 export type DecideForm = { note: string };
 /** Why a verdict may not be pressed yet, or null. The note is sent as typed; a return needs one. */
 export const decideHeld = (verdict: 'approve' | 'return', note: string, proof?: string, proofs: Proof[] = []): string | null =>
-  proof === undefined || !proofs.some((p) => String(p.id) === proof) ? (proofs.length === 0 ? TEXT.noDecisionProof : 'Choose a proof.') : note.trim() === '' ? (verdict === 'return' ? 'Add a note to return the closure.' : 'Add a note to close the project.') : note.length > NOTE_LIMIT ? `Keep the note to ${NOTE_LIMIT} characters.` : null;
+  proof !== undefined && !proofs.some((p) => String(p.id) === proof)
+    ? 'Choose a proof.'
+    : note.trim() === ''
+      ? verdict === 'return'
+        ? 'Add a note to return the closure.'
+        : 'Add a note to close the project.'
+      : note.length > NOTE_LIMIT
+        ? `Keep the note to ${NOTE_LIMIT} characters.`
+        : null;
 
 export type ReplaceForm = { report: string; source: string; reason: string };
 export const emptyReplace = (): ReplaceForm => ({ report: '', source: '', reason: '' });
@@ -266,13 +274,15 @@ export type FinanceForm = { complete: boolean; proof: string | undefined; note: 
 export const emptyFinance = (): FinanceForm => ({ complete: false, proof: undefined, note: '' });
 export function financeHeld(rb: Readback, f: FinanceForm): string | null {
   if (!f.complete) return 'Tick that these are all the milestone notifications.';
-  if (rb.financeEvidence.length === 0) return TEXT.noFinanceProof;
-  if (f.proof === undefined || !rb.financeEvidence.some((p) => String(p.id) === f.proof)) return 'Choose a Finance proof.';
+  if (f.proof !== undefined && !rb.financeEvidence.some((p) => String(p.id) === f.proof)) return 'Choose a Finance proof.';
   if (f.note.trim() === '') return 'Add a note.';
   if (f.note.length > FINANCE_NOTE_LIMIT) return `Keep the note to ${FINANCE_NOTE_LIMIT} characters.`;
   return null;
 }
-export const financeInputs = (f: FinanceForm): Record<string, unknown> => ({ evidence_id: Number(f.proof), note: f.note.trim() });
+export const financeInputs = (f: FinanceForm): Record<string, unknown> => ({
+  ...(f.proof !== undefined ? { evidence_id: Number(f.proof) } : {}),
+  note: f.note.trim(),
+});
 
 export const IDS = { decide: 'closure.decide', replace: 'closure.replace-report', finance: 'closure.finance-confirm' } as const;
 export const ALL_IDS: string[] = Object.values(IDS);
@@ -297,7 +307,7 @@ export function closureCommands(rb: Readback, ctx: Pick<LineContext, 'workId' | 
   }
   const f = rb.finance;
   if (f && f.confirmation_id === null) {
-    const reason = f.finding ?? (f.milestones.length === 0 ? 'No milestone notifications are listed.' : null);
+    const reason = f.finding ?? null;
     const finance = reason ? { disabledReason: reason } : {};
     out.push(
       makeCommand({

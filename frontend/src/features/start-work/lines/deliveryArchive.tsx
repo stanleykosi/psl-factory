@@ -89,7 +89,7 @@ function Form({ values, setValue, errors, readOnly, caseId, line, onRevision }: 
             />
           );
         })}
-      {reference && <TextControl name="reference" label="Reference" required maxLength={reference.maxLength} value={textOf(values.reference)} onChange={(v) => setValue('reference', v)} disabled={readOnly} error={errors.reference} />}
+      {reference && !reference.optional && <TextControl name="reference" label="Reference" required maxLength={reference.maxLength} value={textOf(values.reference)} onChange={(v) => setValue('reference', v)} disabled={readOnly} error={errors.reference} />}
     </>
   );
 }
@@ -106,7 +106,7 @@ export const deliveryArchive: LineForm = {
     if (idOf(values.dossier_id) === null) out.push({ name: 'dossier_id', label: 'Delivery record' });
     // Without the project's kinds the inventory would be declared empty by mistake.
     else if (values[KINDS] === undefined) out.push({ name: 'inventory', label: 'Evidence inventory' });
-    if (line && referenceOf(line.request_schema) && !textOf(values.reference)) out.push({ name: 'reference', label: 'Reference' });
+    if (line && referenceOf(line.request_schema) && !referenceOf(line.request_schema)?.optional && !textOf(values.reference)) out.push({ name: 'reference', label: 'Reference' });
     return out;
   },
   buildBody(values, ctx, line) {
@@ -118,7 +118,7 @@ export const deliveryArchive: LineForm = {
       case_revision: ctx.caseRevision,
       idempotency_key: ctx.idempotencyKey,
       intake: { dossier_id: idOf(values.dossier_id), inventory },
-      ...(line && referenceOf(line.request_schema) ? { reference: textOf(values.reference) } : {}),
+      ...(line && referenceOf(line.request_schema) && textOf(values.reference) ? { reference: textOf(values.reference) } : {}),
     } as unknown as StartBody;
   },
   target(name) {

@@ -25,9 +25,13 @@ JOB = obj({'id': ID, 'revision': REVISION, 'state': STATES})
 FILES = obj({**VERSIONS, 'plan_id': nullable(ID), 'store': nullable(TEXT), 'finding': {'type': 'string'},
     'verified': BOOLEAN, 'can_reserve': BOOLEAN, 'limited': BOOLEAN,
     'required_source_ids': array(ID, limit=20), 'sources': array(obj({'id': ID, 'label': TEXT}), limit=500),
+    'checks': array(obj({'key': TEXT, 'title': TEXT, 'status': TEXT, 'summary': TEXT, 'finding': nullable(TEXT)})),
+    'declared_inventory': array(obj({'kind': TEXT, 'evidence_id': nullable(ID)})),
+    'can_correct_inventory': BOOLEAN,
     'files': array(obj({'id': ID, 'name': TEXT, 'status': TEXT, 'job': nullable(JOB), 'group': TEXT,
         'source_id': nullable(ID), 'source_kind': nullable(TEXT),
-        'actions': array(choice('lookup', 'retry')), 'receipt': nullable(obj({'id': ID, 'at': DATETIME}))}), limit=500)})
+        'actions': array(choice('lookup', 'retry')), 'receipt': nullable(obj({'id': ID, 'at': DATETIME}))}), limit=500)},
+    optional=('checks', 'declared_inventory', 'can_correct_inventory'))
 
 
 def job_payload(job):
@@ -79,10 +83,33 @@ def inventory(request, work_id):
                   'job': job_payload(file.job) if state['can_operate'] else None,
                   'actions': [action for action, allowed in (('lookup', file.can_lookup), ('retry', file.can_retry)) if allowed],
                   'receipt': receipts.get(file.pk)} for file in state['files'][:500]]
+        native_panel = factory_archive.projection(actor, work)
+        checks_rows = [
+            {'key': key, 'title': check['title'], 'status': check['status'],
+             'summary': check.get('summary') or 'Current archive check is ready.',
+             'finding': check.get('finding') or None}
+            for key, check in native_panel['checks'].items()
+        ]
+        declared_rows = [
+            {'kind': item['kind'], 'evidence_id': item['evidence'].pk if item['evidence'] else None}
+            for item in native_panel['inventory']
+        ]
     return {'expected_revision': work.revision, 'case_revision': work.case.revision,
             'plan_id': plan.pk if plan else None, 'store': state.get('store_label'), 'finding': finding,
             'verified': state['verified'], 'can_reserve': can_reserve, 'limited': limited,
+            'checks': checks_rows, 'declared_inventory': declared_rows,
+            'can_correct_inventory': native_panel['can_correct'],
             'required_source_ids': required, 'sources': source_choices, 'files': files}
+
+
+@endpoint(method='POST', request=obj({**VERSIONS, 'inventory': factory_archive.INVENTORY,
+    'reason': {**TEXT, 'maxLength': 2000}}), response=WORK_RESULT,
+    summary='Update the declared archive artifact inventory on an open archive work item')
+def update_inventory(request, work_id, *, body):
+    work = require_line(request.user, work_id, factory_archive.DEFINITION)
+    updated = factory_archive.correct(request.user, work.pk, body['expected_revision'], body['case_revision'],
+                                      body['inventory'], body['reason'])
+    return result(updated)
 
 
 @endpoint(method='POST', request=obj({**VERSIONS, 'source_ids': {**array(ID, limit=500), 'minItems': 1, 'uniqueItems': True}}),

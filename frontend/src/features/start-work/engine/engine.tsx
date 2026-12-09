@@ -85,7 +85,7 @@ function Fields({ plan, values, setValue, errors, readOnly, caseId, project, onR
     <>
       {activeFields(plan, values).map(control)}
       {plan.upload && <FileControl name={plan.upload.name} label={plan.upload.label} value={fileOf(values[plan.upload.name])} onChange={(file) => setValue(plan.upload!.name, file ?? undefined)} disabledReason={caseId ? undefined : CHOOSE_PROJECT_FIRST} error={errors[plan.upload.name]} />}
-      {plan.reference && <TextControl name="reference" label="Reference" required={!plan.reference.optional} maxLength={plan.reference.maxLength} hint={referenceHint(plan, values)} value={textOf(values.reference)} onChange={(v) => setValue('reference', v)} disabled={readOnly} error={errors.reference} />}
+      {plan.reference && (!plan.reference.optional || line.key === 'pmo-minutes/v1') && <TextControl name="reference" label="Reference" required={!plan.reference.optional} maxLength={plan.reference.maxLength} hint={referenceHint(plan, values)} value={textOf(values.reference)} onChange={(v) => setValue('reference', v)} disabled={readOnly} error={errors.reference} />}
     </>
   );
 }

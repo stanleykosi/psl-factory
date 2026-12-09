@@ -49,6 +49,11 @@ const obj = (properties, optional = []) => ({ type: 'object', properties, requir
 const BOUNDED_REFERENCE = new Set(['finance-schedules/v1', 'finance-ppe/v1', 'pmo-finance/v1']);
 const REFERENCE = (line) =>
   BOUNDED_REFERENCE.has(line) ? { type: 'string', minLength: 1, maxLength: 100, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$' } : { type: 'string', minLength: 1, maxLength: 160 };
+const OPTIONAL_REFERENCE = new Set([
+  'pmo-minutes/v1', 'engagement/v1', 'pmo-leadership-report/v1', 'pmo-emergency/v1',
+  'delivery-release/v1', 'delivery-hypercare/v1', 'delivery-go-live/v1',
+  'delivery-handover/v1', 'delivery-archive/v1', 'delivery-closure/v1',
+]);
 const work = (line, intake, derivedReference = false) =>
   obj(
     {
@@ -60,7 +65,7 @@ const work = (line, intake, derivedReference = false) =>
       intake,
       ...(derivedReference ? {} : { reference: REFERENCE(line) }),
     },
-    ['background', ...(line === 'pmo-minutes/v1' || line === 'engagement/v1' ? ['reference'] : [])],
+    ['background', ...(OPTIONAL_REFERENCE.has(line) ? ['reference'] : [])],
   );
 const EMERGENCY_INPUTS = obj({ template_id: NID, authorization_id: NID, outcome_id: NID, audience: { enum: ['internal', 'client', null] } });
 export const SCHEMAS = {

@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { Checkbox, Select, TextArea, TextField } from '@/components';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 
-import { emptyFinance, emptyReplace, financeHeld, financeInputs, FINANCE_NOTE_LIMIT, REASON_LIMIT, replaceHeld, replaceInputs, REPORT_LIMIT, SOURCE_LIMIT, TEXT, type Readback } from './closureModel';
+import { emptyFinance, emptyReplace, financeHeld, financeInputs, FINANCE_NOTE_LIMIT, REASON_LIMIT, replaceHeld, replaceInputs, REPORT_LIMIT, SOURCE_LIMIT, type Readback } from './closureModel';
 import { Press, type Send } from './Press';
 
 export function ReplaceForm({ send, command }: { send: Send; command: CommandDescriptor }) {
@@ -44,9 +44,9 @@ export function FinanceForm({ readback, send, command }: { readback: Readback; s
       <h3 className="wr-head">Confirm milestone notifications</h3>
       <Checkbox label="These are all the milestone notifications" checked={form.complete} onChange={() => setForm({ ...form, complete: !form.complete })} />
       {evidence.length === 0 ? (
-        <p className="wr-line">{TEXT.noFinanceProof}</p>
+        <p className="wr-line">Your note will be recorded as Finance confirmation proof.</p>
       ) : (
-        <Select label="Finance proof" placeholder="Choose a proof record" options={evidence.map((p) => ({ value: String(p.id), label: p.label }))} value={form.proof} onChange={(v) => setForm({ ...form, proof: v })} />
+        <Select label="Finance proof" optional placeholder="Choose a proof record" options={evidence.map((p) => ({ value: String(p.id), label: p.label }))} value={form.proof} onChange={(v) => setForm({ ...form, proof: v })} />
       )}
       <TextArea label="Note" limit={FINANCE_NOTE_LIMIT} value={form.note} onChange={(ev) => setForm({ ...form, note: ev.target.value })} />
       <div className="wr-buttons">

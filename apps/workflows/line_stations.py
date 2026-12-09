@@ -358,6 +358,8 @@ def _change(work, row):
       Station('retro', 'Retrospective decision', PERSON, 'the Product or Engineering Lead', 'Record the retrospective decision.', 'decide the retrospective',
               'emergency', 'Go to the retrospective'),
       agent('report', 'Draft the report', 'Tola', 'drafting the report'),
+      Station('review_report', 'Review the report', PERSON, 'the PMO Lead', 'Review the retrospective report, then approve or return it.',
+              'review the retrospective report', 'emergency', 'Go to the review'),
       auto('verify', 'Publish & verify', 'sending the report and checking its receipts'))
 def _emergency(work, row):
     from apps.pmo.emergency_models import EmergencyReview
@@ -366,10 +368,12 @@ def _emergency(work, row):
     stage = status['stage']
     later = stage in ('retrospective', 'report', 'complete')
     reviewed = later and EmergencyReview.objects.filter(outcome_id=status.get('outcome')).exists()
+    version = panel['document']
     return {'investigate': investigated(work) or stage not in ('source', 'preauthorization', 'refused'),
             'preauth': stage in ('implementation', 'retrospective', 'report', 'complete'), 'outcome': later,
             'review': reviewed or stage in ('report', 'complete'), 'retro': stage in ('report', 'complete'),
-            'report': panel['document'] is not None}
+            'report': version is not None,
+            'review_report': stage == 'complete' or (version is not None and (approved(version) or bool(panel['jobs'])))}
 
 
 # Escalation (pmo-escalation/v1). Board: LINE-pmo-escalation (7 steps). Native: factory_escalation.report (decision, returned,
@@ -445,7 +449,8 @@ def _go_live(work, row):
     panel = row['go_live']
     version = panel['document']
     return {'investigate': investigated(work) or version is not None, 'draft': version is not None,
-            'review': approved(version) or panel['publication'] is not None, 'send': bool(panel['delivery_complete']),
+            'review': approved(version) or panel['publication'] is not None or bool(panel.get('sent_record')),
+            'send': bool(panel['delivery_complete'] or panel.get('sent_record')),
             'signatures': bool(panel['acceptance'])}
 
 
