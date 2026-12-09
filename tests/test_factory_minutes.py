@@ -417,7 +417,8 @@ class FactoryMinutesTests(TestCase):
         self.assertEqual(legacy_task.status, 'returned')
         self.assertNotContains(self.client.get(decision_url), 'Return for correction')
         self.data['meeting_version_id']=old.meeting.current_id
-        flow.correct(self.actor,self.work.pk,self.work.revision,rev(self.case),self.data,'Correct the actual meeting interpretation');self.work.refresh_from_db()
+        # A return now sends the work back to the PM's confirmation by itself (line 8); no manual correction step.
+        self.work.refresh_from_db()
         response=self.client.get('/work/'+str(self.work.pk)+'/');self.assertContains(response,'Retain or link existing commitments')
         before=MeetingVersion.objects.filter(meeting__reference='FORMAL-1').count()
         with self.assertRaisesRegex(ValidationError,'Retain existing action ID'):self.confirm()
