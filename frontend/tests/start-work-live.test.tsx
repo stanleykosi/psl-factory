@@ -56,7 +56,6 @@ afterEach(() => {
   setCsrfToken(null);
 });
 
-const WEEK = { from: '2026-11-16', to: '2026-11-22' };
 const PROJECT = { case_id: '00000000-0000-4000-8000-000000000001', title: 'Project 01', case_revision: 4, sample: false, django_url: '/', source_options_url: '/', workflow_intake_url: null };
 
 describe('chooser', () => {
