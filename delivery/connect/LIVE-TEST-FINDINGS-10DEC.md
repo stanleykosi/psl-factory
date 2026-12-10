@@ -131,3 +131,29 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
 - **Where:** /work/9 → Authorise → The price → Extra fee, at the 800 px pane width.
 - **What:** the value column is too narrow, so "PSL to confirm" stacks one letter per line.
 - **Behaviour:** the change is correctly held at Authorise until PSL's re-pricing rule exists. The button is disabled with a plain reason. Because of that hold, the Change notice, execution and close screens can't be reached on live.
+
+### 20. Escalation: "Escalate and let Tola draft" fails with no note, though the page says a note is only for return or refuse (work 18, as Kosisochukwu)
+- **Why:** the PMO Lead pressed the main button as the page invited, and got a technical error.
+- **Where:** /work/18 → Decide to escalate → "Escalate and let Tola draft", with the note empty.
+- **What:**
+  - The POST returned 422, and the alert read "Check the request fields. Check the required fields and allowed values."
+  - With a one-line note it worked: the decision was recorded and Tola started drafting.
+  - Either the server should accept an empty note for "escalate", or the page should ask for the note, in plain words.
+  - Header: after the decision it says "PM Camala Chelsea"; before, it said "PM Kosisochukwu Alimba". The header's "PM" changes to whoever the work waits on (same as finding 18).
+
+### 21. Weekly report: loops between "sources changed" and review; the PMO Lead can't review it (work 11, as Kosisochukwu)
+- **Why:** the report can never reach Send. Each time Camala reviews the changed sources, the sources are "changed" again. The PMO Lead sees no report and no Approve or Return.
+- **Where:** /work/11 → PMO Lead review, signed in as Kosisochukwu Alimba (PMO Lead).
+- **What:**
+  - The page says "Sources changed since Tola drafted. The project's PM reviews them, then the report goes on." and "The report's text isn't available to you here."
+  - It shows "Waiting for the PMO Lead to review the report." to the PMO Lead, with no buttons.
+  - Likely cause: the snapshot compares against records that keep changing (open issues, work items), so it never settles. The PMO Lead's read also hides the text while sources are stale.
+
+### 22. Minutes: the Send station says Ojowa was "not at the meeting" (work 17)
+- **Where:** /work/17 → Send, after the PMO Lead approved.
+- **What:**
+  - It lists "Ojowa Odunayo · Owns an action; not at the meeting".
+  - Ojowa was at the call, but work 17 was confirmed before client attendees could be marked, so attendance is empty.
+  - Old data, but the wording should be "attendance not recorded", not "not at the meeting".
+  - The PMO Lead review banner read "A PMO Lead approval of this exact outward projection is required", which is technical wording.
+  - The approval itself worked; Send now waits for Camala.
