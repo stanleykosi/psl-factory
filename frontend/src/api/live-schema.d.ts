@@ -11432,6 +11432,11 @@ export interface operations {
                         };
                         tracking_url: string | null;
                         proofs_url: string | null;
+                        project?: {
+                            title: string;
+                            client: string | null;
+                            pm: string | null;
+                        } | null;
                         staff_records?: {
                             key: string;
                             for_role: string;

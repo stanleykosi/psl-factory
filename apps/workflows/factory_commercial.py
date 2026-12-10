@@ -324,7 +324,11 @@ def projection(actor,work):
     result['jobs']=list(PublicationJob.objects.filter(publication__version=version).order_by('pk')) if version else []
     if work.status=='verified':
         try:verify(work)
-        except (ValidationError,PermissionDenied):result['readiness_changed']=True
+        except (ValidationError,PermissionDenied) as exc:
+            # Adopting the client's signed baseline is this line's own last step and moves the active baseline: that alone is not a source change.
+            from apps.pmo.models import BaselineAdoption
+            signed=revision is not None and BaselineAdoption.objects.filter(revision=revision).exists()
+            if not (signed and isinstance(exc,ValidationError) and 'Active baseline changed' in ' '.join(exc.messages)):result['readiness_changed']=True
     return result
 
 @transaction.atomic

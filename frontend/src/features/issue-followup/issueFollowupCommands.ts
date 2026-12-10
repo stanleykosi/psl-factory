@@ -216,7 +216,7 @@ export function ownerHeld(form: OwnerForm, owners: number, proofs: number, assig
     if (form.kind === 'team' && !assignment.recorder_roles.includes(form.role as never)) return 'Choose the role they record as.';
   }
   if (owners === 0) return NO_OWNERS;
-  if (!form.owner) return 'Choose the follow-up coordinator.';
+  if (!form.owner) return 'Choose who will own this issue.';
   if (form.kind !== 'team') return null;
   if (blank(form.reason)) return 'Say why.';
   if (form.reason.length > LIMITS.reason) return `The reason is over ${LIMITS.reason} characters.`;
