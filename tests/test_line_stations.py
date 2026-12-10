@@ -199,15 +199,19 @@ class PmoLines(TestCase):
     def test_emergency_change(self):
         def row(stage, document=None):
             return {'emergency': {'status': {'stage': stage, 'outcome': None}, 'document': document}}
-        self.assertEqual(walk(work('pmo-emergency/v1'), row('preauthorization'))[0], 'investigate')
+        # 10 Dec 2026 (L12 boards): What happened, Preauthorise, Outcome, Retrospective decision, Report
+        rows, _ = ls.progress(work('pmo-emergency/v1'), row('preauthorization'))
+        self.assertEqual([r['key'] for r in rows], ['happened', 'preauth', 'outcome', 'retro', 'report'])
+        self.assertEqual(walk(work('pmo-emergency/v1'), row('preauthorization'))[0], 'happened')
         self.assertEqual(walk(work('pmo-emergency/v1', investigated=True), row('preauthorization'))[0], 'preauth')
         self.assertEqual(walk(work('pmo-emergency/v1', investigated=True), row('refused'))[0], 'preauth')
         _, other = steps(work('pmo-emergency/v1', investigated=True), row('preauthorization'))
         self.assertEqual(other['text'], 'Waiting for the Incident Lead, Engineering Lead or CTO to decide on the emergency change.')
         self.assertEqual(walk(work('pmo-emergency/v1'), row('implementation'))[0], 'outcome')
-        self.assertEqual(walk(work('pmo-emergency/v1'), row('retrospective'))[0], 'review')     # no recorded review yet
-        self.assertEqual(walk(work('pmo-emergency/v1'), row('report'))[0], 'report')
-        self.assertEqual(walk(work('pmo-emergency/v1'), row('complete', Version()))[0], 'verify')
+        self.assertEqual(walk(work('pmo-emergency/v1'), row('retrospective'))[0], 'outcome')     # no recorded review yet: the outcome is not confirmed
+        current, rows = walk(work('pmo-emergency/v1'), row('report'))
+        self.assertEqual((current, rows['retro']), ('report', 'done'))
+        self.assertEqual(walk(work('pmo-emergency/v1'), row('complete', Version()))[0], 'report')   # done only once the work is verified
         self.assertIsNone(walk(work('pmo-emergency/v1', status='verified'), row('complete', Version()))[0])
 
     def test_planning(self):

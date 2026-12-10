@@ -375,21 +375,20 @@ def _change(work, row):
     return {'impact': at > 0, 'decide': decided, 'authorize': at > 1, 'notice': at > 2, 'execution': at > 3, 'golive': at > 4, 'close': at > 5}
 
 
-# Emergency change (pmo-emergency/v1). Board: LINE-pmo-emergency (7 steps).
+# Emergency change (pmo-emergency/v1). Board: L12 Emergency (5 stations, 10 Dec 2026). Tola's investigation is the first station; the
+# preauthorisation decision and the explicit authorisation are one station; recording the outcome and its mandatory review are one;
+# the retrospective decisions (with the reconciliation) are one; Tola's report, its review and the publication check are the last.
 # Native: factory_emergency.report (preauthorization or refused, implementation, retrospective, report, complete).
 @line('pmo-emergency/v1',
-      agent('investigate', 'Investigate', 'Tola', 'investigating the incident and the change'),
+      agent('happened', 'What happened', 'Tola', 'investigating the incident and the change'),
       Station('preauth', 'Preauthorise', PERSON, 'the Incident Lead, Engineering Lead or CTO', 'Decide whether the emergency change may go ahead.',
               'decide on the emergency change', 'emergency', 'Go to the decision'),
-      Station('outcome', 'Authorise & record the outcome', PERSON, 'the emergency authoriser, then the recorder', 'Record what was actually implemented and when, with proof.',
-              'record what was implemented', 'emergency', 'Go to the record'),
-      Station('review', 'Review the outcome', PERSON, 'the reviewer', 'Review the recorded outcome, with proof.', 'review the outcome', 'emergency', 'Go to the review'),
+      Station('outcome', 'Outcome', PERSON, 'the emergency authoriser, then the recorder and the reviewer',
+              'Record what was actually implemented and when, then confirm it.', 'record and confirm what was implemented', 'emergency', 'Go to the outcome'),
       Station('retro', 'Retrospective decision', PERSON, 'the Product or Engineering Lead', 'Record the retrospective decision.', 'decide the retrospective',
               'emergency', 'Go to the retrospective'),
-      agent('report', 'Draft the report', 'Tola', 'drafting the report'),
-      Station('review_report', 'Review the report', PERSON, 'the PMO Lead', 'Review the retrospective report, then approve or return it.',
-              'review the retrospective report', 'emergency', 'Go to the review'),
-      auto('verify', 'Publish & verify', 'sending the report and checking its receipts'))
+      Station('report', 'Report', PERSON, 'Tola, then the PMO Lead', 'Review the retrospective report, then approve or return it.',
+              'draft and review the retrospective report', 'emergency', 'Go to the review'))
 def _emergency(work, row):
     from apps.pmo.emergency_models import EmergencyReview
     panel = row['emergency']
@@ -397,12 +396,10 @@ def _emergency(work, row):
     stage = status['stage']
     later = stage in ('retrospective', 'report', 'complete')
     reviewed = later and EmergencyReview.objects.filter(outcome_id=status.get('outcome')).exists()
-    version = panel['document']
-    return {'investigate': investigated(work) or stage not in ('source', 'preauthorization', 'refused'),
-            'preauth': stage in ('implementation', 'retrospective', 'report', 'complete'), 'outcome': later,
-            'review': reviewed or stage in ('report', 'complete'), 'retro': stage in ('report', 'complete'),
-            'report': version is not None,
-            'review_report': stage == 'complete' or (version is not None and (approved(version) or bool(panel['jobs'])))}
+    return {'happened': investigated(work) or stage not in ('source', 'preauthorization', 'refused'),
+            'preauth': stage in ('implementation', 'retrospective', 'report', 'complete'),
+            'outcome': reviewed or stage in ('report', 'complete'), 'retro': stage in ('report', 'complete'),
+            'report': stage == 'complete'}
 
 
 # Escalation (pmo-escalation/v1). Board: LINE-pmo-escalation (7 steps). Native: factory_escalation.report (decision, returned,
