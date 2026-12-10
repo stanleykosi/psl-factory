@@ -39,6 +39,43 @@ BASELINE = obj({'state': choice('adopted', 'ready', 'held', 'not_ready'), 'revis
     'methods': array(TEXT, limit=20), 'signer': nullable(TEXT), 'signer_named': BOOLEAN}, optional=('signer_named',))
 
 
+# 10 Dec 2026 (L05 stations): the plan the station boards draw, from records the server already holds: Costing's milestones by week and
+# billing split, the planned start from the engagement, and who recorded the plan, the baseline and the hand-off, and when.
+DATE = {'type': 'string', 'format': 'date'}
+STEP = obj({'at': DATETIME, 'by': TEXT})
+WEEK = {'type': 'integer', 'minimum': 1, 'maximum': 52}
+SCHEDULE = obj({'planned_start': nullable(DATE), 'weeks': nullable(WEEK),
+    'milestones': array(obj({'name': TEXT, 'start_week': WEEK, 'end_week': WEEK}), limit=14),
+    'billing_stages': array(obj({'name': TEXT, 'percent': TEXT, 'trigger': TEXT}), limit=6),
+    'confirmed': nullable(STEP), 'agreed': nullable(obj({'at': DATETIME, 'by': TEXT, 'version': REVISION})), 'handed_at': nullable(DATETIME)})
+
+
+def schedule(actor, case, head, ready):
+    """The plan as it stands: None when the project has no milestones, billing split or recorded step yet."""
+    from apps.identity.services import can
+    from apps.pmo import commercial_stations as stations, planning_costing
+    from apps.pmo.commercial_models import BaselineAdoption
+    from apps.pmo.engagement_models import EngagementDetails
+    from apps.pmo.models import CommercialCase
+
+    name_of = lambda user: user.get_full_name() or user.username
+    estimates = stations.current_estimates(case)
+    milestones = [{key: row[key] for key in ('name', 'start_week', 'end_week')} for row in (estimates.payload.get('milestones') or [])] if estimates else []
+    dossier = CommercialCase.objects.filter(case=case).select_related('current').first()
+    split = stations.current_split(dossier.current) if dossier and dossier.current else None
+    stages = [{key: row[key] for key in ('name', 'percent', 'trigger')} for row in split.payload['billing_stages']] if split and can(actor, case, 'commercial.read') else []
+    start = EngagementDetails.objects.filter(case=case).order_by('-pk').values_list('planned_start', flat=True).first() if can(actor, case, 'engagement.read') else None
+    done = planning_costing.confirmation(case, head) if head else None
+    adoption = BaselineAdoption.objects.filter(revision__dossier__case=case).select_related('actor', 'revision').order_by('-pk').first()
+    handed = DeliverySource.objects.filter(dossier__case=case, kind='scope_baseline', evidence=ready).order_by('-pk').first() if ready and can(actor, case, 'delivery.read') else None
+    if not (milestones or stages or done or adoption or handed):
+        return None
+    return {'planned_start': start, 'weeks': max((row['end_week'] for row in milestones), default=None), 'milestones': milestones, 'billing_stages': stages,
+            'confirmed': {'at': done.created_at, 'by': name_of(done.actor)} if done else None,
+            'agreed': {'at': adoption.created_at, 'by': name_of(adoption.actor), 'version': adoption.revision.number} if adoption else None,
+            'handed_at': handed.created_at if handed else None}
+
+
 @endpoint(response=obj({
     'revision': REVISION, 'packet_id': nullable(ID), 'packet': nullable(INPUT), 'finding': EMPTY_TEXT,
     'can_record_input': BOOLEAN, 'review_roles': array(TEXT), 'effort_reviewed': BOOLEAN,
@@ -46,7 +83,8 @@ BASELINE = obj({'state': choice('adopted', 'ready', 'held', 'not_ready'), 'revis
     'readiness': nullable(obj({'evidence_id': ID, 'delivery_dossiers': array(obj({'id': ID, 'label': TEXT}), limit=25),
         'source_ids': array(ID, limit=25)})),
     'can_attach_plan': BOOLEAN, 'agreed_plan_id': nullable(ID), 'baseline': nullable(BASELINE), 'plan_confirmation': nullable(CONFIRMATION),
-}, optional=('can_attach_plan','agreed_plan_id','baseline','plan_confirmation')), summary='Read the current Planning packet, received department input, readiness and exact Delivery handoff')
+    'schedule': nullable(SCHEDULE),
+}, optional=('can_attach_plan','agreed_plan_id','baseline','plan_confirmation','schedule')), summary='Read the current Planning packet, received department input, readiness and exact Delivery handoff')
 @read_observation
 def detail(request, case_id):
     from apps.identity.factory_access import readable_cases
@@ -111,7 +149,8 @@ def detail(request, case_id):
         confirmation = (planning_costing.state(actor, case, head) if head and packet_value is not None and packet_value.get('costing_backed') else None)
     except (ValidationError, PermissionDenied):
         confirmation = None
-    return {'baseline': baseline, 'plan_confirmation': confirmation, 'can_attach_plan': bool(head and packet_value is not None and planning_agreement.may_attach(actor, case)),
+    plan = schedule(actor, case, head, domain.latest(case, 'ready')) if packet_value is not None else None
+    return {'schedule': plan, 'baseline': baseline, 'plan_confirmation': confirmation, 'can_attach_plan': bool(head and packet_value is not None and planning_agreement.may_attach(actor, case)),
             'agreed_plan_id': agreed.pk if agreed else None,
             'revision': case.revision, 'packet_id': head.pk if head else None, 'packet': packet_value,
             'finding': finding or collection.get('finding') or '', 'review_roles': review_roles,

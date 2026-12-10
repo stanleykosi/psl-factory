@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.97.0",
+    "version": "1.98.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -103266,6 +103266,174 @@
                           "required": [
                             "confirmed",
                             "can_confirm"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "schedule": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "planned_start": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "weeks": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 52
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "milestones": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "start_week": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 52
+                                  },
+                                  "end_week": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 52
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "start_week",
+                                  "end_week"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 14
+                            },
+                            "billing_stages": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "percent": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "trigger": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "percent",
+                                  "trigger"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 6
+                            },
+                            "confirmed": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "at": {
+                                      "type": "string",
+                                      "format": "date-time"
+                                    },
+                                    "by": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "at",
+                                    "by"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "agreed": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "at": {
+                                      "type": "string",
+                                      "format": "date-time"
+                                    },
+                                    "by": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "version": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 2147483647
+                                    }
+                                  },
+                                  "required": [
+                                    "at",
+                                    "by",
+                                    "version"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "handed_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "planned_start",
+                            "weeks",
+                            "milestones",
+                            "billing_stages",
+                            "confirmed",
+                            "agreed",
+                            "handed_at"
                           ],
                           "additionalProperties": false
                         },

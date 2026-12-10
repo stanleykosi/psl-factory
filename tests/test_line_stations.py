@@ -210,15 +210,24 @@ class PmoLines(TestCase):
         self.assertIsNone(walk(work('pmo-emergency/v1', status='verified'), row('complete', Version()))[0])
 
     def test_planning(self):
-        self.assertEqual(walk(work('planning/v1'), {})[0], 'investigate')
+        # 10 Dec 2026 (L05 boards): Plan, Baseline agreed, Hand off to delivery
+        self.assertEqual(walk(work('planning/v1'), {})[0], 'plan')
         waiting = {'department_requests': [{'status': 'referenced_accepted'}, {'status': 'awaiting_source'}]}
-        current, rows = walk(work('planning/v1'), waiting)
-        self.assertEqual((current, rows['ask']), ('record', 'done'))
-        mine, other = steps(work('planning/v1'), waiting, panels=('planning-owner-requests',))
-        self.assertEqual((mine['target'], mine['button']), ('planning-owner-requests', 'Go to your request'))
-        self.assertEqual(other['text'], 'Waiting for the department owners to record their input.')
+        self.assertEqual(walk(work('planning/v1'), waiting)[0], 'plan')
+        confirmed = {'plan': {'confirmed': True, 'baseline': False, 'acts': ['baseline']}}
+        current, rows = walk(work('planning/v1'), confirmed)
+        self.assertEqual((current, rows['plan']), ('baseline', 'done'))
+        mine, _ = steps(work('planning/v1'), confirmed, panels=('planning-owner-requests',))
+        self.assertEqual((mine['for_you'], mine['target'], mine['button']), (True, 'planning-owner-requests', 'Go to the baseline'))
+        _, other = steps(work('planning/v1'), {'plan': {'confirmed': True, 'acts': []}})
+        self.assertEqual((other['for_you'], other['text']), (False, 'Waiting for the project’s PM to agree the baseline.'))
+        self.assertEqual(walk(work('planning/v1'), {'plan': {'confirmed': True, 'baseline': True}})[0], 'handoff')
         answered = {'department_requests': [{'status': 'referenced_accepted'}]}
-        self.assertEqual(walk(work('planning/v1'), answered)[0], 'readiness')
+        self.assertEqual(walk(work('planning/v1'), answered)[0], 'baseline')
+        mine, _ = steps(work('planning/v1'), {'plan': {'acts': ['plan']}}, panels=('planning-owner-requests',))
+        self.assertEqual((mine['for_you'], mine['button']), (True, 'Go to the plan'))
+        _, not_yours = steps(work('planning/v1'), {'plan': {'acts': ['baseline']}}, panels=('planning-owner-requests',))
+        self.assertEqual(not_yours['text'], 'Waiting for the project’s PM to confirm the plan.')   # acts is the whole answer, not needs_me
 
 
 class DeliveryLines(TestCase):
