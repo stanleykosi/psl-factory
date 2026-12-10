@@ -5,6 +5,9 @@
 // can correct; actions and changes not counted); 7103 Tuesday sent, one recipient without a receipt, reconcile listed; 7104 monthly
 // received, every recipient has a receipt, output link; 7105 the item's revision is null (the readback still works); 7106 not yours
 // (404); 7107 monthly review that offers only approve; 7108 monthly review that offers nothing and cannot be corrected.
+// 10 Dec 2026 (L11 stations): 7109 monthly review on the station page (period and draft done, review is the reader's turn), 7110 delivered
+// (every station done, every recipient has a receipt), 7111 the draft is being written (the draft station is current, nothing to read yet), 7112
+// the Tuesday update (no review; the review station is skipped). These four serve /tracking, the others do not (they keep the plain page).
 // Intake: the project number n picks the answer: n mod 3 is 1 (every project available, one template), 2 (own projects only, no
 // template), 0 (every project available, two templates). A start for a project answers 201 with work 7101.
 // Scenarios (cookie psl_mock_scenario or header x-mock-scenario): a status number answers every route here with it; for the writes
@@ -13,7 +16,7 @@
 // key, the start ran), start_422 (a period field), start_429, start_503, csrf_failed, start_denied, start_missing.
 import { workLive } from './work-live.mjs';
 
-export const LEADERSHIP_PATH = /^\/api\/v1\/(?:work\/(710[1-8])(\/history|\/leadership-report|\/reviews|\/actions)?|projects\/([^/]+)\/leadership-report-intake)$/;
+export const LEADERSHIP_PATH = /^\/api\/v1\/(?:work\/(71(?:0[1-8]|09|1[0-2]))(\/history|\/leadership-report|\/reviews|\/actions|\/tracking)?|projects\/([^/]+)\/leadership-report-intake)$/;
 
 const NOW = '2026-11-26T09:00:00Z';
 const BODIES = {
@@ -51,6 +54,17 @@ const TUESDAY = () => ({
   risks: section('One dependency may slip.', [313], 'partial'),
   blockers: section('No blocker was reported.', []),
   dependencies: section('The shared environment is needed by two projects.', [314]),
+});
+const DRAFTED = '2026-11-26T08:15:00Z';
+/** The report as it reads: the headline, then each section in the order of the sections given, the way the server's `document` carries it. */
+const documentOf = (sections, decision = null, role = 'CEO') => ({
+  sections: [
+    { key: 'executive_summary', text: 'Monthly executive · 1 Nov to 30 Nov 2026. Selected PMO evidence only.', coverage: null },
+    ...Object.entries(sections).map(([key, v]) => ({ key, text: v.text, coverage: v.coverage })),
+  ],
+  drafted_at: DRAFTED,
+  review_role: role,
+  decision,
 });
 const COUNTS = [
   { domain: 'meetings', count: 41 },
@@ -90,6 +104,7 @@ const START = {
   },
   7103: {
     state: 'awaiting_reconciliation',
+    stations: ['done', 'done', 'skipped', 'current'],
     revision: 5,
     caseRevision: 9,
     actions: ['reconcile'],
@@ -100,6 +115,7 @@ const START = {
     revision: 9,
     caseRevision: 14,
     output_url: '/api/v1/work/7104/output',
+    stations: ['done', 'done', 'done', 'done'],
     report: { kind: 'monthly_executive', audience: 'internal', editable_sections: MONTHLY(), document_version_id: 9004, review_verdicts: [], can_correct: false, recipients: RECIPIENTS, next_action: 'Nothing more to do.', coverage: coverage() },
   },
   7105: {
@@ -122,6 +138,37 @@ const START = {
     caseRevision: 11,
     report: { kind: 'monthly_executive', audience: 'internal', editable_sections: MONTHLY(), document_version_id: 9008, review_verdicts: [], can_correct: false, recipients: [], next_action: 'The report is waiting for its reviewer.', coverage: coverage() },
   },
+};
+
+START[7109] = {
+  state: 'action_needed',
+  revision: 7,
+  caseRevision: 12,
+  stations: ['done', 'done', 'current', 'todo'],
+  report: { kind: 'monthly_executive', audience: 'management', editable_sections: MONTHLY(), document_version_id: 9109, review_verdicts: ['approve', 'return', 'reject'], can_correct: true, recipients: [], next_action: 'Decide whether this report goes out.', document: documentOf(MONTHLY()), coverage: coverage({ project_register: [{ id: '5f1d0000-0000-4000-8000-000000000001', name: 'Kora Logistics', unavailable_domains: ['issues', 'changes'] }, { id: '5f1d0000-0000-4000-8000-000000000002', name: 'Lendora Planning portal', unavailable_domains: [] }] }) },
+};
+START[7110] = {
+  state: 'verified',
+  revision: 9,
+  caseRevision: 14,
+  output_url: '/api/v1/work/7110/output',
+  stations: ['done', 'done', 'done', 'done'],
+  report: { kind: 'monthly_executive', audience: 'internal', editable_sections: null, document_version_id: 9110, review_verdicts: [], can_correct: false, recipients: RECIPIENTS, next_action: 'Nothing more to do.', document: documentOf(MONTHLY(), { verdict: 'approve', by: 'Ojowa Odunayo', at: '2026-11-26T10:30:00Z' }), coverage: coverage() },
+};
+START[7111] = {
+  state: 'processing',
+  revision: 4,
+  caseRevision: 12,
+  stations: ['done', 'current', 'todo', 'todo'],
+  activity: { label: 'Drafting the monthly report', watching: true },
+  report: { kind: 'monthly_executive', audience: 'management', editable_sections: null, document_version_id: null, review_verdicts: [], can_correct: false, recipients: [], next_action: 'Tola is drafting the report.', document: null, coverage: coverage() },
+};
+START[7112] = {
+  state: 'processing',
+  revision: 6,
+  caseRevision: 10,
+  stations: ['done', 'done', 'skipped', 'current'],
+  report: { kind: 'internal_tuesday', audience: 'internal', editable_sections: null, document_version_id: 9112, review_verdicts: [], can_correct: false, recipients: [], next_action: 'The report is being sent.', document: { ...documentOf(TUESDAY(), null, null) }, coverage: coverage({ scope: 'approved_project_scope', projects: 3 }) },
 };
 
 let live = {};
@@ -149,8 +196,22 @@ const readbackOf = (id) => {
     can_correct: r.can_correct,
     recipients: r.recipients,
     next_action: r.next_action,
+    // the server's `document`: what the report reads and who decided it (null when the reader cannot read it)
+    document: r.document !== undefined ? r.document : r.editable_sections ? documentOf(r.editable_sections, null, r.kind === 'monthly_executive' ? 'CEO' : null) : null,
   };
 };
+const STATION_LABELS = [['period', 'The period', 'Tola', true], ['draft', 'Draft', 'Tola', true], ['review', 'Review', 'the leadership reviewer', false], ['publish', 'Publish', 'the configured publisher', false]];
+/** The tracking read's stations as the server walks them (apps/workflows/line_stations.py): period, draft, review, publish. */
+function tracking(id) {
+  const c = current(id);
+  const [, template] = workLive({ method: 'get', url: new URL('http://mock/api/v1/work/4102/tracking'), scenario: undefined, csrfOk: true, persona: 'finance_lead' });
+  const marks = c.stations;
+  const stations = STATION_LABELS.map(([key, label, role, agent], i) => ({ key, label, role, agent, status: marks[i] }));
+  const now = stations.find((s) => s.status === 'current')?.key ?? null;
+  const mine = now === 'review' && c.report.review_verdicts.length > 0;
+  const next = now === null ? { text: 'Done. Nothing more is needed on this line.', for_you: false, target: null, button: null } : mine ? { text: 'Review the report, then approve, return or refuse it.', for_you: true, target: 'leadership-report', button: 'Go to the review' } : { text: c.report.next_action, for_you: false, target: null, button: null };
+  return { ...template, work_id: id, line: { stations, current_station: now, closed: false, next_step: next } };
+}
 const LABELS = { processing: 'Processing', action_needed: 'Action needed', waiting: 'Waiting', awaiting_reconciliation: 'Awaiting reconciliation', verified: 'Verified' };
 const item = (id) => {
   const c = current(id);
@@ -165,7 +226,7 @@ const item = (id) => {
     status_label: LABELS[c.state],
     reference: 'RPT-2026-11',
     output_url: c.output_url ?? null,
-    tracking_url: null,
+    tracking_url: c.stations ? `/api/v1/work/${id}/tracking` : null,
     agent: null,
     verified_at: c.state === 'verified' ? '2026-11-27T12:00:00Z' : null,
     updated_at: `${NOW.slice(0, 17)}${String(c.revision ?? 0).padStart(2, '0')}Z`,
@@ -221,7 +282,8 @@ function write(id, route, scenario, csrfOk, rawBytes) {
     if (!r.review_verdicts.includes(body.verdict)) return [403, BODIES[403]];
     if (body.verdict !== 'approve' && String(body.note).trim() === '') return invalid('note', 'A note is needed to return or refuse.');
     const state = body.verdict === 'approve' ? 'processing' : body.verdict === 'return' ? 'processing' : 'action_needed';
-    live[id] = { ...c, state, revision: c.revision + 1, caseRevision: c.caseRevision + 1, report: { ...r, review_verdicts: [], can_correct: false, next_action: body.verdict === 'approve' ? 'The report is being sent.' : 'The report was sent back.' } };
+    const stations = c.stations && (body.verdict === 'approve' ? ['done', 'done', 'done', 'current'] : ['done', 'current', 'todo', 'todo']);
+    live[id] = { ...c, state, revision: c.revision + 1, caseRevision: c.caseRevision + 1, ...(stations ? { stations } : {}), report: { ...r, review_verdicts: [], can_correct: false, next_action: body.verdict === 'approve' ? 'The report is being sent.' : 'The report was sent back.', ...(r.document ? { document: { ...r.document, decision: { verdict: body.verdict, by: 'Ojowa Odunayo', at: NOW } } } : {}) } };
     if (scenario === 'wdrop') return ['drop'];
     return [200, { work_id: id, state, revision: c.revision + 1, review_id: 9600 + c.revision }];
   }
@@ -230,7 +292,7 @@ function write(id, route, scenario, csrfOk, rawBytes) {
   const keysNow = Object.keys(r.editable_sections);
   if (!sameKeys(body.sections ?? {}, keysNow)) return invalid('sections', 'Send every section.');
   if (body.selection?.scope && ('mode' in body.selection.scope || 'actor' in body.selection.scope || 'configuration' in body.selection.scope)) return invalid('selection.scope', 'Send only the domains.');
-  live[id] = { ...c, revision: c.revision + 1, caseRevision: c.caseRevision + 1, report: { ...r, editable_sections: body.sections } };
+  live[id] = { ...c, revision: c.revision + 1, caseRevision: c.caseRevision + 1, ...(c.stations ? { stations: ['done', 'current', 'todo', 'todo'] } : {}), report: { ...r, editable_sections: body.sections, ...(c.stations ? { document: null, document_version_id: null, review_verdicts: [] } : {}) } };
   if (scenario === 'wdrop') return ['drop'];
   return [200, { work_id: id, state: c.state, revision: c.revision + 1 }];
 }
@@ -346,5 +408,6 @@ export function leadershipLive({ method, url, scenario, csrfOk, persona, rawByte
   if (part === '') return [200, item(id)];
   if (part === '/history') return [200, { items: [], as_of: NOW, next_before: null }];
   if (part === '/leadership-report') return [200, readbackOf(id)];
+  if (part === '/tracking') return current(id).stations ? [200, tracking(id)] : [404, BODIES[404]];
   return [404, BODIES[404]];
 }
