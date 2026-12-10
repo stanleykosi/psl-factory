@@ -100,13 +100,11 @@ class DeliveryWorkNameTests(TestCase):
         self.assertIsNone(handoff_work_name('delivery-release/v1', 'REL-2027-01', project))
         self.assertIsNone(handoff_work_name('planning/v1', 'planning-packet-295', project))
 
-    def test_the_project_journey_and_my_work_use_it(self):
-        from apps.core.factory_api.work import titled
-        from apps.core.project_journey import work_timeline
-        from apps.workflows.models import FactoryWork
+    def test_my_work_uses_it_and_hides_the_stored_reference(self):
+        from apps.core.factory_api.work import summary, titled
+        from apps.core.presentation import workspace_name
         f = setup()
-        FactoryWork.objects.filter(pk=f['w'].pk).update(definition='delivery-release/v1', request={'reference': 'planning-packet-295'})
-        work = FactoryWork.objects.get(pk=f['w'].pk)
-        self.assertEqual(titled(work), f'Delivery · {work.case.title}')
-        row = work_timeline(FactoryWork.objects.filter(pk=work.pk), 1)['items'][0]
-        self.assertEqual((row['line'], row['reference']), (f'Delivery · {work.case.title}', None))
+        work = f['w']
+        work.definition, work.request = 'delivery-release/v1', {'reference': 'planning-packet-295'}  # in memory: the stored work is immutable
+        self.assertEqual(titled(work), f'Delivery · {workspace_name(work.case)}')
+        self.assertIsNone(summary({'work': work, 'state': 'Waiting'})['reference'])
