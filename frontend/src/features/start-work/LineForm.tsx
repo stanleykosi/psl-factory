@@ -102,11 +102,13 @@ export function LineDrawer({ form, line, lineKey, onBack, onClose, onStarted, pa
     );
   }
 
+  const blockedReason = start.uncertain ? undefined : form.blockedReason?.(start.values);
   const footer = (
     <>
+      {blockedReason && <span className="psl-hint sw-foothint">{blockedReason}</span>}
       {start.uncertain && <span className="psl-hint sw-foothint">If it started, it will appear in My work.</span>}
       {wide && cancel}
-      <Button kind="start" className="sw-primary" busy={start.busy} busyLabel="Starting…" onClick={() => void start.submit()}>
+      <Button kind="start" className="sw-primary" disabled={blockedReason !== undefined} busy={start.busy} busyLabel="Starting…" onClick={() => void start.submit()}>
         {start.uncertain ? 'Check again' : form.startLabel}
       </Button>
     </>

@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 10 December 2026 · Live round 6: plain Engagement start and contact (API 1.107.0, no migration)
+
+Findings 30, 40, 41, 42. 30: Log an engagement asks only for the project; the won bid and its signed record are found automatically ("Won on 10 Dec 2026 · signed SOW") and a project with nothing signed says so and Start is disabled with the reason. 40: the PM adds the primary contact (client, name, title, email, email required) on the Engagement Project details station; the server records it with the engagement's own source as evidence (`contact` on the details/register bodies; the work read's `contact` gained `email`); the client page's email is no longer optional. 41: the contract value falls back to the signed proposal's price (`sow_document.signed_price`) when no separate SOW document was kept. 42: the delivery work Planning's hand-off starts reads "Delivery · <project>" in My work and the project journey (display name only). Tests: `tests/test_engagement_round6.py`; frontend start-work, clients and engagement-live tests.
+
 ## 10 December 2026 · Live round 5: acknowledging does not finish the issue line (no contract change)
 
 The issue line's stations follow the issue's own status: only Resolved reaches Close and only Closed is Done. The work's `verified` status still means "the owner's update was checked"; it no longer shows the line as Done. Django tests run in CI.

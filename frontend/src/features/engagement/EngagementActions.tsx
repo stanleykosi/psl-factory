@@ -174,6 +174,22 @@ function DetailsStation({ model, commands, reference }: { model: Model; commands
   const start = field('start', e.details?.planned_start ?? '');
   const brief = field('brief', e.details?.brief ?? '');
   const contact = e.contact;
+  // The primary contact is added right here (finding 40): name, title and email, the email required. A contact already recorded with an
+  // email is shown; "Change" opens the same form. Its evidence is the engagement's own record, taken by the server.
+  const changing = field('c_change') === '1';
+  const askContact = editable && (contact === null || !contact.email.trim() || changing);
+  const cClient = field('c_client', contact?.client_name ?? '').trim();
+  const cName = field('c_name', contact?.name ?? '').trim();
+  const cRole = field('c_role', contact?.role ?? '').trim();
+  const cEmail = field('c_email', contact?.email ?? '').trim();
+  const typedContact = askContact && [cClient, cName, cRole, cEmail].some(Boolean);
+  const contactHeld =
+    (askContact && needs.client_contact && !typedContact && 'Add the primary client contact: name, title and email.') ||
+    (typedContact && !cClient && 'Add the client’s name.') ||
+    (typedContact && !cName && 'Add the contact’s name.') ||
+    (typedContact && !cEmail && 'Add the contact’s email. Registering the project needs it.') ||
+    (typedContact && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cEmail) && 'Enter a valid email address for the contact.') ||
+    null;
   const roles = e.registration_roles;
   const role = roles.length === 1 ? roles[0] : field('reg_role');
   const changes = [
@@ -188,12 +204,14 @@ function DetailsStation({ model, commands, reference }: { model: Model; commands
     (!ref.trim() && 'Add the project ID.') ||
     (needs.planned_start && !start && 'Choose the planned start date.') ||
     (needs.brief && !brief.trim() && 'Describe the client request in a sentence or two.') ||
-    (needs.client_contact && e.project_contact_id === null && 'The primary client contact is missing. Add it in the client record first.') ||
+    contactHeld ||
+    (!askContact && needs.client_contact && e.project_contact_id === null && 'The primary client contact is missing. Add it below.') ||
     (!proof && 'There is no source on file to attach the details to.') ||
     (planId === null && 'There is no plan source on file to attach the details to.') ||
     (one && roles.length > 1 && !role && 'Choose the role you are acting in.') ||
     null;
-  const details = { capture_id: e.capture?.id, reference: ref.trim(), plan_id: planId, evidence_id: proof?.id, checked: true, planned_start: start || null, contact_id: e.project_contact_id, brief: brief.trim() };
+  const details = { capture_id: e.capture?.id, reference: ref.trim(), plan_id: planId, evidence_id: proof?.id, checked: true, planned_start: start || null, contact_id: typedContact ? null : e.project_contact_id, brief: brief.trim(),
+    ...(typedContact ? { contact: { client_name: cClient, name: cName, role: cRole, email: cEmail } } : {}) };
   const confirm = model.action(one ? r : d, 'Confirm project details', held, () => {
     if (!e.capture || !proof || planId === null) return;
     if (one && r) void model.press(r, { role, value: ref.trim(), plan_id: planId, details_id: null, evidence_id: proof.id, details });
@@ -205,7 +223,7 @@ function DetailsStation({ model, commands, reference }: { model: Model; commands
     { key: 'value', label: 'Contract value', value: total ?? NOT_RECORDED },
     ...(e.billing_stage_count !== null ? [{ key: 'stages', label: 'Billing stages', sub: 'From the SOW split', value: e.billing_stage_count }] : []),
     { key: 'start', label: 'Planned start', value: dateWords(start || null), sub: was(start, e.details?.planned_start ?? null) ? <>was <s>{dateWords(e.details?.planned_start)}</s></> : undefined },
-    { key: 'contact', label: 'Primary contact', value: contact ? first(contact.name) : NOT_RECORDED },
+    { key: 'contact', label: 'Primary contact', value: typedContact ? first(cName || NOT_RECORDED) : contact ? first(contact.name) : NOT_RECORDED },
   ];
   const who = e.steps.details;
   return (
@@ -221,7 +239,7 @@ function DetailsStation({ model, commands, reference }: { model: Model; commands
             <RowText label="Project name">{e.project_name}</RowText>
           </FieldRow>
           <FieldRow label="Client" why="The client named on the project’s contact record.">
-            <RowText label="Client">{contact?.client_name ?? NOT_RECORDED}</RowText>
+            <RowText label="Client">{(typedContact ? cClient : contact?.client_name) || NOT_RECORDED}</RowText>
           </FieldRow>
           <FieldRow label="Contract value" why="This is the total fee in the signed SOW, not the Costing price before negotiation. It is read from the SOW and cannot be changed here.">
             <RowText label="Contract value">{total ?? NOT_RECORDED}</RowText>
@@ -235,23 +253,49 @@ function DetailsStation({ model, commands, reference }: { model: Model; commands
           <FieldRow label="Project description" changed={was(brief, e.details?.brief ?? null)} why="A sentence or two about what the client asked for. Registering a live project needs it.">
             <RowInput label="Project description" maxLength={2000} value={brief} readOnly={!editable} onChange={set('brief')} />
           </FieldRow>
-          <ColHead title="Primary contact" note={contact ? 'From the client record' : 'Not added yet'} />
-          <FieldRow label="Primary contact" bare why="The primary contact is the one on the client record for this project.">
-            {contact ? <ChoiceGroup label="Primary contact" choices={[{ value: String(contact.id), label: `${contact.name}${contact.role ? ` · ${contact.role}` : ''}` }]} value={String(contact.id)} onChange={() => undefined} readOnly /> : <RowText label="Primary contact">No primary contact yet</RowText>}
-          </FieldRow>
-          {model.caseId && (
-            <div className="st-add">
-              <a className="psl-link" href={`/clients/${model.caseId}`}>
-                {contact ? 'Add or change the contact in the client record' : 'Add the primary contact in the client record'}
-              </a>
-            </div>
+          <ColHead title="Primary contact" note={typedContact ? 'Added here' : contact ? 'From the client record' : 'Not added yet'} />
+          {askContact ? (
+            <>
+              <FieldRow label="Client" why="The client’s name as it should appear on the project.">
+                <RowInput label="Client name" maxLength={160} value={field('c_client', contact?.client_name ?? '')} onChange={set('c_client')} />
+              </FieldRow>
+              <FieldRow label="Contact name" why="The person at the client who is the project’s primary contact.">
+                <RowInput label="Contact name" maxLength={160} value={field('c_name', contact?.name ?? '')} onChange={set('c_name')} />
+              </FieldRow>
+              <FieldRow label="Title" why="Their role at the client, for example Head of supply.">
+                <RowInput label="Title" maxLength={100} value={field('c_role', contact?.role ?? '')} onChange={set('c_role')} />
+              </FieldRow>
+              <FieldRow label="Email" why="Registering the project needs the primary contact’s email.">
+                <RowInput label="Email" type="email" maxLength={254} value={field('c_email', contact?.email ?? '')} onChange={set('c_email')} />
+              </FieldRow>
+              {changing && (
+                <div className="st-add">
+                  <Button kind="text" size="sm" onClick={() => model.set('c_change')('')}>
+                    Keep the recorded contact
+                  </Button>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <FieldRow label="Primary contact" bare why="The primary contact is the one on the client record for this project.">
+                {contact ? <ChoiceGroup label="Primary contact" choices={[{ value: String(contact.id), label: `${contact.name}${contact.role ? ` · ${contact.role}` : ''}` }]} value={String(contact.id)} onChange={() => undefined} readOnly /> : <RowText label="Primary contact">No primary contact yet</RowText>}
+              </FieldRow>
+              {editable && contact && (
+                <div className="st-add">
+                  <Button kind="text" size="sm" onClick={() => model.set('c_change')('1')}>
+                    Change the contact
+                  </Button>
+                </div>
+              )}
+            </>
           )}
           {one && roles.length > 1 && (
             <FieldRow label="Acting as">
               <ChoiceGroup label="Acting as" choices={roles.map((x) => ({ value: x, label: x }))} value={role || null} onChange={set('reg_role')} />
             </FieldRow>
           )}
-          <p className="st-foot">{editable ? 'The primary contact comes from the client record, so a contact added there can be picked here next time.' : 'These are the details recorded for this project.'}</p>
+          <p className="st-foot">{editable ? 'The primary contact you add here is also recorded on the client page.' : 'These are the details recorded for this project.'}</p>
         </>
       }
       receipt={

@@ -12,7 +12,7 @@ from apps.core.read_budget import limit_queries
 from apps.identity.services import active_case_grants, require
 from apps.pmo import engagement, engagement_details
 from apps.pmo.engagement_forms import PROOFS
-from apps.pmo.sow_document import signed_billing_stages
+from apps.pmo.sow_document import signed_billing_stages, signed_price
 from apps.policy.document_validators import ROLES
 from apps.policy.engagement_validators import REGISTER
 from apps.policy.services import active_component, reference_values
@@ -34,13 +34,18 @@ DATE = {'type': 'string', 'format': 'date'}
 CAPTURE = obj({'id': ID, 'route': ROUTE, 'reference': TEXT, 'evidence_id': ID, 'rfp_disposition_id': nullable(ID)})
 SHARED = {'key': KEY, 'evidence_id': ID}
 # One form for the PM (8 Dec 2026, D-236): the project details may travel with the registration.
+# 10 Dec 2026 (finding 40): the PM may add the primary contact on this form instead of the client page. The email is required here;
+# the contact's evidence is the engagement's own source, taken by the server.
+NEW_CONTACT = obj({'client_name': {**TEXT, 'maxLength': 160}, 'name': {**TEXT, 'maxLength': 160}, 'role': {'type': 'string', 'maxLength': 100},
+                   'email': {**TEXT, 'maxLength': 254}})
 DETAILS_INPUT = obj({'capture_id': ID, 'reference': REFERENCE, 'plan_id': ID, 'evidence_id': ID, 'checked': {'const': True},
-                     'planned_start': nullable(DATE), 'contact_id': nullable(ID), 'brief': {'type': 'string', 'maxLength': 2000}},
-                    optional=('brief',))
+                     'planned_start': nullable(DATE), 'contact_id': nullable(ID), 'brief': {'type': 'string', 'maxLength': 2000},
+                     'contact': NEW_CONTACT},
+                    optional=('brief', 'contact'))
 COMMANDS = {
     'assign': {**SHARED, 'role': ROLE, 'pm_id': ID},
     'details': {**SHARED, 'capture_id': ID, 'reference': REFERENCE, 'plan_id': ID, 'checked': {'const': True},
-                'planned_start': nullable(DATE), 'contact_id': nullable(ID), 'brief': {'type': 'string', 'maxLength': 2000}},
+                'planned_start': nullable(DATE), 'contact_id': nullable(ID), 'brief': {'type': 'string', 'maxLength': 2000}, 'contact': NEW_CONTACT},
     'register': {**SHARED, 'role': ROLE, 'value': REFERENCE, 'plan_id': ID, 'details_id': nullable(ID), 'details': DETAILS_INPUT},
     'reassess': {'capture_id': nullable(ID), 'reason': {**NOTE, 'maxLength': 2000}},
 }
@@ -49,7 +54,7 @@ DETAILS = obj({'id': ID, 'reference': TEXT, 'plan_id': ID, 'evidence_id': ID, 'p
 LINK = obj({'label': TEXT, 'url': TEXT})
 # 10 Dec 2026 (L04 stations): what the station boards show that the server already holds. The contact and client name are the project
 # contact's (read only by the people who may manage the engagement); the contract total is the signed SOW's (finance readers only).
-CONTACT = obj({'id': ID, 'name': TEXT, 'role': TEXT, 'client_name': TEXT})
+CONTACT = obj({'id': ID, 'name': TEXT, 'role': TEXT, 'client_name': TEXT, 'email': {'type': 'string'}})
 STEP = obj({'at': DATETIME, 'by': TEXT})
 
 
@@ -173,6 +178,14 @@ def detail(request, work_id):
                 signed = None
             if signed:
                 contract_total, contract_currency, billing_stage_count = signed['total'], signed['currency'], len(signed['stages'])
+            else:
+                # 10 Dec 2026 (finding 41): the SOW document may not be kept as its own record; the signed proposal's price is the same total.
+                try:
+                    agreed = signed_price(actor, case)
+                except (PermissionDenied, ValidationError):
+                    agreed = None
+                if agreed:
+                    contract_total, contract_currency, billing_stage_count = agreed['total'], agreed['currency'], agreed['stages']
         name_of = lambda user: user.get_full_name() or user.username
         pm = None
         if latest_assignment and native['assignment']:
@@ -190,11 +203,11 @@ def detail(request, work_id):
             'source_proofs': proof_rows(choices), 'details': saved, 'project_contact_id': contact_id,
             'request_source_id': capture['evidence_id'] if capture and manage and not case.synthetic else None,
             'registration_needs': registration_needs(case), 'project_name': workspace_name(case),
-            'contact': {'id': contact.pk, 'name': contact.name, 'role': contact.role, 'client_name': contact.client_name} if contact else None,
+            'contact': {'id': contact.pk, 'name': contact.name, 'role': contact.role, 'client_name': contact.client_name, 'email': contact.email} if contact else None,
             'contract_total': contract_total, 'contract_currency': contract_currency, 'billing_stage_count': billing_stage_count, 'pm': pm, 'steps': steps}
 
 
-@endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, **fields}, optional=('brief', 'details'))
+@endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, **fields}, optional=('brief', 'details', 'contact'))
     for action, fields in COMMANDS.items()]}, response=obj({**WORK_RESULT['properties'], 'record_id': ID}), status=201,
     summary='Assign the PM, attest planning details or register the exact source-owned project identity')
 def command(request, work_id, *, body):

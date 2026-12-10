@@ -48,9 +48,15 @@ def work_timeline(works, page_number):
     from apps.workflows.factory_definitions import DEFINITIONS
 
     counts = dict(works.order_by().values('status').annotate(total=Count('pk')).values_list('status', 'total'))
-    rows = works.order_by('created_at', 'pk').values('pk', 'definition', 'request__reference', 'status', 'created_at', 'updated_at')
+    from apps.core.presentation import handoff_work_name
+
+    rows = works.order_by('created_at', 'pk').values('pk', 'definition', 'request__reference', 'status', 'created_at', 'updated_at',
+                                                     'case__title', 'case__synthetic', 'case__kind')
     page = Paginator(rows, 20).get_page(page_number)
-    items = [{'id': row['pk'], 'line': DEFINITIONS[row['definition']]['title'], 'reference': row['request__reference'],
+    named = lambda row: handoff_work_name(row['definition'], row['request__reference'],
+                                          {'title': row['case__title'], 'synthetic': row['case__synthetic'], 'kind': row['case__kind']})
+    items = [{'id': row['pk'], 'line': named(row) or DEFINITIONS[row['definition']]['title'],
+              'reference': None if named(row) else row['request__reference'],
               'state': WORK_STATUS.get(row['status'], 'Check work item'), 'started': row['created_at'],
               'updated': row['updated_at']} for row in page]
     return {'items': items, 'page': page, 'as_of': timezone.now(), 'total': sum(counts.values()),

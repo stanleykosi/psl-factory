@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.106.0",
+    "version": "1.107.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -77391,13 +77391,17 @@
                             "client_name": {
                               "type": "string",
                               "minLength": 1
+                            },
+                            "email": {
+                              "type": "string"
                             }
                           },
                           "required": [
                             "id",
                             "name",
                             "role",
-                            "client_name"
+                            "client_name",
+                            "email"
                           ],
                           "additionalProperties": false
                         },
@@ -77896,6 +77900,37 @@
                       "brief": {
                         "type": "string",
                         "maxLength": 2000
+                      },
+                      "contact": {
+                        "type": "object",
+                        "properties": {
+                          "client_name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                          },
+                          "role": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "email": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 254
+                          }
+                        },
+                        "required": [
+                          "client_name",
+                          "name",
+                          "role",
+                          "email"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -78042,6 +78077,37 @@
                           "brief": {
                             "type": "string",
                             "maxLength": 2000
+                          },
+                          "contact": {
+                            "type": "object",
+                            "properties": {
+                              "client_name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              },
+                              "role": {
+                                "type": "string",
+                                "maxLength": 100
+                              },
+                              "email": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 254
+                              }
+                            },
+                            "required": [
+                              "client_name",
+                              "name",
+                              "role",
+                              "email"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
