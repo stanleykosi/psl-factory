@@ -57,7 +57,10 @@ def confirm(actor, case_id, packet_id, expected):
         raise PermissionDenied('The project’s PM confirms the plan.')
     if confirmation(case, packet):
         return packet
-    event(actor, case, ACTION, packet_id=packet.pk, packet_sha256=packet.sha256)
+    from .planning_revision import latest
+
+    revised = latest(case, packet)
+    event(actor, case, ACTION, packet_id=packet.pk, packet_sha256=packet.sha256, **({'plan_revision': revised.number} if revised else {}))
     bump(case)
     return packet
 
