@@ -457,6 +457,46 @@
    "title": "L08 Minutes · 5 Send · desktop",
    "expand": "fill"
   },
+  "L08-minutes-1-meeting-phone.dc.html": {
+   "x": 0,
+   "y": 1180,
+   "w": 390,
+   "h": 1660,
+   "page": "l08",
+   "title": "L08 Minutes · 1 The meeting · phone"
+  },
+  "L08-minutes-2-actions-phone.dc.html": {
+   "x": 1520,
+   "y": 1180,
+   "w": 390,
+   "h": 3093,
+   "page": "l08",
+   "title": "L08 Minutes · 2 Decisions and actions · phone"
+  },
+  "L08-minutes-3-draft-phone.dc.html": {
+   "x": 3040,
+   "y": 1180,
+   "w": 390,
+   "h": 2219,
+   "page": "l08",
+   "title": "L08 Minutes · 3 Draft minutes · phone"
+  },
+  "L08-minutes-4-review-phone.dc.html": {
+   "x": 4560,
+   "y": 1180,
+   "w": 390,
+   "h": 1856,
+   "page": "l08",
+   "title": "L08 Minutes · 4 PMO Lead review · phone"
+  },
+  "L08-minutes-5-send-phone.dc.html": {
+   "x": 6080,
+   "y": 1180,
+   "w": 390,
+   "h": 1966,
+   "page": "l08",
+   "title": "L08 Minutes · 5 Send · phone"
+  },
   "L09-escalation-1-problem-desktop.dc.html": {
    "x": 0,
    "y": 0,
@@ -502,6 +542,46 @@
    "title": "L09 Escalation · 5 Send and confirm received · desktop",
    "expand": "fill"
   },
+  "L09-escalation-1-problem-phone.dc.html": {
+   "x": 0,
+   "y": 1180,
+   "w": 390,
+   "h": 1979,
+   "page": "l09",
+   "title": "L09 Escalation · 1 The problem · phone"
+  },
+  "L09-escalation-2-decide-phone.dc.html": {
+   "x": 1520,
+   "y": 1180,
+   "w": 390,
+   "h": 1868,
+   "page": "l09",
+   "title": "L09 Escalation · 2 Decide to escalate · phone"
+  },
+  "L09-escalation-3-draft-phone.dc.html": {
+   "x": 3040,
+   "y": 1180,
+   "w": 390,
+   "h": 2123,
+   "page": "l09",
+   "title": "L09 Escalation · 3 Draft the message · phone"
+  },
+  "L09-escalation-4-review-phone.dc.html": {
+   "x": 4560,
+   "y": 1180,
+   "w": 390,
+   "h": 1809,
+   "page": "l09",
+   "title": "L09 Escalation · 4 Review · phone"
+  },
+  "L09-escalation-5-send-phone.dc.html": {
+   "x": 6080,
+   "y": 1180,
+   "w": 390,
+   "h": 1710,
+   "page": "l09",
+   "title": "L09 Escalation · 5 Send and confirm received · phone"
+  },
   "L10-weekly-1-week-desktop.dc.html": {
    "x": 0,
    "y": 0,
@@ -537,6 +617,38 @@
    "page": "l10",
    "title": "L10 Weekly report · 4 Send to the client · desktop",
    "expand": "fill"
+  },
+  "L10-weekly-1-week-phone.dc.html": {
+   "x": 0,
+   "y": 1190,
+   "w": 390,
+   "h": 2716,
+   "page": "l10",
+   "title": "L10 Weekly report · 1 The week · phone"
+  },
+  "L10-weekly-2-update-phone.dc.html": {
+   "x": 1520,
+   "y": 1190,
+   "w": 390,
+   "h": 2503,
+   "page": "l10",
+   "title": "L10 Weekly report · 2 The update · phone"
+  },
+  "L10-weekly-3-review-phone.dc.html": {
+   "x": 3040,
+   "y": 1190,
+   "w": 390,
+   "h": 1922,
+   "page": "l10",
+   "title": "L10 Weekly report · 3 PMO Lead review · phone"
+  },
+  "L10-weekly-4-send-phone.dc.html": {
+   "x": 4560,
+   "y": 1190,
+   "w": 390,
+   "h": 1695,
+   "page": "l10",
+   "title": "L10 Weekly report · 4 Send to the client · phone"
   },
   "L11-leadership-1-period-desktop.dc.html": {
    "x": 0,
@@ -778,6 +890,38 @@
    "title": "Go-live acceptance &middot; station 4 &middot; desktop",
    "expand": "fill"
   },
+  "L14-golive-1-document-phone.dc.html": {
+   "x": 0,
+   "y": 1120,
+   "w": 390,
+   "h": 2196,
+   "page": "l14",
+   "title": "Go-live acceptance &middot; station 1 &middot; phone"
+  },
+  "L14-golive-2-review-phone.dc.html": {
+   "x": 1520,
+   "y": 1120,
+   "w": 390,
+   "h": 1611,
+   "page": "l14",
+   "title": "Go-live acceptance &middot; station 2 &middot; phone"
+  },
+  "L14-golive-3-send-phone.dc.html": {
+   "x": 3040,
+   "y": 1120,
+   "w": 390,
+   "h": 1636,
+   "page": "l14",
+   "title": "Go-live acceptance &middot; station 3 &middot; phone"
+  },
+  "L14-golive-4-signatures-phone.dc.html": {
+   "x": 4560,
+   "y": 1120,
+   "w": 390,
+   "h": 1814,
+   "page": "l14",
+   "title": "Go-live acceptance &middot; station 4 &middot; phone"
+  },
   "L15-hypercare-1-observations-desktop.dc.html": {
    "x": 0,
    "y": 0,
@@ -795,6 +939,22 @@
    "page": "l15",
    "title": "Hypercare &middot; station 2 &middot; desktop",
    "expand": "fill"
+  },
+  "L15-hypercare-1-observations-phone.dc.html": {
+   "x": 0,
+   "y": 1080,
+   "w": 390,
+   "h": 2234,
+   "page": "l15",
+   "title": "Hypercare &middot; station 1 &middot; phone"
+  },
+  "L15-hypercare-2-evaluate-phone.dc.html": {
+   "x": 1520,
+   "y": 1080,
+   "w": 390,
+   "h": 2220,
+   "page": "l15",
+   "title": "Hypercare &middot; station 2 &middot; phone"
   },
   "L16-handover-1-pack-desktop.dc.html": {
    "x": 0,
@@ -832,6 +992,38 @@
    "title": "Support handover &middot; station 4 &middot; desktop",
    "expand": "fill"
   },
+  "L16-handover-1-pack-phone.dc.html": {
+   "x": 0,
+   "y": 1120,
+   "w": 390,
+   "h": 2823,
+   "page": "l16",
+   "title": "Support handover &middot; station 1 &middot; phone"
+  },
+  "L16-handover-2-review-phone.dc.html": {
+   "x": 1520,
+   "y": 1120,
+   "w": 390,
+   "h": 1727,
+   "page": "l16",
+   "title": "Support handover &middot; station 2 &middot; phone"
+  },
+  "L16-handover-3-send-phone.dc.html": {
+   "x": 3040,
+   "y": 1120,
+   "w": 390,
+   "h": 1602,
+   "page": "l16",
+   "title": "Support handover &middot; station 3 &middot; phone"
+  },
+  "L16-handover-4-acknowledge-phone.dc.html": {
+   "x": 4560,
+   "y": 1120,
+   "w": 390,
+   "h": 1450,
+   "page": "l16",
+   "title": "Support handover &middot; station 4 &middot; phone"
+  },
   "L17-archive-1-inventory-desktop.dc.html": {
    "x": 0,
    "y": 0,
@@ -849,6 +1041,22 @@
    "page": "l17",
    "title": "Project archive &middot; station 2 &middot; desktop",
    "expand": "fill"
+  },
+  "L17-archive-1-inventory-phone.dc.html": {
+   "x": 0,
+   "y": 1140,
+   "w": 390,
+   "h": 2516,
+   "page": "l17",
+   "title": "Project archive &middot; station 1 &middot; phone"
+  },
+  "L17-archive-2-archive-phone.dc.html": {
+   "x": 1520,
+   "y": 1140,
+   "w": 390,
+   "h": 1712,
+   "page": "l17",
+   "title": "Project archive &middot; station 2 &middot; phone"
   },
   "L18-closure-1-report-desktop.dc.html": {
    "x": 0,
@@ -885,6 +1093,38 @@
    "page": "l18",
    "title": "Project closure &middot; station 4 &middot; desktop",
    "expand": "fill"
+  },
+  "L18-closure-1-report-phone.dc.html": {
+   "x": 0,
+   "y": 1160,
+   "w": 390,
+   "h": 2486,
+   "page": "l18",
+   "title": "Project closure &middot; station 1 &middot; phone"
+  },
+  "L18-closure-2-finance-phone.dc.html": {
+   "x": 1520,
+   "y": 1160,
+   "w": 390,
+   "h": 1834,
+   "page": "l18",
+   "title": "Project closure &middot; station 2 &middot; phone"
+  },
+  "L18-closure-3-decision-phone.dc.html": {
+   "x": 3040,
+   "y": 1160,
+   "w": 390,
+   "h": 1996,
+   "page": "l18",
+   "title": "Project closure &middot; station 3 &middot; phone"
+  },
+  "L18-closure-4-closed-phone.dc.html": {
+   "x": 4560,
+   "y": 1160,
+   "w": 390,
+   "h": 1597,
+   "page": "l18",
+   "title": "Project closure &middot; station 4 &middot; phone"
   }
  },
  "order": [
@@ -932,15 +1172,29 @@
   "L08-minutes-3-draft-desktop.dc.html",
   "L08-minutes-4-review-desktop.dc.html",
   "L08-minutes-5-send-desktop.dc.html",
+  "L08-minutes-1-meeting-phone.dc.html",
+  "L08-minutes-2-actions-phone.dc.html",
+  "L08-minutes-3-draft-phone.dc.html",
+  "L08-minutes-4-review-phone.dc.html",
+  "L08-minutes-5-send-phone.dc.html",
   "L09-escalation-1-problem-desktop.dc.html",
   "L09-escalation-2-decide-desktop.dc.html",
   "L09-escalation-3-draft-desktop.dc.html",
   "L09-escalation-4-review-desktop.dc.html",
   "L09-escalation-5-send-desktop.dc.html",
+  "L09-escalation-1-problem-phone.dc.html",
+  "L09-escalation-2-decide-phone.dc.html",
+  "L09-escalation-3-draft-phone.dc.html",
+  "L09-escalation-4-review-phone.dc.html",
+  "L09-escalation-5-send-phone.dc.html",
   "L10-weekly-1-week-desktop.dc.html",
   "L10-weekly-2-update-desktop.dc.html",
   "L10-weekly-3-review-desktop.dc.html",
   "L10-weekly-4-send-desktop.dc.html",
+  "L10-weekly-1-week-phone.dc.html",
+  "L10-weekly-2-update-phone.dc.html",
+  "L10-weekly-3-review-phone.dc.html",
+  "L10-weekly-4-send-phone.dc.html",
   "L11-leadership-1-period-desktop.dc.html",
   "L11-leadership-2-draft-desktop.dc.html",
   "L11-leadership-3-review-desktop.dc.html",
@@ -969,18 +1223,34 @@
   "L14-golive-2-review-desktop.dc.html",
   "L14-golive-3-send-desktop.dc.html",
   "L14-golive-4-signatures-desktop.dc.html",
+  "L14-golive-1-document-phone.dc.html",
+  "L14-golive-2-review-phone.dc.html",
+  "L14-golive-3-send-phone.dc.html",
+  "L14-golive-4-signatures-phone.dc.html",
   "L15-hypercare-1-observations-desktop.dc.html",
   "L15-hypercare-2-evaluate-desktop.dc.html",
+  "L15-hypercare-1-observations-phone.dc.html",
+  "L15-hypercare-2-evaluate-phone.dc.html",
   "L16-handover-1-pack-desktop.dc.html",
   "L16-handover-2-review-desktop.dc.html",
   "L16-handover-3-send-desktop.dc.html",
   "L16-handover-4-acknowledge-desktop.dc.html",
+  "L16-handover-1-pack-phone.dc.html",
+  "L16-handover-2-review-phone.dc.html",
+  "L16-handover-3-send-phone.dc.html",
+  "L16-handover-4-acknowledge-phone.dc.html",
   "L17-archive-1-inventory-desktop.dc.html",
   "L17-archive-2-archive-desktop.dc.html",
+  "L17-archive-1-inventory-phone.dc.html",
+  "L17-archive-2-archive-phone.dc.html",
   "L18-closure-1-report-desktop.dc.html",
   "L18-closure-2-finance-desktop.dc.html",
   "L18-closure-3-decision-desktop.dc.html",
-  "L18-closure-4-closed-desktop.dc.html"
+  "L18-closure-4-closed-desktop.dc.html",
+  "L18-closure-1-report-phone.dc.html",
+  "L18-closure-2-finance-phone.dc.html",
+  "L18-closure-3-decision-phone.dc.html",
+  "L18-closure-4-closed-phone.dc.html"
  ],
  "notes": {},
  "designSystems": [
