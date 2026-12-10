@@ -468,7 +468,7 @@ def draft(request, work_id, *, body):
     actor = request.user
     work = require_line(actor, work_id, factory_commercial.DEFINITION)
     if body['expected_revision'] != work.revision or body['case_revision'] != work.case.revision:
-        raise ValidationError('STALE_VERSION: refresh this work before asking Tola to draft.')
+        raise ValidationError('STALE_VERSION: This work changed since the page loaded. Reload the page, then ask Tola again.')
     blocker = record_blocker(actor, work.case)
     if blocker:
         raise PermissionDenied(blocker)

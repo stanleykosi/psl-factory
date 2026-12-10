@@ -11,14 +11,14 @@ import { Button, Icon } from '@/components';
 import { useMoneyInput } from '../costing/moneyInput';
 
 /** A ₦ amount box: the naira sign beside a fixed-width, right-aligned input that groups thousands as you type (the value stays plain). */
-export function MoneyBox({ label, value, onChange, readOnly = false, describedBy }: { label: string; value: string; onChange: (plain: string) => void; readOnly?: boolean; describedBy?: string }) {
+export function MoneyBox({ label, value, onChange, readOnly = false, describedBy, placeholder }: { label: string; value: string; onChange: (plain: string) => void; readOnly?: boolean; describedBy?: string; placeholder?: string }) {
   const money = useMoneyInput(value, onChange);
   return (
     <span className="sl-money">
       <span className="sl-money__sign" aria-hidden="true">
         ₦
       </span>
-      <input {...money} aria-label={label} aria-describedby={describedBy} readOnly={readOnly} />
+      <input {...money} aria-label={label} aria-describedby={describedBy} readOnly={readOnly} placeholder={placeholder} />
     </span>
   );
 }

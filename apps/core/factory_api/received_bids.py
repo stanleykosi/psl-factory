@@ -1,5 +1,5 @@
 """The same private bid intake and current organisation delegation as Start work."""
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
 from django.utils.dateparse import parse_datetime
 from django.shortcuts import get_object_or_404
@@ -85,6 +85,33 @@ def record(request):
     receipt = form.record(request.user)
     return {'receipt_id': receipt.pk, 'case_id': receipt.rfp.case_id,
             'django_url': f"{reverse('rfp', args=[receipt.rfp.case_id])}?received={receipt.pk}"}
+
+
+READ_ROW = obj({'value': TEXT, 'quote': TEXT})
+READING = obj({'status': choice('read', 'unavailable', 'unreadable'),
+               'project_name': nullable(READ_ROW), 'reference': nullable(READ_ROW), 'prospect_name': nullable(READ_ROW),
+               'deadline': nullable(obj({'value': TEXT, 'quote': TEXT, 'time_stated': BOOLEAN})),
+               'submission_method': nullable(obj({'value': METHOD, 'quote': TEXT})), 'submission_target': nullable(READ_ROW),
+               'contacts': nullable(READ_ROW), 'requirements': nullable(READ_ROW)})
+
+
+@endpoint(method='POST', multipart=True,
+          request=obj({'document': {'type': 'string', 'format': 'binary', 'description': 'The bid document to read: Word or PDF, up to 5 MiB. Nothing is saved.'}}),
+          response=READING,
+          summary='Ask Tola to read a bid document and propose the details the person would type (nothing is saved; each value carries its quote)')
+def read_document(request):
+    from apps.agents import bid_reader
+    from apps.identity.factory_access import require_line
+
+    require_line(request.user, rfp_fresh_intake.LINE)
+    if not rfp_fresh_intake.available(request.user).exists():
+        raise PermissionDenied
+    try:
+        data = rfp_intake_upload.read_file(request.FILES['document'])
+    except ValidationError as exc:
+        raise Problem(422, 'invalid_input', 'Check the bid document.', fields=[{'name': 'document', 'message': exc.messages[0]}])
+    status, fields = bid_reader.read(request.FILES['document'].name, data)
+    return {'status': status, **{key: fields.get(key) for key in bid_reader.FIELDS}}
 
 
 DOCUMENT = obj({'case_id': UUID, 'intake_id': ID, 'deadline_status': choice('unknown', 'stated', 'not_stated'),

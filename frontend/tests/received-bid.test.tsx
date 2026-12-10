@@ -8,7 +8,7 @@ import { setCsrfToken } from '@/api/client';
 import { fetchOrganisations, logFormData, type LogInput } from '@/features/rfp/receivedBids';
 import { StartWorkDrawer } from '@/features/start-work/StartWorkDrawer';
 import { ownLineFor } from '@/features/start-work/lines';
-import { inputOf, problemsOf, receivedBid, refuseDocument, type Draft } from '@/features/start-work/lines/receivedBid';
+import { inputOf, problemsOf, proposed, receivedBid, refuseDocument, type Draft } from '@/features/start-work/lines/receivedBid';
 
 // @ts-expect-error plain ESM module without type declarations
 import { parseMultipart, receivedBids, receivedBidsLog, resetReceivedBids } from '../mock/received-bids.mjs';
@@ -333,6 +333,25 @@ describe('pure rules', () => {
   const base: Draft = { authority: '11', projectName: 'P', reference: 'R', receivedAt: '2026-11-20T09:30', deadlineStatus: 'stated', deadlineAt: '', note: '', prospectName: '', submissionMethod: undefined, submissionTarget: '', attested: false, document: null };
   beforeEach(() => {
     base.document = makeFile('a.pdf', 'application/pdf', 5);
+  });
+
+  it('Tola’s reading fills only the fields still empty, and a destination only with a way to submit (finding 31)', () => {
+    const empty: Draft = { ...base, projectName: '', reference: '', deadlineStatus: undefined };
+    const reading = {
+      status: 'read',
+      project_name: { value: 'Ibadan Dairies ordering app', quote: 'Supplier ordering app' },
+      reference: { value: 'IBD-RFP-2026-12', quote: 'Ref IBD-RFP-2026-12' },
+      prospect_name: { value: 'Ibadan Dairies', quote: 'Ibadan Dairies Ltd' },
+      deadline: { value: '2026-12-18T00:00', quote: 'by 18 December 2026', time_stated: false },
+      submission_method: { value: 'email', quote: 'email your bid' },
+      submission_target: { value: 'bids@ibadandairies.example', quote: 'bids@ibadandairies.example' },
+      contacts: null,
+      requirements: null,
+    } as never;
+    expect(proposed(empty, reading)).toMatchObject({ projectName: 'Ibadan Dairies ordering app', reference: 'IBD-RFP-2026-12', prospectName: 'Ibadan Dairies', deadlineStatus: 'stated', deadlineAt: '2026-12-18T00:00', submissionMethod: 'email', submissionTarget: 'bids@ibadandairies.example' });
+    expect(proposed({ ...empty, projectName: 'Typed name', prospectName: 'Typed client' }, reading)).not.toHaveProperty('projectName');
+    expect(proposed({ ...empty, prospectName: 'Typed client' }, reading)).not.toHaveProperty('prospectName');
+    expect(proposed(empty, { ...(reading as object), submission_method: null } as never)).not.toHaveProperty('submissionTarget');
   });
 
   it('a stated deadline without a date is the only problem; other statuses never send deadline_at', () => {

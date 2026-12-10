@@ -87,12 +87,20 @@ describe('the Approvals station', () => {
     expect(receipt().getByRole('button', { name: 'Approve: PMO Lead approval' }).hasAttribute('disabled')).toBe(false);
   });
 
-  it('asks for the note when Approve is pressed with none, and sends nothing', async () => {
+  it('records an approval with no note (PSL, 23 Nov: the note on an approval is optional), with a plain line in its place', async () => {
     await open();
     fireEvent.click(receipt().getByRole('button', { name: 'Approve: PMO Lead approval' }));
+    expect(await screen.findByText('Your approval is recorded.')).toBeTruthy();
+    expect(posts).toEqual([expect.objectContaining({ action: 'decide', role: 'PMO Lead', verdict: 'approve', note: 'Approved.' })]);
+    expect(screen.queryByText('Write a note first.')).toBeNull();
+  });
+
+  it('asks for the reason when Return is pressed with none, and sends nothing', async () => {
+    await open();
+    fireEvent.click(receipt().getByRole('button', { name: 'Return with a note: PMO Lead approval' }));
     expect((await receipt().findAllByText('Write a note first.')).length).toBeGreaterThan(0);
     expect(posts).toHaveLength(0);
-    fireEvent.change(receipt().getByRole('textbox', { name: /Note/ }), { target: { value: 'Price and split are right.' } });
+    fireEvent.change(receipt().getByRole('textbox', { name: /Note/ }), { target: { value: 'The split is wrong.' } });
     expect(screen.queryByText('Write a note first.')).toBeNull();
   });
 

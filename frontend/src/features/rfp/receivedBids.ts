@@ -83,6 +83,23 @@ export function logReceivedBid(input: LogInput): Promise<LoggedBid> {
   );
 }
 
+/** What Tola read from the bid document (nothing is saved): each value with the words of the document it came from. */
+export type BidReading = Awaited<ReturnType<typeof readBidDocument>>;
+
+/** One POST that reads the chosen file; a failure is the person's cue to type the details as before. */
+export function readBidDocument(document: File) {
+  const body = new FormData();
+  body.append('document', document);
+  return call(
+    liveApi.POST('/api/v1/received-bids/read', {
+      params: csrfHeader,
+      body: { document: '' } as never,
+      bodySerializer: () => body,
+      signal: AbortSignal.timeout(START_TIMEOUT_MS),
+    }),
+  );
+}
+
 export function fetchReceipt(caseId: string, receiptId: number): Promise<Receipt> {
   return call(liveApi.GET('/api/v1/received-bids/{case_id}/receipts/{receipt_id}', { params: { path: { case_id: caseId, receipt_id: receiptId } } }));
 }

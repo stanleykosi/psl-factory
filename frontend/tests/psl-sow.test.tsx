@@ -199,6 +199,34 @@ describe('the forms', () => {
     expect(screen.queryByRole('button', { name: /Add a billing step/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Save the billing split/ })).toBeNull();
   });
+  it('asks Tola again with the fresh version when the work moved on after the last save, says what is missing and shows PSL to confirm (finding 33)', async () => {
+    const milestones = { kind: 'milestones', draft: { milestones: [{ name: 'Build', start_week: 1, end_week: 4 }], source_ids: [] }, sources: [] };
+    const sent: Record<string, unknown>[] = [];
+    const fetchStub = vi.fn<(request: Request) => Promise<Response>>(async (request) => {
+      if (!request.url.endsWith('/draft')) return new Response('{}', { status: 201, headers: { 'Content-Type': 'application/json' } });
+      const body = await request.json();
+      sent.push(body);
+      if (body.expected_revision === ctx.revision) return new Response(JSON.stringify({ code: 'conflict', message: 'This work changed since the page loaded.' }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify(milestones), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', fetchStub);
+    setCsrfToken('t');
+    const d = read({ scope: SCOPE, estimates: ESTIMATES, current_station: 'estimates' });
+    const reload = vi.fn(async () => ({ revision: 999, case_revision: 888 }) as never);
+    render(
+      <ToastProvider>
+        <SowActions readback={{ ...d, estimates: { ...ESTIMATES, milestones: [], running_costs: {} as never } }} ctx={ctx} commands={sowCommands(d, ctx)} reload={reload} onAccessLost={() => undefined} />
+      </ToastProvider>,
+    );
+    expect(screen.getByText(/add them, or ask Tola to plan them/)).toBeTruthy();
+    expect(screen.getAllByPlaceholderText('PSL to confirm').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /Ask Tola to plan the milestones/ }));
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(sent[1]).toMatchObject({ expected_revision: 999, case_revision: 888, kind: 'milestones' });
+    expect(screen.queryByText(/refresh this work/i)).toBeNull();
+    vi.unstubAllGlobals();
+  });
   it('asks Tola for the estimate, shows people, days each, total days and why, and confirms what the PM left', async () => {
     const draft = {
       kind: 'estimates',
