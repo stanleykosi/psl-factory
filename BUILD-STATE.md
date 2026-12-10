@@ -4,6 +4,10 @@
 
 An issue with no owner now shows "No owner yet" in the work banner and a plain person picker with a "Set the owner" button (on the first station and on the owner station). Setting an internal owner no longer asks for a proof or a typed reason: the issue's own record is the source, and the assignment keeps who set it and when. An external team still needs its source proof. The people listed are those the existing rules let own an issue (active "issue.own" grant on the project); access is not widened. Not done: the board's project, client and bid line under the title (no work read carries client or bid; held for a shared project-context read).
 
+## 10 December 2026 · L05 Plan is editable; L07 notice, execution and close follow their boards (API 1.103.0, pmo.0111)
+
+The Plan station draws Tola's phases as rows the PM changes in place (drag to reorder, retype names, step weeks, Add a phase, × last, "Changed · was" tags, summary with was values and "Changed from Tola"); a save is a numbered plan revision (who, when) and Confirm saves first. Baseline shows the client's title and date from the recorded response, else "PSL to confirm". On Change, the notice, execution and close stations draw their forms as panel rows with the buttons in the confirm bar; the writes and safety rules are unchanged. Held: re-pricing, notice wording, Download PDF for the notice, per-step Tola evidence, touch dragging on a phone (keyboard and mouse only).
+
 ## 10 December 2026 · Station pages for Issue and Change (API 1.101.0, no migration)
 
 Issue (3 stations) and Change (7 stations) now follow their boards using the shared station pattern. Authorization unchanged; past stations open read only. Held as "PSL to confirm" or hidden: issue fix date and one-click close (closure stays the QA plus PM log in Registers), change re-pricing, notice wording and Download PDF, Tola comparison tags, go-live dates.
