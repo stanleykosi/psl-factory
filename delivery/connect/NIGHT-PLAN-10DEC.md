@@ -40,3 +40,8 @@ Build queue, at most 3 builders. Release is for the backend developer and finish
 2. Next: Minutes L08 and Escalation L09 to their boards.
 3. Then: the Change notice, execution and close forms restyled to the boards (finding 10), and Planning's editable plan (finding 8). The PM records plan changes; no approval (design engineer, 10:05).
 4. Then live-test lines 1–10 end to end with at most one builder running.
+
+## Change at 10:30 (design engineer): build everything first, test all together
+- Builders skip local Django runs and screenshot checks; CI runs the suite. Each build runs only tsc, eslint and its touched vitest files, then opens its PR.
+- Merge each PR when CI is green, and deploy them in batches.
+- After every line 1–10 is built, live-test all of them together and fix everything in one pass.

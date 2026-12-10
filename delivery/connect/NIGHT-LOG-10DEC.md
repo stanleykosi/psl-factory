@@ -28,3 +28,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 09:30 Design engineer: lines 11–18 go to the backend developer (HANDOVER-LINES-11-18.md). #316 Emergency and the Release PR stay open for him. This lane continues with lines 1–10.
 - 09:40 #317 (restored Change write-safety tests, 46 tests, no product change) merged. Emergency builder stopped, its work pushed as #316 for the backend developer. Started the fix for finding 11, Issue owner step (fix/issue-owner-step). Running: Release (handed to backend developer when done), Issue owner fix.
 - 10:05 Design engineer: plan changes after a signed SOW are recorded by the PM with no approval (finding 8 unblocked). Running: Issue owner fix, Weekly report, Minutes. Next free slot: Escalation, then Planning edit, then the Change forms.
+- 10:30 Design engineer: build all of lines 1–10 first, then test together. Builders told to skip local Django and visual checks.
