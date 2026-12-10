@@ -9,7 +9,7 @@ import { useState, type ReactNode } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
 import { AgentAvatar, Button, Callout, formatDayTime, Tag, useIsPhone } from '@/components';
-import { ChoiceGroup, ColHead, FieldRow, RowInput, WhyBlock } from '@/features/stations/rows';
+import { ChoiceGroup, ColHead, FieldRow, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
 import { StaffRecordsSteps } from '@/features/staff-records/StaffRecordsSteps';
@@ -20,7 +20,8 @@ import { SectionView } from '@/features/workspace/Sections';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
-import { dayWords, NOT_RECORDED, percentWords, planningSections, planRows, type Planning, type PlanningReadback, type PlanRow, type Schedule } from './planningModel';
+import { PlanEditor, PlanTable, type PlanModel } from './planStation';
+import { currentPhases, dayWords, milestoneFacts, NOT_RECORDED, percentWords, planningSections, standingRows, type Planning, type PlanningReadback, type Schedule } from './planningModel';
 
 import '@/features/stations/stations.css';
 import './planning.css';
@@ -39,7 +40,7 @@ export function stationOf(plan: Planning | null): Station {
 }
 
 /** What every station draws from: the read and the one press in flight. */
-type Model = { plan: Planning; caseId: string; phone: boolean; busy: boolean; run: (send: () => Promise<unknown>, failed: string) => Promise<void> };
+type Model = PlanModel;
 
 export function PlanningActions({ readback, ctx, commands, reload, onAccessLost }: LineActionsProps<PlanningReadback>) {
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
@@ -86,7 +87,7 @@ export function PlanningActions({ readback, ctx, commands, reload, onAccessLost 
       </ReceiptProblem.Provider>
     );
   }
-  const model: Model = { plan, caseId: ctx.caseId, phone, busy, run };
+  const model: Model = { plan, caseId: ctx.caseId, phone, busy, run, reload };
   return (
     <ReceiptProblem.Provider value={error || null}>
       <div className="wr-actions">
@@ -101,61 +102,11 @@ export function PlanningActions({ readback, ctx, commands, reload, onAccessLost 
   );
 }
 
-const DASH = '–';
 const weeksWords = (n: number) => (n === 1 ? '1 week' : `${n} weeks`);
 const stagesWords = (n: number) => (n === 1 ? '1 billing stage' : `${n} billing stages`);
 const total = (s: Schedule) => s.billing_stages.reduce((sum, b) => sum + Number(b.percent), 0);
 
 // --- station 1: the plan -----------------------------------------------------------------------------------------------------
-
-function PlanTable({ schedule }: { schedule: Schedule }) {
-  const rows = planRows(schedule);
-  return (
-    <>
-      <div className="st-plan st-plan--head" aria-hidden="true">
-        <span>Milestone</span>
-        <span>Weeks</span>
-        <span>Starts</span>
-        <span>Due</span>
-        <span>Billing stage</span>
-        <span />
-      </div>
-      {rows.map((row) => (
-        <PlanLine key={row.key} row={row} />
-      ))}
-    </>
-  );
-}
-
-function PlanLine({ row }: { row: PlanRow }) {
-  const [open, setOpen] = useState(false);
-  const why = row.invoiceOnly
-    ? 'This billing stage is raised when the milestone it names is complete, and no milestone in Costing’s estimate carries that name. Nothing here is dated.'
-    : `This milestone is read from Costing’s estimate (${row.startWeek === row.endWeek ? `week ${row.startWeek}` : `week ${row.startWeek} to week ${row.endWeek}`}). It cannot be changed here; correct the estimate in Costing.`;
-  return (
-    <>
-      <div className="st-plan" role="group" aria-label={row.name}>
-        <span className="st-plan__name" data-label="Milestone">
-          {row.invoiceOnly ? `${row.name} (invoice stage)` : row.name}
-        </span>
-        <span data-label="Weeks">{row.weeks === null ? DASH : row.weeks}</span>
-        <span data-label="Starts">{row.starts ? dayWords(row.starts) : DASH}</span>
-        <span data-label="Due">{row.due ? dayWords(row.due) : DASH}</span>
-        <span data-label="Billing stage" className={row.stage ? 'st-plan__stagecell' : 'st-plan__none'}>
-          {row.stage ? <span className="st-plan__stage">{`${row.stage.name} · ${percentWords(row.stage.percent)}`}</span> : 'None'}
-        </span>
-        <Button kind="text" aria-expanded={open} aria-label={`Why? ${row.name}`} onClick={() => setOpen(!open)}>
-          Why?
-        </Button>
-      </div>
-      {open && (
-        <div className="st-whyrow">
-          <WhyBlock>{why}</WhyBlock>
-        </div>
-      )}
-    </>
-  );
-}
 
 function PlanStation({ model, reference }: { model: Model; reference: ReactNode }) {
   const { plan, phone } = model;
@@ -163,7 +114,9 @@ function PlanStation({ model, reference }: { model: Model; reference: ReactNode 
   const confirmation = plan.plan_confirmation ?? null;
   const confirmed = confirmation?.confirmed === true;
   const mine = confirmation?.can_confirm === true;
-  const last = schedule ? planRows(schedule).filter((r) => !r.invoiceOnly && r.due).at(-1) : undefined;
+  // the PM who may confirm the plan may change it first: the phases are rows to edit (planStation)
+  if (mine && schedule && plan.packet_id !== null) return <PlanEditor key={`${plan.packet_id}-${schedule.revision?.number ?? 0}`} model={model} schedule={schedule} reference={reference} />;
+  const last = schedule ? standingRows(schedule).filter((r) => r.due).at(-1) : undefined;
   const confirm: PrimaryAction | undefined =
     mine && plan.packet_id !== null
       ? {
@@ -184,7 +137,7 @@ function PlanStation({ model, reference }: { model: Model; reference: ReactNode 
         { key: 'length', label: 'Build length', sub: 'From Costing’s milestones', value: schedule.weeks ? weeksWords(schedule.weeks) : NOT_RECORDED },
         { key: 'start', label: 'Planned start', value: dayWords(schedule.planned_start, true) },
         { key: 'last', label: 'Last milestone due', value: last?.due ? dayWords(last.due, true) : NOT_RECORDED },
-        { key: 'milestones', label: 'Milestones', value: schedule.milestones.length },
+        { key: 'milestones', label: 'Milestones', value: currentPhases(schedule).length },
         { key: 'stages', label: 'Billing stages', sub: schedule.billing_stages.length > 0 ? (total(schedule) === 100 ? 'Add up to 100% of the SOW' : `Add up to ${total(schedule)}% of the SOW`) : undefined, value: schedule.billing_stages.length },
       ]
     : [{ key: 'none', label: 'Milestones', value: NOT_RECORDED }];
@@ -208,9 +161,9 @@ function PlanStation({ model, reference }: { model: Model; reference: ReactNode 
       badge={confirmed ? <Tag tone="done">CONFIRMED</Tag> : undefined}
       work={
         <>
-          <ColHead title="Milestones" note={schedule ? `${schedule.milestones.length} from Costing` : undefined} />
+          <ColHead title="Milestones" note={schedule ? `${currentPhases(schedule).length} ${schedule.revision ? 'in the PM’s plan' : 'from Costing'}` : undefined} />
           {schedule ? (
-            <PlanTable schedule={schedule} />
+            <PlanTable schedule={schedule} confirmed={confirmed} />
           ) : (
             <p className="st-foot">{plan.packet === null ? 'No plan has been drafted for this project yet.' : 'Costing holds no milestones or billing stages for this project, so there is nothing for Tola to lay out yet.'}</p>
           )}
@@ -306,10 +259,13 @@ function BaselineStation({ model, reference }: { model: Model; reference: ReactN
       }
     : undefined;
   const done = schedule?.agreed ?? null;
-  const rows = schedule ? planRows(schedule).filter((r) => !r.invoiceOnly) : [];
+  const rows = schedule ? standingRows(schedule) : [];
+  const facts = schedule ? milestoneFacts(schedule, currentPhases(schedule)) : null;
   const lines: ReceiptLine[] = [
     { key: 'plan', label: 'Plan', sub: schedule?.confirmed ? `Confirmed by ${schedule.confirmed.by}, ${formatDayTime(schedule.confirmed.at)}` : undefined, value: plan.plan_confirmation?.confirmed ? 'Confirmed' : 'Not yet' },
-    { key: 'milestones', label: 'Milestones', value: schedule ? schedule.milestones.length : NOT_RECORDED },
+    { key: 'milestones', label: 'Milestones', value: schedule ? currentPhases(schedule).length : NOT_RECORDED },
+    ...(facts?.pilot ? [{ key: 'pilot', label: 'Pilot go-live', value: dayWords(facts.pilot, true) }] : []),
+    ...(facts?.rollout ? [{ key: 'rollout', label: 'Full rollout', value: dayWords(facts.rollout, true) }] : []),
     { key: 'method', label: 'Agreed', value: agreed ? 'Yes' : how ? methodWords(how) : 'Not yet' },
     { key: 'by', label: 'Agreed by', value: agreed ? (done?.by ?? 'Recorded') : name ? name.split(' ')[0] : NOT_RECORDED },
   ];
@@ -327,7 +283,7 @@ function BaselineStation({ model, reference }: { model: Model; reference: ReactN
       work={
         <>
           {baseline?.state === 'held' && <Callout kind="warning">{baseline.held}</Callout>}
-          <ColHead title="The plan being agreed" note={schedule ? `${schedule.milestones.length} milestones` : undefined} />
+          <ColHead title="The plan being agreed" note={schedule ? `${rows.length} milestones` : undefined} />
           {rows.length > 0 ? (
             rows.map((r) => (
               <div key={r.key} className="st-line">
@@ -369,7 +325,13 @@ function BaselineStation({ model, reference }: { model: Model; reference: ReactN
               <FieldRow label="Who agreed" why="Tola took the name from your Costing response. Change it if someone else signed for the client.">
                 <RowInput label="Who agreed" maxLength={160} value={signer ?? baseline.signer ?? ''} onChange={setSigner} />
               </FieldRow>
-              <FieldRow label="SOW signed at" why="For example: SOW, page 9. The two places must differ.">
+              <FieldRow label="Their title" why="Taken from the client’s response recorded in Costing; it is not changed here.">
+                <RowText label="Their title">{baseline.signer_title ?? <span className="st-note">PSL to confirm</span>}</RowText>
+              </FieldRow>
+              <FieldRow label="Date agreed" why="Taken from the date the client’s response was recorded in Costing; it is not changed here.">
+                <RowText label="Date agreed">{baseline.agreed_on ? dayWords(baseline.agreed_on, true) : <span className="st-note">PSL to confirm</span>}</RowText>
+              </FieldRow>
+              <FieldRow label="SOW signed at"why="For example: SOW, page 9. The two places must differ.">
                 <RowInput label="SOW signed at" maxLength={500} value={sowAt} onChange={setSowAt} />
               </FieldRow>
               <FieldRow label="PRD signed at" why="For example: PRD, page 14.">
@@ -415,7 +377,7 @@ function HandoffStation({ model, reference }: { model: Model; reference: ReactNo
   const dossiers = plan.readiness?.delivery_dossiers ?? [];
   const handed = Boolean(schedule?.handed_at);
   const stages = schedule?.billing_stages.length ?? 0;
-  const milestones = schedule?.milestones.length ?? 0;
+  const milestones = schedule ? currentPhases(schedule).length : 0;
   const mark = (ok: boolean) => (
     <span className={ok ? 'st-line__mark' : 'st-line__mark st-line__mark--held'} aria-hidden="true">
       {ok ? '✓' : '·'}

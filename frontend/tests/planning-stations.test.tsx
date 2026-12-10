@@ -99,26 +99,39 @@ describe('Plan, then Baseline agreed, then Hand off to delivery', () => {
     expect(row('Contract signed').textContent).toContain('Contract signed (invoice stage)');
     // the summary
     const receipt = screen.getByLabelText('Receipt');
-    expect(within(receipt).getByText('12 weeks')).toBeTruthy();
+    expect(within(receipt).getByText('12 wks')).toBeTruthy();
     expect(within(receipt).getByText('Add up to 100% of the SOW')).toBeTruthy();
-    // Costing holds the plan: nothing to drag, add or retype here
-    expect(screen.queryByRole('button', { name: /Add a phase|Remove|^Keep$|^Edit$/ })).toBeNull();
-    expect(screen.queryByRole('spinbutton')).toBeNull();
+    // the PM changes the plan in place (planning-edit.test.tsx); there are no Keep / Edit buttons
+    expect(screen.queryByRole('button', { name: /^Keep$|^Edit$/ })).toBeNull();
+    // nothing was changed, so confirming sends only the confirmation
     fireEvent.click(screen.getByRole('button', { name: 'Confirm plan' }));
     await screen.findByText('Did the client agree the plan?');
     expect(await sent()).toEqual([{ path: '/api/v1/projects/00000000-0000-4000-8000-000000004655/planning', body: { action: 'confirm_plan', packet_id: 55, revision: 89 } }]);
     expect(within(bar()).getAllByText('Done')).toHaveLength(1);
   });
 
-  it('rows follow the row rules: Why? is last, no source chips, the reason is Costing’s, nothing shifts when it opens', async () => {
+  it('rows follow the row rules: × is last after Why?, no source chips, the reason is Tola’s, nothing shifts when it opens', async () => {
     await open(4655);
     const row = screen.getByRole('group', { name: 'Pilot live' });
-    expect(row.lastElementChild?.textContent).toBe('Why?');
+    expect(row.lastElementChild?.getAttribute('aria-label')).toBe('Remove Pilot live');
+    expect(row.lastElementChild?.previousElementSibling?.textContent).toBe('Why?');
     expect(row.querySelector('.sl-source__chip')).toBeNull();
     const before = row.className;
     fireEvent.click(within(row).getByRole('button', { name: 'Why? Pilot live' }));
-    expect(screen.getByText(/read from Costing’s estimate \(week 9\)/)).toBeTruthy();
+    expect(screen.getByText(/Tola took this phase from Costing’s milestone “Pilot live” \(1 week\)/)).toBeTruthy();
     expect(row.className).toBe(before);
+  });
+
+  it('a person who cannot confirm the plan reads the milestones and gets nothing to change', async () => {
+    await open(4659, /Baseline agreed · delivery has the plan/);
+    fireEvent.click(within(bar()).getByRole('button', { name: /^01.*Plan/ }));
+    const row = screen.getByRole('group', { name: 'Pilot live' });
+    expect(row.textContent).toContain('Pilot live · 40%');
+    expect(row.lastElementChild?.textContent).toBe('Why?');
+    expect(screen.queryByRole('textbox', { name: 'Phase' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Add a phase|^Remove/ })).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: 'Why? Pilot live' }));
+    expect(screen.getByText(/The plan is confirmed; a later change goes through Request a change\./)).toBeTruthy();
   });
 
   it('Baseline agreed: the button says what is missing, then records the method, signer and the two places, and the page moves to the hand-off', async () => {
@@ -178,8 +191,8 @@ describe('the phone page', () => {
     expect(within(segs).getAllByRole('button')).toHaveLength(3);
     expect(segs.getAttribute('aria-label')).toBe('Planning stations in order, 1 of 3: Plan');
     const row = screen.getByRole('group', { name: 'Designs approved' });
-    expect([...row.querySelectorAll('[data-label]')].map((c) => c.getAttribute('data-label'))).toEqual(['Milestone', 'Weeks', 'Starts', 'Due', 'Billing stage']);
-    expect(row.lastElementChild?.textContent).toBe('Why?');
+    expect([...row.querySelectorAll('[data-label]')].map((c) => c.getAttribute('data-label'))).toEqual(['Phase', 'Weeks', 'Starts', 'Milestone', 'Due', 'Billing stage']);
+    expect(row.lastElementChild?.getAttribute('aria-label')).toBe('Remove Designs approved');
     const sticky = screen.getByRole('region', { name: 'Your action' });
     expect(within(sticky).getByRole('button', { name: 'Confirm plan' })).toBeTruthy();
     expect(within(sticky).getByText('Build length')).toBeTruthy();
