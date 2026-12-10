@@ -84,28 +84,6 @@ describe('log an issue', () => {
   });
 });
 
-describe('escalation', () => {
-  it('lists the register requests worded from the served direction and target; the body has the request, a null template and no reference (AC5)', async () => {
-    const dialog = await openLine('Escalate an issue', 'Escalate an issue');
-    await choose(dialog, 'Project', 'Project 01');
-    await choose(dialog, 'Escalation request', 'Escalate to PMO · #23');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Start escalation' }));
-    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/4102'));
-    const [sent] = await bodies();
-    expect(sent.intake).toEqual({ request_id: 23, template_id: null });
-    expect(sent.reference).toBeUndefined();
-    expect(reads(/escalation-register$/)).toHaveLength(1);
-  });
-
-  it('says "No escalation requests to start from." for an empty register', async () => {
-    override = (_r, url) => (url.pathname.endsWith('/escalation-register') ? json(200, { revision: 4, can_request: true, issues: [], profiles: [], requests: [], evidence: [], next_page: null }) : undefined);
-    const dialog = await openLine('Escalate an issue', 'Escalate an issue');
-    await choose(dialog, 'Project', 'Project 01');
-    fireEvent.click(within(dialog).getByRole('combobox', { name: /^Escalation request/ }));
-    expect(await screen.findByText('No escalation requests to start from.')).toBeTruthy();
-  });
-});
-
 describe('dependent pickers (AC6)', () => {
   it('Module to change waits for the project and the Change a module choice, and reads the project modules', async () => {
     const dialog = await openLine('Request a change', 'Request a change');

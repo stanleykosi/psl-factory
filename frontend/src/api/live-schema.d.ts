@@ -3958,6 +3958,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{case_id}/escalation-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the project’s issues an escalation can start from, and who decides a client escalation */
+        get: operations["escalations_start_options"];
+        put?: never;
+        /** Raise an escalation from one of the project’s issues: record the request and start the line in one step */
+        post: operations["escalations_start_one_step"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/escalation-start/suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tola’s suggested reason for escalating an issue, with the records it was written from */
+        get: operations["escalations_start_suggestion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{case_id}/financial-corrections/{kind}/{record_id}": {
         parameters: {
             query?: never;
@@ -26259,7 +26294,7 @@ export interface operations {
                         review_verdicts: ("approve" | "return" | "reject")[];
                         client_decisions: {
                             /** @enum {string} */
-                            role: "PMO Lead" | "Head of PMO";
+                            role: "PM" | "PMO Lead" | "Head of PMO";
                             verdicts: ("approve" | "return" | "reject")[];
                         }[];
                         history: {
@@ -26292,6 +26327,37 @@ export interface operations {
                             state: string;
                             operations: ("cancel" | "retry")[];
                         }[];
+                        sending: {
+                            /** @enum {string} */
+                            mode: "none" | "factory" | "record";
+                            can_record_sent: boolean;
+                            record_reason: string | null;
+                            sent: {
+                                to: string;
+                                how: string;
+                                where: string | null;
+                                sent_on: string;
+                                by: string;
+                                /** Format: date-time */
+                                recorded_at: string;
+                            } | null;
+                            can_record_answer: boolean;
+                            answers: {
+                                id: number;
+                                text: string;
+                                answered_on: string;
+                                by: string;
+                                /** Format: date-time */
+                                recorded_at: string;
+                            }[];
+                        };
+                        rework: {
+                            note: string;
+                            by: string;
+                            can_write_again: boolean;
+                            asked: boolean;
+                        } | null;
+                        deciders: string[];
                         next_action: string;
                     };
                 };
@@ -26336,7 +26402,7 @@ export interface operations {
                     case_revision: number;
                     request_id: number;
                     /** @enum {string} */
-                    role: "PMO Lead" | "Head of PMO";
+                    role: "PM" | "PMO Lead" | "Head of PMO";
                     /** @enum {string} */
                     verdict: "approve" | "return" | "reject";
                     note: string;
@@ -26361,6 +26427,33 @@ export interface operations {
                     action: "check_original_delivery";
                     expected_revision: number;
                     case_revision: number;
+                } | {
+                    /** @constant */
+                    action: "record_sent";
+                    expected_revision: number;
+                    case_revision: number;
+                    sent_to: string;
+                    /** @enum {string} */
+                    how: "email" | "portal" | "by_hand" | "whatsapp" | "other";
+                    where?: string;
+                    /** Format: date */
+                    sent_on: string;
+                    /** Format: uuid */
+                    operation_key: string;
+                } | {
+                    /** @constant */
+                    action: "write_again";
+                    expected_revision: number;
+                    case_revision: number;
+                    reason: string;
+                } | {
+                    /** @constant */
+                    action: "record_answer";
+                    expected_revision: number;
+                    case_revision: number;
+                    answer: string;
+                    /** Format: date */
+                    answered_on: string;
                 };
             };
         };
@@ -31295,6 +31388,175 @@ export interface operations {
                             created_at: string;
                         }[];
                         start_options_url: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    escalations_start_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        revision: number;
+                        issues: {
+                            id: number;
+                            reference: string;
+                            title: string;
+                            severity: string | null;
+                            status: string;
+                            owner: string;
+                            days_open: number;
+                            can_escalate: boolean;
+                            reason: string | null;
+                            work_id: number | null;
+                        }[];
+                        can_raise: boolean;
+                        deciders: string[];
+                        new_issue_url: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    escalations_start_one_step: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    case_revision: number;
+                    /** Format: uuid */
+                    request_id: string;
+                    issue_id: number;
+                    /** @enum {string} */
+                    to: "internal" | "client";
+                    reason: string;
+                    background?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                        /** @enum {string} */
+                        background: "queued" | "existing" | "held" | "not_requested";
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    escalations_start_suggestion: {
+        parameters: {
+            query: {
+                issue_id: number;
+                to: "internal" | "client";
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        reason: string;
+                        why: string[];
+                        written_by: string;
                     };
                 };
             };

@@ -16,6 +16,9 @@ LEAD_ACTIONS = {
         'case.read', 'factory.read', 'factory.start', 'agent.extract', 'evidence.add',
         'engagement.read', 'engagement.capture', 'planning.read', 'delivery.read', 'delivery.planning_decide',
         'issue.read', 'change.read', 'report.read', 'emergency.read', 'rfp.read', 'milestone.complete',
+        # 9 Dec 2026 (Line 9, company-wide rule): any PMO Lead raises and decides a client escalation on every project; the
+        # project's Who does what (D05) still has to name her, and she never decides one she raised.
+        'issue.escalate', 'issue.escalation_decide',
         # D-212: the PMO Lead reviews weekly client reports and assigns the accountable PM (approved design F-36).
         'document.read', 'document.review_controlled', 'rfp.assign', 'engagement.assign',
         # 1 Dec 2026: the PMO Lead logs received bids. A bid opens a new workspace whose grants a staff member does not
