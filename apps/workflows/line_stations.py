@@ -139,6 +139,11 @@ def next_step(work, row, current, panels):
         target = 'weekly-report' if mine and 'weekly-report' in panels else None
         return _step('Record that the report was sent to the client.' if mine
                      else 'Waiting for the project’s PM to record that the report was sent to the client.', mine, target, 'Go to the record' if target else None)
+    if work.definition == 'pmo-escalation/v1' and current == 'publish' and (row.get('escalation') or {}).get('sending', {}).get('mode') == 'record':
+        mine = bool(row['escalation']['sending']['can_record_sent'])   # 9 Dec 2026: sending is not set up; the PM records the send
+        target = 'escalation' if mine and 'escalation' in panels else None
+        return _step('Send the approved note, then record who it went to.' if mine
+                     else 'Waiting for the project’s PM to record that the note was sent.', mine, target, 'Go to the record' if target else None)
     mine = bool(row.get('needs_me'))
     if work.definition == 'engagement/v1':
         mine = current in (row.get('engagement') or {}).get('acts', ())   # 10 Dec 2026: the reader's turn on this very station
@@ -402,14 +407,14 @@ def _emergency(work, row):
 # not_escalated, communication, complete). A decision not to escalate ends the line: the later stations are not on its path.
 @line('pmo-escalation/v1',
       agent('investigate', 'Investigate', 'Tola', 'investigating the escalation'),
-      Station('decide', 'Decide whether to escalate', PERSON, 'the PMO Lead', 'Decide whether to escalate this to the client.', 'decide whether to escalate',
-              'escalation', 'Go to the decision'),
+      Station('decide', 'Decide whether to escalate', PERSON, 'the project’s PM or a PMO Lead', 'Decide whether to escalate this to the client.',
+              'decide whether to escalate', 'escalation', 'Go to the decision'),
       agent('draft', 'Draft the communication', 'Tola', 'drafting the communication'),
       Station('review', 'Review the communication', PERSON, 'the PMO Lead', 'Review the communication, then approve, return or refuse it.',
               'review the communication', 'escalation', 'Go to the review'),
-      auto('publish', 'Publish', 'sending the communication', 'the configured publisher'),
+      auto('publish', 'Send the communication', 'sending the communication', 'the configured publisher'),
       auto('check', 'Check delivery', 'checking whether the communication arrived'),
-      verify('Verify receipts', 'checking the recipients’ receipts'))
+      verify('Verify the send', 'checking the communication and its send'))
 def _escalation(work, row):
     panel = row['escalation']
     stage = (panel.get('native') or {}).get('stage')
@@ -417,8 +422,14 @@ def _escalation(work, row):
         return {'investigate': True, 'decide': True, **dict.fromkeys(('draft', 'review', 'publish', 'check', 'verify'), SKIP)}
     version = panel['document']
     talking = stage in ('communication', 'complete')
-    return {'investigate': investigated(work) or talking, 'decide': talking, 'draft': talking and version is not None,
-            'review': stage == 'complete' or talking and (approved(version) or bool(panel['jobs'])), **sending(panel['jobs'], panel['receipts'])}
+    client = (panel.get('native') or {}).get('request') is not None and work.request.get('target') == 'Client'
+    # An internal note needs no client decision, and no review when its template says so (a client note is always reviewed).
+    reviewless = version is not None and version.audience != 'client' and version.template.definition.get('internal_review_required') is False
+    mode = panel['sending']
+    return {'investigate': investigated(work) or talking, 'decide': talking if client else SKIP, 'draft': talking and version is not None,
+            'review': SKIP if reviewless else stage == 'complete' or talking and (approved(version) or bool(panel['jobs'])),
+            # 9 Dec 2026: where sending is not set up the PM records the send; that record is the 'publish' step and there is no delivery check
+            **({'publish': mode['sent'] is not None, 'check': SKIP} if mode['mode'] == 'record' else sending(panel['jobs'], panel['receipts']))}
 
 
 # --- Delivery lines ----------------------------------------------------------------------------------------------------------

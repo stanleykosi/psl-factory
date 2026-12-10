@@ -107,22 +107,48 @@ def current_request(case,pk):
     return r
 
 
+DECIDER_ROLES = ('PM', 'PMO Lead', 'Head of PMO')
+
+
+def decision_power(actor, case, role, verdict, delegated=False):
+    """The pinned authority behind a client-escalation decision (9 Dec 2026, company-wide rule, design engineer decision, PSL to confirm).
+
+    The project's PM decides on their own projects and any PMO Lead decides on every project, each through the project's Who does
+    what (D05). Approving needs only that assignment. Sending the request back or choosing not to escalate is the same person's call,
+    so those use the assignment as well; the decision-action matrix (which names no escalation rule) is not asked.
+    """
+    if verdict == 'approve' or delegated:
+        return decision_authority(actor, case, role, verdict, delegated)
+    from apps.policy.role_assignments import assert_assigned
+    assignment = active_component('D05.role_principal_assignments', case)
+    assert_assigned(actor, case, reference_values(assignment), role)
+    return {assignment.component: assignment.pk}
+
+
 @transaction.atomic
 def decide_escalation(actor,case_id,request_id,role,verdict,note,expected,delegated=False):
     case=lock_case(actor,case_id,'issue.escalation_decide',expected);r=current_request(case,request_id)
     note_required(note)
-    if r.target!='Client' or role not in ['PMO Lead','Head of PMO'] or verdict not in ['approve','return','reject']:
-        raise ValidationError('Client escalation/de-escalation needs PMO Lead or Head of PMO decision')
+    if r.target!='Client' or role not in DECIDER_ROLES or verdict not in ['approve','return','reject']:
+        raise ValidationError('Only a client escalation is decided here, by the project’s PM or a PMO Lead.')
     from apps.identity.factory_access import role_managed
     if role_managed(actor) and actor.pk == r.actor_id:
         raise PermissionDenied('Client escalation decisions require someone other than the requester.')
     last=r.decisions.order_by('-pk').first()
     if last and last.verdict in ['return','reject']:raise ValidationError('Returned/rejected requests require new source facts and a new request')
-    authority=decision_authority(actor,case,role,verdict,delegated)
+    authority=decision_power(actor,case,role,verdict,delegated)
     if last and last.verdict==verdict and last.authority==authority:raise ValidationError('This exact decision is already current')
+    store_decision_access(case, actor)
     result=EscalationDecision.objects.create(request=r,role=role,verdict=verdict,note=note,actor=actor,delegated=delegated,authority=authority)
     event(actor,case,'issue.escalation_decision',decision=result.pk,request=r.pk,role=role,verdict=verdict)
     bump(case);return result
+
+
+def store_decision_access(case, actor):
+    """The database guard reads the decider's stored grant; the role (PMO Lead) or the project's PM assignment already gives it."""
+    from apps.identity import lead_review, pm_projects
+    pm_projects.store_missing_grants(case, actor)
+    lead_review.store_grant(case, actor, 'issue.escalation_decide')
 
 
 def approved_request(case,r):
@@ -132,13 +158,13 @@ def approved_request(case,r):
     from apps.identity.role_factory_decisions import recorded_access
 
     recorded_access(case,d.actor,'escalation',d.pk,'issue.escalation_decide')
-    if decision_authority(d.actor,case,d.role,'approve',d.delegated)!=d.authority:
+    if decision_power(d.actor,case,d.role,'approve',d.delegated)!=d.authority:
         raise ValidationError('Escalation decision authority changed; obtain a current decision')
     return d
 
 
 @transaction.atomic
-def draft_escalation(actor,case_id,request_id,template_id,expected):
+def draft_escalation(actor,case_id,request_id,template_id,expected,previous=None,reason=None):
     case=lock_case(actor,case_id,'issue.escalate',expected);r=current_request(case,request_id)
     decision=approved_request(case,r)
     template=Template.objects.filter(case=case,pk=template_id,definition__document_type__in=['status_report','project_artifact']).first()
@@ -146,7 +172,9 @@ def draft_escalation(actor,case_id,request_id,template_id,expected):
     from adapters.escalations import LocalIssueEscalationAdapter
     audience='client' if r.target=='Client' else 'internal'
     fields=LocalIssueEscalationAdapter().fields(r,template,audience)
-    version=create_version(actor,case.pk,template.pk,f'Issue {r.profile.state.issue.reference}: {r.direction} to {r.target} #{r.pk}',audience,fields,case.revision)
+    if reason and 'next_steps' in fields:fields['next_steps']=dict(fields['next_steps'],text=reason)
+    version=create_version(actor,case.pk,template.pk,f'Issue {r.profile.state.issue.reference}: {r.direction} to {r.target} #{r.pk}',audience,fields,case.revision,
+        document_id=previous.document_id if previous else None)
     EscalationDocumentBinding.objects.create(version=version,request=r,decision=decision)
     return version
 
