@@ -19,7 +19,7 @@ from django.utils.dateparse import parse_date, parse_datetime
 from apps.core.services import add_evidence, event
 from apps.documents.models import Template
 from apps.identity.services import require, visible_cases
-from apps.pmo import commercial, commercial_intake, commercial_stations as stations, proposal_discount as discount_native, sow_document as native
+from apps.pmo import billing_suggestion, commercial, commercial_intake, commercial_stations as stations, proposal_discount as discount_native, sow_document as native
 from apps.pmo.rate_card import RUNNING_COSTS
 from apps.policy.services import decision_authority
 from apps.workflows import factory_commercial
@@ -293,6 +293,8 @@ def prepared_by(case, revision):
     'running_cost_labels': array(obj({'key': TEXT, 'label': TEXT})),
     'proposal_id': nullable(ID), 'proposal_number': nullable(ID), 'total': nullable(TEXT), 'proposal_reason': nullable(TEXT),
     'split': nullable(obj({**RECORDED, **SPLIT, 'price_level': LEVEL})), 'split_locked': BOOLEAN,
+    # 10 Dec 2026: Tola's suggested billing stages (a name and when it is billed; the share is left for the PM: PSL to confirm)
+    'suggested_billing_stages': array(obj({'name': TEXT, 'percent': {'type': 'string', 'maxLength': 0}, 'trigger': TEXT}), limit=6),
     'overview': nullable(obj({**RECORDED, **OVERVIEW})), 'prepared_by': nullable(TEXT), 'changes_asked': nullable(CHANGES),
     'blockers': array(TEXT), 'closure': nullable(obj({'kind': choice('bid_lost', 'client_declined'), 'reason': TEXT, 'at': DATETIME})),
     'sources': array(SOURCE, limit=20), 'document_version_id': nullable(ID), 'pdf_url': nullable(TEXT),
@@ -339,6 +341,7 @@ def detail(request, work_id):
         'total': total, 'proposal_reason': proposal_blocker(revision),
         'split': _row(stations.current_split(revision), price_level=discount_native.price_level(revision)) if revision else None,
         'split_locked': bool(revision and revision.decisions.exists()),
+        'suggested_billing_stages': billing_suggestion.suggest(case) if revision else [],
         'overview': _row(stations.current_narrative(revision)),
         'prepared_by': prepared_by(case, revision),
         'changes_asked': changes_view(actor, case, revision, version) if layout else None,

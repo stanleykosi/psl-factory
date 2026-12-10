@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
-import { basePhases, changesFromTola, milestoneFacts, phaseRows, type Schedule } from '@/features/engagement/planningModel';
+import { basePhases, changesFromTola, milestoneFacts, phaseRows, stageCheck, stageSummary, type Schedule } from '@/features/engagement/planningModel';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 
@@ -21,7 +21,21 @@ const me = { name: 'Camala Chelsea', destinations: [], startable_lines: [], csrf
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let reshape: ((path: string, body: any) => unknown) | null = null;
 let fetchStub: ReturnType<typeof vi.fn<(request: Request) => Promise<Response>>>;
-const SCHEDULE: Schedule = { planned_start: '2027-01-11', weeks: 12, milestones: [{ name: 'Designs approved', start_week: 1, end_week: 2 }, { name: 'App and dashboard working', start_week: 3, end_week: 8 }, { name: 'Pilot live', start_week: 9, end_week: 9 }, { name: 'Rollout complete', start_week: 10, end_week: 12 }], billing_stages: [{ name: 'Contract signed', percent: '30', trigger: 'Contract signed' }, { name: 'Pilot live', percent: '40', trigger: 'Pilot live' }, { name: 'Full rollout', percent: '30', trigger: 'Rollout complete' }], confirmed: null, agreed: null, handed_at: null };
+const WHY = ['UI/UX and PM/BA hold 40 of the 243 team days.', 'Developer and Senior Developer hold 110 of the 243 team days.', 'No team days are tied to pilot, so Tola allows 1 week (PSL to confirm).', 'Rollout is the last phase.'];
+const tola = (origin: number, phase: string, weeks: number, stage: number | null) => ({ origin, phase, milestone: phase, weeks, stage, why: WHY[origin] });
+const SCHEDULE: Schedule = {
+  planned_start: '2027-01-11',
+  weeks: 12,
+  milestones: [{ name: 'Designs approved', start_week: 1, end_week: 2 }, { name: 'App and dashboard working', start_week: 3, end_week: 8 }, { name: 'Pilot live', start_week: 9, end_week: 9 }, { name: 'Rollout complete', start_week: 10, end_week: 12 }],
+  billing_stages: [{ name: 'Contract signed', percent: '30', trigger: 'SOW signed', amount: '₦8,580,000' }, { name: 'Pilot live', percent: '40', trigger: 'Pilot live', amount: '₦11,440,000' }, { name: 'Full rollout', percent: '30', trigger: 'Go-live / Full rollout', amount: '₦8,580,000' }],
+  sow_total: '₦28,600,000',
+  initial_stage: 0,
+  tola_phases: [tola(0, 'Designs approved', 2, null), tola(1, 'App and dashboard working', 6, null), tola(2, 'Pilot live', 1, 1), tola(3, 'Rollout complete', 3, 2)],
+  planned_milestones: [],
+  confirmed: null,
+  agreed: null,
+  handed_at: null,
+};
 const sent = async () => Promise.all(fetchStub.mock.calls.filter(([r]) => r.method === 'POST').map(async ([r]) => ({ path: new URL(r.url).pathname, body: JSON.parse(await r.clone().text()) as Record<string, unknown> })));
 const phoneWidth = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('max-width'), media: q, addEventListener: () => {}, removeEventListener: () => {} }));
 
@@ -63,12 +77,12 @@ const type = (name: string, label: string, value: string) => fireEvent.change(fi
 const more = (name: string) => fireEvent.click(within(row(name)).getByRole('button', { name: 'More weeks' }));
 const receipt = () => screen.getByLabelText('Receipt');
 const PLAN = '/api/v1/projects/00000000-0000-4000-8000-000000004655/planning';
-const phases = (...rest: Array<[number | null, string, string, number]>) => rest.map(([origin, phase, milestone, weeks]) => ({ origin, phase, milestone, weeks }));
+const phases = (...rest: Array<[number | null, string, string, number]>) => rest.map(([origin, phase, milestone, weeks]) => ({ origin, phase, milestone, weeks, stage: origin === null ? null : SCHEDULE.tola_phases[origin].stage, why: origin === null ? '' : WHY[origin] }));
 const TOLA = phases([0, 'Designs approved', 'Designs approved', 2], [1, 'App and dashboard working', 'App and dashboard working', 6], [2, 'Pilot live', 'Pilot live', 1], [3, 'Rollout complete', 'Rollout complete', 3]);
 const order = () => screen.getAllByRole('group').map((g) => g.getAttribute('aria-label')).filter((n) => /approved|working|live|complete/.test(n ?? ''));
 
 describe('the plan model', () => {
-  it('Tola’s plan is Costing’s milestones, laid end to end; a phase’s weeks move every date after it', () => {
+  it('Tola’s plan is her phases, laid end to end; a phase’s weeks move every date after it', () => {
     expect(basePhases(SCHEDULE)).toEqual(TOLA);
     const longer = TOLA.map((p, i) => (i === 1 ? { ...p, weeks: 7 } : p));
     const [designs, build, pilot] = phaseRows(SCHEDULE, longer);
@@ -78,12 +92,23 @@ describe('the plan model', () => {
     expect(milestoneFacts(SCHEDULE, TOLA)).toEqual({ weeks: 12, pilot: '2027-03-12', rollout: '2027-04-02' });
   });
 
-  it('an added phase carries no billing stage and renaming keeps the stage of the Costing milestone it came from', () => {
-    const edited = [...TOLA.slice(0, 2), { origin: 2, phase: 'Go live', milestone: 'Live with depots', weeks: 1 }, { origin: null, phase: 'Training', milestone: 'Staff trained', weeks: 1 }, TOLA[3]];
+  it('an added phase carries no billing stage and renaming keeps the stage its phase carries', () => {
+    const edited = [...TOLA.slice(0, 2), { ...TOLA[2], phase: 'Go live', milestone: 'Live with depots' }, { origin: null, phase: 'Training', milestone: 'Staff trained', weeks: 1, stage: null, why: '' }, TOLA[3]];
     const rows = phaseRows(SCHEDULE, edited);
     expect(rows[2].stage).toEqual({ name: 'Pilot live', percent: '40' });
     expect(rows[3].stage).toBeNull();
-    expect(changesFromTola(edited, TOLA)).toEqual(['renamed from Pilot live, milestone was Pilot live.', 'Added Training, 1 week.']);
+    expect(changesFromTola(edited, TOLA, SCHEDULE)).toEqual(['renamed from Pilot live, milestone was Pilot live.', 'Added Training, 1 week.']);
+  });
+
+  it('the billing stages against the SOW: each stage once, the SOW-signing one on no milestone, adding up to 100%', () => {
+    expect(stageCheck(SCHEDULE, TOLA)).toEqual({ placed: 3, of: 3, problems: [], matches: true });
+    expect(stageSummary(SCHEDULE, stageCheck(SCHEDULE, TOLA))).toBe('₦28,600,000 matches the SOW');
+    const unplaced = stageCheck(SCHEDULE, TOLA.map((p) => (p.stage === 1 ? { ...p, stage: null } : p)));
+    expect([unplaced.placed, unplaced.problems, unplaced.matches]).toEqual([2, ['“Pilot live” is not on any milestone.'], false]);
+    const twice = stageCheck(SCHEDULE, TOLA.map((p) => (p.stage === null ? { ...p, stage: 1 } : p)));
+    expect(twice.problems).toContain('“Pilot live” is on two milestones.');
+    expect(stageCheck({ ...SCHEDULE, billing_stages: SCHEDULE.billing_stages.map((b) => (b.name === 'Full rollout' ? { ...b, percent: '20' } : b)) }, TOLA).problems).toEqual(['The billing stages add up to 90%, not 100% of the SOW.']);
+    expect(stageCheck({ ...SCHEDULE, billing_stages: [], initial_stage: null }, TOLA).matches).toBe(false);
   });
 
   it('no planned start means no dates, never a guessed one', () => {
@@ -112,6 +137,8 @@ describe('Tola’s plan · change anything', () => {
     expect(within(sum).getByText('was 12 Mar')).toBeTruthy();
     expect(within(sum).getByText(/19 Mar/)).toBeTruthy();
     expect(within(sum).getByText('was 2 Apr')).toBeTruthy();
+    expect(within(sum).getByText('3 of 3')).toBeTruthy();
+    expect(within(sum).getByText('₦28,600,000 matches the SOW')).toBeTruthy();
     expect(within(sum).getByText(/Changed from Tola/i)).toBeTruthy();
     expect(within(sum).getByText(/App and dashboard working is 7 weeks; Tola had 6\./)).toBeTruthy();
     expect(screen.getByText('1 CHANGE')).toBeTruthy();
@@ -155,6 +182,44 @@ describe('Tola’s plan · change anything', () => {
     expect((await sent()).length).toBe(0);
   });
 
+  it('the first row is the initial payment, read only: Contract signed, 30%, already due', async () => {
+    await open(4655);
+    const initial = row('Contract signed');
+    expect(initial.textContent).toContain('Contract signed (invoice stage, already due)');
+    expect(initial.textContent).toContain('Contract signed · 30% · already due');
+    expect(within(initial).queryByRole('combobox')).toBeNull();
+    expect(initial.nextElementSibling?.getAttribute('aria-label')).toBe('Designs approved');
+    // no phase's dropdown offers it
+    const options = within(row('Designs approved')).getAllByRole('option').map((o) => o.textContent);
+    expect(options).toEqual(['None', 'Pilot live · 40%', 'Full rollout · 30%']);
+  });
+
+  it('moves a billing stage to another milestone with the dropdown: it leaves the first, the summary stays 3 of 3, and the date follows', async () => {
+    await open(4655);
+    const stage = (name: string) => within(row(name)).getByRole('combobox', { name: 'Billing stage' }) as HTMLSelectElement;
+    expect([stage('Designs approved').value, stage('Pilot live').value, stage('Rollout complete').value]).toEqual(['', '1', '2']);
+    fireEvent.change(stage('App and dashboard working'), { target: { value: '1' } });
+    expect([stage('App and dashboard working').value, stage('Pilot live').value]).toEqual(['1', '']);
+    expect(within(receipt()).getByText('3 of 3')).toBeTruthy();
+    expect(within(row('App and dashboard working')).getByText(/Changed · was None/)).toBeTruthy();
+    // the pilot go-live is the due date of the milestone that holds "Pilot live"
+    expect(within(receipt()).getByText('was 12 Mar')).toBeTruthy();
+    expect(within(receipt()).getByText(/5 Mar/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm plan' }));
+    await screen.findByText('Did the client agree the plan?');
+    const [save] = await sent();
+    expect((save.body.phases as Array<{ stage: number | null }>).map((p) => p.stage)).toEqual([null, 1, null, 2]);
+  });
+
+  it('a stage left on no milestone holds Confirm with the reason and sends nothing', async () => {
+    await open(4655);
+    fireEvent.change(within(row('Pilot live')).getByRole('combobox', { name: 'Billing stage' }), { target: { value: '' } });
+    expect(within(receipt()).getByText('2 of 3')).toBeTruthy();
+    expect(within(receipt()).getAllByText('“Pilot live” is not on any milestone.').length).toBeGreaterThan(0);
+    expect((screen.getByRole('button', { name: 'Confirm plan' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((await sent()).length).toBe(0);
+  });
+
   it('Add a phase puts a new row at the end, cursor in it; it has no billing stage and is sent with no Costing origin', async () => {
     await open(4655);
     fireEvent.click(screen.getByRole('button', { name: 'Add a phase' }));
@@ -169,20 +234,27 @@ describe('Tola’s plan · change anything', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm plan' }));
     await screen.findByText('Did the client agree the plan?');
     const [save] = await sent();
-    expect((save.body.phases as unknown[]).at(-1)).toEqual({ origin: null, phase: 'Training', milestone: 'Staff trained', weeks: 1 });
+    expect((save.body.phases as unknown[]).at(-1)).toEqual({ origin: null, phase: 'Training', milestone: 'Staff trained', weeks: 1, stage: null, why: '' });
   });
 
   it('× strikes a phase through with Put back last; it leaves the dates and the save', async () => {
     await open(4655);
-    fireEvent.click(within(row('Pilot live')).getByRole('button', { name: 'Remove Pilot live' }));
-    expect(within(row('Pilot live')).getByRole('button', { name: 'Put back' })).toBe(row('Pilot live').lastElementChild);
-    expect(within(receipt()).getByText(/Removed Pilot live\./)).toBeTruthy();
-    // the rollout moves up a week
-    expect(row('Rollout complete').textContent).toContain('8 Mar');
+    fireEvent.click(within(row('Designs approved')).getByRole('button', { name: 'Remove Designs approved' }));
+    expect(within(row('Designs approved')).getByRole('button', { name: 'Put back' })).toBe(row('Designs approved').lastElementChild);
+    expect(within(receipt()).getByText(/Removed Designs approved\./)).toBeTruthy();
+    // the build moves up two weeks
+    expect(row('App and dashboard working').textContent).toContain('11 Jan');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm plan' }));
     await screen.findByText('Did the client agree the plan?');
     const [save] = await sent();
-    expect((save.body.phases as Array<{ origin: number }>).map((p) => p.origin)).toEqual([0, 1, 3]);
+    expect((save.body.phases as Array<{ origin: number }>).map((p) => p.origin)).toEqual([1, 2, 3]);
+  });
+
+  it('removing the phase that carries a billing stage holds Confirm: the stage must be placed on another milestone first', async () => {
+    await open(4655);
+    fireEvent.click(within(row('Pilot live')).getByRole('button', { name: 'Remove Pilot live' }));
+    expect(within(receipt()).getAllByText('“Pilot live” is not on any milestone.').length).toBeGreaterThan(0);
+    expect((screen.getByRole('button', { name: 'Confirm plan' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('Put back and the way back to Tola’s phases undo the changes', async () => {
@@ -216,13 +288,13 @@ describe('Tola’s plan · change anything', () => {
     expect((save.body.phases as Array<{ origin: number }>).map((p) => p.origin)).toEqual([1, 3, 2, 0]);
   });
 
-  it('Why? says where the phase came from, and an added one says it has no Costing source', async () => {
+  it('Why? is Tola’s reason with the numbers, and an added phase says Tola did not plan it', async () => {
     await open(4655);
-    fireEvent.click(within(row('Designs approved')).getByRole('button', { name: 'Why? Designs approved' }));
-    expect(screen.getByText(/Tola took this phase from Costing’s milestone “Designs approved” \(2 weeks\)/)).toBeTruthy();
+    fireEvent.click(within(row('App and dashboard working')).getByRole('button', { name: 'Why? App and dashboard working' }));
+    expect(screen.getByText(/Developer and Senior Developer hold 110 of the 243 team days\./)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add a phase' }));
     fireEvent.click(within(row('New phase')).getByRole('button', { name: 'Why? New phase' }));
-    expect(screen.getByText(/You added this phase\./)).toBeTruthy();
+    expect(screen.getByText(/You added this phase\. Tola did not plan it/)).toBeTruthy();
   });
 
   it('a refused save keeps what the PM typed and says so; the confirmation is not sent', async () => {

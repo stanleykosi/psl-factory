@@ -12,7 +12,7 @@ import { Fragment, useState } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
-import { AgentAvatar, Button, buttonClass, formatDayTime, Icon, IconButton, Select, Tag, TextField, useIsPhone, useToast } from '@/components';
+import { AgentAvatar, Button, buttonClass, formatDayTime, Icon, IconButton, Select, Tag, useIsPhone, useToast } from '@/components';
 import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction } from '@/features/work-item/live/StationLayout';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
@@ -76,10 +76,8 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const [scope, setScope] = useState(() => scopeForm(d.scope));
   const [out, setOut] = useState(() => outRows(scopeForm(d.scope).out_of_scope));
   const [estimates, setEstimates] = useState<EstimatesForm>(() => estimatesForm(d.estimates, d.running_cost_labels.map((r) => r.key)));
-  // 7 Dec 2026: with no split yet, the confirmed milestones are the default stages (their names; the PM sets each %)
-  const [stages, setStages] = useState<Stage[]>(
-    () => d.split?.billing_stages ?? (d.estimates?.milestones ?? []).map((m) => ({ name: m.name, percent: '', trigger: `When ${m.name} is complete (week ${m.end_week})` })),
-  );
+  // 10 Dec 2026: with no split yet, Tola's suggested billing stages are the default (a name and when it is billed; the PM types each share: PSL to confirm)
+  const [stages, setStages] = useState<Stage[]>(() => d.split?.billing_stages ?? d.suggested_billing_stages.map((s) => ({ ...s })));
   const [overview, setOverview] = useState(() => overviewForm(d.overview));
   const [level, setLevel] = useState<PriceLevel>(() => d.split?.price_level ?? 'standard');
   const [drafting, setDrafting] = useState<DraftKind | null>(null);
@@ -608,16 +606,6 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
   const levelBand = (key: PriceLevel) => bands.find(([k]) => k === key)?.[3] ?? null;
   const price = figures ? levelPrice(level) : amountOf(d.total);
   const savedLevel = d.split?.price_level ?? 'standard';
-  // 7 Dec 2026: a billing stage picks one of the confirmed milestones (its name and weeks). The API keeps a stage as a name, a percentage and
-  // when it is billed, with no link to a milestone, so picking one fills the name and "when it is billed" (exception in BUILD-STATE).
-  const milestones = d.estimates?.milestones ?? [];
-  const milestoneOf = (name: string) => milestones.find((m) => m.name === name.trim()) ?? null;
-  const weeksText = (m: { start_week: number; end_week: number }) => (m.start_week === m.end_week ? `week ${m.start_week}` : `weeks ${m.start_week}–${m.end_week}`);
-  const pickMilestone = (n: number, name: string) => {
-    const m = milestoneOf(name);
-    const auto = stages[n] && (stages[n].trigger === '' || milestones.some((x) => stages[n].trigger === `When ${x.name} is complete (week ${x.end_week})`));
-    setStage(n, { name, ...(m && auto ? { trigger: `When ${m.name} is complete (week ${m.end_week})` } : {}) });
-  };
   const partOf = (s: Stage) => (price !== null && /^\d{1,3}(\.\d{1,2})?$/.test(s.percent.trim()) ? Math.round(price * Number(s.percent)) / 100 : null);
   const splitStation =
     d.proposal_id === null ? (
@@ -681,46 +669,36 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
             </div>
             {!splitCommand && d.split && body('Decisions have started, so the billing split is fixed. A revised proposal can carry a new one.')}
             <fieldset className="sl-ro" disabled={!splitCommand}>
-              {stages.map((_, n) => (
-                <datalist key={n} id={`split-milestones-${n}`}>
-                  {milestones.filter((x) => !stages.some((o, i) => i !== n && o.name.trim() === x.name)).map((x) => (
-                    <option key={x.name} value={x.name} label={`${x.name} · ${weeksText(x)}`} />
-                  ))}
-                </datalist>
-              ))}
               <ul className="sl-rows sl-rows--table" aria-label="Billing stages">
-                {stages.map((s, n) => {
-                  const m = milestoneOf(s.name);
-                  // a milestone is billed once: this stage's picker offers the milestones no other stage has taken
-                  const twice = m !== null && stages.some((o, i) => i !== n && o.name.trim() === m.name);
-                  return (
-                    <Fragment key={n}>
-                      <li className="sl-row sl-stage">
-                        <span className="sl-stage__name">
-                          <input className="psl-input" list={`split-milestones-${n}`} aria-label={`Billing stage ${n + 1}: a milestone`} placeholder="Pick a milestone" value={s.name} maxLength={160} onChange={(e) => pickMilestone(n, e.target.value)} />
-                          <span className="sl-stage__weeks">{twice ? 'Already billed in another stage' : m ? `Milestone · ${weeksText(m)}` : s.trigger ? `Billed: ${s.trigger}` : 'Not a milestone'}</span>
-                        </span>
-                        <Stepper label={`Stage ${n + 1} percent`} value={s.percent} step={5} from={0} decimal onChange={(v) => setStage(n, { percent: v })} />
-                        <span className="sl-est__x" aria-hidden="true">%</span>
-                        <span className="sl-est__cost">{naira(partOf(s))}</span>
-                        <Button kind="text" aria-expanded={whyOpen === 100 + n} onClick={() => setWhyOpen(whyOpen === 100 + n ? null : 100 + n)}>
-                          Why?
-                        </Button>
+                {stages.map((s, n) => (
+                  <Fragment key={n}>
+                    <li className="sl-row sl-stage">
+                      <span className="sl-stage__name">
+                        <input className="psl-input" aria-label={`Billing stage ${n + 1}: name`} placeholder="Stage name" value={s.name} maxLength={160} onChange={(e) => setStage(n, { name: e.target.value })} />
+                        <input className="psl-input" aria-label={`Billing stage ${n + 1}: when it is billed`} placeholder="When it is billed, such as UAT passed" value={s.trigger} maxLength={160} onChange={(e) => setStage(n, { trigger: e.target.value })} />
+                        {s.percent.trim() === '' && <span className="sl-stage__weeks">Share: PSL to confirm</span>}
+                      </span>
+                      <Stepper label={`Stage ${n + 1} percent`} value={s.percent} step={5} from={0} decimal onChange={(v) => setStage(n, { percent: v })} />
+                      <span className="sl-est__x" aria-hidden="true">%</span>
+                      <span className="sl-est__cost">{naira(partOf(s))}</span>
+                      <Button kind="text" aria-expanded={whyOpen === 100 + n} onClick={() => setWhyOpen(whyOpen === 100 + n ? null : 100 + n)}>
+                        Why?
+                      </Button>
+                      <Button kind="text" aria-label={`Remove stage ${n + 1}`} onClick={() => setStages((rows) => rows.filter((_, i) => i !== n))}>
+                        ×
+                      </Button>
+                    </li>
+                    {whyOpen === 100 + n && (
+                      <li className="sl-whyrow">
+                        <div className="sl-why">
+                          <p>
+                            {d.split ? 'You set this stage.' : 'Tola suggested this stage from the project.'} Its share is not Tola’s to set: there is no PSL billing template yet, so the PM types it. Planning puts the stage on the milestone that delivers “{s.trigger || 'its trigger'}”, and Finance invoices it when PMO marks that milestone complete.
+                          </p>
+                        </div>
                       </li>
-                      {whyOpen === 100 + n && (
-                        <li className="sl-whyrow">
-                          <div className="sl-why">
-                            <p>{m ? `Billed against the milestone ${m.name} (${weeksText(m)}) from the confirmed estimate.` : 'A billing step that is not one of the confirmed milestones.'}</p>
-                            <TextField label="When it is billed" value={s.trigger} maxLength={160} hint="Shown to the client in the SOW" onChange={(e) => setStage(n, { trigger: e.target.value })} />
-                            <p>
-                              <Button kind="link" onClick={() => setStages((rows) => rows.filter((_, i) => i !== n))}>{`Remove stage ${n + 1}`}</Button>
-                            </p>
-                          </div>
-                        </li>
-                      )}
-                    </Fragment>
-                  );
-                })}
+                    )}
+                  </Fragment>
+                ))}
               </ul>
               <div className="sl-stagefoot">
                 {splitCommand && (
@@ -749,14 +727,14 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               { key: 'split', label: 'Billing split', value: total?.exact ? <span className="sl-chip sl-chip--ok">✓ Adds to 100%</span> : <span className="sl-receipt__plain">{total ? total.text : 'Enter each %'}</span> },
             ]}
             summary={{ label: `Chosen price · ${LEVEL_NAMES[level]}`, value: naira(price), side: total ? (total.exact ? '✓ Adds to 100%' : total.text) : undefined }}
-            action={splitCommand ? primary(splitCommand, splitCommand.label, splitHeld(stages, milestones.map((m) => m.name)), () => splitBody(stages, level)) : undefined}
+            action={splitCommand ? primary(splitCommand, splitCommand.label, splitHeld(stages), () => splitBody(stages, level)) : undefined}
             back={
-              splitCommand && (level !== savedLevel || JSON.stringify(stages) !== JSON.stringify(d.split?.billing_stages ?? stages)) && (
+              splitCommand && (level !== savedLevel || JSON.stringify(stages) !== JSON.stringify(d.split?.billing_stages ?? d.suggested_billing_stages)) && (
                 <Button
                   kind="link"
                   onClick={() => {
                     setLevel(savedLevel);
-                    if (d.split) setStages(d.split.billing_stages);
+                    setStages(d.split ? d.split.billing_stages : d.suggested_billing_stages.map((s) => ({ ...s })));
                   }}
                 >
                   Back to the saved price

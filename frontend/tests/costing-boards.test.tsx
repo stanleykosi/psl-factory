@@ -163,21 +163,36 @@ describe('milestones and the billing split', () => {
     expect((within(ms).getByRole('textbox', { name: 'Milestone 2, end week' }) as HTMLInputElement).value).toBe('10');
     expect(within(ms).getByText('Payment per milestone is set at Price & billing split.')).toBeTruthy();
   });
-  it('lets a billing stage pick a confirmed milestone, showing its weeks, with % and amount adding to 100%', async () => {
+  it('starts from Tola’s suggested billing stages with every share left for the PM (PSL to confirm), and the % and amount add to 100%', async () => {
     await open(4725);
     const stages = await screen.findByRole('list', { name: 'Billing stages' });
-    // each stage offers only the milestones no other stage has taken, so three stages on three milestones offer just their own
-    const optionsOf = (n: number) => [...document.querySelectorAll(`#split-milestones-${n} option`)].map((o) => o.getAttribute('label'));
-    expect(optionsOf(0)).toEqual(['Design · weeks 1–3']);
-    // with no split yet, the confirmed milestones are the default stages
-    const names = within(stages).getAllByRole('combobox').map((x) => (x as HTMLInputElement).value);
-    expect(names).toEqual(['Design', 'Build', 'Pilot']);
-    expect(within(stages).getByText('Milestone · weeks 3–10')).toBeTruthy();
-    ['30', '40', '30'].forEach((v, n) => fireEvent.change(within(stages).getByRole('textbox', { name: `Stage ${n + 1} percent` }), { target: { value: v } }));
-    expect(within(stages).getByText('₦11,178,720')).toBeTruthy(); // 40% of ₦27,946,800
+    const name = (n: number) => (within(stages).getByRole('textbox', { name: `Billing stage ${n}: name` }) as HTMLInputElement).value;
+    const when = (n: number) => (within(stages).getByRole('textbox', { name: `Billing stage ${n}: when it is billed` }) as HTMLInputElement).value;
+    expect([1, 2, 3, 4].map(name)).toEqual(['Contract signed', 'UAT passed', 'Pilot live', 'Full rollout']);
+    expect([1, 2, 3, 4].map(when)).toEqual(['SOW signed', 'UAT passed', 'Pilot live', 'Go-live / Full rollout']);
+    // Tola never invents a share: there is no PSL billing template, so each says PSL to confirm and the button is held
+    expect(within(stages).getAllByText('Share: PSL to confirm')).toHaveLength(4);
+    expect(screen.getAllByText('Enter each stage’s share (PSL to confirm).').length).toBeGreaterThan(0);
+    ['20', '20', '30', '30'].forEach((v, n) => fireEvent.change(within(stages).getByRole('textbox', { name: `Stage ${n + 1} percent` }), { target: { value: v } }));
+    expect(within(stages).queryByText('Share: PSL to confirm')).toBeNull();
+    expect(within(stages).getAllByText('₦8,384,040')).toHaveLength(2); // 30% of ₦27,946,800, twice
     expect(screen.getAllByText('✓ Adds to 100%').length).toBeGreaterThan(0);
-    fireEvent.click(within(stages).getAllByRole('button', { name: 'Why?' })[1]);
-    expect((screen.getByRole('textbox', { name: /When it is billed/ }) as HTMLInputElement).value).toBe('When Build is complete (week 10)');
+  });
+  it('rows follow the row rules: Why? then × last; × removes the stage, and the total refuses anything but 100%', async () => {
+    await open(4725);
+    const stages = await screen.findByRole('list', { name: 'Billing stages' });
+    const first = within(stages).getByRole('textbox', { name: 'Billing stage 1: name' }).closest('li')!;
+    expect(first.lastElementChild?.getAttribute('aria-label')).toBe('Remove stage 1');
+    expect(first.lastElementChild?.previousElementSibling?.textContent).toBe('Why?');
+    fireEvent.click(within(first).getByRole('button', { name: 'Why?' }));
+    expect(screen.getByText(/there is no PSL billing template yet, so the PM types it/)).toBeTruthy();
+    fireEvent.click(within(first).getByRole('button', { name: 'Remove stage 1' }));
+    expect(within(stages).queryByRole('textbox', { name: 'Billing stage 4: name' })).toBeNull();
+    ['50', '30', '10'].forEach((v, n) => fireEvent.change(within(stages).getByRole('textbox', { name: `Stage ${n + 1} percent` }), { target: { value: v } }));
+    expect(screen.getAllByText('Adds up to 90% (must be 100%).').length).toBeGreaterThan(0);
+    expect(splitHeld([{ name: 'A', percent: '50', trigger: 'x' }, { name: 'B', percent: '40', trigger: 'y' }])).toBe('Adds up to 90% (must be 100%).');
+    expect(splitHeld([{ name: 'A', percent: '', trigger: 'x' }])).toBe('Enter each stage’s share (PSL to confirm).');
+    expect(splitHeld([{ name: 'A', percent: '50', trigger: 'x' }, { name: 'B', percent: '50', trigger: 'y' }])).toBeNull();
   });
 });
 
@@ -241,20 +256,6 @@ describe('the receipt panel', () => {
     expect(rule).toContain('position: sticky');
     expect(rule).toContain('overflow-y: auto'); // taller than the screen, it scrolls inside itself
     expect(css).toMatch(/\.sl-receipt__body \{[^}]*flex: 0 0 auto/); // the button sits right under the content
-  });
-});
-
-describe('a milestone is billed once', () => {
-  it('refuses a second stage on the same milestone and holds the confirmation with the reason', async () => {
-    await open(4725);
-    const stages = await screen.findByRole('list', { name: 'Billing stages' });
-    fireEvent.click(screen.getByRole('button', { name: '+ Add a billing step' }));
-    expect([...document.querySelectorAll('#split-milestones-3 option')]).toHaveLength(0); // all three are taken
-    fireEvent.change(within(stages).getByRole('combobox', { name: 'Billing stage 4: a milestone' }), { target: { value: 'Build' } });
-    expect(within(stages).getAllByText('Already billed in another stage')).toHaveLength(2); // the stage and the one it clashes with
-    ['30', '40', '20', '10'].forEach((v, n) => fireEvent.change(within(stages).getByRole('textbox', { name: `Stage ${n + 1} percent` }), { target: { value: v } }));
-    expect(splitHeld([{ name: 'Build', percent: '50', trigger: 'x' }, { name: 'Build', percent: '50', trigger: 'y' }], ['Build'])).toBe('Bill each milestone once.');
-    expect(splitHeld([{ name: 'Fee', percent: '50', trigger: 'x' }, { name: 'Fee', percent: '50', trigger: 'y' }], ['Build'])).toBeNull();
   });
 });
 

@@ -205,7 +205,7 @@
 .sl-price__name span { font-size: 12px; }
 .sl-price__value { font-family: var(--font-display); font-weight: 800; font-size: 20px; }
 .sl-price__margin { font-family: var(--font-mono); font-size: 13px; text-align: right; }
-.sl-stage { display: grid; grid-template-columns: minmax(0, 1fr) auto 16px minmax(110px, auto) auto; align-items: center; column-gap: var(--space-3); flex-wrap: nowrap; }
+.sl-stage { display: grid; grid-template-columns: minmax(0, 1fr) auto 16px minmax(110px, auto) auto auto; align-items: center; column-gap: var(--space-3); flex-wrap: nowrap; }
 .sl-stage__name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .sl-stage__name .psl-input { width: 100%; }
 .sl-stage__weeks { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }

@@ -46,10 +46,16 @@ BASELINE = obj({'state': choice('adopted', 'ready', 'held', 'not_ready'), 'revis
 STEP = obj({'at': DATETIME, 'by': TEXT})
 WEEK = {'type': 'integer', 'minimum': 1, 'maximum': 52}
 # 10 Dec 2026: the PM's own version of the plan (a phase and its milestone by name, its weeks, and which Costing milestone it came from)
-PHASE = obj({'origin': nullable({'type': 'integer', 'minimum': 0, 'maximum': 13}), 'phase': {**TEXT, 'maxLength': 160}, 'milestone': {**TEXT, 'maxLength': 160}, 'weeks': WEEK})
+# 10 Dec 2026: and the billing stage it carries (an index into the stages below, or none) with Tola's reason for the phase
+PHASE = obj({'origin': nullable({'type': 'integer', 'minimum': 0, 'maximum': 13}), 'phase': {**TEXT, 'maxLength': 160}, 'milestone': {**TEXT, 'maxLength': 160}, 'weeks': WEEK,
+             'stage': nullable({'type': 'integer', 'minimum': 0, 'maximum': 5}), 'why': {**EMPTY_TEXT, 'maxLength': 600}})
 SCHEDULE = obj({'planned_start': nullable(DATE), 'weeks': nullable(WEEK),
     'milestones': array(obj({'name': TEXT, 'start_week': WEEK, 'end_week': WEEK}), limit=14),
-    'billing_stages': array(obj({'name': TEXT, 'percent': TEXT, 'trigger': TEXT}), limit=6),
+    'billing_stages': array(obj({'name': TEXT, 'percent': TEXT, 'trigger': TEXT, 'amount': nullable(TEXT)}), limit=6),
+    'sow_total': nullable(TEXT), 'initial_stage': nullable({'type': 'integer', 'minimum': 0, 'maximum': 5}),
+    'tola_phases': array(PHASE, limit=14),
+    'planned_milestones': array(obj({'name': TEXT, 'phase': TEXT, 'weeks': WEEK, 'start_week': WEEK, 'end_week': WEEK,
+                                     'billing_stage': nullable(obj({'name': TEXT, 'percent': TEXT, 'trigger': TEXT}))}), limit=14),
     'confirmed': nullable(STEP), 'agreed': nullable(obj({'at': DATETIME, 'by': TEXT, 'version': REVISION})), 'handed_at': nullable(DATETIME),
     'revision': nullable(obj({'number': REVISION, 'at': DATETIME, 'by': TEXT, 'phases': array(PHASE, limit=14)}))}, optional=('revision',))
 
@@ -57,7 +63,7 @@ SCHEDULE = obj({'planned_start': nullable(DATE), 'weeks': nullable(WEEK),
 def schedule(actor, case, head, ready):
     """The plan as it stands: None when the project has no milestones, billing split or recorded step yet."""
     from apps.identity.services import can
-    from apps.pmo import commercial_stations as stations, planning_costing, planning_revision
+    from apps.pmo import commercial_stations as stations, plan_split, planning_costing, planning_revision
     from apps.pmo.commercial_models import BaselineAdoption
     from apps.pmo.engagement_models import EngagementDetails
     from apps.pmo.models import CommercialCase
@@ -67,7 +73,10 @@ def schedule(actor, case, head, ready):
     milestones = [{key: row[key] for key in ('name', 'start_week', 'end_week')} for row in (estimates.payload.get('milestones') or [])] if estimates else []
     dossier = CommercialCase.objects.filter(case=case).select_related('current').first()
     split = stations.current_split(dossier.current) if dossier and dossier.current else None
-    stages = [{key: row[key] for key in ('name', 'percent', 'trigger')} for row in split.payload['billing_stages']] if split and can(actor, case, 'commercial.read') else []
+    readable_split = bool(split and can(actor, case, 'commercial.read'))
+    stages = planning_revision.costing_stages(case) if readable_split else []
+    sow_total, amounts = planning_revision.sow_amounts(case) if readable_split else (None, [])
+    stages = [{**row, 'amount': amount} for row, amount in zip(stages, amounts)]
     start = EngagementDetails.objects.filter(case=case).order_by('-pk').values_list('planned_start', flat=True).first() if can(actor, case, 'engagement.read') else None
     done = planning_costing.confirmation(case, head) if head else None
     adoption = BaselineAdoption.objects.filter(revision__dossier__case=case).select_related('actor', 'revision').order_by('-pk').first()
@@ -75,11 +84,15 @@ def schedule(actor, case, head, ready):
     revised = planning_revision.latest(case, head)
     if not (milestones or stages or done or adoption or handed):
         return None
+    first = plan_split.initial_index(stages)
+    planned = planning_revision.milestones(case, head) if done else []
     return {'planned_start': start, 'weeks': max((row['end_week'] for row in milestones), default=None), 'milestones': milestones, 'billing_stages': stages,
             'confirmed': {'at': done.created_at, 'by': name_of(done.actor)} if done else None,
             'agreed': {'at': adoption.created_at, 'by': name_of(adoption.actor), 'version': adoption.revision.number} if adoption else None,
             'handed_at': handed.created_at if handed else None,
-            'revision': {'number': revised.number, 'at': revised.created_at, 'by': name_of(revised.actor), 'phases': revised.phases} if revised else None}
+            'revision': {'number': revised.number, 'at': revised.created_at, 'by': name_of(revised.actor), 'phases': planning_revision.readable(revised.phases)} if revised else None,
+            'sow_total': sow_total, 'initial_stage': first, 'tola_phases': planning_revision.readable(planning_revision.baseline(case, head)),
+            'planned_milestones': [{'name': m.name, 'phase': m.phase, 'weeks': m.weeks, 'start_week': m.start_week, 'end_week': m.end_week, 'billing_stage': m.billing_stage} for m in planned]}
 
 
 @endpoint(response=obj({

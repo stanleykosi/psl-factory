@@ -16864,6 +16864,11 @@ export interface operations {
                             price_level: "standard" | "baseline" | "floor";
                         } | null;
                         split_locked: boolean;
+                        suggested_billing_stages: {
+                            name: string;
+                            percent: string;
+                            trigger: string;
+                        }[];
                         overview: {
                             id: number;
                             recorded_by: string;
@@ -34548,6 +34553,29 @@ export interface operations {
                                 name: string;
                                 percent: string;
                                 trigger: string;
+                                amount: string | null;
+                            }[];
+                            sow_total: string | null;
+                            initial_stage: number | null;
+                            tola_phases: {
+                                origin: number | null;
+                                phase: string;
+                                milestone: string;
+                                weeks: number;
+                                stage: number | null;
+                                why: string;
+                            }[];
+                            planned_milestones: {
+                                name: string;
+                                phase: string;
+                                weeks: number;
+                                start_week: number;
+                                end_week: number;
+                                billing_stage: {
+                                    name: string;
+                                    percent: string;
+                                    trigger: string;
+                                } | null;
                             }[];
                             confirmed: {
                                 /** Format: date-time */
@@ -34571,6 +34599,8 @@ export interface operations {
                                     phase: string;
                                     milestone: string;
                                     weeks: number;
+                                    stage: number | null;
+                                    why: string;
                                 }[];
                             } | null;
                         } | null;
@@ -34680,6 +34710,8 @@ export interface operations {
                         phase: string;
                         milestone: string;
                         weeks: number;
+                        stage: number | null;
+                        why: string;
                     }[];
                 } | {
                     /** @constant */

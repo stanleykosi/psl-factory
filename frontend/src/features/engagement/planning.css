@@ -35,6 +35,7 @@
 .st-edit .psl-btn { white-space: nowrap; justify-self: start; min-height: 36px; }
 .st-edit .sl-step { flex: none; }
 .st-edit .sl-step input { width: 36px; height: 34px; box-sizing: border-box; border: 0; padding: 0; text-align: center; background: transparent; font: inherit; color: var(--ink); }
+.st-edit .st-stage { max-width: 100%; text-overflow: ellipsis; }
 .st-plan--invoice { grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr); }
 .st-moved s { color: var(--ink-muted); font-weight: 400; margin-right: 6px; }
 .st-changed { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--rule-soft); }

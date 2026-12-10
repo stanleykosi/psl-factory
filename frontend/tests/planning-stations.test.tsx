@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
-import { dayWords, planRows, type Schedule } from '@/features/engagement/planningModel';
+import { dayWords, invoiceRows, phaseRows, type Schedule } from '@/features/engagement/planningModel';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 
@@ -53,7 +53,8 @@ const open = async (id: number, wait: RegExp | string = /Tola’s plan/) => {
 };
 const bar = () => screen.getByRole('list', { name: /Planning stations in order/ });
 
-describe('the plan table from Costing’s records', () => {
+describe('the plan table from Tola’s phases', () => {
+  const phase = (origin: number, name: string, weeks: number, stage: number | null) => ({ origin, phase: name, milestone: name, weeks, stage, why: '' });
   const schedule: Schedule = {
     planned_start: '2027-01-11',
     weeks: 6,
@@ -62,17 +63,23 @@ describe('the plan table from Costing’s records', () => {
       { name: 'Pilot live', start_week: 3, end_week: 6 },
     ],
     billing_stages: [
-      { name: 'Contract signed', percent: '30', trigger: 'Contract signed' },
-      { name: 'Pilot live', percent: '70', trigger: 'pilot live' },
+      { name: 'Contract signed', percent: '30', trigger: 'SOW signed', amount: null },
+      { name: 'Pilot live', percent: '70', trigger: 'Pilot live', amount: null },
     ],
+    sow_total: null,
+    initial_stage: 0,
+    tola_phases: [phase(0, 'Designs approved', 2, null), phase(1, 'Pilot live', 4, 1)],
+    planned_milestones: [],
     confirmed: null,
     agreed: null,
     handed_at: null,
   };
+  const phases = schedule.tola_phases;
 
-  it('a milestone starts on the Monday of its first week and is due on the Friday of its last; its billing stage is the one it triggers', () => {
-    const [invoice, first, second] = planRows(schedule);
-    expect([invoice.name, invoice.invoiceOnly, invoice.starts, invoice.due]).toEqual(['Contract signed', true, null, null]);
+  it('a milestone starts on the Monday of its first week and is due on the Friday of its last; its billing stage is the one its phase carries', () => {
+    const [invoice] = invoiceRows(schedule);
+    const [first, second] = phaseRows(schedule, phases);
+    expect([invoice.name, invoice.invoiceOnly, invoice.starts, invoice.due, invoice.stage]).toEqual(['Contract signed', true, null, null, { name: 'Contract signed', percent: '30' }]);
     expect([first.weeks, first.starts, first.due, first.stage]).toEqual([2, '2027-01-11', '2027-01-22', null]);
     expect([second.weeks, second.starts, second.due, second.stage]).toEqual([4, '2027-01-25', '2027-02-19', { name: 'Pilot live', percent: '70' }]);
     expect(dayWords('2027-01-22')).toBe('22 Jan');
@@ -80,8 +87,12 @@ describe('the plan table from Costing’s records', () => {
   });
 
   it('no planned start means no dates, never a guessed one', () => {
-    const rows = planRows({ ...schedule, planned_start: null });
-    expect(rows.filter((r) => !r.invoiceOnly).map((r) => [r.starts, r.due])).toEqual([[null, null], [null, null]]);
+    const rows = phaseRows({ ...schedule, planned_start: null }, phases);
+    expect(rows.map((r) => [r.starts, r.due])).toEqual([[null, null], [null, null]]);
+  });
+
+  it('no stage due at the SOW signing means no initial row', () => {
+    expect(invoiceRows({ ...schedule, initial_stage: null })).toEqual([]);
   });
 });
 
@@ -96,11 +107,12 @@ describe('Plan, then Baseline agreed, then Hand off to delivery', () => {
     expect(row('Designs approved').textContent).toContain('22 Jan');
     expect(row('Pilot live').textContent).toContain('8 Mar');
     expect(row('Pilot live').textContent).toContain('Pilot live · 40%');
-    expect(row('Contract signed').textContent).toContain('Contract signed (invoice stage)');
+    expect(row('Contract signed').textContent).toContain('Contract signed (invoice stage, already due)');
     // the summary
     const receipt = screen.getByLabelText('Receipt');
     expect(within(receipt).getByText('12 wks')).toBeTruthy();
-    expect(within(receipt).getByText('Add up to 100% of the SOW')).toBeTruthy();
+    expect(within(receipt).getByText('₦28,600,000 matches the SOW')).toBeTruthy();
+    expect(within(receipt).getByText('3 of 3')).toBeTruthy();
     // the PM changes the plan in place (planning-edit.test.tsx); there are no Keep / Edit buttons
     expect(screen.queryByRole('button', { name: /^Keep$|^Edit$/ })).toBeNull();
     // nothing was changed, so confirming sends only the confirmation
@@ -118,7 +130,7 @@ describe('Plan, then Baseline agreed, then Hand off to delivery', () => {
     expect(row.querySelector('.sl-source__chip')).toBeNull();
     const before = row.className;
     fireEvent.click(within(row).getByRole('button', { name: 'Why? Pilot live' }));
-    expect(screen.getByText(/Tola took this phase from Costing’s milestone “Pilot live” \(1 week\)/)).toBeTruthy();
+    expect(screen.getByText(/No team days are tied to pilot, so Tola allows 1 week \(PSL to confirm\)\./)).toBeTruthy();
     expect(row.className).toBe(before);
   });
 

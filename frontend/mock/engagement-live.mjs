@@ -134,10 +134,20 @@ const PLANNING = {
         { name: 'Rollout complete', start_week: 10, end_week: 12 },
       ],
       billing_stages: [
-        { name: 'Contract signed', percent: '30', trigger: 'Contract signed' },
-        { name: 'Pilot live', percent: '40', trigger: 'Pilot live' },
-        { name: 'Full rollout', percent: '30', trigger: 'Rollout complete' },
+        { name: 'Contract signed', percent: '30', trigger: 'SOW signed', amount: '₦8,580,000' },
+        { name: 'Pilot live', percent: '40', trigger: 'Pilot live', amount: '₦11,440,000' },
+        { name: 'Full rollout', percent: '30', trigger: 'Go-live / Full rollout', amount: '₦8,580,000' },
       ],
+      sow_total: '₦28,600,000',
+      initial_stage: 0,
+      // 10 Dec 2026 (API 1.104.0): Tola's phases from Costing's modules and team days, each with the billing stage it carries
+      tola_phases: [
+        { origin: 0, phase: 'Designs approved', milestone: 'Designs approved', weeks: 2, stage: null, why: 'UI/UX and PM/BA hold 40 of the 243 team days.' },
+        { origin: 1, phase: 'App and dashboard working', milestone: 'App and dashboard working', weeks: 6, stage: null, why: 'Developer and Senior Developer hold 110 of the 243 team days.' },
+        { origin: 2, phase: 'Pilot live', milestone: 'Pilot live', weeks: 1, stage: 1, why: 'No team days are tied to pilot, so Tola allows 1 week (PSL to confirm).' },
+        { origin: 3, phase: 'Rollout complete', milestone: 'Rollout complete', weeks: 3, stage: 2, why: 'Rollout is the last phase.' },
+      ],
+      planned_milestones: [],
       confirmed: null,
       agreed: null,
       handed_at: null,

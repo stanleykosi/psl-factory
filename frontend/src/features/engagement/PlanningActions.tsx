@@ -21,7 +21,7 @@ import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
 import { PlanEditor, PlanTable, type PlanModel } from './planStation';
-import { currentPhases, dayWords, milestoneFacts, NOT_RECORDED, percentWords, planningSections, standingRows, type Planning, type PlanningReadback, type Schedule } from './planningModel';
+import { currentPhases, dayWords, milestoneFacts, NOT_RECORDED, percentWords, planningSections, stageCheck, stageSummary, standingRows, type Planning, type PlanningReadback } from './planningModel';
 
 import '@/features/stations/stations.css';
 import './planning.css';
@@ -104,7 +104,6 @@ export function PlanningActions({ readback, ctx, commands, reload, onAccessLost 
 
 const weeksWords = (n: number) => (n === 1 ? '1 week' : `${n} weeks`);
 const stagesWords = (n: number) => (n === 1 ? '1 billing stage' : `${n} billing stages`);
-const total = (s: Schedule) => s.billing_stages.reduce((sum, b) => sum + Number(b.percent), 0);
 
 // --- station 1: the plan -----------------------------------------------------------------------------------------------------
 
@@ -117,6 +116,7 @@ function PlanStation({ model, reference }: { model: Model; reference: ReactNode 
   // the PM who may confirm the plan may change it first: the phases are rows to edit (planStation)
   if (mine && schedule && plan.packet_id !== null) return <PlanEditor key={`${plan.packet_id}-${schedule.revision?.number ?? 0}`} model={model} schedule={schedule} reference={reference} />;
   const last = schedule ? standingRows(schedule).filter((r) => r.due).at(-1) : undefined;
+  const check = schedule ? stageCheck(schedule, currentPhases(schedule)) : null;
   const confirm: PrimaryAction | undefined =
     mine && plan.packet_id !== null
       ? {
@@ -132,13 +132,13 @@ function PlanStation({ model, reference }: { model: Model; reference: ReactNode 
             ),
         }
       : undefined;
-  const lines: ReceiptLine[] = schedule
+  const lines: ReceiptLine[] = schedule && check
     ? [
-        { key: 'length', label: 'Build length', sub: 'From Costing’s milestones', value: schedule.weeks ? weeksWords(schedule.weeks) : NOT_RECORDED },
+        { key: 'length', label: 'Build length', sub: 'Tola’s phases from Costing', value: schedule.weeks ? weeksWords(schedule.weeks) : NOT_RECORDED },
         { key: 'start', label: 'Planned start', value: dayWords(schedule.planned_start, true) },
         { key: 'last', label: 'Last milestone due', value: last?.due ? dayWords(last.due, true) : NOT_RECORDED },
         { key: 'milestones', label: 'Milestones', value: currentPhases(schedule).length },
-        { key: 'stages', label: 'Billing stages', sub: schedule.billing_stages.length > 0 ? (total(schedule) === 100 ? 'Add up to 100% of the SOW' : `Add up to ${total(schedule)}% of the SOW`) : undefined, value: schedule.billing_stages.length },
+        { key: 'stages', label: 'Billing stages vs SOW', sub: stageSummary(schedule, check), value: `${check.placed} of ${check.of}` },
       ]
     : [{ key: 'none', label: 'Milestones', value: NOT_RECORDED }];
   const who = confirmation?.confirmed ? schedule?.confirmed : null;
@@ -161,7 +161,7 @@ function PlanStation({ model, reference }: { model: Model; reference: ReactNode 
       badge={confirmed ? <Tag tone="done">CONFIRMED</Tag> : undefined}
       work={
         <>
-          <ColHead title="Milestones" note={schedule ? `${currentPhases(schedule).length} ${schedule.revision ? 'in the PM’s plan' : 'from Costing'}` : undefined} />
+          <ColHead title="Milestones" note={schedule ? `${currentPhases(schedule).length} ${schedule.revision ? 'in the PM’s plan' : 'from Tola'}` : undefined} />
           {schedule ? (
             <PlanTable schedule={schedule} confirmed={confirmed} />
           ) : (

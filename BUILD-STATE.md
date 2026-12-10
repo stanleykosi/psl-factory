@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 10 December 2026 · Billing stages, phases and milestones (API 1.104.0, pmo.0113)
+
+Costing: Tola suggests the billing stages (name and trigger event; every share "PSL to confirm" because the policy configuration has no billing template); the PM edits them, × last, and they must add up to 100%. Planning: Tola splits the phases from Costing's modules and team days by role (rule fallback when no model; a configured model splits once when the plan is drafted), each with a milestone, weeks and a Why? with the numbers. Each billing stage sits on the milestone that delivers its trigger and the PM moves it with a dropdown; the initial payment is the read-only first row; a stage unplaced, on two milestones or not adding to the SOW is refused on save and confirm. Confirming makes the delivery and PMO milestones from the confirmed plan, each with its stage. Tests: `tests/test_plan_split.py`, `tests/test_planning_revision.py` (not run locally; CI), vitest `planning-edit`, `planning-stations`, `costing-boards`, `psl-sow`, `engagement-live`, `costing-live`.
+
 ## 10 December 2026 · Issue line: the PM sets the owner without a proof (API 1.102.0, no migration)
 
 An issue with no owner now shows "No owner yet" in the work banner and a plain person picker with a "Set the owner" button (on the first station and on the owner station). Setting an internal owner no longer asks for a proof or a typed reason: the issue's own record is the source, and the assignment keeps who set it and when. An external team still needs its source proof. The people listed are those the existing rules let own an issue (active "issue.own" grant on the project); access is not widened. Not done: the board's project, client and bid line under the title (no work read carries client or bid; held for a shared project-context read).

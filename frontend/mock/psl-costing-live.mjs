@@ -62,7 +62,7 @@ const sow = (patch) => ({
   can_record: false, record_reason: 'Only the project’s PM records the scope, estimates, billing split and SOW overview.',
   scope: null, estimates: null, roles: TOLA_ROLES.map((r) => ({ key: r.role_key, name: r.role })), roles_problem: null, working_days: 22,
   running_cost_labels: [{ key: 'infrastructure', label: 'Cloud hosting' }, { key: 'third_party_apis', label: 'SMS/WhatsApp' }, { key: 'qa_operations', label: 'QA running cost' }, { key: 'ai', label: 'AI cost' }],
-  proposal_id: null, proposal_number: null, total: null, proposal_reason: 'No proposal is ready yet.', split: null, split_locked: false,
+  proposal_id: null, proposal_number: null, total: null, proposal_reason: 'No proposal is ready yet.', split: null, split_locked: false, suggested_billing_stages: [],
   overview: null, prepared_by: null, changes_asked: null, blockers: [], closure: null, sources: [], document_version_id: null, pdf_url: null, bid: null, can_prepare_bid_price: false, bid_document: null, bid_outcome: null,
   stations: [], current_station: null, next_step: null, ...patch,
 });
@@ -93,7 +93,9 @@ const costingPending = (text) => sow({
 const atCostingBlocked = costingPending('Waiting for the delivery plan, the engineering estimate and the security estimate on this line’s commercial inputs. The PM adds them; the cost is calculated as soon as they are in.');
 const atCostingRunning = { ...costingPending('Calculating the cost from PSL’s costing rule. Nothing is needed from you now.'), waiting: null };
 const atCosting = harbour('costing', { can_record: false, record_reason: 'Calculated by the platform.', next_step: { text: 'The cost is calculated. Nothing is needed from you now.', for_you: false, target: null, button: null } });
-const atSplit = harbour('split', { split: null, next_step: { text: 'Propose the billing split: the stages and when each is billed, adding up to 100%.', for_you: true, target: 'split', button: 'Go to the billing split' } });
+// 10 Dec 2026: Tola's suggested billing stages: a name and when it is billed; the share is left for the PM (PSL to confirm)
+const SUGGESTED = [{ name: 'Contract signed', percent: '', trigger: 'SOW signed' }, { name: 'UAT passed', percent: '', trigger: 'UAT passed' }, { name: 'Pilot live', percent: '', trigger: 'Pilot live' }, { name: 'Full rollout', percent: '', trigger: 'Go-live / Full rollout' }];
+const atSplit = harbour('split', { split: null, suggested_billing_stages: SUGGESTED, next_step: { text: 'Propose the billing split: the stages and when each is billed, adding up to 100%.', for_you: true, target: 'split', button: 'Go to the billing split' } });
 const OVERVIEW = { id: 7, ...BY, brief: 'A fleet tracker for chilled and frozen deliveries across Lagos.', overview: 'Harbourline Fresh Foods moves chilled and frozen goods across Lagos and wants one place to see every vehicle.', objectives: [T('See every vehicle live')], source_ids: [], drafted_by_agent: true };
 // 7 Dec 2026 (STATION-f-bidoutcome): the bid response is out and the PM records the client's decision here
 const APPROVERS = [

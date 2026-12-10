@@ -12,7 +12,7 @@ import { AgentAvatar, Button, formatDayTime, Icon, Tag } from '@/components';
 import { focusWhen, Stepper, WhyBlock } from '@/features/stations/rows';
 import { Receipt, StationLayout, type PrimaryAction, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
-import { basePhases, changesFromTola, currentPhases, dayWords, invoiceRows, milestoneFacts, NOT_RECORDED, percentWords, phaseRows, phaseWas, type Phase, type Planning, type PlanRow, type Schedule } from './planningModel';
+import { basePhases, changesFromTola, currentPhases, dayWords, invoiceRows, milestoneFacts, NOT_RECORDED, percentWords, phaseRows, phaseWas, stageCheck, stageSummary, type Phase, type Planning, type PlanRow, type Schedule } from './planningModel';
 
 const DASH = '–';
 const MAX_PHASES = 14;
@@ -23,15 +23,15 @@ const weeksWords = (n: number) => (n === 1 ? '1 week' : `${n} weeks`);
 export type PlanModel = { plan: Planning; caseId: string; phone: boolean; busy: boolean; run: (send: () => Promise<unknown>, failed: string) => Promise<void>; reload: () => Promise<unknown> };
 
 /** A phase in the editor: its words, and its weeks as typed (so the PM can clear the box before typing). */
-type Row = { id: number; origin: number | null; phase: string; milestone: string; weeks: string; removed: boolean };
+type Row = { id: number; origin: number | null; phase: string; milestone: string; weeks: string; stage: number | null; why: string; removed: boolean };
 let ids = 0;
-const toRow = (p: Phase, id = ids++): Row => ({ id, origin: p.origin, phase: p.phase, milestone: p.milestone, weeks: String(p.weeks), removed: false });
+const toRow = (p: Phase, id = ids++): Row => ({ id, origin: p.origin, phase: p.phase, milestone: p.milestone, weeks: String(p.weeks), stage: p.stage, why: p.why, removed: false });
 const weeksOf = (r: Row) => (/^\d+$/.test(r.weeks.trim()) ? Number(r.weeks) : 0);
-const phasesOf = (rows: Row[]): Phase[] => rows.filter((r) => !r.removed).map((r) => ({ origin: r.origin, phase: r.phase.trim(), milestone: r.milestone.trim(), weeks: weeksOf(r) }));
+const phasesOf = (rows: Row[]): Phase[] => rows.filter((r) => !r.removed).map((r) => ({ origin: r.origin, phase: r.phase.trim(), milestone: r.milestone.trim(), weeks: weeksOf(r), stage: r.stage, why: r.why }));
 const same = (a: Phase[], b: Phase[]) => JSON.stringify(a) === JSON.stringify(b);
 
 function wasWords(was: NonNullable<ReturnType<typeof phaseWas>>): string {
-  return [was.weeks !== undefined && weeksWords(was.weeks), was.phase !== undefined && `“${was.phase}”`, was.milestone !== undefined && `“${was.milestone}”`].filter(Boolean).join(', ');
+  return [was.weeks !== undefined && weeksWords(was.weeks), was.phase !== undefined && `“${was.phase}”`, was.milestone !== undefined && `“${was.milestone}”`, was.stage !== undefined && was.stage].filter(Boolean).join(', ');
 }
 
 /** A value that moved, in the summary: the old one struck through, then the new one. */
@@ -49,13 +49,13 @@ function PlanLine({ row, why }: { row: PlanRow; why: string }) {
     <>
       <div className="st-plan" role="group" aria-label={row.name}>
         <span className="st-plan__name" data-label="Milestone">
-          {row.invoiceOnly ? `${row.name} (invoice stage)` : row.name}
+          {row.invoiceOnly ? `${row.name} (invoice stage, already due)` : row.name}
         </span>
         <span data-label="Weeks">{row.weeks === null ? DASH : row.weeks}</span>
         <span data-label="Starts">{row.starts ? dayWords(row.starts) : DASH}</span>
         <span data-label="Due">{row.due ? dayWords(row.due) : DASH}</span>
         <span data-label="Billing stage" className={row.stage ? 'st-plan__stagecell' : 'st-plan__none'}>
-          {row.stage ? <span className="st-plan__stage">{`${row.stage.name} · ${percentWords(row.stage.percent)}`}</span> : 'None'}
+          {row.stage ? <span className="st-plan__stage">{`${row.stage.name} · ${percentWords(row.stage.percent)}${row.invoiceOnly ? ' · already due' : ''}`}</span> : 'None'}
         </span>
         <Button kind="text" aria-expanded={open} aria-label={`Why? ${row.name}`} onClick={() => setOpen(!open)}>
           Why?
@@ -71,7 +71,8 @@ function PlanLine({ row, why }: { row: PlanRow; why: string }) {
 }
 
 function PlanTable({ schedule, confirmed }: { schedule: Schedule; confirmed: boolean }) {
-  const rows = [...invoiceRows(schedule), ...phaseRows(schedule, currentPhases(schedule))];
+  const phases = currentPhases(schedule);
+  const rows = [...invoiceRows(schedule), ...phaseRows(schedule, phases)];
   const rest = confirmed ? 'The plan is confirmed; a later change goes through Request a change.' : 'Only the project’s PM changes the plan, before it is confirmed.';
   return (
     <>
@@ -87,7 +88,7 @@ function PlanTable({ schedule, confirmed }: { schedule: Schedule; confirmed: boo
         <PlanLine
           key={row.key}
           row={row}
-          why={row.invoiceOnly ? 'This billing stage is raised when the milestone it names is complete, and no milestone in Costing’s estimate carries that name. Nothing here is dated.' : `${schedule.revision ? 'This phase is from the PM’s version of Tola’s plan.' : 'This milestone is read from Costing’s estimate.'} ${rest}`}
+          why={row.invoiceOnly ? 'This is the initial payment, due when the SOW is signed. It sits above the first phase; no milestone carries it.' : `${phases[Number(row.key.slice(6))]?.why ?? ''} ${schedule.revision ? 'This phase is from the PM’s version of Tola’s plan.' : 'This is Tola’s phase.'} ${rest}`}
         />
       ))}
     </>
@@ -96,9 +97,10 @@ function PlanTable({ schedule, confirmed }: { schedule: Schedule; confirmed: boo
 
 // --- the editor -------------------------------------------------------------------------------------------------------------------
 
-function EditLine({ row, line, base, index, count, update, remove, putBack, move, drag, fresh }: {
+function EditLine({ row, line, schedule, base, index, count, update, remove, putBack, move, drag, fresh }: {
   row: Row;
   line: PlanRow | null;
+  schedule: Schedule;
   base: Phase[];
   index: number;
   count: number;
@@ -110,14 +112,14 @@ function EditLine({ row, line, base, index, count, update, remove, putBack, move
   fresh: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const was = row.origin === null || row.removed ? null : phaseWas({ origin: row.origin, phase: row.phase.trim(), milestone: row.milestone.trim(), weeks: weeksOf(row) }, base);
+  const was = row.origin === null || row.removed ? null : phaseWas({ origin: row.origin, phase: row.phase.trim(), milestone: row.milestone.trim(), weeks: weeksOf(row), stage: row.stage, why: row.why }, base, schedule);
   const added = row.origin === null;
   const tag = row.removed ? null : added ? 'New' : was ? `Changed · was ${wasWords(was)}` : null;
   const name = row.phase.trim() || 'New phase';
   const origin = row.origin === null ? undefined : base[row.origin];
   const why = added
-    ? 'You added this phase. Costing’s estimate has no such milestone, so it carries no billing stage.'
-    : `Tola took this phase from Costing’s milestone “${origin?.milestone ?? row.milestone}”${origin ? ` (${weeksWords(origin.weeks)})` : ''}. ${was ? 'You changed it; the dates after it move with it.' : 'Change anything by clicking into it.'}`;
+    ? 'You added this phase. Tola did not plan it, so it carries a billing stage only if you place one on it.'
+    : `${origin?.why || row.why} ${was ? `You changed it${origin ? ` (Tola had ${weeksWords(origin.weeks)})` : ''}; the dates after it move with it.` : 'Change anything by clicking into it.'}`.trim();
   const key = (e: KeyboardEvent) => {
     if (e.key === 'ArrowUp' && index > 0) move(index, index - 1);
     else if (e.key === 'ArrowDown' && index < count - 1) move(index, index + 1);
@@ -143,8 +145,15 @@ function EditLine({ row, line, base, index, count, update, remove, putBack, move
           <input className="psl-input st-input" aria-label="Milestone" maxLength={160} readOnly={locked} value={row.milestone} onChange={(e) => update({ milestone: e.target.value })} />
         </span>
         <span className="st-edit__cell" data-label="Due">{line?.due ? dayWords(line.due) : DASH}</span>
-        <span className={`st-edit__cell ${line?.stage ? '' : 'st-plan__none'}`} data-label="Billing stage">
-          {line?.stage ? <span className="st-plan__stage">{`${line.stage.name} · ${percentWords(line.stage.percent)}`}</span> : 'None'}
+        <span className="st-edit__cell" data-label="Billing stage">
+          <select className="psl-input st-input st-stage" aria-label="Billing stage" disabled={locked} value={row.stage === null ? '' : String(row.stage)} onChange={(e) => update({ stage: e.target.value === '' ? null : Number(e.target.value) })}>
+            <option value="">None</option>
+            {schedule.billing_stages.map((b, i) => i !== schedule.initial_stage && (
+              <option key={b.name} value={i}>
+                {`${b.name} · ${percentWords(b.percent)}`}
+              </option>
+            ))}
+          </select>
         </span>
         <Button kind="text" aria-expanded={open} aria-label={`Why? ${name}`} onClick={() => setOpen(!open)}>
           Why?
@@ -176,18 +185,20 @@ function PlanEditor({ model, schedule, reference }: { model: PlanModel; schedule
   const [added, setAdded] = useState<number | null>(null);
   const [from, setFrom] = useState<number | null>(null);
   const live = phasesOf(rows);
+  const check = stageCheck(schedule, live);
   const lines = phaseRows(schedule, live.map((p) => ({ ...p, weeks: Math.max(p.weeks, 1) })));
   const lineOf = new Map(rows.filter((r) => !r.removed).map((r, i) => [r.id, lines[i]]));
   const dirty = !same(live, saved);
-  const changes = changesFromTola(live, base);
+  const changes = changesFromTola(live, base, schedule);
   const moved = !same(live, base);
   const fault =
     (live.length === 0 && 'Keep at least one phase.') ||
     (live.some((p) => !p.phase || !p.milestone) && 'Name every phase and its milestone.') ||
     (live.some((p) => !Number.isInteger(p.weeks) || p.weeks < 1 || p.weeks > MAX_WEEKS) && `Weeks are a whole number from 1 to ${MAX_WEEKS}.`) ||
     (live.reduce((n, p) => n + p.weeks, 0) > MAX_WEEKS && `The plan runs up to ${MAX_WEEKS} weeks.`) ||
-    null;
-  const update = (id: number, patch: Partial<Row>) => setRows((all) => all.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+    (check.problems[0] ?? null);
+  // moving a billing stage onto a milestone takes it off the one that held it, so a stage is never on two milestones
+  const update = (id: number, patch: Partial<Row>) => setRows((all) => all.map((r) => (r.id === id ? { ...r, ...patch } : patch.stage !== undefined && patch.stage !== null && r.stage === patch.stage ? { ...r, stage: null } : r)));
   const move = (a: number, b: number) =>
     setRows((all) => {
       if (a === b || b < 0 || b >= all.length) return all;
@@ -197,7 +208,7 @@ function PlanEditor({ model, schedule, reference }: { model: PlanModel; schedule
     });
   const add = () => {
     const id = ids++;
-    setRows((all) => [...all, { id, origin: null, phase: '', milestone: '', weeks: '1', removed: false }]);
+    setRows((all) => [...all, { id, origin: null, phase: '', milestone: '', weeks: '1', stage: null, why: '', removed: false }]);
     setAdded(id);
   };
   const save = () => call(liveApi.POST('/api/v1/projects/{case_id}/planning', { params: { path: { case_id: model.caseId }, ...csrfHeader }, body: { action: 'save_plan', packet_id: plan.packet_id!, revision: plan.revision, phases: live } }));
@@ -224,14 +235,12 @@ function PlanEditor({ model, schedule, reference }: { model: PlanModel; schedule
   const was = milestoneFacts(schedule, base);
   const now = milestoneFacts(schedule, live);
   const weeksNow = live.reduce((n, p) => n + p.weeks, 0);
-  const stages = schedule.billing_stages;
-  const percent = stages.reduce((sum, b) => sum + Number(b.percent), 0);
   const summary: ReceiptLine[] = [
     { key: 'length', label: 'Build length', sub: `Costing said about ${schedule.weeks ?? base.reduce((n, p) => n + p.weeks, 0)}`, value: <Moved was={was.weeks === weeksNow ? null : `${was.weeks}`} now={`${weeksNow} wks`} /> },
     ...(was.pilot ? [{ key: 'pilot', label: 'Pilot go-live', value: <Moved was={dayWords(was.pilot)} now={now.pilot ? dayWords(now.pilot) : NOT_RECORDED} /> }] : []),
     ...(was.rollout ? [{ key: 'rollout', label: 'Full rollout', value: <Moved was={dayWords(was.rollout)} now={now.rollout ? dayWords(now.rollout) : NOT_RECORDED} /> }] : []),
     { key: 'milestones', label: 'Milestones', value: live.length },
-    { key: 'stages', label: 'Billing stages', sub: stages.length > 0 ? (percent === 100 ? 'Add up to 100% of the SOW' : `Add up to ${percent}% of the SOW`) : undefined, value: stages.length },
+    { key: 'stages', label: 'Billing stages vs SOW', sub: stageSummary(schedule, check), value: `${check.placed} of ${check.of}` },
   ];
   const revision = schedule.revision;
   return (
@@ -266,8 +275,8 @@ function PlanEditor({ model, schedule, reference }: { model: PlanModel; schedule
           </div>
           {invoiceRows(schedule).map((row) => (
             <div key={row.key} className="st-plan st-plan--invoice" role="group" aria-label={row.name}>
-              <span className="st-plan__name" data-label="Milestone">{`${row.name} (invoice stage)`}</span>
-              <span className="st-plan__stagecell" data-label="Billing stage">{row.stage && <span className="st-plan__stage">{`${row.stage.name} · ${percentWords(row.stage.percent)}`}</span>}</span>
+              <span className="st-plan__name" data-label="Milestone">{`${row.name} (invoice stage, already due)`}</span>
+              <span className="st-plan__stagecell" data-label="Billing stage">{row.stage && <span className="st-plan__stage">{`${row.stage.name} · ${percentWords(row.stage.percent)} · already due`}</span>}</span>
             </div>
           ))}
           {rows.map((row, i) => (
@@ -275,6 +284,7 @@ function PlanEditor({ model, schedule, reference }: { model: PlanModel; schedule
               key={row.id}
               row={row}
               line={lineOf.get(row.id) ?? null}
+              schedule={schedule}
               base={base}
               index={i}
               count={rows.length}
