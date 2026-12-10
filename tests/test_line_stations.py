@@ -252,8 +252,9 @@ class DeliveryLines(TestCase):
         mine, other = steps(work('delivery-release/v1'), {**row(sources='ready'), 'needs_me': True}, panels=('release-register',))
         self.assertEqual((mine['target'], mine['button'], other['text']), ('release-register', 'Go to the decision', 'Waiting for the PMO Lead to decide the release readiness.'))
         self.assertEqual(walk(work('delivery-release/v1'), row('ready', 'held'))[0], 'release')
-        mine, other = steps(work('delivery-release/v1'), row('ready', can_record=True), panels=('release-register',))
-        self.assertEqual((mine['for_you'], mine['button'], other['text']), (True, 'Go to the release', 'Waiting for the release recorder to record the release.'))
+        mine, _ = steps(work('delivery-release/v1'), row('ready', can_record=True), panels=('release-register',))
+        _, other = steps(work('delivery-release/v1'), row('ready'), panels=('release-register',))
+        self.assertEqual((mine['for_you'], mine['button'], other['for_you'], other['text']), (True, 'Go to the release', False, 'Waiting for the release recorder to record the release.'))
         # recorded, but the work is not verified yet: the last station is the factory's own check
         self.assertEqual(walk(work('delivery-release/v1'), row('ready', released=True))[0], 'release')
         self.assertIsNone(walk(work('delivery-release/v1', status='verified'), row('ready', released=True))[0])
