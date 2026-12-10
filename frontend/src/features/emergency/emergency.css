@@ -1,0 +1,20 @@
+/* 10 Dec 2026: the L12 Emergency station pages. They sit on the PM lines' rows (features/stations/stations.css); these are the few extras:
+   a box that takes several lines, a date and time box, and the report's read-only paragraphs. */
+.em-area { flex: 1; height: auto; min-height: 72px; padding: 6px 8px; resize: vertical; line-height: 1.4; }
+.em-when { flex: none; width: 220px; max-width: 100%; }
+.st-row--tall { align-items: start; padding-top: 8px; padding-bottom: 8px; }
+.st-row--tall .st-row__label { padding-top: 7px; }
+/* a report section or a record: the words as written, wrapping, never cut */
+.em-words { white-space: pre-line; line-height: 1.45; }
+.em-field { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.em-field .st-input { flex: none; width: 100%; }
+.em-chain { margin: 0; padding: 0; list-style: none; }
+.em-chain .st-line { min-height: 0; padding: 8px 0; }
+select.st-input { padding-right: 4px; }
+.em-pdf { display: flex; }
+.em-pdf .psl-btn, .em-pdf a { flex: 1; justify-content: center; text-align: center; }
+
+@media (max-width: 719.98px) {
+  .em-when { width: 100%; }
+  .st-row--tall .st-row__label { padding-top: 0; }
+}

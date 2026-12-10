@@ -4,6 +4,8 @@
 
 10 December 2026. Station pages for L06 Issue and L07 Change (API `1.101.0`, no migration). Issue line is 3 stations (the boards' station row; the workbook is a variant of station 1); Change is 7 (go-live note merged into Execution, Close added to Issue). Impact is one grid per team; Decide shows each role's decision. New read fields: `follow_up.from_workbook`, impact rows' cost/timeline/client flags and who recorded them. Old change tests replaced by `change-stations.test.tsx` and `issue-stations.test.tsx`. Branch `feat/stations-issue-change`.
 
+10 December 2026. Station pages for L12 Emergency (API `1.102.0`, no migration). Branch `feat/stations-emergency`. Emergency line is 5 stations; new read-only fields on `GET /work/{id}/emergency`; new `GET /work/{id}/emergency/report.pdf`; the work page draws the shared station bar and one station at a time for `pmo-emergency/v1`. Tests: tests/test_factory_emergency.py, tests/test_line_stations.py, frontend tests/emergency-live.test.tsx and tests/emergency-stations.test.tsx.
+
 10 December 2026. Station pages for L05 Planning (API `1.98.0`, no migration). Branch `feat/stations-planning`. Planning line is 3 stations (Plan, Baseline agreed, Hand off to delivery); new read-only `schedule` on the project's planning read; the work page draws the shared station bar and one station at a time for `planning/v1` as it does for `engagement/v1`.
 
 10 December 2026. Station pages for Log a received bid and Engagement (API `1.97.0`, no migration). Shared station rows/bar/reference drawer in `frontend/src/features/stations/`; Costing unchanged and its tests pass. Engagement line is 3 stations; new read fields on `GET /work/{id}/engagement`. Branch `feat/stations-bid-engagement`.

@@ -3038,6 +3038,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/emergency/report.pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the drafted Emergency report as a PDF, rendered from the report's template sections */
+        get: operations["emergency_report_pdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/weekly-report": {
         parameters: {
             query?: never;
@@ -22017,7 +22034,7 @@ export interface operations {
                     recorder_id: number;
                     /** @enum {string} */
                     recorder_role: "HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team" | "";
-                    evidence_id: number;
+                    evidence_id?: number | null;
                     reason: string;
                     work_id?: number | null;
                     source_id?: number | null;
@@ -25266,6 +25283,19 @@ export interface operations {
                             customers_affected: number | null;
                             side_effects: string | null;
                         } | null;
+                        module: string;
+                        plan: string;
+                        incident: string | null;
+                        implemented_at: string | null;
+                        outcome_note: string | null;
+                        report: {
+                            title: string;
+                            sections: {
+                                heading: string;
+                                text: string;
+                            }[];
+                            pdf_url: string;
+                        } | null;
                         authorization_history: {
                             id: number;
                             by: string;
@@ -25409,6 +25439,46 @@ export interface operations {
             415: components["responses"]["Http415"];
             422: components["responses"]["Http422"];
             429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    emergency_report_pdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */

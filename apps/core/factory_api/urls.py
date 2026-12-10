@@ -204,6 +204,7 @@ ROUTES = (
     ('work/<int:work_id>/archive-files/<int:job_id>/recovery', archive_files.recover),
     ('work/<int:work_id>/archive-files/rules', archive_files.draft_rules),
     ('work/<int:work_id>/emergency', emergency.detail, emergency.command),
+    ('work/<int:work_id>/emergency/report.pdf', emergency.report_pdf),
     ('work/<int:work_id>/weekly-report', weekly_reports.detail, weekly_reports.correction),
     ('work/<int:work_id>/weekly-report/prepare', weekly_reports.prepare),
     ('work/<int:work_id>/weekly-report/sent', weekly_reports.record_sent),

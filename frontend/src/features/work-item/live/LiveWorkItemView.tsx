@@ -71,6 +71,7 @@ const STATION_LINES: Record<string, string> = {
   [LEADERSHIP_LINE]: 'Leadership report stations in order',
   'pmo-issues/v1': 'Issue stations in order',
   'pmo-change/v1': 'Change stations in order',
+  'pmo-emergency/v1': 'Emergency stations in order',
 };
 const stationLine = (line: string) => Object.hasOwn(STATION_LINES, line);
 const UNAVAILABLE = 'This record is unavailable.';
@@ -696,7 +697,7 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
   const tracking = useLiveTracking(workId, readItem !== null && readItem.tracking_url !== null, state.status === 'ready' ? state.loadedAt : null, lose);
   const [reads, setReads] = useState<Record<string, unknown>>({});
   const onRead = useCallback((key: string, readback: unknown) => setReads((all) => (all[key] === readback ? all : { ...all, [key]: readback })), []);
-  const pslPage = pslPageOf(reads.sow) ?? (readItem && stationLine(readItem.line) ? linePageOf(tracking.tracking) : null);
+  const pslPage = pslPageOf(reads.sow) ?? (readItem && (stationLine(readItem.line)) ? linePageOf(tracking.tracking) : null);
   const turn = pslPage?.next.for_you ?? null;
   // the Costing station runs by itself: the header says so (STATION-f-costing: "AUTOMATIC · DONE"), never a bare WAITING
   // a finished Costing says DONE (or CLOSED when it was closed), never "Waiting" or "No action required"

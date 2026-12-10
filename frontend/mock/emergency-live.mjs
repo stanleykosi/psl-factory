@@ -7,7 +7,7 @@
 // w409, w422, w429, w503, w500 answer only the writes; wdrop (the write ran, the answer is lost) and wdrop0 (nothing ran).
 import { workLive } from './work-live.mjs';
 
-export const EMERGENCY_PATH = /^\/api\/v1\/(?:work\/(800[1-9])(\/history|\/emergency|\/reviews)?|projects\/00000000-0000-4000-8000-00000000800([1-9])\/emergency-outcomes\/9\/followups)$/;
+export const EMERGENCY_PATH = /^\/api\/v1\/(?:work\/(800[1-9])(\/history|\/emergency\/report\.pdf|\/emergency|\/reviews|\/tracking)?|projects\/00000000-0000-4000-8000-00000000800([1-9])\/emergency-outcomes\/9\/followups)$/;
 
 const NOW = '2026-11-28T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -59,6 +59,12 @@ const BASE = {
   outcome_id: null,
   recorded_outcomes: [],
   outcome_impact: null,
+  module: 'Driver app positions',
+  plan: 'Roll back release 1.4.2 of the driver app service and restart the positions service.',
+  incident: 'Position updates from the vehicles began to fail after release 1.4.2.',
+  implemented_at: null,
+  outcome_note: null,
+  report: null,
   authorization_history: [],
   outcome_history: [],
   document_version_id: null,
@@ -68,6 +74,16 @@ const BASE = {
 };
 const AUTH = [{ id: 7, by: 'Segun Okoro', at: '2026-11-13T08:05:00+01:00' }];
 const OUT = [{ id: 9, by: 'Tunde Bello', at: '2026-11-13T08:30:00+01:00' }];
+const DONE = { implemented_at: '2026-11-13T07:40:00+01:00', outcome_note: 'Rolled back 1.4.2 and restarted the positions service once.' };
+const REPORT = {
+  title: 'Emergency retrospective: EMG-0007',
+  pdf_url: '/api/v1/work/8005/emergency/report.pdf',
+  sections: [
+    { heading: 'executive_summary', text: 'Emergency EMG-0007: the driver app release was rolled back.' },
+    { heading: 'status', text: 'Both retrospective decisions are recorded.' },
+    { heading: 'next_steps', text: 'Test position messages against the old app version before every release.' },
+  ],
+};
 const APPROVED = [{ id: 1, role: 'CTO', authority_role: 'CTO', verdict: 'approve' }];
 const FOLLOWUPS = {
   revision: 3,
@@ -101,6 +117,7 @@ const START = {
       decisions: APPROVED,
       authorization_history: AUTH,
       outcome_id: 9,
+      ...DONE,
       outcome_history: OUT,
       outcome_impact: { customers_affected: null, side_effects: null },
       evidence: [proof(61, 'post_implementation_review')],
@@ -114,6 +131,7 @@ const START = {
       decisions: APPROVED,
       authorization_history: AUTH,
       outcome_id: 9,
+      ...DONE,
       outcome_history: OUT,
       outcome_impact: { customers_affected: 0, side_effects: 'None found' },
       evidence: [proof(71, 'emergency_decision')],
@@ -125,12 +143,14 @@ const START = {
       stage: 'report',
       decisions: APPROVED,
       outcome_id: 9,
+      ...DONE,
       outcome_history: OUT,
       outcome_impact: {
         customers_affected: 3,
         side_effects: 'One slow report',
       },
       document_version_id: 77,
+      report: REPORT,
     },
   },
   8006: {
@@ -139,12 +159,14 @@ const START = {
       stage: 'complete',
       decisions: APPROVED,
       outcome_id: 9,
+      ...DONE,
       outcome_history: OUT,
       outcome_impact: {
         customers_affected: 3,
         side_effects: 'One slow report',
       },
       document_version_id: 77,
+      report: REPORT,
       review_verdicts: ['approve'],
       receipt_ids: [31, 32],
     },
@@ -165,6 +187,7 @@ const START = {
       decisions: APPROVED,
       authorization_history: AUTH,
       outcome_id: 9,
+      ...DONE,
       outcome_history: OUT,
       outcome_impact: { customers_affected: 0, side_effects: 'None found' },
       evidence: [proof(71, 'emergency_decision')],
@@ -216,7 +239,7 @@ const item = (id) => {
     status_label: label,
     reference: 'EMG-0007',
     output_url: null,
-    tracking_url: null,
+    tracking_url: `/api/v1/work/${id}/tracking`,
     agent: null,
     verified_at: state === 'verified' ? '2026-11-27T10:20:00Z' : null,
     updated_at: `${NOW.slice(0, 17)}${String(c.revision).padStart(2, '0')}Z`,
@@ -244,8 +267,35 @@ const emergency = (id) => {
     expected_revision: c.revision,
     case_revision: c.caseRevision,
     ...c.read,
+    report: c.read.report && { ...c.read.report, pdf_url: `/api/v1/work/${id}/emergency/report.pdf` },
   };
 };
+
+/** The tracking read's stations as the server walks them (apps/workflows/line_stations.py): the first not done is current. */
+function tracking(id) {
+  const [, template] = workLive({ method: 'get', url: new URL('http://mock/api/v1/work/4102/tracking'), scenario: undefined, csrfOk: true, persona: 'finance_lead' });
+  const r = current(id).read;
+  const reviewed = r.stage === 'report' || r.stage === 'complete' || (r.stage === 'retrospective' && !r.actions.includes('record_review'));
+  const done = {
+    happened: true,
+    preauth: ['implementation', 'retrospective', 'report', 'complete'].includes(r.stage),
+    outcome: reviewed,
+    retro: r.stage === 'report' || r.stage === 'complete',
+    report: r.stage === 'complete',
+  };
+  let at = null;
+  const stations = [['happened', 'What happened', 'Tola', true], ['preauth', 'Preauthorise', 'the Incident Lead, Engineering Lead or CTO', false], ['outcome', 'Outcome', 'the emergency authoriser, then the recorder and the reviewer', false], ['retro', 'Retrospective decision', 'the Product or Engineering Lead', false], ['report', 'Report', 'Tola, then the PMO Lead', false]].map(([key, label, role, agent]) => {
+    let status;
+    if (at === null && done[key] !== true) {
+      at = key;
+      status = 'current';
+    } else status = at === null ? 'done' : 'todo';
+    return { key, label, role, agent, status };
+  });
+  const mine = at !== null && r.actions.length > 0;
+  const next = at === null ? { text: 'Done. Nothing more is needed on this line.', for_you: false, target: null, button: null } : mine ? { text: 'Decide on the emergency change.', for_you: true, target: 'emergency', button: 'Go to the decision' } : { text: 'Waiting for the next person to act.', for_you: false, target: null, button: null };
+  return { ...template, work_id: id, line: { stations, current_station: at, closed: false, next_step: next } };
+}
 
 const int = (v) => Number.isInteger(v) && v >= 1;
 const refused = (field) => [
@@ -357,6 +407,8 @@ function write(id, route, scenario, csrfOk, rawBytes) {
       stage: 'retrospective',
       actions: ['record_review'],
       outcome_id: 9,
+      implemented_at: body.implemented_at,
+      outcome_note: body.note,
       outcome_history: OUT,
       outcome_impact: {
         customers_affected: body.customers_affected ?? null,
@@ -385,7 +437,7 @@ function write(id, route, scenario, csrfOk, rawBytes) {
     after.read = {
       ...r,
       decisions: [...r.decisions, row],
-      ...(body.verdict === 'approve' ? { stage: 'report', actions: [], document_version_id: 77 } : {}),
+      ...(body.verdict === 'approve' ? { stage: 'report', actions: [], document_version_id: 77, report: REPORT } : {}),
     };
   } else if (kind === 'reconcile_retrospective') {
     if (!need('reconcile_retrospective')) return [403, BODIES[403]];
@@ -461,5 +513,7 @@ export function emergencyLive({ method, url, scenario, csrfOk, persona, rawBytes
   if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (part === '') return [200, item(id)];
   if (part === '/history') return [200, { items: [], as_of: NOW, next_before: null }];
+  if (part === '/tracking') return [200, tracking(id)];
+  if (part === '/emergency/report.pdf') return [404, BODIES[404]]; // the file is Django's; the page only links to it
   return [200, emergency(id)];
 }

@@ -183,6 +183,39 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
         self.assertEqual(self.client.get(api + '/emergency').json()['receipt_ids'],
                          [PublicationReceipt.objects.get(publication=publication).pk])
 
+    def test_station_pages_read_the_fix_the_outcome_and_the_drafted_report_and_the_pdf_is_that_report(self):
+        # 10 Dec 2026 (L12 boards): words the station pages show, read only, and the report's PDF from the drafted version
+        from apps.core.models import Evidence
+
+        auth, actual, _ = self.ready_work()
+        self.client.force_login(self.actor)
+        api = f'/api/v1/work/{self.work.pk}/emergency'
+        before = self.client.get(api).json()
+        self.assertEqual((before['module'], before['plan']), (self.cv.module, self.cv.description))
+        self.assertEqual(before['incident'], Evidence.objects.get(pk=self.cv.incident_id).body)
+        self.assertIsNone(before['report'])
+        self.assertEqual(self.client.get(api + '/report.pdf').status_code, 404)    # nothing is drafted yet
+        self.advance()
+        version = emergency.document(self.work)
+        self.assertIsNotNone(version, self.work.finding)
+        data = self.client.get(api).json()
+        self.assertEqual(data['outcome_note'], actual.note)
+        self.assertEqual(datetime.fromisoformat(data['implemented_at']), actual.implemented_at.replace(microsecond=actual.implemented_at.microsecond // 1000 * 1000))
+        self.assertEqual(data['report']['title'], version.document.title)
+        self.assertEqual([s['heading'] for s in data['report']['sections']], [s['heading'] for s in version.payload['sections']])
+        self.assertEqual(data['report']['pdf_url'], api + '/report.pdf')
+        pdf = self.client.get(data['report']['pdf_url'])
+        self.assertEqual((pdf.status_code, pdf['Content-Type']), (200, 'application/pdf'))
+        self.assertTrue(pdf.content.startswith(b'%PDF-'))
+        self.assertEqual(pdf['Content-Disposition'], f'attachment; filename="emergency-report-v{version.number}.pdf"')
+        # a reader who may not read documents gets neither the words nor the file
+        Grant.objects.filter(case=self.case, user=self.actor, action='document.read').update(active=False)
+        self.assertIsNone(self.client.get(api).json()['report'])
+        self.assertIn(self.client.get(api + '/report.pdf').status_code, (403, 404))
+        # and one who may not read the emergency gets neither the fix nor the incident
+        Grant.objects.filter(case=self.case, user=self.actor, action='emergency.read').update(active=False)
+        self.assertIn(self.client.get(api + '/report.pdf').status_code, (403, 404))
+
     def test_replace_policy_is_explicit_and_report_never_grants_deployment_or_ordinary_closure(self):
         auth,actual,record=self.ready_work('replace');self.assertEqual(auth.snapshot['glpi'],[]);proof=self.finish_report();self.assertEqual(proof['retrospective_status'],record.snapshot['status'])
 
