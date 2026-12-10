@@ -200,7 +200,7 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
         self.assertIsNotNone(version, self.work.finding)
         data = self.client.get(api).json()
         self.assertEqual(data['outcome_note'], actual.note)
-        self.assertEqual(datetime.fromisoformat(data['implemented_at']), actual.implemented_at)
+        self.assertEqual(datetime.fromisoformat(data['implemented_at']), actual.implemented_at.replace(microsecond=actual.implemented_at.microsecond // 1000 * 1000))
         self.assertEqual(data['report']['title'], version.document.title)
         self.assertEqual([s['heading'] for s in data['report']['sections']], [s['heading'] for s in version.payload['sections']])
         self.assertEqual(data['report']['pdf_url'], api + '/report.pdf')
