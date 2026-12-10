@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 10 December 2026 · Live round 6: bid reading and Costing approvals/estimates (API 1.107.0, no migration)
+
+Tola reads the uploaded RFP when a received bid is logged and proposes the project name, reference, client, deadline and how to submit, each with the quote it came from; the PMO Lead confirms or changes. Contacts and requirements are shown as her reading only (not stored). Costing approvals need a note only to return or refuse. The estimates station says when milestones are missing, re-reads and retries a stale milestone draft, and shows "PSL to confirm" in a running cost Tola had no basis for.
+
 ## 10 December 2026 · Live round 5: acknowledging does not finish the issue line (no contract change)
 
 The issue line's stations follow the issue's own status: only Resolved reaches Close and only Closed is Done. The work's `verified` status still means "the owner's update was checked"; it no longer shows the line as Done. Django tests run in CI.

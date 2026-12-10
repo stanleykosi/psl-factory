@@ -92,6 +92,15 @@ describe('Confirm and start Costing', () => {
     await screen.findByText('Ready to start Costing · check and go');
   };
 
+  it('the checks count matches the rows and no value is listed twice (finding 31)', async () => {
+    await toStart();
+    const count = Number(/(\d+) checks/.exec(document.body.textContent ?? '')?.[1]);
+    const rows = document.querySelectorAll('#station-start .st-line');
+    expect(rows.length).toBe(count);
+    const titles = [...document.querySelectorAll('#station-start .st-line__body strong')].map((n) => n.textContent ?? '');
+    for (const title of titles) expect(titles.filter((t) => t.split(', ').some((part) => title.split(', ').includes(part))).length).toBe(1);
+  });
+
   it('Start Costing is held until an owner, a role and a reason are given; then it sends the assignment and says so from the re-read', async () => {
     await toStart();
     const start = screen.getByRole('button', { name: 'Start Costing' }) as HTMLButtonElement;

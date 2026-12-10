@@ -698,6 +698,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/received-bids/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask Tola to read a bid document and propose the details the person would type (nothing is saved; each value carries its quote) */
+        post: operations["received_bids_read_document"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/received-bids/{case_id}/receipts/{receipt_id}": {
         parameters: {
             query?: never;
@@ -9590,6 +9607,96 @@ export interface operations {
                         /** Format: uuid */
                         case_id: string;
                         django_url: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    received_bids_read_document: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description The bid document to read: Word or PDF, up to 5 MiB. Nothing is saved.
+                     */
+                    document: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "read" | "unavailable" | "unreadable";
+                        project_name: {
+                            value: string;
+                            quote: string;
+                        } | null;
+                        reference: {
+                            value: string;
+                            quote: string;
+                        } | null;
+                        prospect_name: {
+                            value: string;
+                            quote: string;
+                        } | null;
+                        deadline: {
+                            value: string;
+                            quote: string;
+                            time_stated: boolean;
+                        } | null;
+                        submission_method: {
+                            /** @enum {string} */
+                            value: "email" | "portal" | "by_hand" | "not_stated";
+                            quote: string;
+                        } | null;
+                        submission_target: {
+                            value: string;
+                            quote: string;
+                        } | null;
+                        contacts: {
+                            value: string;
+                            quote: string;
+                        } | null;
+                        requirements: {
+                            value: string;
+                            quote: string;
+                        } | null;
                     };
                 };
             };

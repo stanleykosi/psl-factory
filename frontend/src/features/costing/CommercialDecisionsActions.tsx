@@ -23,6 +23,7 @@ const VERDICTS: Verdict[] = ['approve', 'return', 'reject'];
 // 7 Dec 2026 (STATION-f-sowreview): the SOW review's own words on its two buttons (it offers Approve and Return; the server still allows a refusal)
 const REVIEW_WORDS: Partial<Record<Verdict, string>> = { approve: 'Approve for the client', return: 'Return with notes' };
 const REVIEW_APPROVED_NOTE = 'Approved for the client.';
+const APPROVED_NOTE = 'Approved.';
 
 export function CommercialDecisionsActions({ readback: d, ctx, commands, reload, onAccessLost }: LineActionsProps<Decisions>) {
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
@@ -44,13 +45,14 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
   // the SOW review asks for notes only when it is returned; an approval there is recorded with a plain line when none is written
   const reviewing = station === 'review';
   const press = async (command: NonNullable<typeof decide>, verdict: Verdict) => {
-    const free = reviewing && verdict === 'approve' && note.trim() === '';
+    // 10 Dec 2026 (finding 32): an approval needs no note at either station, the page says only return and refuse do
+    const free = verdict === 'approve' && note.trim() === '';
     if (!free && noteHeld(note) !== null) {
       setAsked(true);
       return;
     }
     setPressed(verdict);
-    if ((await send.run(command, { verdict, note: free ? REVIEW_APPROVED_NOTE : note.trim() })) === 'sent') setNote('');
+    if ((await send.run(command, { verdict, note: free ? (reviewing ? REVIEW_APPROVED_NOTE : APPROVED_NOTE) : note.trim() })) === 'sent') setNote('');
   };
   // an empty note is told only after a press; a note over the limit is told as it is typed
   const noteReason = note.trim() === '' ? null : noteHeld(note);
@@ -92,7 +94,7 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
   const noteAsked = asked && note.trim() === '' ? noteHeld(note) : null;
   const problemLine = send.notice?.kind === 'error' ? `${send.notice.text}${send.notice.detail ? ` ${send.notice.detail}` : ''}` : noteAsked;
   const noteField = command && (first || rest.length > 0) && (
-    <TextArea label={reviewing ? 'Notes, needed only if you return it' : 'Note, recorded with your decision'} limit={NOTE_LIMIT} value={note} onChange={(e) => { setNote(e.target.value); setAsked(false); }} />
+    <TextArea label={reviewing ? 'Notes, needed only if you return it' : 'Note, needed only if you return or refuse it'} limit={NOTE_LIMIT} value={note} onChange={(e) => { setNote(e.target.value); setAsked(false); }} />
   );
 
   return (

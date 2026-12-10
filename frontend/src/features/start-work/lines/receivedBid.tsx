@@ -17,9 +17,11 @@ import {
   fetchOrganisations,
   fetchReceipt,
   logReceivedBid,
+  readBidDocument,
   NAME_MAX,
   NOTE_MAX,
   type DeadlineStatus,
+  type BidReading,
   type LoggedBid,
   type LogInput,
   type Organisation,
@@ -146,6 +148,71 @@ type Notice = { kind: 'problem'; message: string } | { kind: 'invalid'; general:
 type Done = { logged: LoggedBid; receipt: Receipt | null };
 type Orgs = { status: 'loading' } | { status: 'ready'; items: Organisation[] } | { status: 'error'; error: ApiError };
 
+type TolaState = { status: 'idle' | 'reading' | 'read' | 'none'; reading: BidReading | null };
+
+/** What Tola's reading fills into the form: only the fields still empty, as the form holds them. */
+export function proposed(draft: Draft, reading: BidReading): Partial<Draft> {
+  const out: Partial<Draft> = {};
+  if (!draft.projectName.trim() && reading.project_name) out.projectName = reading.project_name.value;
+  if (!draft.reference.trim() && reading.reference) out.reference = reading.reference.value;
+  if (!draft.prospectName.trim() && reading.prospect_name) out.prospectName = reading.prospect_name.value;
+  if (!draft.deadlineStatus && reading.deadline) {
+    out.deadlineStatus = 'stated';
+    out.deadlineAt = reading.deadline.value;
+  }
+  if (!draft.submissionMethod && reading.submission_method) out.submissionMethod = reading.submission_method.value;
+  if (!draft.submissionTarget.trim() && reading.submission_target && (draft.submissionMethod ?? reading.submission_method?.value)) out.submissionTarget = reading.submission_target.value;
+  return out;
+}
+
+const READ_ROWS = [
+  { key: 'prospect_name', label: 'Client' },
+  { key: 'project_name', label: 'Project name' },
+  { key: 'reference', label: 'RFP reference' },
+  { key: 'deadline', label: 'Deadline' },
+  { key: 'submission_method', label: 'How to submit' },
+  { key: 'submission_target', label: 'Submit to' },
+  { key: 'contacts', label: 'Contacts' },
+  { key: 'requirements', label: 'What the client asks for' },
+] as const;
+
+/** Tola's reading of the document, each value with the words it came from (the person checks them against the fields below). */
+function TolaReading({ state }: { state: TolaState }) {
+  if (state.status === 'idle') return null;
+  if (state.status === 'reading') return <Loading>Tola is reading the document…</Loading>;
+  const reading = state.reading;
+  const rows = reading ? READ_ROWS.filter((r) => reading[r.key]) : [];
+  if (state.status === 'none' || !reading || rows.length === 0) {
+    return (
+      <Callout kind="info" announce={false}>
+        Tola could not read details from this document. Type them below.
+      </Callout>
+    );
+  }
+  return (
+    <div className="psl-field sw-field" data-field="tola-reading">
+      <Callout kind="info" announce={false}>
+        Tola read this document and filled in what it states. Check each value below and change anything that is not right.
+      </Callout>
+      <ul className="sw-stack" aria-label="What Tola read">
+        {rows.map((r) => {
+          const row = reading[r.key];
+          if (!row) return null;
+          const timeMissing = r.key === 'deadline' && reading.deadline?.time_stated === false;
+          return (
+            <li key={r.key}>
+              <strong>{r.label}:</strong> {r.key === 'deadline' ? formatDateTime(row.value) : row.value}
+              {timeMissing ? ' (the document gives no time; check it)' : ''}
+              <br />
+              <small>Why: the document says “{row.quote}”</small>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function OwnDrawer({ onBack, onClose, pathname }: { onBack: () => void; onClose: () => void; pathname: string }) {
   const wide = useWide();
   const [orgs, setOrgs] = useState<Orgs>({ status: 'loading' });
@@ -160,6 +227,9 @@ function OwnDrawer({ onBack, onClose, pathname }: { onBack: () => void; onClose:
   const [done, setDone] = useState<Done | null>(null);
   const [reading, setReading] = useState(false);
   const [fileState, setFileState] = useState<FileState>({ status: 'empty' });
+  // 10 Dec 2026 (finding 31): Tola reads the chosen file and proposes what the person would type; the person confirms or changes it
+  const [tola, setTola] = useState<TolaState>({ status: 'idle', reading: null });
+  const readToken = useRef(0);
   const writing = useRef(false);
   const sent = useRef<LogInput | null>(null);
   // A failure that said nothing was recorded: the next change of a field starts a new key.
@@ -290,6 +360,20 @@ function OwnDrawer({ onBack, onClose, pathname }: { onBack: () => void; onClose:
     const refused = refuseDocument(file);
     set('document', file, 'document');
     setFileState(refused ? { status: 'error', name: file.name, message: refused } : { status: 'uploaded', name: file.name, size: file.size });
+    if (refused) return;
+    const mine = ++readToken.current;
+    setTola({ status: 'reading', reading: null });
+    readBidDocument(file).then(
+      (reading) => {
+        if (mine !== readToken.current) return;
+        if (reading.status !== 'read') return setTola({ status: 'none', reading: null });
+        // only an empty field is filled: what the person typed stays
+        setDraft((d) => ({ ...d, ...proposed(d, reading) }));
+        setErrors({});
+        setTola({ status: 'read', reading });
+      },
+      () => mine === readToken.current && setTola({ status: 'none', reading: null }),
+    );
   };
   const problems = useMemo(() => Object.entries(errors).map(([name, message]) => ({ fieldId: fieldId(name), message })), [errors]);
   const subline = wide ? (
@@ -457,10 +541,13 @@ function OwnDrawer({ onBack, onClose, pathname }: { onBack: () => void; onClose:
               onFile={onFile}
               onRemove={() => {
                 setFileState({ status: 'empty' });
+                readToken.current += 1;
+                setTola({ status: 'idle', reading: null });
                 set('document', null, 'document');
               }}
             />
           </div>
+          <TolaReading state={tola} />
           <div className="psl-field sw-field" data-field="received_at">
             <DateField time id={fieldId('received_at')} label="Received" hint="When it actually arrived, not when you log it" value={draft.receivedAt} disabled={readOnly} error={errors.received_at} onChange={(when) => set('receivedAt', when, 'received_at')} />
           </div>

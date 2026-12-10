@@ -172,7 +172,7 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
       work={
         <>
           <ColHead title="The bid" note="From what was logged" />
-          <FieldRow label="Client" why="You entered the client when you logged the bid." note={client ? undefined : 'Not in the bid'}>
+          <FieldRow label="Client" why="Tola read the client from the bid document, and you confirmed it when you logged the bid." note={client ? undefined : 'Not in the bid'}>
             <RowText label="Client">{client ?? NOT_STATED}</RowText>
           </FieldRow>
           <FieldRow label="Bid title" why="This is the name the bid’s workspace was given when it was logged.">
@@ -199,7 +199,7 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
           title="Bid · what was logged"
           card={phone}
           lines={[
-            { key: 'client', label: 'Client', value: client ? first(client) : NOT_STATED },
+            { key: 'client', label: 'Client', value: client ?? NOT_STATED },
             { key: 'days', label: 'Days to the deadline', sub: bid.deadline ? 'From today' : undefined, value: days === null ? 'No deadline' : days < 0 ? 'Passed' : days },
             { key: 'gaps', label: 'Values the bid does not say', sub: missing.length > 0 ? missing.join(', ') : undefined, value: missing.length },
           ]}
@@ -231,6 +231,9 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
     check(receipt !== null, 'Bid document', receipt ? receipt.original.filename : 'Not read', 'Costing’s Scope station reads the requirements from this document.'),
   ];
 
+  const extras = missing.filter((m) => m !== 'Client' && m !== 'Deadline');
+  const rowCount = checks.length + (extras.length > 0 ? 1 : 0);
+
   const startStation = (
     <StationLayout
       id="station-start"
@@ -239,14 +242,14 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
       badge={<Tag tone="done">BID LOGGED</Tag>}
       work={
         <>
-          <ColHead title="What Costing will read" note={`${checks.length} checks`} />
+          <ColHead title="What Costing will read" note={`${rowCount} checks`} />
           {checks}
-          {missing.length > 0 && (
+          {extras.length > 0 && (
             <FieldRow label="Not in the bid" bare why="These values are not in the bid. They stay marked as not known in Costing and are never filled in.">
               <span className="st-line" style={{ border: 0, padding: 0, minHeight: 0 }}>
                 <span className="st-line__mark st-line__mark--held" aria-hidden="true">!</span>
                 <span className="st-line__body">
-                  <strong>{missing.join(', ')}</strong>
+                  <strong>{extras.join(', ')}</strong>
                   <span>Not in the bid. Shown as not known in Costing.</span>
                 </span>
               </span>

@@ -56,7 +56,7 @@ export function decisionCommands(d: Decisions, ctx: { workId: number }): Command
   return out.map((c) => (tokens.expected_revision == null || tokens.case_revision == null ? { ...c, disabledReason: NO_TOKEN } : c));
 }
 
-/** Why a decision cannot be sent yet, in words, or null. The server needs a note on every verdict, an approval too (it is recorded); the page tells an empty note only after a press. */
+/** Why a decision cannot be sent yet, in words, or null. The server needs a note on every verdict; the page sends a plain line for an approval with none, and tells an empty note for return or refuse only after a press. */
 export function noteHeld(note: string): string | null {
   if (note.trim() === '') return 'Write a note first.';
   return note.length > NOTE_LIMIT ? `Use ${NOTE_LIMIT} characters or fewer in the note.` : null;

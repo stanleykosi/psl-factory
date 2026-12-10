@@ -111,12 +111,23 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
     setDrafting(kind);
     setDraftProblem(null);
     try {
-      const result: DraftResult = await call(
-        liveApi.POST('/api/v1/work/{work_id}/sow/draft', {
-          params: { path: { work_id: ctx.workId }, header: csrfHeader.header },
-          body: { expected_revision: d.expected_revision, case_revision: d.case_revision, kind },
-        }),
-      );
+      const ask = (expected_revision: number, case_revision: number): Promise<DraftResult> =>
+        call(
+          liveApi.POST('/api/v1/work/{work_id}/sow/draft', {
+            params: { path: { work_id: ctx.workId }, header: csrfHeader.header },
+            body: { expected_revision, case_revision, kind },
+          }),
+        );
+      let result: DraftResult;
+      try {
+        result = await ask(d.expected_revision, d.case_revision);
+      } catch (error) {
+        // 10 Dec 2026 (finding 33): the work moved on after the last save (the line advances by itself); read it again and ask once more, instead of telling the PM to refresh
+        if (!(error instanceof ApiError) || error.status !== 409) throw error;
+        const fresh = await reload();
+        if (!fresh || fresh.revision == null || fresh.case_revision == null) throw error;
+        result = await ask(fresh.revision, fresh.case_revision);
+      }
       const draft = result.draft;
       if ('modules' in draft) {
         const form = scopeForm({ ...draft, drafted_by_agent: true });
@@ -502,7 +513,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
               {shownCosts.map((c) => (
                 <li key={c.key} className="sl-cost">
                   <span className="sl-cost__label">{c.label}</span>
-                  <MoneyBox label={`${c.label} (₦, 0 if none)`} value={estimates.running_costs[c.key] ?? ''} onChange={(v) => setEstimates((f) => ({ ...f, running_costs: { ...f.running_costs, [c.key]: v } }))} />
+                  <MoneyBox label={`${c.label} (₦, 0 if none)`} placeholder="PSL to confirm" value={estimates.running_costs[c.key] ?? ''} onChange={(v) => setEstimates((f) => ({ ...f, running_costs: { ...f.running_costs, [c.key]: v } }))} />
                 </li>
               ))}
             </ul>
@@ -554,6 +565,7 @@ export function SowActions({ readback: d, ctx, commands, reload, onAccessLost }:
           note={
             <>
               {d.estimates && <>{confirmedBy(d.estimates.confirmed_by, d.estimates.confirmed_at)}. </>}
+              {estimates.milestones.length === 0 && <>The next station opens once the milestones are in: add them, or ask Tola to plan them. </>}
               Records your name and the time when you confirm. Nothing to upload.
             </>
           }
