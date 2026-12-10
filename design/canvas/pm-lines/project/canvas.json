@@ -107,6 +107,22 @@
    "title": "L01 Log a received bid &#183; 2 Confirm and start Costing &#183; desktop",
    "expand": "fill"
   },
+  "L01-bid-1-read-phone.dc.html": {
+   "x": 0,
+   "y": 1287,
+   "w": 390,
+   "h": 2121,
+   "page": "l01",
+   "title": "L01 Log a received bid &#183; 1 Read the bid &#183; phone"
+  },
+  "L01-bid-2-start-phone.dc.html": {
+   "x": 1520,
+   "y": 1287,
+   "w": 390,
+   "h": 1614,
+   "page": "l01",
+   "title": "L01 Log a received bid &#183; 2 Confirm and start Costing &#183; phone"
+  },
   "L04-engagement-1-details-desktop.dc.html": {
    "x": 0,
    "y": 0,
@@ -133,6 +149,30 @@
    "page": "l04",
    "title": "L04 Engagement &#183; 3 Registered &#183; desktop",
    "expand": "fill"
+  },
+  "L04-engagement-1-details-phone.dc.html": {
+   "x": 0,
+   "y": 1099,
+   "w": 390,
+   "h": 2079,
+   "page": "l04",
+   "title": "L04 Engagement &#183; 1 Project details &#183; phone"
+  },
+  "L04-engagement-2-assign-pm-phone.dc.html": {
+   "x": 1520,
+   "y": 1099,
+   "w": 390,
+   "h": 1552,
+   "page": "l04",
+   "title": "L04 Engagement &#183; 2 Assign the PM &#183; phone"
+  },
+  "L04-engagement-3-registered-phone.dc.html": {
+   "x": 3040,
+   "y": 1099,
+   "w": 390,
+   "h": 1473,
+   "page": "l04",
+   "title": "L04 Engagement &#183; 3 Registered &#183; phone"
   },
   "L05-planning-1-plan-desktop.dc.html": {
    "x": 0,
@@ -643,9 +683,14 @@
   "Main.dc.html",
   "L01-bid-1-read-desktop.dc.html",
   "L01-bid-2-start-desktop.dc.html",
+  "L01-bid-1-read-phone.dc.html",
+  "L01-bid-2-start-phone.dc.html",
   "L04-engagement-1-details-desktop.dc.html",
   "L04-engagement-2-assign-pm-desktop.dc.html",
   "L04-engagement-3-registered-desktop.dc.html",
+  "L04-engagement-1-details-phone.dc.html",
+  "L04-engagement-2-assign-pm-phone.dc.html",
+  "L04-engagement-3-registered-phone.dc.html",
   "L05-planning-1-plan-desktop.dc.html",
   "L05-planning-2-baseline-desktop.dc.html",
   "L05-planning-3-handoff-desktop.dc.html",
