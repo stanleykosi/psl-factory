@@ -72214,6 +72214,403 @@
                         "answers"
                       ],
                       "additionalProperties": false
+                    },
+                    "sources_changed": {
+                      "type": "boolean"
+                    },
+                    "week": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "meetings": {
+                              "type": "object",
+                              "properties": {
+                                "count": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "items": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 9223372036854775807
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "at": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "format": "date-time"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "evidence_id": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 9223372036854775807
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "at",
+                                      "evidence_id"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "maxItems": 25
+                                }
+                              },
+                              "required": [
+                                "count",
+                                "items"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "actions": {
+                              "type": "object",
+                              "properties": {
+                                "count": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "items": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 9223372036854775807
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "at": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "format": "date-time"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "evidence_id": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 9223372036854775807
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "at",
+                                      "evidence_id"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "maxItems": 25
+                                }
+                              },
+                              "required": [
+                                "count",
+                                "items"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "milestones": {
+                              "type": "object",
+                              "properties": {
+                                "count": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "items": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 9223372036854775807
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "at": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "format": "date-time"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "evidence_id": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 9223372036854775807
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "at",
+                                      "evidence_id"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "maxItems": 25
+                                }
+                              },
+                              "required": [
+                                "count",
+                                "items"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "issues": {
+                              "type": "object",
+                              "properties": {
+                                "count": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "items": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 9223372036854775807
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "at": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "format": "date-time"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "evidence_id": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 9223372036854775807
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "at",
+                                      "evidence_id"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "maxItems": 25
+                                }
+                              },
+                              "required": [
+                                "count",
+                                "items"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "changes": {
+                              "type": "object",
+                              "properties": {
+                                "count": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "items": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 9223372036854775807
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "at": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "format": "date-time"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "evidence_id": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 9223372036854775807
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "at",
+                                      "evidence_id"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "maxItems": 25
+                                }
+                              },
+                              "required": [
+                                "count",
+                                "items"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "meetings",
+                            "actions",
+                            "milestones",
+                            "issues",
+                            "changes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "collected_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "changes": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "by": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "section": {
+                                    "type": "string",
+                                    "enum": [
+                                      "status",
+                                      "risks",
+                                      "timeline",
+                                      "next_steps"
+                                    ]
+                                  },
+                                  "was": {
+                                    "type": "string"
+                                  },
+                                  "now": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "section",
+                                  "was",
+                                  "now"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 4
+                            }
+                          },
+                          "required": [
+                            "by",
+                            "at",
+                            "reason",
+                            "items"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [

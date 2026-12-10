@@ -741,6 +741,45 @@ class FactoryReportingTests(TestCase):
         self.finish()
         self.assertNotEqual(reporting.document(self.work).pk, old.pk)
 
+    def test_changed_sources_are_flagged_and_reviewed_with_the_existing_correction(self):
+        """L10 stations (10 Dec 2026): the read says the sources changed, and the existing correction write, with the words unchanged, takes the new snapshot."""
+        self.start_work()
+        self.advance()
+        self.client.force_login(self.actor)
+        detail = f'/api/v1/work/{self.work.pk}/weekly-report'
+        before = self.client.get(detail).json()
+        self.assertFalse(before['sources_changed'])
+        self.assertEqual(set(before['week']), {'meetings', 'actions', 'milestones', 'issues', 'changes'})
+        self.assertTrue(before['collected_at'])
+        change_action(self.actor, self.case.pk, self.item.pk, 'complete', self.notes.pk,
+                      'Actual evidence-backed completion', rev(self.case), 1)
+        stuck = self.client.get(detail).json()
+        self.assertTrue(stuck['sources_changed'])
+        self.assertIsNotNone(stuck['editable_parts'])
+        fields = {'action': 'correct', 'expected_revision': stuck['expected_revision'], 'case_revision': stuck['case_revision'],
+                  'draft_id': None, 'selection': dict(stuck['selection'], content_id=None), 'parts': stuck['editable_parts'],
+                  'reason': 'Reviewed the sources that changed'}
+        response = self.client.post(detail, fields, content_type='application/json')
+        self.assertLess(response.status_code, 300, response.content)
+        self.assertFalse(self.client.get(detail).json()['sources_changed'])
+
+    def test_a_correction_to_what_tola_wrote_is_listed_for_the_reviewer(self):
+        from apps.core.services import event
+        from apps.core.factory_api.weekly_reports import changes_from_tola
+        self.start_work()
+
+        def head(text):
+            content = add_evidence(self.actor, self.case.pk, 'agent_private_report_content',
+                                   json.dumps({'sections': {'status': text, 'risks': 'Same', 'timeline': 'Same', 'next_steps': 'Same'}}), 'synthetic:test')
+            return add_evidence(self.actor, self.case.pk, 'agent_private_report_content', json.dumps({'inputs': {'content_id': content.pk}}), 'synthetic:test')
+        self.assertIsNone(changes_from_tola(self.work))
+        event(self.actor, self.case, 'factory.reporting_corrected', work=self.work.pk, previous=None, current=head('Tola wrote this').pk, reason=reporting.TOLA_PREPARED)
+        self.assertIsNone(changes_from_tola(self.work))
+        event(self.actor, self.case, 'factory.reporting_corrected', work=self.work.pk, previous=None, current=head('The PM wrote this').pk, reason='Client is late')
+        changes = changes_from_tola(self.work)
+        self.assertEqual(changes['reason'], 'Client is late')
+        self.assertEqual(changes['items'], [{'section': 'status', 'was': 'Tola wrote this', 'now': 'The PM wrote this'}])
+
     def test_current_preparer_grant_is_required_after_draft(self):
         self.start_work()
         self.advance()

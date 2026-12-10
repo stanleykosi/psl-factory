@@ -7,6 +7,7 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 
 from apps.core.evidence_access import forecast_private_query
+from apps.core.models import Audit, Evidence
 from apps.core.read_observation import read_observation
 from apps.core.read_budget import ReadBudget, limit_queries
 from apps.agents import weekly_draft_checks, weekly_writer
@@ -62,6 +63,9 @@ SENDING = obj({'mode': choice('none', 'factory', 'record'), 'can_record_sent': B
     'can_record_answer': BOOLEAN,
     'answers': array(obj({'id': ID, 'text': TEXT, 'answered_on': TEXT, 'by': TEXT, 'recorded_at': DATETIME}))})
 DAY = {'type': 'string', 'format': 'date'}
+# 10 Dec 2026 (L10 stations): what the week's person changed from Tola's own update, for the Review station
+CHANGES = obj({'by': TEXT, 'at': DATETIME, 'reason': {'type': 'string'},
+               'items': array(obj({'section': choice(*drafts.THEMES), 'was': {'type': 'string'}, 'now': {'type': 'string'}}), limit=len(drafts.THEMES))})
 
 
 def name(person):
@@ -124,6 +128,48 @@ def complete(actor, case, selection, parts):
     return inputs
 
 
+def inventory_view(snapshot, pins):
+    """The week's records by kind: how many there are and the first 25, each with its dated source where it is cited."""
+    inventory = {}
+    for key in RECORD_GROUPS:
+        records = []
+        for item in snapshot[key][:25]:
+            if key == 'milestones':
+                label, at, evidence_id = item.name, item.completed_at, item.evidence_id
+            else:
+                label, current = item.reference, item.current
+                at = (current.occurred_at if key == 'meetings' else getattr(current, 'created_at', None))
+                evidence_id = getattr(current, 'evidence_id', None)
+            records.append({'id': item.pk, 'label': label, 'at': at, 'evidence_id': evidence_id if evidence_id in pins else None})
+        inventory[key] = {'count': len(snapshot[key]), 'items': records}
+    return inventory
+
+
+def content_sections(work, head_id):
+    """The words of the update the work's source head pointed at, by section; None where they cannot be read as plain text."""
+    head = Evidence.objects.filter(case=work.case, pk=head_id).first()
+    try:
+        content = Evidence.objects.get(case=work.case, pk=json.loads(head.body)['inputs']['content_id'])
+        sections = json.loads(content.body)['sections']
+    except (AttributeError, KeyError, TypeError, ValueError, Evidence.DoesNotExist):
+        return None
+    return {key: sections[key] for key in drafts.THEMES if isinstance(sections.get(key), str)}
+
+
+def changes_from_tola(work):
+    """What was changed in the update since Tola prepared it (the last time Tola prepared it), by whom, when and why; None if nothing."""
+    rows = Audit.objects.filter(case=work.case, action='factory.reporting_corrected', data__work=work.pk).select_related('actor').order_by('pk')
+    tola = rows.filter(data__reason=reporting.TOLA_PREPARED).last()
+    last = rows.last()
+    if tola is None or last is None or last.pk == tola.pk:
+        return None
+    was, now = content_sections(work, tola.data.get('current')), content_sections(work, last.data.get('current'))
+    if not was or not now:
+        return None
+    items = [{'section': key, 'was': was[key], 'now': now[key]} for key in drafts.THEMES if key in was and key in now and was[key] != now[key]]
+    return {'by': name(last.actor), 'at': last.created_at, 'reason': str(last.data.get('reason', '')), 'items': items} if items else None
+
+
 def sources(actor, case, window, before):
     with limit_queries(600):
         picked = Template.objects.filter(case=case, definition__document_type='status_report')
@@ -146,18 +192,7 @@ def sources(actor, case, window, before):
             snapshot = reporting.inventory(actor, case, {**window, 'template_id': None, 'content_id': None})
             pins = client_citation_ids(case, snapshot)
             selected = case.evidence.filter(pk__in=pins)
-            inventory = {}
-            for key in RECORD_GROUPS:
-                records = []
-                for item in snapshot[key][:25]:
-                    if key == 'milestones':
-                        label, at, evidence_id = item.name, item.completed_at, item.evidence_id
-                    else:
-                        label, current = item.reference, item.current
-                        at = (current.occurred_at if key == 'meetings' else getattr(current, 'created_at', None))
-                        evidence_id = getattr(current, 'evidence_id', None)
-                    records.append({'id': item.pk, 'label': label, 'at': at, 'evidence_id': evidence_id if evidence_id in pins else None})
-                inventory[key] = {'count': len(snapshot[key]), 'items': records}
+            inventory = inventory_view(snapshot, pins)
             if before:
                 selected = selected.filter(pk__lt=before)
             ordered = list(selected.only('id', 'version', 'kind').order_by('-pk')[:51])
@@ -251,7 +286,9 @@ def review_context(actor, work, panel, return_id):
     'source_checks': nullable(obj({'token': nullable(TEXT), 'details': array(TEXT)})),
     'final_checks': array(obj({'state':choice('pending','failed','complete'), 'message':TEXT,
                                'checked_at':nullable(DATETIME), 'generation':nullable(TEXT)})),
-    'template_options': array(TEMPLATE), 'deck_url': nullable(TEXT), 'sending': SENDING}, optional=('activity_sources','citations','template_options','deck_url','writing','source_checks','final_checks','sending')),
+    'template_options': array(TEMPLATE), 'deck_url': nullable(TEXT), 'sending': SENDING,
+    'sources_changed': BOOLEAN, 'week': nullable(INVENTORY), 'collected_at': DATETIME, 'changes': nullable(CHANGES)},
+    optional=('activity_sources','citations','template_options','deck_url','writing','source_checks','final_checks','sending','sources_changed','week','collected_at','changes')),
     summary='Read sources, returned drafts, review and exact weekly report receipts')
 @read_observation
 def detail(request, work_id):
@@ -261,7 +298,7 @@ def detail(request, work_id):
         panel = reporting.projection(actor, work)
         inputs = panel['data']['inputs']
         return_id = drafts.return_review_id(work)
-        draft, sections, proofs = None, None, []
+        draft, sections, proofs, snapshot = None, None, [], None
         can_correct = panel['can_correct']
         if can_correct:
             try:
@@ -278,6 +315,13 @@ def detail(request, work_id):
             preview, return_note, notes = review_context(actor, work, panel, return_id)
         except PermissionDenied:
             preview, return_note, notes = None, None, []
+        week = None
+        if can_correct or preview:
+            try:
+                snapshot = snapshot or reporting.inventory(actor, work.case, {**inputs, 'content_id': None})
+                week = inventory_view(snapshot, client_citation_ids(work.case, snapshot))
+            except (PermissionDenied, ValidationError):
+                pass
     checks = weekly_draft_checks.for_review(work, panel['document'], actor) if preview and panel['review_verdicts'] else None
     content = work.case.evidence.filter(pk=inputs['content_id']).first() if preview or can_correct else None
     templates = sources(actor, work.case, None, None)['templates'] if can_correct and (not panel['document'] or return_id) else []
@@ -291,7 +335,8 @@ def detail(request, work_id):
             'source_checks': {key: checks[key] for key in ('token', 'details')} if checks else None,
             'final_checks': weekly_draft_checks.final_checks(work, inputs['content_id']) if preview else [],
             'activity_sources': review_sources(actor, work.case) if preview or can_correct else [],
-            'sending': sending_state(actor, work, panel),
+            'sending': sending_state(actor, work, panel), 'sources_changed': panel['sources_changed'], 'week': week,
+            'collected_at': panel['data']['captured_at'], 'changes': changes_from_tola(work) if preview else None,
             'review_verdicts': panel['review_verdicts'], 'next_action': panel['next_action'], 'evidence': proofs,
             'recipients': [{'name': item['recipient'], 'status': item['status'], 'recorded_at': item['at'],
                             'receipt_id': item['receipt'].pk if item['receipt'] else None} for item in panel['delivery']]}

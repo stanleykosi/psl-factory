@@ -25600,6 +25600,68 @@ export interface operations {
                                 recorded_at: string;
                             }[];
                         };
+                        sources_changed?: boolean;
+                        week?: {
+                            meetings: {
+                                count: number;
+                                items: {
+                                    id: number;
+                                    label: string;
+                                    at: string | null;
+                                    evidence_id: number | null;
+                                }[];
+                            };
+                            actions: {
+                                count: number;
+                                items: {
+                                    id: number;
+                                    label: string;
+                                    at: string | null;
+                                    evidence_id: number | null;
+                                }[];
+                            };
+                            milestones: {
+                                count: number;
+                                items: {
+                                    id: number;
+                                    label: string;
+                                    at: string | null;
+                                    evidence_id: number | null;
+                                }[];
+                            };
+                            issues: {
+                                count: number;
+                                items: {
+                                    id: number;
+                                    label: string;
+                                    at: string | null;
+                                    evidence_id: number | null;
+                                }[];
+                            };
+                            changes: {
+                                count: number;
+                                items: {
+                                    id: number;
+                                    label: string;
+                                    at: string | null;
+                                    evidence_id: number | null;
+                                }[];
+                            };
+                        } | null;
+                        /** Format: date-time */
+                        collected_at?: string;
+                        changes?: {
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            reason: string;
+                            items: {
+                                /** @enum {string} */
+                                section: "status" | "risks" | "timeline" | "next_steps";
+                                was: string;
+                                now: string;
+                            }[];
+                        } | null;
                     };
                 };
             };

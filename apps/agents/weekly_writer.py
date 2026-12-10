@@ -106,7 +106,7 @@ def finish(job, sections, generation_id, actual_model):
     evidence = sources.save(job.actor, case, pins, sections)
     inputs['content_id'] = evidence.pk
     case.refresh_from_db(fields=['revision'])
-    reporting.correct(job.actor, work.pk, work.revision, case.revision, inputs, 'Tola prepared the client report for review.')
+    reporting.correct(job.actor, work.pk, work.revision, case.revision, inputs, reporting.TOLA_PREPARED)
     current.status, current.finished_at, current.generation_id, current.evidence = 'ready', timezone.now(), generation_id, evidence
     current.save(update_fields=['status','finished_at','generation_id','evidence'])
 
