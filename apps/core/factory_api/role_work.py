@@ -1,4 +1,5 @@
 from apps.identity import role_work as domain
+from apps.core.read_observation import read_observation
 from apps.identity import role_factory_decisions
 from apps.identity.role_work_views import page_number
 from apps.identity.teams import FOCUS, MODE_LABELS
@@ -29,6 +30,7 @@ PINS = {'expected': REVISION, 'case_expected': REVISION}
     'has_teams': BOOLEAN, 'page': ID, 'has_next': BOOLEAN, 'as_of': DATETIME,
 }), query={'page': {'type': 'integer', 'minimum': 1, 'maximum': 9999}},
     summary='Read workspace roles and exact current work and decision assignments')
+@read_observation
 def dashboard(request):
     return domain.dashboard(request.user, page_number(request.GET.get('page')))
 

@@ -194,6 +194,7 @@ def page_number(request):
           query={'queue': choice(*factory_views.QUEUES), 'line': choice(*DEFINITIONS),
                  'q': {'type': 'string', 'maxLength': 120}, 'page': PAGE, 'project': UUID, 'limit': PAGE_SIZE,
                  'state': STATE, 'verified_month': {'type': 'string', 'pattern': r'^\d{4}-(0[1-9]|1[0-2])$'}})
+@read_observation
 def queue(request):
     scope = queue_observations(discoverable_work(request.user), request.user)
     project = request.GET.get('project')
@@ -257,6 +258,7 @@ def queue(request):
     query={'project': UUID, 'line': choice(*DEFINITIONS), 'q': {'type': 'string', 'maxLength': 120},
            'verified_month': {'type': 'string', 'pattern': r'^\d{4}-(0[1-9]|1[0-2])$'}},
     summary='Count authorised work with explicit coverage for the queue and line summaries')
+@read_observation
 def counts(request):
     actor = request.user
     line, project = request.GET.get('line'), request.GET.get('project')

@@ -3,6 +3,7 @@ from django.utils import timezone
 
 from apps.core import account_delivery, alerts
 from apps.core.alert_models import AccountDelivery, AlertPreference, AlertRead
+from apps.core.read_observation import read_observation
 
 from .http import BOOLEAN, DATETIME, REVISION, TEXT, array, choice, endpoint, nullable, obj
 from .work import PAGE, page_number
@@ -26,6 +27,7 @@ RECENT_DELIVERIES = obj({**STATUS['properties'], 'recent_deliveries': array(obj(
 @endpoint(response=obj({'items': array(ALERT, limit=PAGE_SIZE), 'as_of': DATETIME, 'page': PAGE,
     'next_page': nullable(PAGE), 'unread': COUNT, 'daily_summary': SUMMARY}),
     query={'page': PAGE}, summary='Read scoped in-app alerts and the daily summary')
+@read_observation
 def inbox(request):
     as_of = timezone.now()
     today = timezone.localdate(as_of)
