@@ -34400,6 +34400,32 @@ export interface operations {
                             confirmed: boolean;
                             can_confirm: boolean;
                         } | null;
+                        schedule?: {
+                            planned_start: string | null;
+                            weeks: number | null;
+                            milestones: {
+                                name: string;
+                                start_week: number;
+                                end_week: number;
+                            }[];
+                            billing_stages: {
+                                name: string;
+                                percent: string;
+                                trigger: string;
+                            }[];
+                            confirmed: {
+                                /** Format: date-time */
+                                at: string;
+                                by: string;
+                            } | null;
+                            agreed: {
+                                /** Format: date-time */
+                                at: string;
+                                by: string;
+                                version: number;
+                            } | null;
+                            handed_at: string | null;
+                        } | null;
                     };
                 };
             };
