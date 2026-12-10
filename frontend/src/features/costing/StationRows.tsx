@@ -7,71 +7,11 @@ import { Fragment, useState, type ReactNode } from 'react';
 
 import { Button, Icon, TextArea } from '@/components';
 
-import { useMoneyInput } from './moneyInput';
+// the generic row pieces now live with the stations every line shares; this file keeps the Costing scope's own groups
+import { AddLineRow, ChangedTag, focusWhen, type Changed } from '../stations/rows';
 import type { MilestoneRow, Titled } from './sow';
 
-/** A ₦ amount box: the naira sign beside a fixed-width, right-aligned input that groups thousands as you type (the value stays plain). */
-export function MoneyBox({ label, value, onChange, readOnly = false, describedBy }: { label: string; value: string; onChange: (plain: string) => void; readOnly?: boolean; describedBy?: string }) {
-  const money = useMoneyInput(value, onChange);
-  return (
-    <span className="sl-money">
-      <span className="sl-money__sign" aria-hidden="true">
-        ₦
-      </span>
-      <input {...money} aria-label={label} aria-describedby={describedBy} readOnly={readOnly} />
-    </span>
-  );
-}
-
-/** − [value] +: the buttons step by `step`, the field still takes typing. Empty or not a number steps from `from`. */
-export function Stepper({ label, value, onChange, step = 1, from = 1, min = 0, decimal = false }: { label: string; value: string; onChange: (v: string) => void; step?: number; from?: number; min?: number; decimal?: boolean }) {
-  const bump = (by: number) => {
-    const n = Number(value);
-    const now = value.trim() !== '' && Number.isFinite(n) ? n : from;
-    onChange(String(Math.max(min, Math.round((now + by) * 1000) / 1000)));
-  };
-  return (
-    <span className="sl-step" role="group" aria-label={label}>
-      <button type="button" aria-label={`Fewer ${label.toLowerCase()}`} onClick={() => bump(-step)}>
-        −
-      </button>
-      <input aria-label={label} inputMode={decimal ? 'decimal' : 'numeric'} value={value} onChange={(e) => onChange(e.target.value)} />
-      <button type="button" aria-label={`More ${label.toLowerCase()}`} onClick={() => bump(step)}>
-        +
-      </button>
-    </span>
-  );
-}
-
-/** A ref callback that puts the cursor in a newly added row once. */
-const focusWhen = (on: boolean) => (el: HTMLInputElement | null) => {
-  if (on && el && !el.dataset.focused) {
-    el.dataset.focused = '1';
-    el.focus();
-  }
-};
-
-export type Changed = { was: string } | 'new' | null;
-
-/** The "Add a line" row at the end of a group. */
-export function AddLineRow({ group, onAdd }: { group: string; onAdd: () => void }) {
-  return (
-    <li className="sl-row sl-row--add">
-      <Button kind="text" icon="plus" aria-label={`Add a line to ${group}`} onClick={onAdd}>
-        Add a line
-      </Button>
-    </li>
-  );
-}
-
-function ChangedTag({ changed }: { changed: Changed }) {
-  if (!changed) return null;
-  return (
-    <span className="sl-was">
-      <span className="sl-tag">{changed === 'new' ? 'New' : 'Changed'}</span> {changed !== 'new' && `was “${changed.was}”`}
-    </span>
-  );
-}
+export { MoneyBox, Stepper, type Changed } from '../stations/rows';
 
 type GroupProps = { phone?: boolean; title: string; one: string; readOnly: boolean; autoFocusRow: number | null; onAdd: () => void; source: string; why: string };
 

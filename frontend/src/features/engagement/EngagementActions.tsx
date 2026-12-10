@@ -1,15 +1,25 @@
 'use client';
 
-// F-97: the engagement's own controls (the adapter's `Actions` slot): confirm the project manager, record the details, register,
-// and check again. Which of them is offered is the response's `actions`; the choices (managers, roles, sources) are the response's
-// own lists. Sending, locking and error words are useWorkCommand's, and the result is told from the re-read, never the 201.
+// F-97, then the L04 Engagement boards (10 Dec 2026): the engagement's own page, one station at a time. Project details (Tola has filled
+// what the record holds; the PM changes it in place and confirms), Assign the PM (skipped when the project's one appointment already
+// names the PM), Registered (the hand-off receipt: Planning has started). Which step is open is the response's `actions`; the choices
+// are the response's own lists. Sending, locking and error words are useWorkCommand's, and the result is told from the re-read, never
+// the 201. The station on screen is the work page's (useViewedStation); a past station reads the record and changes nothing.
+import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 
-import { Button, Callout, Checkbox, DateField, Link, Select, TextArea, TextField, useToastWhen, type SelectOption } from '@/components';
+import { AgentAvatar, Button, Callout, formatDayTime, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
+import { ChoiceGroup, ColHead, FieldRow, RowInput, RowText, type Changed } from '@/features/stations/rows';
+import { useViewedStation } from '@/features/stations/viewing';
+import { useReference } from '@/features/stations/useReference';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
+import { SectionView } from '@/features/workspace/Sections';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
+import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
-import { proofLabel, type Engagement, type Readback } from './model';
+import { engagementSections, NOT_RECORDED, type Engagement, type Readback } from './model';
+
+import '@/features/stations/stations.css';
 
 const REASON_LIMIT = 2000;
 const VALUE_LIMIT = 120;
@@ -17,179 +27,414 @@ const LOCKED = 'Check the page before trying again.';
 const DONE: Record<string, string> = {
   'engagement.assign': 'The project manager is recorded.',
   'engagement.details': 'The details are recorded.',
-  'engagement.register': 'The engagement is registered.',
+  'engagement.register': 'The project is registered.',
   'engagement.reassess': 'The check is recorded.',
 };
 
-const options = (values: string[]): SelectOption[] => values.map((v) => ({ value: v, label: v }));
+type Station = 'details' | 'assign' | 'registered';
+
+/** The station to show when the work page does not say (its tracking read is not in): the first step that is not done. */
+export function stationOf(e: Engagement): Station {
+  if (e.registration_id !== null) return 'registered';
+  if (e.details === null) return 'details';
+  if (e.assignment_id === null) return 'assign';
+  return 'registered';
+}
+
+/** "11 Jan 2027" from a plain date. */
+function dateWords(date: string | null | undefined): string {
+  if (!date) return NOT_RECORDED;
+  const d = new Date(`${date}T12:00:00`);
+  return Number.isNaN(d.getTime()) ? date : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+const money = (e: Engagement) => (e.contract_total === null ? null : `${e.contract_currency === 'NGN' || e.contract_currency === null ? '₦' : `${e.contract_currency} `}${Number(e.contract_total).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`);
+const first = (name: string) => name.split(' ')[0];
+
+/** Everything a station draws from: the read, the form and the press. */
+type Model = {
+  e: Engagement;
+  phone: boolean;
+  field: (name: string, fallback?: string) => string;
+  set: (name: string) => (value: string) => void;
+  reset: () => void;
+  press: (command: CommandDescriptor, inputs: Record<string, unknown>) => Promise<void>;
+  action: (command: CommandDescriptor | null, label: string, held: string | null, run: () => void) => PrimaryAction | undefined;
+  caseId: string | null;
+};
+
+const was = (now: string, baseline: string | null | undefined): Changed => (baseline && baseline.trim() !== '' && now.trim() !== baseline.trim() ? { was: baseline } : null);
 
 export function EngagementActions({ readback, ctx, commands, reload, onAccessLost }: LineActionsProps<Readback>) {
   const e: Engagement = readback.engagement;
+  const viewed = useViewedStation();
+  const station: Station = viewed === 'details' || viewed === 'assign' || viewed === 'registered' ? viewed : stationOf(e);
+  const phone = useIsPhone();
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
   const [last, setLast] = useState<string | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
-  const [checked, setChecked] = useState(false);
-  const [tried, setTried] = useState<string | null>(null);
-
-  const byId = (id: string) => commands.find((c) => c.id === id);
-  const field = (name: string, fallback = '') => form[name] ?? fallback;
-  const set = (name: string) => (value: string) => setForm({ ...form, [name]: value });
-  const proofs: SelectOption[] = e.source_proofs.map((p) => ({ value: String(p.id), label: proofLabel(p) }));
-  const plans = e.source_proofs.filter((p) => p.kind === 'plan').map((p) => ({ value: String(p.id), label: proofLabel(p) }));
-  const managers: SelectOption[] = e.managers.map((m) => ({ value: String(m.id), label: m.name }));
-  const needs = e.registration_needs;
   const caseId = /^\/api\/v1\/projects\/([0-9a-f-]{36})$/.exec(e.project.url)?.[1] ?? null;
   const locked = commands.some((c) => send.lockedReason(c.id) !== null);
+  const byId = (id: string) => commands.find((c) => c.id === id);
+  const open = (id: string, action: Engagement['actions'][number]) => {
+    const c = byId(id);
+    return c && e.actions.includes(action) ? c : null;
+  };
 
   const press = async (command: CommandDescriptor, inputs: Record<string, unknown>) => {
     setLast(command.id);
     await send.run(command, inputs);
   };
-  const button = (c: CommandDescriptor, label: string, onClick: () => void, held: ReactNode) => {
-    const reason = held ?? c.disabledReason ?? send.lockedReason(c.id) ?? (locked ? LOCKED : null);
-    return (
-      <Button key={c.id} kind="primary" disabled={send.busy || reason !== null} busy={send.pending === c.id && !send.lockedReason(c.id)} busyLabel="Working…" reason={reason} onClick={onClick}>
-        {label}
-      </Button>
-    );
+  const action = (command: CommandDescriptor | null, label: string, held: string | null, run: () => void): PrimaryAction | undefined => {
+    if (!command) return undefined;
+    const reason = held ?? command.disabledReason ?? send.lockedReason(command.id) ?? (locked ? LOCKED : null);
+    return { label, onClick: run, reason, busy: send.pending === command.id && !send.lockedReason(command.id), busyLabel: 'Working…', disabled: send.busy };
   };
-  const missing = (...pairs: [ReactNode, boolean][]): ReactNode => {
-    const first = pairs.find(([, ok]) => !ok);
-    return first ? first[0] : null;
-  };
-  const shown = (id: string, ...problems: (string | null)[]) => (tried === id ? (problems.find(Boolean) ?? undefined) : undefined);
-
   const done = send.notice?.kind === 'success' ? send.notice.text.replace(/^Done\./, DONE[last ?? ''] ?? 'Recorded.') : null;
   useToastWhen(done);
 
-  const assign = byId('engagement.assign');
-  const details = byId('engagement.details');
-  const register = byId('engagement.register');
-  const reassess = byId('engagement.reassess');
-  const open = (c: CommandDescriptor | undefined, action: Engagement['actions'][number]) => (c && e.actions.includes(action) ? c : null);
-
-  const a = open(assign, 'assign');
-  const d = open(details, 'details');
-  const r = open(register, 'register');
-  const x = open(reassess, 'reassess');
-  // One form for the PM (8 Dec 2026): when both are open, the details and the project identifier are recorded together.
-  const one = d !== null && r !== null && e.details === null;
-  const proofDefault = String(e.capture?.evidence_id ?? '');
-  const proofValue = field('details_proof', proofs.some((p) => p.value === proofDefault) ? proofDefault : '');
+  const reassess = open('engagement.reassess', 'reassess');
+  const model: Model = {
+    e,
+    phone,
+    field: (name, fallback = '') => form[name] ?? fallback,
+    set: (name) => (value) => setForm((all) => ({ ...all, [name]: value })),
+    reset: () => setForm({}),
+    press,
+    action,
+    caseId,
+  };
+  const reference = useReference([{ key: 'records', label: 'The engagement’s records', body: <Records readback={readback} /> }]);
+  const problem = send.notice?.kind === 'error' ? (
+    <>
+      {send.notice.text}
+      {send.notice.detail && <> {send.notice.detail}</>}
+    </>
+  ) : null;
 
   return (
-    <div className="wr-actions">
-      {a && (
-        <section className="wr-block" aria-label="Assign the PM">
-          <h3 className="wr-head">Assign the PM</h3>
-          <Select label="Project manager" placeholder="Choose a person" options={managers} value={field('pm') || undefined} onChange={set('pm')} error={shown('assign', field('pm') ? null : 'Choose the project manager.')} />
-          <Select label="Role" placeholder="Choose a role" options={options(e.assignment_roles)} value={field('assign_role') || undefined} onChange={set('assign_role')} error={shown('assign', field('assign_role') ? null : 'Choose the role.')} />
-          <Select label="Source for this choice" placeholder="Choose a source" options={proofs} value={field('assign_proof') || undefined} onChange={set('assign_proof')} error={shown('assign', field('assign_proof') ? null : 'Choose a source.')} />
-          <div className="wr-buttons">
-            {button(a, a.label, () => {
-              setTried('assign');
-              if (!field('pm') || !field('assign_role') || !field('assign_proof')) return;
-              void press(a, { pm_id: Number(field('pm')), role: field('assign_role'), evidence_id: Number(field('assign_proof')) });
-            }, null)}
-          </div>
-        </section>
+    <ReceiptProblem.Provider value={problem}>
+      <div className="wr-actions">
+        {e.finding && <Callout kind="warning">{e.finding}</Callout>}
+        {reassess && <CheckAgain command={reassess} e={e} model={model} />}
+        {station === 'details' && <DetailsStation model={model} commands={{ details: open('engagement.details', 'details'), register: open('engagement.register', 'register') }} reference={reference.links} />}
+        {station === 'assign' && <AssignStation model={model} command={open('engagement.assign', 'assign')} reference={reference.links} />}
+        {station === 'registered' && <RegisteredStation model={model} command={open('engagement.register', 'register')} reference={reference.links} />}
+        {reference.drawer}
+      </div>
+    </ReceiptProblem.Provider>
+  );
+}
+
+/** The engagement's own records (where it came from, what was agreed, what registering created), behind Reference. */
+function Records({ readback }: { readback: Readback }) {
+  return (
+    <>
+      {engagementSections(readback).map((section) => (
+        <SectionView key={section.key} section={section} level={3} />
+      ))}
+    </>
+  );
+}
+
+function CheckAgain({ command, e, model }: { command: CommandDescriptor; e: Engagement; model: Model }) {
+  const reason = model.field('reason');
+  const [tried, setTried] = useState(false);
+  const act = model.action(command, command.label, null, () => {
+    setTried(true);
+    if (!reason.trim()) return;
+    void model.press(command, { capture_id: e.capture?.id ?? null, reason });
+  });
+  return (
+    <section className="wr-block" aria-label="Check again">
+      <h3 className="wr-head">Check again after a change</h3>
+      <TextArea label="Why" limit={REASON_LIMIT} value={reason} error={tried && !reason.trim() ? 'Say why you are checking again.' : undefined} onChange={(ev) => model.set('reason')(ev.target.value)} />
+      {act && (
+        <Button kind="primary" disabled={act.disabled || act.reason !== null} busy={act.busy} busyLabel="Working…" reason={act.reason} onClick={act.onClick}>
+          {act.label}
+        </Button>
       )}
-      {one && d && r && (
-        <section className="wr-block" aria-label="Register the project">
-          <h3 className="wr-head">Register the project</h3>
-          <p className="wr-line">Everything needed to register this project is on this form: {[needs.planned_start && 'a planned start date', needs.brief && 'a short description of the client request', needs.client_contact && 'the primary client contact'].filter(Boolean).join(', ') || 'the project identifier'}.</p>
-          <TextField label="Project identifier" value={field('reference', e.capture?.reference ?? '')} maxLength={VALUE_LIMIT} onChange={(ev) => set('reference')(ev.target.value)} error={shown('register', field('reference', e.capture?.reference ?? '').trim() ? null : 'Add the project identifier.')} />
-          <DateField label={needs.planned_start ? 'Planned start (required)' : 'Planned start'} hint="Tentative until the team confirms the plan." value={field('start', '')} onChange={set('start')} error={shown('register', needs.planned_start && !field('start') ? 'Choose the planned start date.' : null)} />
-          <TextArea label={needs.brief ? 'Project description (required)' : 'Project description'} limit={2000} value={field('brief', '')} onChange={(ev) => set('brief')(ev.target.value)} error={shown('register', needs.brief && !field('brief').trim() ? 'Describe the client request in a sentence or two.' : null)} />
-          <p className="wr-line">
-            {e.project_contact_id ? (
-              'The primary client contact on the project record is used.'
-            ) : (
+    </section>
+  );
+}
+
+// --- station 1: project details ----------------------------------------------------------------------------------------------
+
+function DetailsStation({ model, commands, reference }: { model: Model; commands: { details: CommandDescriptor | null; register: CommandDescriptor | null }; reference: ReactNode }) {
+  const { e, phone, field, set } = model;
+  const { details: d, register: r } = commands;
+  const needs = e.registration_needs;
+  const one = d !== null && r !== null && e.details === null;
+  const editable = d !== null;
+  const proofs = e.source_proofs;
+  const plans = proofs.filter((p) => p.kind === 'plan');
+  const proof = proofs.find((p) => p.id === e.capture?.evidence_id) ?? proofs[0] ?? null;
+  const planId = e.request_source_id ?? e.details?.plan_id ?? plans[0]?.id ?? null;
+  const baseRef = e.capture?.reference ?? '';
+  const ref = field('reference', e.details?.reference ?? baseRef);
+  const start = field('start', e.details?.planned_start ?? '');
+  const brief = field('brief', e.details?.brief ?? '');
+  const contact = e.contact;
+  const roles = e.registration_roles;
+  const role = roles.length === 1 ? roles[0] : field('reg_role');
+  const changes = [
+    { key: 'reference', name: 'Project ID', now: ref, was: baseRef },
+    { key: 'start', name: 'Planned start', now: start, was: e.details?.planned_start ?? null },
+    { key: 'brief', name: 'Description', now: brief, was: e.details?.brief ?? null },
+  ].filter((c) => was(c.now, c.was) !== null);
+  const total = money(e);
+
+  const held =
+    (!e.capture && 'There is no captured request to attach the details to.') ||
+    (!ref.trim() && 'Add the project ID.') ||
+    (needs.planned_start && !start && 'Choose the planned start date.') ||
+    (needs.brief && !brief.trim() && 'Describe the client request in a sentence or two.') ||
+    (needs.client_contact && e.project_contact_id === null && 'The primary client contact is missing. Add it in the client record first.') ||
+    (!proof && 'There is no source on file to attach the details to.') ||
+    (planId === null && 'There is no plan source on file to attach the details to.') ||
+    (one && roles.length > 1 && !role && 'Choose the role you are acting in.') ||
+    null;
+  const details = { capture_id: e.capture?.id, reference: ref.trim(), plan_id: planId, evidence_id: proof?.id, checked: true, planned_start: start || null, contact_id: e.project_contact_id, brief: brief.trim() };
+  const confirm = model.action(one ? r : d, 'Confirm project details', held, () => {
+    if (!e.capture || !proof || planId === null) return;
+    if (one && r) void model.press(r, { role, value: ref.trim(), plan_id: planId, details_id: null, evidence_id: proof.id, details });
+    else if (d) void model.press(d, details);
+  });
+
+  const filled = [e.project_name, contact?.client_name, total, ref, start].filter(Boolean).length;
+  const lines: ReceiptLine[] = [
+    { key: 'value', label: 'Contract value', value: total ?? NOT_RECORDED },
+    ...(e.billing_stage_count !== null ? [{ key: 'stages', label: 'Billing stages', sub: 'From the SOW split', value: e.billing_stage_count }] : []),
+    { key: 'start', label: 'Planned start', value: dateWords(start || null), sub: was(start, e.details?.planned_start ?? null) ? <>was <s>{dateWords(e.details?.planned_start)}</s></> : undefined },
+    { key: 'contact', label: 'Primary contact', value: contact ? first(contact.name) : NOT_RECORDED },
+  ];
+  const who = e.steps.details;
+  return (
+    <StationLayout
+      id="station-details"
+      label="Project details"
+      title={<span className="sl-work__who"><AgentAvatar agent="tola" size={32} />{phone ? <span><strong>Tola’s project details.</strong> Tap a field to change it.</span> : 'Tola’s project details · change anything'}</span>}
+      badge={changes.length > 0 ? <Tag tone="person">{changes.length === 1 ? '1 FIELD CHANGED' : `${changes.length} FIELDS CHANGED`}</Tag> : undefined}
+      work={
+        <>
+          <ColHead title={e.contract_total !== null ? 'From the signed SOW' : 'From the project record'} note={`Tola filled ${filled} fields`} />
+          <FieldRow label="Project name" why="This is the name the project already has in the factory.">
+            <RowText label="Project name">{e.project_name}</RowText>
+          </FieldRow>
+          <FieldRow label="Client" why="The client named on the project’s contact record.">
+            <RowText label="Client">{contact?.client_name ?? NOT_RECORDED}</RowText>
+          </FieldRow>
+          <FieldRow label="Contract value" why="This is the total fee in the signed SOW, not the Costing price before negotiation. It is read from the SOW and cannot be changed here.">
+            <RowText label="Contract value">{total ?? NOT_RECORDED}</RowText>
+          </FieldRow>
+          <FieldRow label="Planned start" changed={was(start, e.details?.planned_start ?? null)} why="Tola has no start date in the signed SOW. Enter the date the team plans to start; it stays tentative until the team confirms the plan.">
+            <RowInput label="Planned start" type="date" value={start} readOnly={!editable} onChange={set('start')} />
+          </FieldRow>
+          <FieldRow label="Project ID" changed={was(ref, baseRef)} why="This is the identifier Tola captured from the engagement source. The project-identifier rule checks it when the project is registered.">
+            <RowInput label="Project ID" maxLength={VALUE_LIMIT} value={ref} readOnly={!editable} onChange={set('reference')} />
+          </FieldRow>
+          <FieldRow label="Project description" changed={was(brief, e.details?.brief ?? null)} why="A sentence or two about what the client asked for. Registering a live project needs it.">
+            <RowInput label="Project description" maxLength={2000} value={brief} readOnly={!editable} onChange={set('brief')} />
+          </FieldRow>
+          <ColHead title="Primary contact" note={contact ? 'From the client record' : 'Not added yet'} />
+          <FieldRow label="Primary contact" bare why="The primary contact is the one on the client record for this project.">
+            {contact ? <ChoiceGroup label="Primary contact" choices={[{ value: String(contact.id), label: `${contact.name}${contact.role ? ` · ${contact.role}` : ''}` }]} value={String(contact.id)} onChange={() => undefined} readOnly /> : <RowText label="Primary contact">No primary contact yet</RowText>}
+          </FieldRow>
+          {model.caseId && (
+            <div className="st-add">
+              <a className="psl-link" href={`/clients/${model.caseId}`}>
+                {contact ? 'Add or change the contact in the client record' : 'Add the primary contact in the client record'}
+              </a>
+            </div>
+          )}
+          {one && roles.length > 1 && (
+            <FieldRow label="Acting as">
+              <ChoiceGroup label="Acting as" choices={roles.map((x) => ({ value: x, label: x }))} value={role || null} onChange={set('reg_role')} />
+            </FieldRow>
+          )}
+          <p className="st-foot">{editable ? 'The primary contact comes from the client record, so a contact added there can be picked here next time.' : 'These are the details recorded for this project.'}</p>
+        </>
+      }
+      receipt={
+        <Receipt
+          title="Project · updates as you change"
+          lines={lines}
+          summary={{ label: 'Contract value', value: total ?? NOT_RECORDED }}
+          card
+          action={editable ? confirm : undefined}
+          note={
+            editable ? (
               <>
-                {needs.client_contact ? 'The primary client contact is required to register this project. ' : 'Add the primary client contact when you have it. '}
-                {caseId && <Link href={`/clients/${caseId}`}>Add it in the client record</Link>}
+                Records you and the time when you confirm. Nothing to upload: the signed SOW is the proof.{one ? ' Registering the project starts Planning.' : ''}
               </>
-            )}
-          </p>
-          <Select label="Source you checked" placeholder="Choose a source" options={proofs} value={proofValue || undefined} onChange={set('details_proof')} error={shown('register', proofValue ? null : 'Choose the source you checked.')} />
-          {e.registration_roles.length > 1 && <Select label="Role" placeholder="Choose a role" options={options(e.registration_roles)} value={field('reg_role') || undefined} onChange={set('reg_role')} error={shown('register', field('reg_role') ? null : 'Choose the role.')} />}
-          <Checkbox label="I checked the captured details and the source" checked={checked} onChange={(ev) => setChecked(ev.target.checked)} error={shown('register', checked ? null : 'Tick to confirm you checked them.')} />
-          <div className="wr-buttons">
-            {button(r, 'Register the project', () => {
-              setTried('register');
-              const reference = field('reference', e.capture?.reference ?? '').trim();
-              const role = e.registration_roles.length > 1 ? field('reg_role') : (e.registration_roles[0] ?? '');
-              if (!reference || !proofValue || !role || !checked || !e.capture || !e.request_source_id) return;
-              if ((needs.planned_start && !field('start')) || (needs.brief && !field('brief').trim()) || (needs.client_contact && !e.project_contact_id)) return;
-              void press(r, { role, value: reference, plan_id: e.request_source_id, details_id: null, evidence_id: Number(proofValue), details: { capture_id: e.capture.id, reference, plan_id: e.request_source_id, evidence_id: Number(proofValue), checked: true, planned_start: field('start') || null, contact_id: e.project_contact_id, brief: field('brief').trim() } });
-            }, missing(['There is no captured request to attach the details to.', e.capture !== null && e.request_source_id !== null], [caseId ? <>The primary client contact is missing. <Link href={`/clients/${caseId}`}>Add it in the client record</Link> first.</> : 'Add the primary client contact in the client record first.', !needs.client_contact || e.project_contact_id !== null]))}
-          </div>
-        </section>
-      )}
-      {d && !one && (
-        <section className="wr-block" aria-label="Record the details">
-          <h3 className="wr-head">Record the project details</h3>
-          <TextField label="Reference" value={field('reference', e.capture?.reference ?? '')} maxLength={VALUE_LIMIT} onChange={(ev) => set('reference')(ev.target.value)} error={shown('details', field('reference', e.capture?.reference ?? '').trim() ? null : 'Add the reference.')} />
-          <Select label="Source you checked" placeholder="Choose a source" options={proofs} value={field('details_proof') || undefined} onChange={set('details_proof')} error={shown('details', field('details_proof') ? null : 'Choose the source you checked.')} />
-          <p className="wr-line">To register this project you need: {[needs.planned_start && 'a planned start date', needs.brief && 'a short description of the client request', needs.client_contact && 'the primary client contact'].filter(Boolean).join(', ') || 'nothing more than the reference'}.</p>
-          <TextArea label={needs.brief ? 'Project description (required)' : 'Project description'} limit={2000} value={field('brief', e.details?.brief ?? '')} onChange={(ev) => set('brief')(ev.target.value)} error={shown('details', needs.brief && !field('brief', e.details?.brief ?? '').trim() ? 'Describe the client request in a sentence or two.' : null)} />
-          {e.request_source_id ? <p className="wr-line">The original client request is on file. You can register before planning finishes.</p> : <Select label="Plan" placeholder="Choose the plan" options={plans} value={field('plan') || undefined} onChange={set('plan')} error={shown('details', field('plan') ? null : 'Choose the plan.')} />}
-          <DateField label={needs.planned_start ? 'Planned start (required)' : 'Planned start'} hint="Tentative until the team confirms the plan." value={field('start', e.details?.planned_start ?? '')} onChange={set('start')} error={shown('details', needs.planned_start && !field('start', e.details?.planned_start ?? '') ? 'Choose the planned start date.' : null)} />
-          <p className="wr-line">
-            {e.project_contact_id ? (
-              'These details use the current primary contact from the project.'
+            ) : who ? (
+              <>Confirmed by {who.by}, {formatDayTime(who.at)}.</>
             ) : (
-              <>
-                {needs.client_contact ? 'The primary client contact is required to register this project. ' : 'Add the primary client contact when you have it. '}
-                {caseId && <Link href={`/clients/${caseId}`}>Add it in the client record</Link>}
-              </>
-            )}
-          </p>
-          <Checkbox label="I checked the captured details and the source" checked={checked} onChange={(ev) => setChecked(ev.target.checked)} error={shown('details', checked ? null : 'Tick to confirm you checked them.')} />
-          <div className="wr-buttons">
-            {button(d, d.label, () => {
-              setTried('details');
-              const reference = field('reference', e.capture?.reference ?? '').trim();
-              if (!reference || !field('details_proof') || !(e.request_source_id || field('plan')) || !checked || !e.capture) return;
-              if ((needs.planned_start && !field('start', e.details?.planned_start ?? '')) || (needs.brief && !field('brief', e.details?.brief ?? '').trim())) return;
-              void press(d, { capture_id: e.capture.id, reference, brief: field('brief', e.details?.brief ?? '').trim(), plan_id: e.request_source_id ?? Number(field('plan')), checked: true, planned_start: field('start', e.details?.planned_start ?? '') || null, contact_id: e.project_contact_id, evidence_id: Number(field('details_proof')) });
-            }, missing(['There is no captured request to attach the details to.', e.capture !== null]))}
+              'Waiting for the project’s PM to confirm these details.'
+            )
+          }
+          back={
+            editable && changes.length > 0 ? (
+              <Button kind="link" onClick={model.reset}>
+                Back to all of Tola’s details
+              </Button>
+            ) : undefined
+          }
+          reference={reference}
+        >
+          <div>
+            <p className="sl-label">Changed from Tola</p>
+            <p className="sl-receipt__note">
+              {changes.length === 0 ? (
+                'Nothing changed yet. Everything is as Tola filled it.'
+              ) : (
+                <>
+                  <strong>{changes.length === 1 ? '1 field.' : `${changes.length} fields.`}</strong> {changes.map((c) => `${c.name} is ${c.key === 'start' ? dateWords(c.now) : c.now}; Tola had ${c.key === 'start' ? dateWords(c.was) : c.was}.`).join(' ')}
+                </>
+              )}
+            </p>
           </div>
-        </section>
-      )}
-      {r && !one && (
-        <section className="wr-block" aria-label="Register the engagement">
-          <h3 className="wr-head">Register the engagement</h3>
-          <p className="wr-line">Project identifier: {e.details?.reference}</p>
-          <Select label="Role" placeholder="Choose a role" options={options(e.registration_roles)} value={field('reg_role') || undefined} onChange={set('reg_role')} error={shown('register', field('reg_role') ? null : 'Choose the role.')} />
-          <div className="wr-buttons">
-            {button(r, r.label, () => {
-              setTried('register');
-              if (!e.details || !field('reg_role')) return;
-              void press(r, { role: field('reg_role'), value: e.details.reference, plan_id: e.details.plan_id, details_id: e.details.id, evidence_id: e.details.evidence_id });
-            }, missing(['Record the details first.', e.details !== null]))}
-          </div>
-        </section>
-      )}
-      {x && (
-        <section className="wr-block" aria-label="Check again">
-          <h3 className="wr-head">Check again after a change</h3>
-          <TextArea label="Why" limit={REASON_LIMIT} value={field('reason')} error={shown('reassess', field('reason').trim() ? null : 'Say why you are checking again.')} onChange={(ev) => set('reason')(ev.target.value)} />
-          <div className="wr-buttons">
-            {button(x, x.label, () => {
-              setTried('reassess');
-              if (!field('reason').trim()) return;
-              void press(x, { capture_id: e.capture?.id ?? null, reason: field('reason') });
-            }, null)}
-          </div>
-        </section>
-      )}
-      {send.notice?.kind === 'error' && (
-        <Callout kind="problem">
-          {send.notice.text}
-          {send.notice.detail && <> {send.notice.detail}</>}
-        </Callout>
-      )}
+          <p className="sl-receipt__note">{e.assignment_automatic ? 'The project’s PM is already named, so registering starts Planning.' : 'The PMO Lead checks who runs the project next, then Planning starts.'}</p>
+        </Receipt>
+      }
+    />
+  );
+}
+
+// --- station 2: assign the PM ------------------------------------------------------------------------------------------------
+
+function AssignStation({ model, command, reference }: { model: Model; command: CommandDescriptor | null; reference: ReactNode }) {
+  const { e, phone, field, set } = model;
+  const named = e.assignment_id !== null;
+  const automatic = e.assignment_automatic && named;
+  const roles = e.assignment_roles;
+  const pick = field('pm');
+  const role = roles.length === 1 ? roles[0] : field('assign_role');
+  const proof = e.source_proofs.find((p) => p.id === e.capture?.evidence_id) ?? e.source_proofs[0] ?? null;
+  const chosen = e.managers.find((m) => String(m.id) === pick);
+  const held = (!pick && 'Choose the project manager.') || (!role && 'Choose the role you are acting in.') || (!proof && 'There is no source on file to attach this choice to.') || null;
+  const act = model.action(command, chosen ? `Assign ${first(chosen.name)} as PM` : 'Assign the PM', held, () => {
+    if (!command || !proof) return;
+    void model.press(command, { pm_id: Number(pick), role, evidence_id: proof.id });
+  });
+  const step = e.steps.assignment;
+  const lines: ReceiptLine[] = [
+    { key: 'project', label: 'Project', value: e.project_name },
+    { key: 'pm', label: 'PM', value: e.pm ? first(e.pm.name) : chosen ? first(chosen.name) : NOT_RECORDED },
+    { key: 'details', label: 'Project details', sub: e.steps.details ? `By ${e.steps.details.by}, ${formatDayTime(e.steps.details.at)}` : undefined, value: e.details ? 'Confirmed' : 'Not yet' },
+  ];
+  return (
+    <StationLayout
+      id="station-assign"
+      label="Who runs this project"
+      title={<span className="sl-work__who"><AgentAvatar agent="tola" size={32} />{automatic ? 'Who runs this project · already named' : 'Who runs this project'}</span>}
+      badge={automatic ? <Tag tone="done">ALREADY NAMED · SKIPPED</Tag> : undefined}
+      work={
+        <>
+          <ColHead title={automatic ? 'Named by Costing' : 'The project’s PM'} note={automatic ? 'No action needed' : named ? 'Recorded' : command ? 'Choose one' : 'Waiting'} />
+          {e.pm && (
+            <FieldRow label={e.pm.name} bare why={automatic ? 'Costing already names this person as the project’s PM, so the PMO Lead is not asked to choose one.' : 'This is the person recorded as the project’s accountable PM.'}>
+              <RowText label="Project manager">
+                <strong>{e.pm.name}</strong> · {e.pm.role}
+                {step && !automatic && <> · recorded by {step.by}, {formatDayTime(step.at)}</>}
+              </RowText>
+            </FieldRow>
+          )}
+          {command && !named && (
+            <>
+              <ColHead title="Choose the project manager" note={e.managers.length === 1 ? '1 person' : `${e.managers.length} people`} />
+              <div className="st-choicerow">
+                <ChoiceGroup label="Project manager" choices={e.managers.map((m) => ({ value: String(m.id), label: m.name }))} value={pick || null} onChange={set('pm')} />
+              </div>
+              {roles.length > 1 && (
+                <FieldRow label="Acting as">
+                  <ChoiceGroup label="Acting as" choices={roles.map((x) => ({ value: x, label: x }))} value={role || null} onChange={set('assign_role')} />
+                </FieldRow>
+              )}
+            </>
+          )}
+          {!command && !named && <p className="st-foot">Waiting for the PMO Lead to choose the project manager.</p>}
+          {named && <p className="st-foot">{automatic ? 'Nothing for you to fix. The PM is the project’s one appointment.' : 'The PM is recorded. Registering the project starts Planning for them.'}</p>}
+        </>
+      }
+      receipt={
+        <Receipt
+          title="Registration · what happens next"
+          lines={lines}
+          card={phone}
+          action={command && !named ? act : undefined}
+          note={command && !named ? 'Records you and the time. Nothing to upload.' : automatic ? 'Nothing to record on this station.' : undefined}
+          reference={reference}
+        >
+          <p className="sl-receipt__note">Registering creates the project record and starts Planning for the PM.</p>
+        </Receipt>
+      }
+    />
+  );
+}
+
+// --- station 3: registered ---------------------------------------------------------------------------------------------------
+
+function RegisteredStation({ model, command, reference }: { model: Model; command: CommandDescriptor | null; reference: ReactNode }) {
+  const { e, phone } = model;
+  const router = useRouter();
+  const registered = e.registration_id !== null;
+  const roles = e.registration_roles;
+  const role = roles.length === 1 ? roles[0] : model.field('reg_role');
+  const total = money(e);
+  const held = (!e.details && 'Confirm the project details first.') || (roles.length > 1 && !role && 'Choose the role you are acting in.') || null;
+  const register = model.action(command, 'Register the project', held, () => {
+    if (!e.details) return;
+    void model.press(command!, { role, value: e.details.reference, plan_id: e.details.plan_id, details_id: e.details.id, evidence_id: e.details.evidence_id });
+  });
+  const planning = e.planning_work_id !== null ? `/work/${e.planning_work_id}` : null;
+  const step = (when: { at: string; by: string } | null) => (when ? formatDayTime(when.at) : '');
+  const mark = (ok: boolean) => <span className={ok ? 'st-line__mark' : 'st-line__mark st-line__mark--held'} aria-hidden="true">{ok ? '✓' : '·'}</span>;
+  const line = (key: string, ok: boolean, title: string, text: ReactNode, when?: string) => (
+    <div key={key} className="st-line">
+      {mark(ok)}
+      <span className="st-line__body">
+        <strong>{title}</strong>
+        <span>{text}</span>
+      </span>
+      {when && <span className="st-line__when">{when}</span>}
     </div>
+  );
+  const ref = e.details?.reference ?? e.capture?.reference ?? NOT_RECORDED;
+  return (
+    <StationLayout
+      id="station-registered"
+      label="Registered"
+      title={<span className="sl-work__who"><AgentAvatar agent="tola" size={32} />{registered ? 'Registered · Planning has started' : 'Registered · Planning starts when you register'}</span>}
+      badge={registered ? <Tag tone="done">DONE</Tag> : undefined}
+      work={
+        <>
+          <ColHead title={registered ? 'Hand-off receipt' : 'What registering does'} note={registered && e.steps.registration ? dateWords(e.steps.registration.at.slice(0, 10)) : undefined} />
+          {line('record', registered, 'Project record created', `${e.project_name} · ${ref}${total ? ` · ${total}` : ''}`, step(e.steps.registration))}
+          {line('pm', e.assignment_id !== null, 'PM confirmed', e.pm ? `${e.pm.name}${e.assignment_automatic ? ' · the project’s appointment' : e.steps.assignment ? ` · recorded by ${e.steps.assignment.by}` : ''}` : 'Not recorded yet', step(e.steps.assignment))}
+          {line('contact', e.contact !== null, 'Client contact saved', e.contact ? `${e.contact.name}${e.contact.role ? `, ${e.contact.role}` : ''}` : 'No primary contact recorded', step(e.steps.details))}
+          {line('planning', e.planning_work_id !== null, 'Planning work created', e.planning_work_id !== null ? `Assigned to ${e.pm ? e.pm.name : 'the PM'} · Planning has started` : 'Created when the project is registered')}
+          {command && !registered && roles.length > 1 && (
+            <FieldRow label="Acting as">
+              <ChoiceGroup label="Acting as" choices={roles.map((x) => ({ value: x, label: x }))} value={role || null} onChange={model.set('reg_role')} />
+            </FieldRow>
+          )}
+          <p className="st-foot">{registered ? 'Nothing is left to do on this line. The receipt stays with the project.' : 'Registering needs the confirmed project details.'}</p>
+        </>
+      }
+      receipt={
+        <Receipt
+          title={registered ? 'Hand-off · Planning starts' : 'Registration · what happens next'}
+          lines={[
+            { key: 'registered', label: 'Registered', value: registered ? 'Yes' : 'Not yet' },
+            { key: 'planning', label: 'Planning work', value: e.planning_work_id !== null ? 'Created' : 'Not yet' },
+            { key: 'start', label: 'Planned start', value: dateWords(e.details?.planned_start) },
+          ]}
+          card={phone}
+          action={registered ? (planning ? { label: 'Open Planning', onClick: () => router.push(planning), reason: null } : undefined) : command ? register : undefined}
+          note={registered ? 'Nothing more to record on this line. Opening Planning continues in a new piece of work.' : command ? 'Records you and the time. Nothing to upload.' : 'Waiting for the project’s PM to register the project.'}
+          reference={reference}
+        />
+      }
+    />
   );
 }

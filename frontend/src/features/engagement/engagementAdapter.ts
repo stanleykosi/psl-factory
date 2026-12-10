@@ -4,7 +4,7 @@ import { call, liveApi } from '@/api/client';
 import { readPanel, registerLineAdapter, type LineAdapter } from '@/features/workspace/adapter';
 
 import { EngagementActions } from './EngagementActions';
-import { engagementCommands, engagementSections, type Engagement, type EngagementIntake, type Readback } from './model';
+import { engagementCommands, type Engagement, type EngagementIntake, type Readback } from './model';
 
 async function read(ref: { key: string; url: string }, ctx?: { caseId: string }): Promise<Readback> {
   const engagement = await readPanel<Engagement>(ref);
@@ -18,7 +18,8 @@ async function read(ref: { key: string; url: string }, ctx?: { caseId: string })
 export const engagementAdapter: LineAdapter<Readback> = {
   key: 'engagement',
   read,
-  sections: (readback) => engagementSections(readback),
+  // the engagement's records sit behind the station page's Reference link (EngagementActions)
+  sections: () => [],
   commands: (readback, ctx) => engagementCommands(readback.engagement, ctx),
   Actions: EngagementActions,
 };
