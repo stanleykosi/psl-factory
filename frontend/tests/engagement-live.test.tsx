@@ -313,9 +313,9 @@ describe('planning reads (SCR-42)', () => {
     expect(screen.getByText('Kora delivery dossier, version 1')).toBeTruthy();
     expect(screen.getByText('Not reviewed yet')).toBeTruthy();
     expect(screen.getByText('new costing')).toBeTruthy();
-    // 9 Dec (D-243): the only write on the plan station is the PM's Confirm plan; nothing records for a department.
+    // 9 Dec (D-243): the plan station's writes are the PM's own plan changes and Confirm plan; nothing records for a department.
     const station = document.getElementById('station-plan') as HTMLElement;
-    for (const button of within(station).getAllByRole('button')) expect(button.textContent?.trim()).toMatch(/^(Confirm plan|Why\?|The plan’s records|Close)$/);
+    for (const button of within(station).getAllByRole('button')) expect(button.textContent?.trim()).toMatch(/^(Confirm plan|Why\?|The plan’s records|Close|Add a phase|−|\+|)$/);
   });
 
   it('a packet the person cannot read says so; the department’s own requests still draw', async () => {

@@ -22017,7 +22017,7 @@ export interface operations {
                     recorder_id: number;
                     /** @enum {string} */
                     recorder_role: "HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team" | "";
-                    evidence_id: number;
+                    evidence_id?: number | null;
                     reason: string;
                     work_id?: number | null;
                     source_id?: number | null;
@@ -24786,6 +24786,28 @@ export interface operations {
                             /** Format: date-time */
                             at: string;
                         } | null;
+                        meeting: {
+                            kind: string;
+                            /** Format: date-time */
+                            held_at: string;
+                            purpose: string;
+                            summary: string;
+                            attendees: {
+                                name: string;
+                                /** @enum {string} */
+                                side: "psl" | "client";
+                                role: string | null;
+                            }[];
+                            decisions: string[];
+                        } | null;
+                        notes: {
+                            /** @enum {string} */
+                            source: "upload" | "typed";
+                            filename: string | null;
+                            added_by: string;
+                            /** Format: date-time */
+                            added_at: string;
+                        };
                         earlier: {
                             kind: string;
                             /** Format: date-time */
@@ -24793,6 +24815,7 @@ export interface operations {
                             purpose: string;
                             summary: string;
                             participant_ids: number[];
+                            client_attendee_keys: string[];
                             decisions: string[];
                         } | null;
                     };
@@ -27309,6 +27332,7 @@ export interface operations {
                             change_evidence_id?: number | null;
                             reason?: string;
                         }[];
+                        client_attendee_keys?: string[];
                         existing_action_ids?: number[];
                         note?: string;
                     };
@@ -33580,6 +33604,11 @@ export interface operations {
                         more_participants: boolean;
                         more_owners: boolean;
                         more_proofs: boolean;
+                        client_contacts?: {
+                            key: string;
+                            name: string;
+                            role: string;
+                        }[];
                     };
                 };
             };
@@ -34412,6 +34441,8 @@ export interface operations {
                             methods: string[];
                             signer: string | null;
                             signer_named?: boolean;
+                            signer_title?: string | null;
+                            agreed_on?: string | null;
                         } | null;
                         plan_confirmation?: {
                             confirmed: boolean;
@@ -34442,6 +34473,18 @@ export interface operations {
                                 version: number;
                             } | null;
                             handed_at: string | null;
+                            revision?: {
+                                number: number;
+                                /** Format: date-time */
+                                at: string;
+                                by: string;
+                                phases: {
+                                    origin: number | null;
+                                    phase: string;
+                                    milestone: string;
+                                    weeks: number;
+                                }[];
+                            } | null;
                         } | null;
                     };
                 };
@@ -34539,6 +34582,17 @@ export interface operations {
                     action: "confirm_plan";
                     revision: number;
                     packet_id: number;
+                } | {
+                    /** @constant */
+                    action: "save_plan";
+                    revision: number;
+                    packet_id: number;
+                    phases: {
+                        origin: number | null;
+                        phase: string;
+                        milestone: string;
+                        weeks: number;
+                    }[];
                 } | {
                     /** @constant */
                     action: "agree_baseline";

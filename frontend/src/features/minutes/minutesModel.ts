@@ -36,25 +36,81 @@ export const tolaLine = (tola: Readback['tola']): string =>
     ? 'Tola read the notes and suggests the summary, decisions and actions below. Check each one: keep it, change it or remove it, and add anything she missed. Nothing is recorded until you confirm.'
     : (tola.message ?? '');
 export const CLIENT_OWNER = 'client';
-export const CLIENT_OWNER_LABEL = 'Someone at the client';
+export const CLIENT_OWNER_LABEL = 'Someone else at the client';
+/** An owner chosen from the project's client contacts is `c:<key>` in the owner choice; the row keeps CLIENT_OWNER and the contact's name. */
+export const CONTACT_PREFIX = 'c:';
 
-export type DecisionRow = { text: string; quote?: string };
-export type ActionRow = { description: string; owner: string; client: string; due: string; quote?: string };
+export type Station = 'meeting' | 'actions' | 'draft' | 'review' | 'send';
+export const STATIONS: Station[] = ['meeting', 'actions', 'draft', 'review', 'send'];
+export type Contact = { key: string; name: string; role: string };
+
+/** What was suggested, kept so a changed row can say what it was. */
+export type ActionWas = { description: string; owner: string; client: string; due: string };
+export type DecisionRow = { text: string; quote?: string; was?: string; removed?: boolean };
+export type ActionRow = { description: string; owner: string; client: string; due: string; quote?: string; was?: ActionWas; removed?: boolean };
 
 /** The rows the confirm form opens with: Tola's suggestions (each keeps the words in the notes it came from), else the earlier version's decisions. */
 export function openingRows(r: Readback): { decisions: DecisionRow[]; actions: ActionRow[] } {
-  const asked = r.suggestions.filter((s) => s.kind === 'decision').map((s) => ({ text: s.proposed_title, quote: s.quote }));
+  const asked = r.suggestions.filter((s) => s.kind === 'decision').map((s) => ({ text: s.proposed_title, quote: s.quote, was: s.proposed_title }));
   const decisions = asked.length > 0 ? asked : r.earlier && r.earlier.decisions.length > 0 ? r.earlier.decisions.map((text) => ({ text })) : [{ text: '' }];
   const actions = r.suggestions
     .filter((s) => s.kind === 'action')
-    .map((s) => ({
-      description: s.proposed_title,
-      owner: s.proposed_owner_id != null ? String(s.proposed_owner_id) : s.proposed_client_owner ? CLIENT_OWNER : '',
-      client: s.proposed_client_owner ?? '',
-      due: s.proposed_due_on ?? '',
-      quote: s.quote,
-    }));
+    .map((s) => {
+      const row = {
+        description: s.proposed_title,
+        owner: s.proposed_owner_id != null ? String(s.proposed_owner_id) : s.proposed_client_owner ? CLIENT_OWNER : '',
+        client: s.proposed_client_owner ?? '',
+        due: s.proposed_due_on ?? '',
+      };
+      return { ...row, quote: s.quote, was: row };
+    });
   return { decisions, actions };
+}
+
+const kept = <T extends { removed?: boolean }>(rows: T[]) => rows.filter((row) => !row.removed);
+export { kept };
+
+/** The station on screen when the page is not told which (no tracking read): where the minutes stand. */
+export function stationOf(r: Readback): Station {
+  if (r.stage === 'confirmation') return r.can_confirm ? 'actions' : 'meeting';
+  if (r.stage === 'draft') return 'draft';
+  if (r.audience !== 'client') return 'draft';
+  const approved = r.review.history.length > 0 && r.review.history[r.review.history.length - 1].verdict === 'approve';
+  if (approved) return 'send';
+  return r.document?.can_request_review ? 'draft' : 'review';
+}
+
+export const wordCount = (text: string) => (text.trim() === '' ? 0 : text.trim().split(/\s+/).length);
+/** A section's heading as the draft names it: "executive_summary" reads "Executive summary". */
+export const sectionName = (heading: string) => {
+  const words = heading.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+export const dayWords = (iso: string) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : 'No date');
+const shorten = (text: string) => `“${text.length > 40 ? `${text.slice(0, 39)}…` : text}”`;
+
+/** The row's change from what Tola suggested, in one line for its floating tag; null when it is as suggested. A row the PM added is new. */
+export function actionChange(row: ActionRow, ownerName: (row: Pick<ActionRow, 'owner' | 'client'>) => string): { was: string } | 'new' | null {
+  if (!row.was) return row.description.trim() === '' ? null : 'new';
+  if (row.due !== row.was.due) return { was: dayWords(row.was.due) };
+  if (row.owner !== row.was.owner || row.client !== row.was.client) return { was: row.was.owner === '' ? 'no owner' : ownerName(row.was) };
+  if (row.description !== row.was.description) return { was: shorten(row.was.description) };
+  return null;
+}
+export function decisionChange(row: DecisionRow): { was: string } | 'new' | null {
+  if (row.was === undefined) return row.text.trim() === '' ? null : 'new';
+  return row.text !== row.was ? { was: shorten(row.was) } : null;
+}
+
+/** The figures of the confirm receipt: what is kept, who owns it, and what is due next. */
+export function actionFigures(decisions: DecisionRow[], actions: ActionRow[]) {
+  const keptDecisions = kept(decisions).filter((d) => d.text.trim() !== '');
+  const keptActions = kept(actions).filter((a) => a.description.trim() !== '');
+  const psl = keptActions.filter((a) => a.owner !== '' && a.owner !== CLIENT_OWNER).length;
+  const client = keptActions.filter((a) => a.owner === CLIENT_OWNER).length;
+  const none = keptActions.filter((a) => a.owner === '').length;
+  const dated = keptActions.filter((a) => a.due !== '').sort((a, b) => a.due.localeCompare(b.due));
+  return { decisions: keptDecisions.length, actions: keptActions.length, psl, client, none, next: dated[0] ?? null };
 }
 
 /** The first thing a PM must still say before confirming, or null. */

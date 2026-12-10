@@ -180,6 +180,56 @@ class TranscriptMinutesTests(TestCase):
         self.assertEqual(self.work.status, 'verified', self.work.finding)
         self.assertEqual(MinutesSentRecord.objects.get().sent_to, 'Adaeze Okonkwo')
 
+    def contacts(self):
+        """The project's client contacts as the records hold them: one named project contact and the primary contact."""
+        from apps.core.models import ClientContactRevision, ClientProjectPersonRevision
+        proof = add_evidence(self.actor, self.case.pk, 'engagement_source', 'The client sent the contact list.', 'psl:test-contacts')
+        named = ClientProjectPersonRevision.objects.create(case=self.case, name='Ojowa Odunayo', role='Operations lead', evidence=proof, actor=self.actor, number=1)
+        ClientContactRevision.objects.create(case=self.case, purpose='project', customer='', client_name='Kickvale', name='Adaeze Okonkwo', role='Sponsor',
+                                             number=1, evidence=proof, actor=self.actor)
+        return f'person:{named.person_key}'
+
+    def test_client_attendees_are_marked_from_the_projects_client_contacts_and_recorded(self):
+        from apps.identity.models import Grant
+        from apps.pmo.models import MeetingVersion
+        self.start_with_transcript()
+        key = self.contacts()
+        options = f'/api/v1/projects/{self.case.pk}/meetings/options'
+        # only a reader who may read the project's client contacts is offered them
+        Grant.objects.filter(case=self.case, user=self.actor, action='engagement.read').update(active=False)
+        self.assertEqual(self.client.get(options).json()['client_contacts'], [])
+        Grant.objects.update_or_create(case=self.case, user=self.actor, action='engagement.read', defaults={'active': True})
+        offered = self.client.get(options).json()['client_contacts']
+        self.assertEqual(sorted((c['name'], c['role']) for c in offered), [('Adaeze Okonkwo', 'Sponsor'), ('Ojowa Odunayo', 'Operations lead')])
+        read = self.read()
+        self.assertIsNone(read['meeting'])
+        self.assertEqual((read['notes']['source'], read['notes']['filename']), ('upload', 'kickoff.pdf'))
+        self.post('/confirmation', {'extraction_id': read['extraction_id'], 'minutes': self.minutes(read, client_attendee_keys=[key, 'primary'])})
+        version = MeetingVersion.objects.get()
+        self.assertEqual([(c['name'], c['role']) for c in version.client_attendees], [('Ojowa Odunayo', 'Operations lead'), ('Adaeze Okonkwo', 'Sponsor')])
+        self.assertEqual(version.participant_ids, [self.actor.pk])
+        read = self.read()
+        self.assertEqual([(a['name'], a['side']) for a in read['meeting']['attendees']], [('Camala Chelsea', 'psl'), ('Ojowa Odunayo', 'client'), ('Adaeze Okonkwo', 'client')])
+        self.advance()
+        draft = str(flow.document(self.work).version.payload)
+        self.assertIn('Ojowa Odunayo (client)', draft)
+        self.assertIn('Adaeze Okonkwo (client)', draft)
+
+    def test_a_client_attendee_must_be_one_of_the_projects_client_contacts(self):
+        from apps.identity.models import Grant
+        from apps.pmo.models import MeetingVersion
+        self.start_with_transcript()
+        key = self.contacts()
+        Grant.objects.update_or_create(case=self.case, user=self.actor, action='engagement.read', defaults={'active': True})
+        read = self.read()
+        for keys in (['person:' + str(uuid.uuid4())], ['someone-typed'], [key, key], ['primary', 'person:']):
+            self.post('/confirmation', {'extraction_id': read['extraction_id'], 'minutes': self.minutes(read, client_attendee_keys=keys)}, status=422)
+        # a reader who may not read the client contacts cannot name them either
+        Grant.objects.filter(case=self.case, user=self.actor, action='engagement.read').update(active=False)
+        self.post('/confirmation', {'extraction_id': read['extraction_id'], 'minutes': self.minutes(read, client_attendee_keys=[key])}, status=422)
+        self.assertFalse(MeetingVersion.objects.exists())
+        self.assertFalse(Audit.objects.filter(action='factory.minutes_confirmed').exists())
+
     def test_a_failing_provider_says_so_in_plain_words_and_the_pm_types_the_minutes(self):
         self.start_with_transcript(error=OSError('network down'))
         self.assertNotIn(self.work.status, ('blocked', 'failed', 'followup_needed'), self.work.finding)

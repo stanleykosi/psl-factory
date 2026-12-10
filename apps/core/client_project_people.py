@@ -82,3 +82,30 @@ def panel(case, *, can_edit, data=None, selection='', number=None):
     selected = next((row for row in entries if str(row.pk) == selection), None)
     return {'entries': entries, 'selected': selected, 'page': page,
             'form': PersonForm(case, entries, data, selected) if can_edit else None}
+
+
+# 10 Dec 2026 (minutes stations): who a meeting's client attendees can be marked from. Only the records already held: the named project
+# contacts and the project's primary contact (when not already named). Read by the people who may read the project's client contacts.
+PRIMARY = 'primary'
+
+
+def attendee_options(actor, case):
+    from apps.identity.services import can
+
+    from .models import ClientContactRevision
+
+    if not (can(actor, case, 'case.read') and can(actor, case, 'engagement.read')):
+        return []
+    rows = [{'key': f'person:{row.person_key}', 'name': row.name, 'role': row.role} for row in current(case).order_by('name', 'pk')]
+    primary = ClientContactRevision.objects.filter(case=case, purpose='project', customer='').order_by('-number').first()
+    if primary and all(row['name'] != primary.name for row in rows):
+        rows.insert(0, {'key': PRIMARY, 'name': primary.name, 'role': primary.role})
+    return rows
+
+
+def chosen_attendees(actor, case, keys):
+    """The named attendees for these keys, each one of the project's client contacts; anything else is refused."""
+    options = {row['key']: row for row in attendee_options(actor, case)}
+    if any(key not in options for key in keys):
+        raise ValidationError('Choose client attendees from the project’s client contacts.')
+    return [options[key] for key in keys]
