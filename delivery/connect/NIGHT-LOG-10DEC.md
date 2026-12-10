@@ -6,3 +6,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 00:30 The canvas index now places each phone board under its desktop board.
 - 00:30 Live check of transcript minutes on Lendora: Tola read a check-in transcript on the real model. The summary, 1 decision and 5 actions were right; client actions went to Ojowa, and dates were set where the call gave them. Confirmed as Camala (work 17). Gap: "Who was there" lists only PSL staff.
 - 01:05 Phone batch A: the builder wrote a desktop-to-phone converter; it is checking the last boards before copying them in. I removed the "Demo value. Not a real figure." note next to "PSL to confirm the amount" on L07-5 (there is no figure).
+- 01:20 Phone boards for L01 bid and L04 engagement are published to the canvas. The rest of batch A is still rendering. Builder started on L01 + L04 stations (feat/stations-bid-engagement); it lifts Costing's station page into a shared module.
