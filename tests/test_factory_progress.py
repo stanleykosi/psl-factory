@@ -1,6 +1,7 @@
 from datetime import timedelta
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
+from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
 from django.db import connection, connections, transaction
@@ -13,7 +14,7 @@ from apps.finance import invoice_delivery
 from apps.finance.models import InvoiceDelivery, InvoiceIssue, InvoiceJob
 from apps.identity.models import Grant
 from apps.workflows import factory_progress
-from apps.workflows.models import FactoryWork, HumanTask
+from apps.workflows.models import FactoryActivity, FactoryAttempt, FactoryWork, HumanTask
 from tests.billing_helpers import evidence
 from tests.factory_helpers import fixture
 from tests.obligation_helpers import factory_approve_identified
@@ -147,6 +148,43 @@ class FactoryProgressTests(TransactionTestCase):
         task = HumanTask.objects.get(case=work.case, kind='factory_review', status='open')
         self.assertIn(task.pk, [item['id'] for item in page['tasks']])
         self.assertFalse(InvoiceIssue.objects.exists())
+
+    def test_database_guard_refusal_fails_the_step_once_and_blocks_the_work(self):
+        data = fixture()
+        work, actor = data['work'], data['actor']
+        job = factory_progress.set_progress(actor, work.pk, work.revision, True)
+
+        def refuse(*args, **kwargs):
+            with connection.cursor() as cursor:
+                cursor.execute("DO $$ BEGIN RAISE EXCEPTION 'Exact same-case registered factory publication references required'; END $$")
+
+        with patch('apps.agents.specialists.dispatch', refuse):
+            self.assertEqual(self.drain(job), 'held')
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'blocked')
+        self.assertIn('Exact same-case registered factory publication references required', work.finding)
+        self.assertNotIn('CONTEXT', work.finding)
+        failed = FactoryAttempt.objects.filter(phase='failed', activity__work=work)
+        self.assertEqual(failed.count(), 1)
+        self.assertEqual(FactoryActivity.objects.filter(work=work, status='failed').count(), 1)
+        self.assertIn('Exact same-case', failed.get().result['reason'])
+        used, steps = work.budget_used, work.plan_revision
+        for _ in range(3):
+            self.wake(job)
+            factory_progress.run_once()
+        work.refresh_from_db()
+        self.assertEqual((work.budget_used, work.plan_revision), (used, steps))
+        self.assertEqual(FactoryAttempt.objects.filter(phase='failed', activity__work=work).count(), 1)
+
+    def test_a_normal_step_still_succeeds(self):
+        data = fixture(missing=True)
+        work, actor = data['work'], data['actor']
+        job = factory_progress.set_progress(actor, work.pk, work.revision, True)
+        self.assertEqual(self.drain(job), 'waiting')
+        work.refresh_from_db()
+        self.assertNotEqual(work.status, 'blocked')
+        self.assertFalse(FactoryAttempt.objects.filter(phase='failed', activity__work=work).exists())
+        self.assertTrue(FactoryAttempt.objects.filter(phase='observed', activity__work=work).exists())
 
     def test_uncertain_send_stops_until_native_recovery(self):
         data = fixture()
