@@ -20612,6 +20612,11 @@ export interface operations {
                             assessment_id: number | null;
                             summary: string | null;
                             effort: string | null;
+                            cost_impact?: boolean | null;
+                            timeline_impact?: boolean | null;
+                            client_facing?: boolean | null;
+                            recorded_by?: string | null;
+                            recorded_at?: string | null;
                         }[];
                         assessors: ("Engineering" | "QA" | "Infra" | "Security")[];
                         decisions: {
@@ -21146,6 +21151,7 @@ export interface operations {
                                 label: string;
                                 work_id: number | null;
                                 removed_from_workbook: boolean;
+                                from_workbook?: boolean;
                             };
                         }[];
                         next_before: number | null;
@@ -21236,6 +21242,7 @@ export interface operations {
                             label: string;
                             work_id: number | null;
                             removed_from_workbook: boolean;
+                            from_workbook?: boolean;
                         };
                     };
                 };
@@ -21662,6 +21669,7 @@ export interface operations {
                                 label: string;
                                 work_id: number | null;
                                 removed_from_workbook: boolean;
+                                from_workbook?: boolean;
                             };
                         };
                         team: {
@@ -22386,6 +22394,7 @@ export interface operations {
                                 label: string;
                                 work_id: number | null;
                                 removed_from_workbook: boolean;
+                                from_workbook?: boolean;
                             };
                         };
                         team: {
@@ -26076,6 +26085,23 @@ export interface operations {
                             recorded_at: string | null;
                         }[];
                         next_action: string;
+                        document?: {
+                            sections: {
+                                key: string;
+                                text: string;
+                                coverage: ("supported" | "partial" | "unknown" | "not_applicable") | null;
+                            }[];
+                            /** Format: date-time */
+                            drafted_at: string;
+                            review_role: string | null;
+                            decision: {
+                                /** @enum {string} */
+                                verdict: "approve" | "return" | "reject";
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                            } | null;
+                        } | null;
                     };
                 };
             };
@@ -34390,6 +34416,32 @@ export interface operations {
                         plan_confirmation?: {
                             confirmed: boolean;
                             can_confirm: boolean;
+                        } | null;
+                        schedule?: {
+                            planned_start: string | null;
+                            weeks: number | null;
+                            milestones: {
+                                name: string;
+                                start_week: number;
+                                end_week: number;
+                            }[];
+                            billing_stages: {
+                                name: string;
+                                percent: string;
+                                trigger: string;
+                            }[];
+                            confirmed: {
+                                /** Format: date-time */
+                                at: string;
+                                by: string;
+                            } | null;
+                            agreed: {
+                                /** Format: date-time */
+                                at: string;
+                                by: string;
+                                version: number;
+                            } | null;
+                            handed_at: string | null;
                         } | null;
                     };
                 };

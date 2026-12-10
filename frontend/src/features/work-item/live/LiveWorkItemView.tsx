@@ -61,15 +61,19 @@ import '../work-item.css';
 const COSTING_LINE = 'commercial/v1';
 // 10 Dec 2026: the Engagement line draws the same station page as Costing (the L04 boards), from the tracking read's stations
 const ENGAGEMENT_LINE = 'engagement/v1';
-// 10 Dec 2026: and so does Planning (the L05 boards)
+// 10 Dec 2026: Planning (the L05 boards), Log an issue (L06) and Request a change (L07) draw the same station page, each from its own boards
 const PLANNING_LINE = 'planning/v1';
 // and the Leadership report (the L11 boards)
 const LEADERSHIP_LINE = 'pmo-leadership-report/v1';
-// 10 Dec 2026: and Emergency (the L12 boards)
-const EMERGENCY_LINE = 'pmo-emergency/v1';
-const emergencyLine = (line: string) => line === EMERGENCY_LINE;
-const stationLine = (line: string) => line === ENGAGEMENT_LINE || line === PLANNING_LINE || line === LEADERSHIP_LINE;
-const STATION_LABEL: Record<string, string> = { [PLANNING_LINE]: 'Planning stations in order', [LEADERSHIP_LINE]: 'Leadership report stations in order', [EMERGENCY_LINE]: 'Emergency stations in order' };
+const STATION_LINES: Record<string, string> = {
+  [ENGAGEMENT_LINE]: 'Engagement stations in order',
+  [PLANNING_LINE]: 'Planning stations in order',
+  [LEADERSHIP_LINE]: 'Leadership report stations in order',
+  'pmo-issues/v1': 'Issue stations in order',
+  'pmo-change/v1': 'Change stations in order',
+  'pmo-emergency/v1': 'Emergency stations in order',
+};
+const stationLine = (line: string) => Object.hasOwn(STATION_LINES, line);
 const UNAVAILABLE = 'This record is unavailable.';
 const PANEL_NOT_YOURS = 'Some details on this work aren’t available to your role.';
 
@@ -475,7 +479,7 @@ function Overview({
   const pending = inHeader && reads.sow === undefined && !sowFailed && item.panels.some((p) => p.key === 'sow');
   const sowBid = (reads.sow as { bid_document?: BidDocument | null } | undefined)?.bid_document ?? null;
   const page = costing ?? linePageOf(tracking);
-  const engage = stationLine(item.line) || emergencyLine(item.line) ? page : null;
+  const engage = stationLine(item.line) ? page : null;
   const [engageViewing, setEngageViewing] = useViewing(engage);
   const first = costing ? panelFor(costing, picked) : (page?.next.target ?? null);
   const panels = first ? [...item.panels.filter((p) => p.key === first), ...item.panels.filter((p) => p.key !== first)] : item.panels;
@@ -485,7 +489,7 @@ function Overview({
     return (
       <div className="work-columns work-columns--lone">
         <div className="work-column">
-          <StationBar page={engage} label={STATION_LABEL[item.line] ?? 'Engagement stations in order'} viewing={engageViewing} onSelect={setEngageViewing} />
+          <StationBar page={engage} label={STATION_LINES[item.line]} viewing={engageViewing} onSelect={setEngageViewing} />
           {item.blocker && (
             <Callout kind="warning" announce={false} className="work-next">
               <strong>Why it is stuck.</strong> {item.blocker}
@@ -693,7 +697,7 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
   const tracking = useLiveTracking(workId, readItem !== null && readItem.tracking_url !== null, state.status === 'ready' ? state.loadedAt : null, lose);
   const [reads, setReads] = useState<Record<string, unknown>>({});
   const onRead = useCallback((key: string, readback: unknown) => setReads((all) => (all[key] === readback ? all : { ...all, [key]: readback })), []);
-  const pslPage = pslPageOf(reads.sow) ?? (readItem && (stationLine(readItem.line) || emergencyLine(readItem.line)) ? linePageOf(tracking.tracking) : null);
+  const pslPage = pslPageOf(reads.sow) ?? (readItem && (stationLine(readItem.line)) ? linePageOf(tracking.tracking) : null);
   const turn = pslPage?.next.for_you ?? null;
   // the Costing station runs by itself: the header says so (STATION-f-costing: "AUTOMATIC · DONE"), never a bare WAITING
   // a finished Costing says DONE (or CLOSED when it was closed), never "Waiting" or "No action required"
@@ -714,7 +718,7 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
             tracking={tracking.tracking}
             base={base}
             tab={tab}
-            controls={state.item.line === COSTING_LINE || stationLine(state.item.line) || emergencyLine(state.item.line) ? <ItemControls item={state.item} reload={reload} onAccessLost={lose} iconMore /> : undefined}
+            controls={state.item.line === COSTING_LINE || stationLine(state.item.line) ? <ItemControls item={state.item} reload={reload} onAccessLost={lose} iconMore /> : undefined}
             turn={turn}
             automatic={automatic}
           />

@@ -28,8 +28,11 @@ VERDICT = choice('approve', 'return', 'reject')
 CONTRIBUTOR = choice(*changes.CONTRIBUTORS)
 ROLE = choice(*changes.DECISION_ROLES)
 PURPOSE = choice('notice', 'go_live')
+# 10 Dec 2026 (L07 boards): what each team answered (cost, timeline, client: unknown stays null, never No) and who recorded it and when
 IMPACT = obj({'team': CONTRIBUTOR, 'status': TEXT, 'assessment_id': nullable(ID), 'summary': nullable(TEXT),
-              'effort': nullable({'type': 'string', 'maxLength': 32})})
+              'effort': nullable({'type': 'string', 'maxLength': 32}), 'cost_impact': nullable(BOOLEAN), 'timeline_impact': nullable(BOOLEAN),
+              'client_facing': nullable(BOOLEAN), 'recorded_by': nullable(TEXT), 'recorded_at': nullable(DATETIME)},
+             optional=('cost_impact', 'timeline_impact', 'client_facing', 'recorded_by', 'recorded_at'))
 DOCUMENT = obj({'id': ID, 'purpose': PURPOSE, 'verdicts': array(VERDICT), 'receipt_ids': array(ID)})
 DECISION = obj({'role': ROLE, 'status': TEXT, 'verdicts': array(VERDICT)})
 ACTUAL_SIGNATURE = obj({'source_system': TEXT, 'source_reference': TEXT, 'decision_id': TEXT,
@@ -180,7 +183,12 @@ def detail(request, work_id):
                 'finding': panel['finding'] or panel['status']['finding'], 'next_action': panel['next_action'],
                 'authorization_id': auth, 'authorization_choices': list(authorizations.values_list('pk', flat=True)[:20]) if current else [],
                 'impact': [{'team': item['team'], 'status': item['status'], 'summary': item['summary'],
-                            'effort': item['effort'], 'assessment_id': item['record'].pk if item['record'] else None}
+                            'effort': item['effort'], 'assessment_id': item['record'].pk if item['record'] else None,
+                            'cost_impact': item['record'].cost_impact if item['record'] else None,
+                            'timeline_impact': item['record'].timeline_impact if item['record'] else None,
+                            'client_facing': item['record'].client_facing if item['record'] else None,
+                            'recorded_by': (item['record'].actor.get_full_name() or item['record'].actor.username) if item['record'] else None,
+                            'recorded_at': item['record'].created_at if item['record'] else None}
                            for item in impact],
                 'assessors': [name for name in changes.CONTRIBUTORS if current and f'change.assess:{name}' in grants],
                 'decisions': decisions, 'documents': [{'id': item['version'].pk, 'purpose': item['purpose'],

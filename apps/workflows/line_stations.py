@@ -328,12 +328,13 @@ def _minutes(work, row):
             if client else SKIP}
 
 
-# Issue follow-up (pmo-issues/v1). Board: LINE-pmo-issues (3 steps).
+# Issue follow-up (pmo-issues/v1). Board: L06 Log an issue (3 stations, 10 Dec 2026). The issue is logged before the work starts, so
+# station 1 is Tola reading it; the owner acknowledges and reports; the PM's closure is the factory's own check (verified).
 @line('pmo-issues/v1',
-      agent('investigate', 'Investigate the issue', 'Tola', 'investigating the issue'),
-      Station('owner', 'Owner acknowledges & reports', PERSON, 'the issue’s owner', 'Acknowledge the issue and report your progress, with proof.',
+      agent('investigate', 'The issue', 'Tola', 'reading the issue'),
+      Station('owner', 'Owner acknowledges and reports', PERSON, 'the issue’s owner', 'Acknowledge the issue and report your progress, with proof.',
               'acknowledge the issue and report progress', 'issue-followup', 'Go to the issue'),
-      verify('Verify the follow-up', 'checking the owner’s follow-up'))
+      Station('close', 'Close', PERSON, 'the project’s PM', 'Check the issue is resolved, then close it.', 'close the issue', 'issue-followup', 'Go to the issue'))
 def _issues(work, row):
     from .factory_issues import response
     panel = row['issues']
@@ -342,24 +343,25 @@ def _issues(work, row):
             'owner': bool(native.get('acknowledged')) and response(work) is not None}
 
 
-# Change request (pmo-change/v1). Board: LINE-pmo-change (8 steps).
+# Change request (pmo-change/v1). Board: L07 Request a change (7 stations, 10 Dec 2026). The change is logged before the work starts, so
+# station 1 is always done; the go-live note is part of Execution and evidence; the factory's own check is Close's finish.
 # Native: factory_change.report (impact, authorization, notice, execution, go_live, signatures, complete).
 CHANGE_ORDER = ('impact', 'authorization', 'notice', 'execution', 'go_live', 'signatures', 'complete')
 
 
 @line('pmo-change/v1',
-      Station('impact', 'Assess impact', PERSON, 'Engineering, QA, Infra and Security (recorded by the PM)', 'Record each team’s impact on cost, time and the client.',
+      Station('change', 'The change', PERSON, 'the project’s PM', 'Check the change, then confirm it.', 'confirm the change', 'change', 'Go to the change'),
+      Station('impact', 'Impact', PERSON, 'Engineering, QA, Infra and Security (recorded by the PM)', 'Record each team’s impact on cost, time and the client.',
               'record their impact', 'change', 'Go to the impact'),
-      Station('decide', 'Decide the change', PERSON, 'the deciders', 'Record each decider’s decision on the change, with proof.', 'decide the change',
+      Station('decide', 'Decide', PERSON, 'the deciders', 'Record each decider’s decision on the change, with proof.', 'decide the change',
               'change', 'Go to the decisions'),
       Station('authorize', 'Authorise', PERSON, 'the change authoriser', 'Authorise the decided change.', 'authorise the change', 'change', 'Go to the authorisation'),
-      agent('notice', 'Change notice', 'Tola', 'drafting and sending the change notice'),
-      Station('execution', 'Execution evidence', PERSON, 'the PM with Engineering and QA', 'Record the change being carried out, with proof.',
+      Station('notice', 'Change notice', PERSON, 'the PMO Lead', 'Review the change notice, then approve or return it.', 'review the change notice',
+              'change', 'Go to the notice'),
+      Station('execution', 'Execution and evidence', PERSON, 'the PM with Engineering and QA', 'Record the change being carried out, with proof.',
               'record the execution evidence', 'change', 'Go to the execution'),
-      agent('golive', 'Go-live note', 'Tola', 'drafting and sending the go-live note'),
       Station('close', 'Close with signatures', PERSON, 'the PM', 'Record the PM’s and the client’s signatures to close the change.', 'close the change',
-              'change', 'Go to the closure'),
-      verify('Verify closure', 'checking the closure'))
+              'change', 'Go to the closure'))
 def _change(work, row):
     from apps.pmo import changes
     panel = row['change']
@@ -372,7 +374,7 @@ def _change(work, row):
             decided = True
         except UNREADABLE:
             pass
-    return {'impact': at > 0, 'decide': decided, 'authorize': at > 1, 'notice': at > 2, 'execution': at > 3, 'golive': at > 4, 'close': at > 5}
+    return {'change': True, 'impact': at > 0, 'decide': decided, 'authorize': at > 1, 'notice': at > 2, 'execution': at > 4}
 
 
 # Emergency change (pmo-emergency/v1). Board: L12 Emergency (5 stations, 10 Dec 2026). Tola's investigation is the first station; the

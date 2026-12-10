@@ -7,7 +7,7 @@ import { registerLineAdapter, readPanel, type LineAdapter } from '@/features/wor
 
 import { IssueFollowupActions } from './IssueFollowupActions';
 import { issueFollowupCommands } from './issueFollowupCommands';
-import { sections, type Followup, type IssueDetail, type IssueMessages, type Readback } from './model';
+import { type Followup, type IssueDetail, type IssueMessages, type Readback } from './model';
 
 const WORK_ID = /^\/api\/v1\/work\/(\d+)\/issue-followup$/;
 
@@ -47,7 +47,8 @@ async function read(ref: { key: string; url: string }): Promise<Readback> {
 export const issueFollowupAdapter: LineAdapter<Readback> = {
   key: 'issue-followup',
   read,
-  sections: (readback) => sections(readback),
+  // the issue's records sit behind the station page's Reference link (IssueStations)
+  sections: () => [],
   commands: (readback, ctx) => issueFollowupCommands(readback, ctx),
   Actions: IssueFollowupActions,
 };

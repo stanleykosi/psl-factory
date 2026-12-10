@@ -74,6 +74,6 @@ def summary(issue):
     try:
         row = issue.follow_up
     except IssueFollowUp.DoesNotExist:
-        return {'state': 'none', 'label': label_of(None, ''), 'work_id': None, 'removed_from_workbook': False}
+        return {'state': 'none', 'label': label_of(None, ''), 'work_id': None, 'removed_from_workbook': False, 'from_workbook': False}
     return {'state': row.state, 'label': label_of(row.state, row.reason, row.removed_from_workbook), 'work_id': row.work_id,
-            'removed_from_workbook': row.removed_from_workbook}
+            'removed_from_workbook': row.removed_from_workbook, 'from_workbook': row.from_workbook}
