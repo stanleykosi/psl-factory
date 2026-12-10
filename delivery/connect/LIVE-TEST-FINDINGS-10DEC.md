@@ -157,3 +157,22 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
   - Old data, but the wording should be "attendance not recorded", not "not at the meeting".
   - The PMO Lead review banner read "A PMO Lead approval of this exact outward projection is required", which is technical wording.
   - The approval itself worked; Send now waits for Camala.
+
+### 23. Escalation: Tola's draft reads like a data dump, not a note to the client (work 18)
+- **Why:** this is what the client receives. It should read as a short letter: what's wrong, what we need from you, by when.
+- **Where:** /work/18 → Draft the message (as Camala), and the Review read.
+- **What:**
+  - The paragraph headings are raw keys: "executive_summary", "issue_status", "issue_impact", "issue_resolution", "next_steps".
+  - There are 11 paragraphs with repeats: status, issue_status and risks all say "open, high".
+  - The subject is "Issue ISS-001: escalate to Client #1".
+  - "To" says "Recipients not available to you." to the PM, who has to send it.
+  - The board shows a letter: greeting, the problem, what we need, by when, sign-off.
+  - Sending for review worked first time; it now waits on the PMO Lead.
+
+### 24. Minutes: finished as "Sent" with delivery to Camala, and the PM never chose to send it (work 17)
+- **Why:** the PM expects to send the approved minutes to the client, or record that they did. Instead the line finished by itself. "Delivery: Confirmed · Camala Chelsea · Delivered · 10 Dec 12:47" reads as if the minutes went to the PM.
+- **Where:** /work/17 after the PMO Lead approved; Send is Done.
+- **What:**
+  - Ojowa, the client contact, is listed but shows no delivery.
+  - Find out whether the factory sent a delivery to the PM's own address (the minutes' "publisher"), and make Send show who it really went to.
+  - If sending to the client isn't set up, ask the PM to record the send, as the Weekly report does.
