@@ -246,6 +246,51 @@ class IssueTeamTests(TestCase):
         self.work.refresh_from_db()
         self.assertNotIn('No owner yet', presentation(self.a, self.work)['blocker'])
 
+    def test_an_internal_owner_posts_acknowledge_and_progress_without_a_proof_and_a_non_owner_is_refused(self):
+        factory.run_until_wait(self.work.pk)
+        self.work.refresh_from_db()
+        task = factory_issues.tasks(self.work).get(status='open')
+        outsider = get_user_model().objects.create_user('sample-outsider-owner', password='x')
+        with self.assertRaises((PermissionDenied, ValidationError)):
+            factory_issues.respond(outsider, self.work.pk, self.work.revision, rev(self.c), task.pk,
+                task.revision, 'acknowledge', None, 'Not the owner', 'Nothing')
+        before = self.issue.current_id
+        factory_issues.respond(self.a, self.work.pk, self.work.revision, rev(self.c), task.pk,
+            task.revision, 'acknowledge', None, 'Owner has seen it', 'Investigate cause')
+        self.issue.refresh_from_db()
+        acknowledged = self.issue.current
+        self.assertNotEqual(acknowledged.pk, before)
+        self.assertEqual((acknowledged.actor_id, acknowledged.note), (self.a.pk, 'Owner has seen it'))
+        self.assertIsNotNone(acknowledged.acknowledged_at)
+        self.assertIsNotNone(acknowledged.evidence_id)
+        factory.run_until_wait(self.work.pk)
+        self.work.refresh_from_db()
+        self.assertEqual(self.work.status, 'verified', self.work.finding)
+        factory_issues.refresh(self.a, self.work.pk, self.work.revision, rev(self.c), 'Ask the owner for progress')
+        factory.run_until_wait(self.work.pk)
+        self.work.refresh_from_db()
+        task = factory_issues.tasks(self.work).get(status='open')
+        factory_issues.respond(self.a, self.work.pk, self.work.revision, rev(self.c), task.pk,
+            task.revision, 'progress', None, 'Cause found', 'Ship the fix')
+        self.issue.refresh_from_db()
+        self.assertEqual((self.issue.current.status, self.issue.current.actor_id, self.issue.current.note),
+                         ('In Progress', self.a.pk, 'Cause found'))
+        factory.run_until_wait(self.work.pk)
+        self.work.refresh_from_db()
+        self.assertEqual(self.work.status, 'verified', self.work.finding)
+
+    def test_an_external_team_update_without_its_proof_is_refused(self):
+        assignment = self.assign()
+        factory_issues.sync_owner(self.work.pk)
+        factory.run_until_wait(self.work.pk)
+        self.work.refresh_from_db()
+        task = factory_issues.tasks(self.work).get(status='open')
+        with self.assertRaises(ValidationError):
+            factory_issues.respond(self.a, self.work.pk, self.work.revision, rev(self.c), task.pk, task.revision,
+                'acknowledge', None, 'Engineering acknowledges', 'Investigate', team_reply={
+                'assignment_id': assignment.pk, 'operation_key': uuid4(), 'party': 'Sample responder',
+                'channel': 'email', 'responded_at': timezone.now()-timedelta(minutes=3), 'source_ref': 'synthetic:x'})
+
     def test_api_internal_assignment_without_a_proof_and_a_team_without_one_is_refused(self):
         self.client.force_login(self.a)
         root = f'/api/v1/projects/{self.c.pk}/issues'

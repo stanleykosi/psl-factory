@@ -237,12 +237,15 @@ def respond(actor,work_id,expected,case_expected,task_id,task_revision,operation
         required = {'assignment_id','operation_key','party','channel','responded_at','source_ref'}
         if not isinstance(team_reply,dict) or set(team_reply)!=required:
             raise ValidationError('Record the actual external responder, source proof and reply time.')
+        if evidence_id is None:raise ValidationError('An external team response needs its source proof.')
         external = issue_teams.record_reply(actor,work.case_id,issue.pk,issue.current_id,
             team_reply['assignment_id'],team_reply['operation_key'],operation,evidence_id,note,next_action,
             team_reply['party'],team_reply['channel'],team_reply['responded_at'],team_reply['source_ref'],work.case.revision)
         state = external.state
     else:
         if team_reply is not None:raise ValidationError('This issue uses a named factory-account owner.')
+        # A named factory-account owner reports from the issue's own record: no upload is asked for. The state keeps who and when.
+        if evidence_id is None:evidence_id=issue.current.evidence_id
         state=update_issue(actor,work.case_id,issue.pk,issue.current_id,operation,evidence_id,note,work.case.revision,next_action=next_action)
     work.case.refresh_from_db();_,data=inputs(actor,work.case,issue.pk)
     work.source_head=capture(actor,work.case,data,'factory.issue_owner_source')

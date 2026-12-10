@@ -12,14 +12,15 @@ const words = (kind: string) => {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 };
 
-export function ProofSelect({ proofs, value, onChange, disabled, loading = false, failed = false }: { proofs: ProofList; value: string; onChange: (v: string) => void; disabled: boolean; loading?: boolean; failed?: boolean }) {
+/** `optional`: a person's own update is its own record, so a proof may be added but is never asked for. */
+export function ProofSelect({ proofs, value, onChange, disabled, loading = false, failed = false, optional = false }: { proofs: ProofList; value: string; onChange: (v: string) => void; disabled: boolean; loading?: boolean; failed?: boolean; optional?: boolean }) {
   // a choice that has left the list is not a choice
   const chosen = proofs.some((p) => String(p.id) === value) ? value : undefined;
-  if (!loading && !failed && proofs.length === 0) return <p className="wr-line">{NO_PROOF}</p>;
+  if (!loading && !failed && proofs.length === 0) return optional ? null : <p className="wr-line">{NO_PROOF}</p>;
   return (
     <Select
-      label="Proof"
-      placeholder={loading ? 'Loading' : failed ? 'We couldn’t load the proofs' : 'Choose a proof'}
+      label={optional ? 'Proof · optional' : 'Proof'}
+      placeholder={loading ? 'Loading' : failed ? 'We couldn’t load the proofs' : optional ? 'No proof' : 'Choose a proof'}
       options={proofs.map((p) => ({ value: String(p.id), label: `${words(p.kind)} · version ${p.version}` }))}
       value={chosen}
       onChange={onChange}

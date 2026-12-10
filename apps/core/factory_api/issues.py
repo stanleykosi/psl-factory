@@ -528,8 +528,8 @@ def work_detail(request, work_id):
 @endpoint(method='POST', request={'oneOf': [
     obj({'action': {'const': 'request_update'}, **VERSIONS, 'background': BOOLEAN}),
     obj({'action': {'const': 'respond'}, **VERSIONS, 'task_id': ID, 'task_revision': REVISION,
-         'operation': choice('acknowledge', 'start', 'progress'), 'evidence_id': ID, 'note': NOTE, 'next_action': NEXT,
-         'team_reply': nullable(obj(team_reply_fields()))}),
+         'operation': choice('acknowledge', 'start', 'progress'), 'evidence_id': nullable(ID), 'note': NOTE, 'next_action': NEXT,
+         'team_reply': nullable(obj(team_reply_fields()))}, optional=('evidence_id',)),
     obj({'action': choice('refresh', 'restart'), **VERSIONS, 'reason': REASON}),
 ]}, response=WORK_RESULT, summary='Continue issue investigation with the exact assigned response or follow-up')
 def work_command(request, work_id, *, body):
@@ -539,7 +539,7 @@ def work_command(request, work_id, *, body):
         team = body['team_reply']
         if team and team['responded_at'] is not None:
             team = dict(team, responded_at=datetime.fromisoformat(team['responded_at']))
-        flow.respond(*values, body['task_id'], body['task_revision'], body['operation'], body['evidence_id'],
+        flow.respond(*values, body['task_id'], body['task_revision'], body['operation'], body.get('evidence_id'),
                      body['note'], body['next_action'], team_reply=team)
     elif body['action'] == 'request_update':
         flow.request_update(*values, body['background'])

@@ -169,7 +169,7 @@ function OwnerStation(props: StationProps) {
   const effective = { ...form, nextAction: edited ?? f.next_action };
   const withTeam = mode === 'reply' || team.mode === 'team';
   const set = <K extends keyof UpdateForm>(key: K, value: UpdateForm[K]) => setForm((x) => ({ ...x, [key]: value }));
-  const held = proofs.loading ? 'Loading the proofs.' : proofs.failed ? 'We couldn’t load the proofs. Reload the page to try again.' : updateHeld(effective, withTeam);
+  const held = withTeam && proofs.loading ? 'Loading the proofs.' : withTeam && proofs.failed ? 'We couldn’t load the proofs. Reload the page to try again.' : updateHeld(effective, withTeam);
   const reason = command ? (command.disabledReason ?? panel.lockedReason(command.id) ?? held) : null;
   const press = async () => {
     if (!command || !mode || held !== null) return;
@@ -222,7 +222,7 @@ function OwnerStation(props: StationProps) {
                 <TextArea label="What you found" limit={LIMITS.note} value={form.note} disabled={panel.busy} onChange={(ev) => set('note', ev.target.value)} />
                 <TextArea label="What will be done" limit={LIMITS.nextAction} value={effective.nextAction} disabled={panel.busy} onChange={(ev) => setEdited(ev.target.value)} />
                 {withTeam && <TeamFields form={form} disabled={panel.busy} set={(key, value) => set(key, value)} />}
-                <ProofSelect {...proofs} value={form.proof} onChange={(v) => set('proof', v)} disabled={panel.busy} />
+                <ProofSelect {...proofs} optional={!withTeam} value={form.proof} onChange={(v) => set('proof', v)} disabled={panel.busy} />
               </div>
               <p className="st-foot">The fix date is not asked for here. PSL to confirm how a fix date is recorded.</p>
             </>

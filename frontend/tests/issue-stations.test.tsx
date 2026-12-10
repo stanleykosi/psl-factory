@@ -64,6 +64,20 @@ describe('the issue line’s stations', () => {
     expect(screen.getAllByText('Post update').length).toBeGreaterThan(0);
     expect(writes()).toHaveLength(0);
   });
+  it('an internal owner posts an update with no proof: the proof is optional and no evidence id is sent', async () => {
+    await open(7901);
+    expect((await screen.findAllByText('Proof · optional')).length).toBeGreaterThan(0);
+    const post = () => screen.getAllByRole('button', { name: 'Post update' }).at(-1) as HTMLButtonElement;
+    expect(post().disabled).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: 'Acknowledge' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /What you found/ }), { target: { value: 'Reproduced on an Android 9 phone.' } });
+    await waitFor(() => expect(post().disabled).toBe(false));
+    fireEvent.click(post());
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    const body = JSON.parse(await writes()[0][0].clone().text());
+    expect(body).toMatchObject({ action: 'respond', operation: 'acknowledge', note: 'Reproduced on an Android 9 phone.' });
+    expect(body).not.toHaveProperty('evidence_id');
+  });
   it('a past station opens read only: the issue as logged, no write control', async () => {
     await open(7901);
     fireEvent.click(bar().getByRole('button', { name: /The issue/ }));

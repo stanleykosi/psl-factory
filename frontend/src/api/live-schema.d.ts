@@ -22511,7 +22511,7 @@ export interface operations {
                     task_revision: number;
                     /** @enum {string} */
                     operation: "acknowledge" | "start" | "progress";
-                    evidence_id: number;
+                    evidence_id?: number | null;
                     note: string;
                     next_action: string;
                     team_reply: {

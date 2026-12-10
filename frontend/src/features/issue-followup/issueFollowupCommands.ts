@@ -185,8 +185,8 @@ export function updateHeld(form: UpdateForm, team: boolean): string | null {
   if (form.note.length > LIMITS.note) return `The update is over ${LIMITS.note} characters.`;
   if (blank(form.nextAction)) return 'Write the next action.';
   if (form.nextAction.length > LIMITS.nextAction) return `The next action is over ${LIMITS.nextAction} characters.`;
-  if (!form.proof) return 'Choose a proof.';
   if (!team) return null;
+  if (!form.proof) return 'Choose a proof.';
   if (blank(form.party)) return 'Say who replied.';
   if (form.party.length > LIMITS.party) return `Who replied is over ${LIMITS.party} characters.`;
   if (!CHANNELS.some((c) => c.value === form.channel)) return 'Choose how they replied.';
@@ -197,7 +197,7 @@ export function updateHeld(form: UpdateForm, team: boolean): string | null {
 }
 
 const replyFields = (form: ReplyFields) => ({ party: form.party.trim(), channel: form.channel, responded_at: instant(form.respondedAt) ?? null, source_ref: form.sourceRef.trim() });
-const updateFields = (form: UpdateForm) => ({ operation: form.operation, note: form.note.trim(), next_action: form.nextAction.trim(), evidence_id: Number(form.proof) });
+const updateFields = (form: UpdateForm) => ({ operation: form.operation, note: form.note.trim(), next_action: form.nextAction.trim(), ...(form.proof ? { evidence_id: Number(form.proof) } : {}) });
 /** The inputs of an update. Revisions, keys, task, assignment, case and issue are the descriptor's. A team owner's reply goes under `team_reply`. */
 export const updateInputs = (form: UpdateForm, team: boolean): Record<string, unknown> => (team ? { ...updateFields(form), team_reply: replyFields(form) } : updateFields(form));
 /** The reply route takes the same reply fields at the top of the body. */
