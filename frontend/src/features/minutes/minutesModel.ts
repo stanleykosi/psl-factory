@@ -80,6 +80,8 @@ export function stationOf(r: Readback): Station {
   return r.document?.can_request_review ? 'draft' : 'review';
 }
 
+/** Sections of the client minutes that only repeat the Actions list. */
+export const REPEATS = new Set(['owners', 'deadlines']);
 export const wordCount = (text: string) => (text.trim() === '' ? 0 : text.trim().split(/\s+/).length);
 /** A section's heading as the draft names it: "executive_summary" reads "Executive summary". */
 export const sectionName = (heading: string) => {

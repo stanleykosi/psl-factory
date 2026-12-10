@@ -38,6 +38,7 @@ import {
   minutesSections,
   NOTE_LIMIT,
   openingRows,
+  REPEATS,
   sectionName,
   STATIONS,
   stationOf,
@@ -615,7 +616,8 @@ function DraftStation({ readback, phone, reference, request }: Common & { reques
   const doc = readback.document;
   const meeting = readback.meeting;
   const client = readback.audience === 'client';
-  const sections = doc?.preview ?? [];
+  // Owners and Deadlines only repeat the Actions list (10 Dec 2026)
+  const sections = (doc?.preview ?? []).filter((s) => !REPEATS.has(s.heading.toLowerCase()));
   const words = sections.reduce((sum, s) => sum + wordCount(s.text), 0);
   const reviewer = readback.review.reviewers[0] ?? 'The PMO Lead';
   const lines: ReceiptLine[] = [
@@ -692,7 +694,8 @@ function ReviewStation({ readback, phone, reference, note, onNote, offered, held
   const last = history.length > 0 ? history[history.length - 1] : null;
   const mine = offered.length > 0;
   const role = readback.review.reviewers[0] ?? 'PMO Lead';
-  const sections = doc?.preview ?? [];
+  // Owners and Deadlines only repeat the Actions list (10 Dec 2026)
+  const sections = (doc?.preview ?? []).filter((s) => !REPEATS.has(s.heading.toLowerCase()));
   const returnHeld = note.trim() === '' ? 'Write a reason to return it.' : null;
   const buttons: PrimaryAction[] = [
     ...(offered.includes('approve') ? [{ label: 'Approve', reason: held, busy: pending, busyLabel: 'Working…', disabled: busy, onClick: () => onDecide('approve') }] : []),
@@ -814,12 +817,13 @@ function SendStation({ readback, phone, reference, state, record, reply }: Commo
   const owners = [...new Set(readback.actions.map((a) => clientOwnerName(a.owner)).filter((n): n is string => n !== null))].filter((n) => !attended.has(n));
   const people = [
     ...(meeting?.attendees ?? []).map((a) => ({ name: a.name, role: a.role, side: a.side, why: a.side === 'client' ? 'Was at the meeting' : 'Was at the meeting' })),
-    ...owners.map((name) => ({ name, role: null as string | null, side: 'client' as const, why: 'Owns an action; not at the meeting' })),
+    ...owners.map((name) => ({ name, role: null as string | null, side: 'client' as const, why: attended.size === 0 ? 'Owns an action; attendance not recorded' : 'Owns an action; not at the meeting' })),
   ];
   const sentRecord = sending.sent;
   const receipts = delivery ? delivery.recipients.filter((r) => r.receipt_id !== null).length : 0;
   const done = state === 'verified';
-  const status = done ? 'Sent' : sentRecord ? `Sent · ${formatDate(sentRecord.sent_on)}` : delivery ? (receipts > 0 ? `Sent · ${receipts} of ${delivery.recipients.length} receipts` : 'Not confirmed yet') : 'Not sent';
+  // 10 Dec 2026: the factory's delivery goes to people with access in PSL; only the PM's record says the client was sent the minutes
+  const status = sentRecord ? `Sent · ${formatDate(sentRecord.sent_on)}` : done ? 'Filed in the project records; not sent to the client' : delivery ? (receipts > 0 ? `Filed in the project records · ${receipts} of ${delivery.recipients.length}` : 'Not confirmed yet') : 'Not sent';
   const lines: ReceiptLine[] = [
     { key: 'client', label: 'Client people', value: people.filter((p) => p.side === 'client').length },
     { key: 'approved', label: 'Approved by', value: approved ? approved.by : client ? 'Not recorded' : 'No review needed' },
@@ -829,7 +833,7 @@ function SendStation({ readback, phone, reference, state, record, reply }: Commo
     <StationLayout
       id="station-send"
       label="Send"
-      title={who(!client ? 'Internal minutes are not sent' : done ? 'Sent · the minutes are in the project records' : 'Send the minutes · check who gets them')}
+      title={who(!client ? 'Internal minutes are not sent' : sentRecord ? 'Sent · the minutes are in the project records' : done ? 'Filed in the project records · send them to the client' : 'Send the minutes · check who gets them')}
       badge={approved ? <Tag tone="done">APPROVED BY {(readback.review.reviewers[0] ?? 'PMO LEAD').toUpperCase()}</Tag> : undefined}
       work={
         !client ? (
@@ -852,7 +856,8 @@ function SendStation({ readback, phone, reference, state, record, reply }: Commo
             ))}
             {delivery && (
               <>
-                <ColHead title="Delivery" note={delivery.state} />
+                <ColHead title="Filed in the project records" note={delivery.state} />
+                <p className="st-foot">This is a copy for people with access at PSL. It is not a send to the client.</p>
                 {delivery.recipients.map((r, i) => (
                   <div key={i} className="st-line">
                     <span className="st-line__body">
@@ -887,7 +892,7 @@ function SendStation({ readback, phone, reference, state, record, reply }: Commo
             )}
             {record && (
               <>
-                <ColHead title="Record that the minutes were sent to the client" note="Sending from the factory is not set up for this project" />
+                <ColHead title="Record that the minutes were sent to the client" note={sending.mode === 'record' ? 'Sending from the factory is not set up for this project' : 'The factory only filed a copy; the client has not been sent it'} />
                 <p className="mn-note">Send the reviewed minutes yourself, then record it here.</p>
                 <FieldRow label="Who it was sent to">
                   <RowInput label="Who it was sent to" maxLength={160} value={record.to} onChange={record.onTo} />

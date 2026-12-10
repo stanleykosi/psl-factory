@@ -136,6 +136,15 @@ describe('five stations', () => {
     expect((await bodies())[0].body).toMatchObject({ sent_to: 'Adaora Nwosu', how: 'email' });
   });
 
+  it('send: a copy filed for PSL staff is not called sent to the client, and an empty attendance reads "attendance not recorded"', async () => {
+    await open(5609, /Filed in the project records · send them to the client/);
+    expect(screen.getByText('Filed in the project records; not sent to the client')).toBeTruthy();
+    expect(screen.getByText(/It is not a send to the client/)).toBeTruthy();
+    expect(screen.getAllByText('Owns an action; attendance not recorded').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/not at the meeting/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Record that it was sent' })).toBeTruthy();
+  });
+
   it('internal minutes skip the review and the send, and say so', async () => {
     await open(5607, /Internal minutes are not sent/);
     expect(within(bar()).getAllByText('Skipped')).toHaveLength(2);
@@ -187,7 +196,7 @@ describe('the mock is the contract', () => {
   it('every read matches the live schema', () => {
     const spec = JSON.parse(readFileSync('../contracts/psl-factory.openapi.json', 'utf8'));
     const props = spec.paths['/api/v1/work/{work_id}/minutes'].get.responses['200'].content['application/json'].schema.properties;
-    for (const id of [5601, 5602, 5603, 5604, 5605, 5606, 5607, 5608]) {
+    for (const id of [5601, 5602, 5603, 5604, 5605, 5606, 5607, 5608, 5609]) {
       const body = readback(id) as unknown as Record<string, unknown>;
       expect(Object.keys(props).filter((k) => !(k in body)), String(id)).toEqual([]);
     }
