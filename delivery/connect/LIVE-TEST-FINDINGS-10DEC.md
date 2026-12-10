@@ -206,3 +206,15 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
   - This is the same pattern as the Costing "FIX" fixed in #331. After the line finishes, a later change (here, the escalation's and issue's changes to actions or records) flags it as needing rework.
   - A finished line should not show a fix verb unless someone really must redo it. If the minutes really need a new version, say so plainly with a "Start new minutes" action.
   - My work rows still use the old line names ("Formal minutes and action handoff", "Issue investigation and owner follow-up"). Only the Start menu was renamed.
+
+## Re-test after #334 (10 Dec, 16:25, as Camala)
+- **26, Issue owner form:** ✅ fixed. Work 8 now shows "Your update · change anything" with Acknowledge / Started / Progress update, "What you found" and "What will be done". The "stuck" banner is gone.
+- **27, My work:** ✅ fixed. The finished minutes no longer show FIX, and the rows use the plain names ("Log an issue").
+
+### 28. Issue owner's update still requires a "Proof" (work 8)
+- **Why:** the owner's update is an internal record, and the rule is that internal records need no proof. With Acknowledge chosen and "What you found" written, Post update stays disabled with "Choose a proof." This is the same problem as finding 11 (the owner picker), now on the owner's update.
+- **Where:** /work/8 → Owner acknowledges and reports → 2 · Report → Proof.
+- **What:**
+  - Make the proof optional for an internal owner's acknowledge or progress update. Post update should need only the update type and what was found.
+  - If the server requires an evidence ref for issue updates, the record itself (who, when, what) is the evidence. Don't make the owner pick a technical record.
+  - Not posted in the test, to avoid picking a made-up proof.
