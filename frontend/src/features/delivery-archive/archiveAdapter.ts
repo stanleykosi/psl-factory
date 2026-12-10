@@ -3,12 +3,13 @@
 import { readPanel, registerLineAdapter, type LineAdapter } from '@/features/workspace/adapter';
 
 import { ArchiveActions } from './ArchiveActions';
-import { archiveCommands, archiveSections, type Archive } from './archiveModel';
+import { archiveCommands, type Archive } from './archiveModel';
 
 export const archiveAdapter: LineAdapter<Archive> = {
   key: 'archive-files',
   read: (ref) => readPanel<Archive>(ref),
-  sections: archiveSections,
+  // 10 Dec 2026 (L17 boards): archive status, index and store sit inside the station pages and Reference drawer (ArchiveActions)
+  sections: () => [],
   commands: archiveCommands,
   Actions: ArchiveActions,
 };

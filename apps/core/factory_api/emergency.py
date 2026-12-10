@@ -13,7 +13,7 @@ from apps.core.services import add_evidence, lock_case
 from apps.core.views import accessible_case
 from apps.documents import design_review
 from apps.documents.models import Template
-from apps.identity.factory_access import project_actions
+from apps.identity.factory_access import project_actions, readable_cases
 from apps.identity.services import can, require
 from apps.pmo.models import ChangeClosure, ChangeRequest, DeliveryCandidate, EmergencyAuthorization, EmergencyFollowup
 from apps.pmo.models import EmergencyFollowupCompletion, EmergencyOutcome, EmergencyProfile
@@ -330,7 +330,7 @@ FOLLOWUP_FIELDS = {
 
 
 def followup_scope(actor, case_id, outcome_id):
-    case = accessible_case(actor, case_id)
+    case = get_object_or_404(readable_cases(actor), pk=case_id)
     require(actor, case, 'emergency.read')
     outcome = get_object_or_404(EmergencyOutcome, profile__version__change__case=case, pk=outcome_id)
     return case, outcome

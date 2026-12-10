@@ -149,6 +149,12 @@ def next_step(work, row, current, panels):
         mine = current in (row.get('engagement') or {}).get('acts', ())   # 10 Dec 2026: the reader's turn on this very station
     if work.definition == 'planning/v1':
         mine = current in (row.get('plan') or {}).get('acts', ())   # 10 Dec 2026: the PM's turn on this very station
+    if work.definition == 'delivery-go-live/v1' and current == 'send' and not (row.get('go_live') or {}).get('sending_set_up'):
+        mine = bool((row.get('go_live') or {}).get('can_record_sent'))
+        target = 'go-live-signoff' if mine and 'go-live-signoff' in panels else None
+        return _step('Record that the go-live document was sent to the client.' if mine
+                     else 'Waiting for the project’s PM to record that the go-live document was sent to the client.',
+                     mine, target, 'Go to the record' if target else None)
     if work.definition == 'delivery-release/v1' and current == 'release':
         mine = bool((row.get('delivery') or {}).get('can_record'))   # 10 Dec 2026: the reader may prepare or record the release
     if not mine:
@@ -472,93 +478,95 @@ def _release(work, row):
             'release': bool(panel.get('released'))}
 
 
-# Go-live acceptance (delivery-go-live/v1). Board: LINE-delivery-go-live (6 steps). Native: factory_go_live.projection.
+# Go-live acceptance (delivery-go-live/v1). Board: L14 Go-live acceptance (4 stations, 10 Dec 2026): Tola's investigation and draft are
+# the first station; Review, Send to the client and Signatures follow, with the factory's own verification finishing Signatures.
+# Native: factory_go_live.projection.
 @line('delivery-go-live/v1',
-      agent('investigate', 'Investigate', 'Tola', 'investigating the go-live evidence'),
-      agent('draft', 'Draft the go-live document', 'Tola', 'drafting the go-live document'),
-      Station('review', 'Review the document', PERSON, 'the document reviewer', 'Review the go-live document, then approve or return it.',
+      agent('document', 'Go-live document', 'Tola', 'drafting the go-live document'),
+      Station('review', 'Review', PERSON, 'the document reviewer', 'Review the go-live document, then approve or return it.',
               'review the go-live document', 'go-live-signoff', 'Go to the review'),
       auto('send', 'Send to the client', 'sending the go-live document to the client', 'the configured publisher'),
-      Station('signatures', 'PM & client signatures', PERSON, 'the PM', 'Record the PM’s and the client’s signatures with their proof.',
-              'record the signatures', 'go-live-signoff', 'Go to the sign-off'),
-      verify())
+      Station('signatures', 'Signatures', PERSON, 'the PM', 'Record the PM’s and the client’s signatures with their proof.',
+              'record the signatures', 'go-live-signoff', 'Go to the signatures'))
 def _go_live(work, row):
     panel = row['go_live']
     version = panel['document']
-    return {'investigate': investigated(work) or version is not None, 'draft': version is not None,
+    return {'document': version is not None,
             'review': approved(version) or panel['publication'] is not None or bool(panel.get('sent_record')),
             'send': bool(panel['delivery_complete'] or panel.get('sent_record')),
             'signatures': bool(panel['acceptance'])}
 
 
-# Hypercare (delivery-hypercare/v1). Board: LINE-delivery-hypercare (6 steps). Native: factory_hypercare checks and assessment.
+# Hypercare (delivery-hypercare/v1). Board: L15 Hypercare (2 stations, 10 Dec 2026): Observations (release, acceptance and stability
+# readings) and Evaluate (hypercare criteria evaluation and verification). Native: factory_hypercare checks and assessment.
 @line('delivery-hypercare/v1',
-      agent('investigate', 'Investigate', 'Tola', 'investigating the release'),
-      Station('release', 'Record the release', PERSON, 'the release recorder', 'Record the actual release with its proof.', 'record the release',
-              'stability', 'Go to the release'),
-      Station('acceptance', 'Go-live acceptance', PERSON, 'the PM', 'Record the client’s go-live acceptance.', 'record the go-live acceptance',
-              'stability', 'Go to the acceptance'),
-      auto('criteria', 'Hypercare criteria', 'checking the hypercare criteria'),
-      agent('evaluate', 'Evaluate hypercare', 'Tola', 'evaluating the stability observations'),
-      verify())
+      Station('observations', 'Observations', PERSON, 'the PM, Engineering and Infrastructure',
+              'Record the release, acceptance and stability observations.', 'record the hypercare observations',
+              'stability', 'Go to the observations'),
+      agent('evaluate', 'Evaluate', 'Tola', 'evaluating the stability observations'))
 def _hypercare(work, row):
     panel = row['hypercare']
     ready = {name: check.get('status') == 'ready' for name, check in panel['checks'].items()}
     assessment = panel['assessment']
-    return {'investigate': investigated(work) or ready.get('release', False), 'release': ready.get('release', False),
-            'acceptance': ready.get('acceptance', False), 'criteria': ready.get('stability', False),
+    return {'observations': (ready.get('release', False) and ready.get('acceptance', False) and ready.get('stability', False)) or assessment is not None,
             'evaluate': assessment is not None and assessment.snapshot.get('qualified') is True}
 
 
-# Support handover (delivery-handover/v1). Board: LINE-delivery-handover (6 steps; the review when required). A project whose
-# signed contract routes the handover itself (support_handover) skips the document steps: the PM confirms Support's receipt.
+# Support handover (delivery-handover/v1). Board: L16 Support handover (4 stations, 10 Dec 2026): Handover pack, Review, Send, and
+# Support acknowledges (finished by the factory's own verification). A project whose signed contract routes the handover itself
+# skips Review and Send so the PM confirms Support's receipt.
 @line('delivery-handover/v1',
-      agent('investigate', 'Investigate', 'Tola', 'investigating the handover records'),
-      agent('draft', 'Draft the handover', 'Tola', 'drafting the handover'),
-      Station('review', 'Review', PERSON, 'the document reviewer', 'Review the handover document, then approve or return it.',
-              'review the handover document', 'support-publication', 'Go to the review'),
-      auto('publish', 'Publish', 'sending the handover to Support', 'the configured publisher'),
+      agent('pack', 'Handover pack', 'Tola', 'preparing the support handover pack'),
+      Station('review', 'Review', PERSON, 'the document reviewer', 'Review the handover pack, then approve or return it.',
+              'review the handover pack', 'support-replies', 'Go to the review'),
+      auto('send', 'Send', 'sending the handover pack to Support', 'the configured publisher'),
       Station('ack', 'Support acknowledges', PERSON, 'Support', 'Record Support’s reply: received, or the gaps they found.',
-              'acknowledge the handover', 'support-receipt', 'Go to the receipt'),
-      verify())
+              'acknowledge the handover', 'support-replies', 'Go to the acknowledgement'))
 def _handover(work, row):
     panel = row['handover']
     if panel.get('contract_state'):
-        return {'investigate': True, 'draft': SKIP, 'review': SKIP, 'publish': SKIP, 'ack': panel['contract_state'] in ('received', 'direct')}
+        return {'pack': True, 'review': SKIP, 'send': SKIP, 'ack': panel['contract_state'] in ('received', 'direct')}
     version, receipts = panel['document'], panel['receipts']
-    return {'investigate': investigated(work) or version is not None, 'draft': version is not None,
-            'review': approved(version) or panel['publication'] is not None, 'publish': bool(receipts),
+    return {'pack': version is not None,
+            'review': approved(version) or panel['publication'] is not None,
+            'send': bool(receipts),
             'ack': bool(receipts) and all(x['ack'] and x['ack'].data['status'] == 'received' for x in receipts)}
 
 
-# Archive (delivery-archive/v1). Board: LINE-delivery-archive (4 steps). Native: factory_archive checks and assessed.
+# Archive (delivery-archive/v1). Board: L17 Project archive (2 stations, 10 Dec 2026): Inventory (Tola's check of the project's
+# artifacts) and Archive (the storage rule, archiving and verification). Native: factory_archive checks and assessed.
 @line('delivery-archive/v1',
-      agent('investigate', 'Investigate', 'Tola', 'checking the project’s artifacts'),
-      auto('rule', 'Storage rule', 'checking the storage and retention rule'),
-      auto('archive', 'Archive the artifacts', 'archiving the artifacts', 'the configured operator'),
-      verify())
+      agent('inventory', 'Inventory', 'Tola', 'checking the project’s artifacts'),
+      Station('archive', 'Archive', PERSON, 'the project’s PM', 'Check the storage rule and archive the project’s artifacts.',
+              'archive the project’s artifacts', 'archive-files', 'Go to the archive'))
 def _archive(work, row):
     panel = row['archive']
     archived = panel['assessment'] is not None
-    return {'investigate': investigated(work) or archived, 'rule': panel['checks'].get('storage', {}).get('status') == 'ready' or archived,
+    return {'inventory': investigated(work) or panel['checks'].get('storage', {}).get('status') == 'ready' or archived,
             'archive': archived}
 
 
-# Closure (delivery-closure/v1). Board: LINE-delivery-closure (6 steps). Native: factory_closure.projection.
+# Closure (delivery-closure/v1). Board: L18 Project closure (4 stations, 10 Dec 2026): Closure report, Finance confirms, Closure
+# decision and Closed (finished by the factory's own verification). Native: factory_closure.projection.
 @line('delivery-closure/v1',
-      agent('investigate', 'Investigate', 'Tola', 'investigating the closure evidence'),
-      agent('draft', 'Draft the closure report', 'Tola', 'drafting the closure report'),
-      Station('decision', 'Closure decision', PERSON, 'the PMO Lead', 'Review the closure report, then approve, return or reject it.',
+      agent('report', 'Closure report', 'Tola', 'preparing the closure report'),
+      Station('finance', 'Finance confirms', PERSON, 'Finance', 'Confirm the milestone notifications and financial records.',
+              'confirm the financial records', 'closure-checklist', 'Go to Finance confirmation'),
+      Station('decision', 'Closure decision', PERSON, 'the PMO Lead', 'Review the closure report, then close the project or return it.',
               'decide on the closure', 'closure-checklist', 'Go to the decision'),
-      auto('owners', 'Check owners', 'checking every item has its owner'),
-      auto('finalize', 'Finalise closure', 'finalising the closure', 'the configured PM operator'),
-      verify())
+      auto('closed', 'Closed', 'finalising the closure', 'the configured PM operator'))
 def _closure(work, row):
     panel = row['closure']
     decided = panel['decision'] is not None and panel['decision'].data['verdict'] == 'approve' and not panel['needs_correction']
     closed = panel['closure'] is not None
-    return {'investigate': investigated(work) or panel['document'] is not None, 'draft': panel['document'] is not None,
-            'decision': decided or closed, 'owners': closed or decided and bool(panel['report'].get('ready_to_prepare')), 'finalize': closed}
+    checks = (panel['report'] or {}).get('checks') or ()
+    finance_check = next((c for c in checks if c.get('key') == 'finance'), None)
+    finance_ok = bool(closed or (panel['report'] or {}).get('ready_to_prepare')
+                      or (finance_check is not None and finance_check.get('status') in ('current', 'recorded')))
+    return {'report': investigated(work) or panel['document'] is not None or finance_ok or closed,
+            'finance': finance_ok and (panel['document'] is not None or closed),
+            'decision': decided or closed,
+            'closed': closed}
 
 
 # --- Finance and HR lines ----------------------------------------------------------------------------------------------------

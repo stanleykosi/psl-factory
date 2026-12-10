@@ -8,7 +8,7 @@ import { readStaffRecords } from '@/features/staff-records/staffRecords';
 import { registerLineAdapter, type LineAdapter } from '@/features/workspace/adapter';
 
 import { HandoverActions } from './HandoverActions';
-import { handoverCommands, handoverSections, type Readback } from './handoverModel';
+import { handoverCommands, type Readback } from './handoverModel';
 
 const settled = async <T,>(read: Promise<T>): Promise<{ value: T | null; error: ApiError | null }> => {
   try {
@@ -38,7 +38,8 @@ async function read(_ref: { key: string; url: string }, ctx?: { workId: number }
 export const handoverAdapter: LineAdapter<Readback> = {
   key: 'support-replies',
   read,
-  sections: handoverSections,
+  // 10 Dec 2026 (L16 boards): handover records sit inside the station pages and their Reference drawer (HandoverActions)
+  sections: () => [],
   commands: handoverCommands,
   Actions: HandoverActions,
 };

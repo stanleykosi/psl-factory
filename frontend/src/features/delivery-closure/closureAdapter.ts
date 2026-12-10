@@ -7,7 +7,7 @@ import { ApiError, networkError } from '@/api/errors';
 import { registerLineAdapter, type LineAdapter } from '@/features/workspace/adapter';
 
 import { ClosureActions } from './ClosureActions';
-import { closureCommands, closureSections, proofLabel, type Readback } from './closureModel';
+import { closureCommands, proofLabel, type Readback } from './closureModel';
 
 const settled = async <T,>(read: Promise<T>): Promise<{ value: T | null; error: ApiError | null }> => {
   try {
@@ -57,7 +57,8 @@ async function read(ref: { key: string; url: string }, ctx?: { workId: number })
 export const closureAdapter: LineAdapter<Readback> = {
   key: 'closure-checklist',
   read,
-  sections: closureSections,
+  // 10 Dec 2026 (L18 boards): closure sections sit inside the station pages and Reference drawer (ClosureActions)
+  sections: () => [],
   commands: closureCommands,
   Actions: ClosureActions,
 };

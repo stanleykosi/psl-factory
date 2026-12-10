@@ -265,45 +265,56 @@ class DeliveryLines(TestCase):
         self.assertEqual(walk(work('delivery-release/v1', status='verified'), row('ready'))[0], 'release')   # verified, but not yet released
 
     def test_go_live(self):
-        def row(version=None, publication=None, delivered=False, acceptance=None):
-            return {'go_live': {'document': version, 'publication': publication, 'delivery_complete': delivered, 'acceptance': acceptance}}
-        self.assertEqual(walk(work('delivery-go-live/v1'), row())[0], 'investigate')
+        def row(version=None, publication=None, delivered=False, acceptance=None, sent_record=None, sending_set_up=True, can_record_sent=False):
+            return {'go_live': {'document': version, 'publication': publication, 'delivery_complete': delivered, 'acceptance': acceptance,
+                                'sent_record': sent_record, 'sending_set_up': sending_set_up, 'can_record_sent': can_record_sent}}
+        current, rows = walk(work('delivery-go-live/v1'), row())
+        self.assertEqual((current, list(rows)), ('document', ['document', 'review', 'send', 'signatures']))
         self.assertEqual(walk(work('delivery-go-live/v1'), row(Version()))[0], 'review')
         self.assertEqual(walk(work('delivery-go-live/v1'), row(Version('approve')))[0], 'send')
+        mine, other = steps(work('delivery-go-live/v1'), row(Version('approve'), sending_set_up=False, can_record_sent=True), panels=('go-live-signoff',))
+        self.assertEqual((mine['for_you'], mine['target'], mine['button']), (True, 'go-live-signoff', 'Go to the record'))
+        self.assertEqual(other['text'], 'Record that the go-live document was sent to the client.')
         _, other = steps(work('delivery-go-live/v1'), row(Version('approve'), object(), True))
         self.assertEqual(other['text'], 'Waiting for the PM to record the signatures.')
+        self.assertEqual(walk(work('delivery-go-live/v1'), row(Version('approve'), object(), True, object()))[0], 'signatures')
         self.assertIsNone(walk(work('delivery-go-live/v1', status='verified'), row(Version('approve'), object(), True, object()))[0])
 
     def test_hypercare(self):
         def row(release='held', acceptance='held', stability='held', qualified=None):
             checks = {'release': {'status': release}, 'acceptance': {'status': acceptance}, 'stability': {'status': stability}}
             return {'hypercare': {'checks': checks, 'assessment': None if qualified is None else SimpleNamespace(snapshot={'qualified': qualified})}}
-        self.assertEqual(walk(work('delivery-hypercare/v1'), row())[0], 'investigate')
-        self.assertEqual(walk(work('delivery-hypercare/v1', investigated=True), row())[0], 'release')
-        self.assertEqual(walk(work('delivery-hypercare/v1'), row('ready'))[0], 'acceptance')
+        current, rows = walk(work('delivery-hypercare/v1'), row())
+        self.assertEqual((current, list(rows)), ('observations', ['observations', 'evaluate']))
+        self.assertEqual(walk(work('delivery-hypercare/v1'), row('ready'))[0], 'observations')
         self.assertEqual(walk(work('delivery-hypercare/v1'), row('ready', 'ready', 'ready', False))[0], 'evaluate')   # not met is not done
-        self.assertEqual(walk(work('delivery-hypercare/v1'), row('ready', 'ready', 'ready', True))[0], 'verify')
+        self.assertEqual(walk(work('delivery-hypercare/v1'), row('ready', 'ready', 'ready', True))[0], 'evaluate')
+        self.assertIsNone(walk(work('delivery-hypercare/v1', status='verified'), row('ready', 'ready', 'ready', True))[0])
 
     def test_handover_document_path_and_contract_path(self):
         receipt = lambda status: {'ack': SimpleNamespace(data={'status': status})}
         def row(version=None, publication=None, receipts=(), contract=None):
             return {'handover': {'document': version, 'publication': publication, 'receipts': list(receipts), 'contract_state': contract}}
-        self.assertEqual(walk(work('delivery-handover/v1'), row())[0], 'investigate')
+        current, rows = walk(work('delivery-handover/v1'), row())
+        self.assertEqual((current, list(rows)), ('pack', ['pack', 'review', 'send', 'ack']))
         self.assertEqual(walk(work('delivery-handover/v1'), row(Version()))[0], 'review')
         current, _ = walk(work('delivery-handover/v1'), row(Version('approve'), object(), [receipt('gaps')]))
         self.assertEqual(current, 'ack')                                   # Support recorded gaps: not received
         _, other = steps(work('delivery-handover/v1'), row(Version('approve'), object(), [receipt('gaps')]))
         self.assertEqual(other['text'], 'Waiting for Support to acknowledge the handover.')
-        self.assertEqual(walk(work('delivery-handover/v1'), row(Version('approve'), object(), [receipt('received')]))[0], 'verify')
+        self.assertEqual(walk(work('delivery-handover/v1'), row(Version('approve'), object(), [receipt('received')]))[0], 'ack')
+        self.assertIsNone(walk(work('delivery-handover/v1', status='verified'), row(Version('approve'), object(), [receipt('received')]))[0])
         current, rows = walk(work('delivery-handover/v1'), row(contract='awaiting_receipt'))
-        self.assertEqual((current, rows['draft'], rows['publish']), ('ack', 'skipped', 'skipped'))
+        self.assertEqual((current, rows['review'], rows['send']), ('ack', 'skipped', 'skipped'))
 
     def test_archive(self):
         def row(storage='held', archived=None):
             return {'archive': {'checks': {'storage': {'status': storage}}, 'assessment': archived}}
-        self.assertEqual(walk(work('delivery-archive/v1', investigated=True), row())[0], 'rule')
+        current, rows = walk(work('delivery-archive/v1'), row())
+        self.assertEqual((current, list(rows)), ('inventory', ['inventory', 'archive']))
+        self.assertEqual(walk(work('delivery-archive/v1', investigated=True), row())[0], 'archive')
         _, other = steps(work('delivery-archive/v1', investigated=True), row())
-        self.assertEqual(other['text'], 'The factory is checking the storage and retention rule. Nothing is needed from you now.')
+        self.assertEqual(other['text'], 'Waiting for the project’s PM to archive the project’s artifacts.')
         self.assertEqual(walk(work('delivery-archive/v1', investigated=True), row('ready'))[0], 'archive')
         self.assertIsNone(walk(work('delivery-archive/v1', status='verified'), row('ready', object()))[0])
 
@@ -312,12 +323,14 @@ class DeliveryLines(TestCase):
             decision = SimpleNamespace(data={'verdict': verdict}) if verdict else None
             return {'closure': {'document': version, 'decision': decision, 'closure': closed, 'report': {'ready_to_prepare': ready},
                                 'needs_correction': correction}}
-        self.assertEqual(walk(work('delivery-closure/v1', investigated=True), row())[0], 'draft')
-        self.assertEqual(walk(work('delivery-closure/v1'), row(Version()))[0], 'decision')
-        self.assertEqual(walk(work('delivery-closure/v1'), row(Version(), 'return', correction=True))[0], 'decision')
-        self.assertEqual(walk(work('delivery-closure/v1'), row(Version(), 'approve'))[0], 'owners')
-        self.assertEqual(walk(work('delivery-closure/v1'), row(Version(), 'approve', ready=True))[0], 'finalize')
-        self.assertEqual(walk(work('delivery-closure/v1'), row(Version(), 'approve', object(), True))[0], 'verify')
+        current, rows = walk(work('delivery-closure/v1'), row())
+        self.assertEqual((current, list(rows)), ('report', ['report', 'finance', 'decision', 'closed']))
+        self.assertEqual(walk(work('delivery-closure/v1', investigated=True), row())[0], 'finance')
+        self.assertEqual(walk(work('delivery-closure/v1'), row(Version(), ready=True))[0], 'decision')
+        self.assertEqual(walk(work('delivery-closure/v1'), row(Version(), 'return', ready=True, correction=True))[0], 'decision')
+        self.assertEqual(walk(work('delivery-closure/v1'), row(Version(), 'approve', ready=True))[0], 'closed')
+        self.assertEqual(walk(work('delivery-closure/v1'), row(Version(), 'approve', object(), True))[0], 'closed')
+        self.assertIsNone(walk(work('delivery-closure/v1', status='verified'), row(Version(), 'approve', object(), True))[0])
 
 
 class FinanceLines(TestCase):

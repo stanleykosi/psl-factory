@@ -1,0 +1,3 @@
+/* 10 Dec 2026: Hypercare station pages (L15 boards), sitting on features/stations/stations.css and station-layout.css. */
+.sl-work .wr-block { padding: 8px 14px 12px; }
+.sl-work .ws-section { border: 0; border-bottom: 1px solid var(--rule-soft); margin: 0; }

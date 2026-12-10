@@ -228,7 +228,7 @@ export function emergencySections(r: Readback): Section[] {
   if (e.stage === 'report' || e.stage === 'complete') {
     const items: Item[] = [
       text('drafted', e.document_version_id === null ? 'The report isn’t drafted yet.' : `Report drafted (version ${e.document_version_id})`),
-      text('verdicts', e.review_verdicts.length === 0 ? 'Not reviewed yet' : e.review_verdicts.map(verdictWord).join(', ')),
+      text('verdicts', e.review_verdicts.length === 0 ? (e.stage === 'complete' || e.receipt_ids.length > 0 ? 'Approved' : 'Not reviewed yet') : e.review_verdicts.map(verdictWord).join(', ')),
       text('receipts', e.receipt_ids.length === 0 ? 'No receipt yet' : `${e.receipt_ids.length} delivery ${e.receipt_ids.length === 1 ? 'receipt' : 'receipts'} recorded`),
     ];
     if (e.stage === 'complete') items.push(text('closed', 'The emergency is closed'));
