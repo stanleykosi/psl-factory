@@ -91,7 +91,7 @@ const work = (id, s) => ({
   id, case_id: caseOf(id), title: s.issue.title, line: 'pmo-issues/v1', state: 'waiting', status_label: 'Waiting', owner: s.team.assignment_id === null ? null : s.team.label, sample: false,
   updated_at: `${NOW.slice(0, 17)}${String(s.revision).padStart(2, '0')}Z`, django_url: `/work/${id}/`, api_url: `/api/v1/work/${id}`, reference: null, started_at: '2026-11-20T09:00:00Z', verified_at: null,
   queue_output_url: null, exception_code: null, exception_next_step: null, exception_started_at: null, action_kind: null, station: null, agent: null,
-  tracking_url: `/api/v1/work/${id}/tracking`, proofs_url: null, revision: s.revision, case_revision: s.caseRevision, next_step: s.next, blocker: '', tasks: [], screens: [], actions: [],
+  tracking_url: `/api/v1/work/${id}/tracking`, proofs_url: null, revision: s.revision, case_revision: s.caseRevision, next_step: s.next, blocker: s.team.assignment_id === null ? 'No owner yet. The project’s PM sets the owner.' : '', tasks: [], screens: [], actions: [],
   progress: null, aggregate: null, panels: [{ key: 'issue-followup', url: `/api/v1/work/${id}/issue-followup`, contract_path: null }], output_url: null,
   information: [], available_control: [],
 });
@@ -201,8 +201,10 @@ function reply(s, b) {
 }
 
 function assign(s, b, id) {
-  const keys = ['case_revision', 'state_id', 'mode', 'team_key', 'recorder_id', 'recorder_role', 'evidence_id', 'reason', 'work_id', 'source_id'];
+  // evidence_id is optional (API 1.102.0): an internal owner is set from the issue's own record; an external team still names its proof
+  const keys = ['case_revision', 'state_id', 'mode', 'team_key', 'recorder_id', 'recorder_role', 'reason', 'work_id', 'source_id', ...('evidence_id' in b ? ['evidence_id'] : [])];
   if (!sameKeys(b, keys)) return refused(Object.keys(b).find((k) => !keys.includes(k)) ?? keys.find((k) => !(k in b)));
+  if (b.mode === 'team' && !('evidence_id' in b)) return invalid('evidence_id', 'An external team assignment needs its source proof.');
   if (!s.can && s.team.assignment_id !== null) return [403, BODIES[403]];
   if (b.case_revision !== s.caseRevision || b.state_id !== s.issue.state_id) return [409, BODIES[409]];
   if (b.mode === 'team') {
@@ -210,7 +212,7 @@ function assign(s, b, id) {
   } else if (b.mode !== 'internal' || b.team_key !== '' || b.recorder_role !== '') return refused('mode');
   const owner = OWNERS.find((o) => o.id === b.recorder_id);
   if (!owner) return invalid('recorder_id', 'Choose a person from the list.');
-  if (!PROOFS.some((p) => p.id === b.evidence_id)) return invalid('evidence_id', 'Choose a proof from the list.');
+  if ('evidence_id' in b && !PROOFS.some((p) => p.id === b.evidence_id)) return invalid('evidence_id', 'Choose a proof from the list.');
   if (!text(b.reason, 2000)) return refused('reason');
   if (b.work_id !== id || b.source_id !== 700 + s.issue.id) return invalid('work_id', 'That is not this issue’s follow-up.');
   return {

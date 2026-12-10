@@ -117,8 +117,12 @@ export function OwnerFormView({ panel, command, owners, proofs, open, onOpen, as
           disabled={panel.busy || proofs.loading || proofs.failed}
         />
       )}
-      <TextArea label="Reason" limit={LIMITS.reason} value={form.reason} disabled={panel.busy} onChange={(ev) => set('reason', ev.target.value)} />
-      <ProofSelect {...proofs} value={form.proof} onChange={(v) => set('proof', v)} disabled={panel.busy} />
+      {form.kind === 'team' && (
+        <>
+          <TextArea label="Reason" limit={LIMITS.reason} value={form.reason} disabled={panel.busy} onChange={(ev) => set('reason', ev.target.value)} />
+          <ProofSelect {...proofs} value={form.proof} onChange={(v) => set('proof', v)} disabled={panel.busy} />
+        </>
+      )}
       <div className="wr-buttons">
         <Press panel={panel} command={command} label="Set the owner" held={held} onPress={() => void press()} />
       </div>

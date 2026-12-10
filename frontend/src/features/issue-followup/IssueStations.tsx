@@ -21,6 +21,7 @@ import { OwnerFormView } from './IssueForms';
 import { emptyUpdate, LIMITS, NO_OWNERS, OPERATIONS, replyInputs, updateHeld, updateInputs, type UpdateForm } from './issueFollowupCommands';
 import { MessagePanel } from './MessagePanel';
 import { NOT_RECORDED, sections, type Readback } from './model';
+import { useOwnerPicker } from './OwnerPicker';
 import type { Panel } from './Press';
 
 import './issue-stations.css';
@@ -91,7 +92,9 @@ function Title({ phone, children, tola = true }: { phone: boolean; children: Rea
 
 // --- station 1: the issue ----------------------------------------------------------------------------------------------------
 
-function IssueStation({ readback, phone, reference }: StationProps) {
+function IssueStation(props: StationProps) {
+  const { readback, phone, reference } = props;
+  const picker = useOwnerPicker(props);
   const f = readback.followup;
   const { issue, team } = f;
   const workbook = issue.follow_up?.from_workbook === true;
@@ -108,7 +111,7 @@ function IssueStation({ readback, phone, reference }: StationProps) {
     <StationLayout
       id="station-issue"
       label="The issue"
-      title={<Title phone={phone}>{phone ? <><strong>The issue as logged.</strong> Nothing to change here.</> : 'The issue as logged · read only'}</Title>}
+      title={<Title phone={phone}>{picker.field ? (phone ? <><strong>The issue.</strong> Choose its owner.</> : 'The issue · choose its owner') : phone ? <><strong>The issue as logged.</strong> Nothing to change here.</> : 'The issue as logged · read only'}</Title>}
       badge={issue.status ? <Tag tone="done">{issue.status.toUpperCase()}</Tag> : undefined}
       work={
         <>
@@ -132,9 +135,11 @@ function IssueStation({ readback, phone, reference }: StationProps) {
           <FieldRow label="Area" why="The module the issue was logged against." note={issue.module ? undefined : 'Not recorded'}>
             <RowText label="Area">{issue.module || NOT_RECORDED}</RowText>
           </FieldRow>
-          <FieldRow label="Owner" why="The owner is the person or team asked to acknowledge the issue and report.">
-            <RowText label="Owner">{owner ?? 'No owner yet'}</RowText>
-          </FieldRow>
+          {picker.field ?? (
+            <FieldRow label="Owner" why="The owner is the person or team asked to acknowledge the issue and report.">
+              <RowText label="Owner">{owner ?? 'No owner yet'}</RowText>
+            </FieldRow>
+          )}
           <FieldRow label="What it affects" why="A milestone the issue blocks, when one is recorded." note={milestone ? undefined : 'None recorded'}>
             <RowText label="What it affects">{milestone ?? 'No milestone is recorded as blocked'}</RowText>
           </FieldRow>
@@ -142,7 +147,7 @@ function IssueStation({ readback, phone, reference }: StationProps) {
         </>
       }
       receipt={
-        <Receipt title="Issue · what is recorded" lines={lines} card={phone} summary={{ label: 'Severity', value: issue.severity ?? NOT_RECORDED }} note={`The issue was recorded ${issue.opened_at ? formatDayTime(issue.opened_at) : 'when it was logged'}. The owner is asked to acknowledge it next.`} reference={reference}>
+        <Receipt title="Issue · what is recorded" lines={lines} card={phone} summary={{ label: 'Severity', value: issue.severity ?? NOT_RECORDED }} action={picker.action} note={picker.action ? 'Records you and the time. Nothing to upload; the issue’s own record is the source.' : `The issue was recorded ${issue.opened_at ? formatDayTime(issue.opened_at) : 'when it was logged'}. The owner is asked to acknowledge it next.`} reference={reference}>
           <p className="sl-receipt__note">{issue.next_action}</p>
         </Receipt>
       }
@@ -152,7 +157,9 @@ function IssueStation({ readback, phone, reference }: StationProps) {
 
 // --- station 2: the owner acknowledges and reports ---------------------------------------------------------------------------
 
-function OwnerStation({ readback, panel, show, respond, reply, proofs, owners, assign, ownerOpen, onOwnerOpen, commands, uncertain, phone, reference }: StationProps) {
+function OwnerStation(props: StationProps) {
+  const { readback, panel, show, respond, reply, proofs, owners, assign, ownerOpen, onOwnerOpen, commands, uncertain, phone, reference } = props;
+  const picker = useOwnerPicker(props);
   const f = readback.followup;
   const { issue, team } = f;
   const mode: 'update' | 'reply' | null = show.update && respond ? 'update' : show.reply && reply ? 'reply' : null;
@@ -174,7 +181,7 @@ function OwnerStation({ readback, panel, show, respond, reply, proofs, owners, a
   };
   const action: PrimaryAction | undefined = command
     ? { label: mode === 'update' ? 'Post update' : 'Record the reply', onClick: () => void press(), reason, busy: panel.pending === command.id, busyLabel: 'Working…', disabled: panel.busy }
-    : undefined;
+    : picker.action;
   const acknowledged = issue.acknowledged_at !== null;
   const lines: ReceiptLine[] = [
     { key: 'logged', label: 'Logged', value: issue.opened_at ? formatDayTime(issue.opened_at) : NOT_RECORDED },
@@ -198,6 +205,12 @@ function OwnerStation({ readback, panel, show, respond, reply, proofs, owners, a
             </RowText>
           </FieldRow>
           {noOwner && <p className="st-foot">{[team.finding, f.next_action].filter(Boolean).join(' ')}</p>}
+          {picker.field && (
+            <>
+              <ColHead title="Set the owner" note="The project’s PM" />
+              {picker.field}
+            </>
+          )}
           {mode && command ? (
             <>
               <ColHead title="1 · Acknowledge" note="You have seen it" />
@@ -224,7 +237,7 @@ function OwnerStation({ readback, panel, show, respond, reply, proofs, owners, a
               <p className="st-foot">{team.finding || (acknowledged ? 'The owner has acknowledged the issue.' : 'Waiting for the issue’s owner to acknowledge it and report.')}</p>
             </>
           )}
-          {show.assign && assign && (
+          {show.assign && assign && (team.assignment_id !== null || f.assignment) && (
             <div className="st-add">
               <OwnerFormView panel={panel} command={assign} owners={owners} proofs={proofs} open={ownerOpen} onOpen={onOwnerOpen} assignment={f.assignment} />
               {owners.length === 0 && ownerOpen && !proofs.loading && !proofs.failed && <p className="wr-line">{NO_OWNERS}</p>}
@@ -244,7 +257,7 @@ function OwnerStation({ readback, panel, show, respond, reply, proofs, owners, a
           card={phone}
           summary={{ label: 'Status', value: issue.status }}
           action={action}
-          note={mode ? 'Records you and the time. The PM is asked to check it is resolved.' : 'Nothing to record on this station from you.'}
+          note={mode ? 'Records you and the time. The PM is asked to check it is resolved.' : picker.action ? 'Records you and the time. Nothing to upload; the issue’s own record is the source.' : 'Nothing to record on this station from you.'}
           reference={reference}
         >
           <p className="sl-receipt__note">If the report says a fix is later than needed, the PM is told before any milestone moves.</p>
