@@ -149,6 +149,8 @@ def next_step(work, row, current, panels):
         mine = current in (row.get('engagement') or {}).get('acts', ())   # 10 Dec 2026: the reader's turn on this very station
     if work.definition == 'planning/v1':
         mine = current in (row.get('plan') or {}).get('acts', ())   # 10 Dec 2026: the PM's turn on this very station
+    if work.definition == 'delivery-release/v1' and current == 'release':
+        mine = bool((row.get('delivery') or {}).get('can_record'))   # 10 Dec 2026: the reader may prepare or record the release
     if not mine:
         if station.kind == AGENT:
             return _step(f'{station.role} is {station.wait}. Nothing is needed from you now.')
@@ -457,19 +459,20 @@ def _planning(work, row):
     return {'plan': bool(plan.get('confirmed')) or asked or handed, 'baseline': bool(plan.get('baseline')) or handed, 'handoff': handed}
 
 
-# Release gates (delivery-release/v1). Board: LINE-delivery-release (5 steps). Native: factory_delivery.checks and prepared.
+# Release readiness (delivery-release/v1). Board: L13 Release (3 stations, 10 Dec 2026): Tola's progress check of the release evidence, the PMO Lead's
+# readiness decision (the Planning exit decision, with its native authority and independence checks) and recording the release. Preparing release
+# readiness is the release recorder's first step on the last station. Native: factory_delivery.checks and prepared, pmo.delivery.release_observations.
 @line('delivery-release/v1',
-      agent('investigate', 'Investigate progress', 'Tola', 'investigating the delivery progress'),
-      auto('owner', 'PMO Lead assigned', 'checking that a PMO Lead is assigned'),
-      Station('decision', 'Planning decision', PERSON, 'the PMO Lead', 'Review the Planning exit, then approve, return or reject it.',
-              'decide the Planning exit', 'planning-exit', 'Go to the decision'),
-      agent('readiness', 'Release readiness', 'Tola', 'preparing the release readiness record'),
-      verify())
+      agent('progress', 'Progress', 'Tola', 'checking the design, test and client testing evidence'),
+      Station('decision', 'Readiness decision', PERSON, 'the PMO Lead', 'Review the release readiness, then approve it or return it.',
+              'decide the release readiness', 'release-register', 'Go to the decision'),
+      Station('release', 'Record the release', PERSON, 'the release recorder', 'Record the actual release with its proof.', 'record the release',
+              'release-register', 'Go to the release'))
 def _release(work, row):
     panel = row['delivery']
     decided = panel['checks'].get('planning_decision', {}).get('status') == 'ready'
-    return {'investigate': investigated(work) or decided, 'owner': bool(panel['planning_owner_names']) or decided, 'decision': decided,
-            'readiness': bool(panel['ready'])}
+    return {'progress': decided or panel['checks'].get('planning_sources', {}).get('status') == 'ready', 'decision': decided,
+            'release': bool(panel.get('released'))}
 
 
 # Go-live acceptance (delivery-go-live/v1). Board: LINE-delivery-go-live (6 steps). Native: factory_go_live.projection.

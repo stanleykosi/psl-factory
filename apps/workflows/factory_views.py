@@ -489,6 +489,11 @@ def _presentation(actor,work,*,focus=None,include_progress=False):
     if work.definition=='delivery-release/v1':
         from .factory_delivery import projection
         row['delivery']=projection(actor,work)
+        # 10 Dec 2026 (L13 stations): whether the release is recorded, and whether this reader may prepare or record it
+        from apps.pmo import delivery as delivery_records
+        from apps.identity.factory_access import project_actions
+        row['delivery']['released']=bool(delivery_records.release_observations(work.case,[row['delivery']['dossier'].pk]))
+        row['delivery']['can_record']=bool({'delivery.manage','delivery.release_record'}&set(project_actions(actor,work.case)))
         if row['delivery']['planning_owner_names']:row['owner']=', '.join(row['delivery']['planning_owner_names'][:3])
         if work.status=='waiting':
             prerequisite=next((c for c in row['delivery']['checks'].values() if c['status']=='held'),None)

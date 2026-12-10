@@ -242,17 +242,22 @@ class PmoLines(TestCase):
 
 class DeliveryLines(TestCase):
     def test_release_gates(self):
-        def row(decision='held', owners=(), ready=None):
-            return {'delivery': {'checks': {'planning_decision': {'status': decision}}, 'planning_owner_names': list(owners), 'ready': ready}}
-        self.assertEqual(walk(work('delivery-release/v1'), row())[0], 'investigate')
-        self.assertEqual(walk(work('delivery-release/v1', investigated=True), row())[0], 'owner')
-        current, _ = walk(work('delivery-release/v1', investigated=True), row(owners=['Ada Obi']))
-        self.assertEqual(current, 'decision')
-        mine, other = steps(work('delivery-release/v1', investigated=True), row(owners=['Ada Obi']), panels=('planning-exit',))
-        self.assertEqual((mine['target'], other['text']), ('planning-exit', 'Waiting for the PMO Lead to decide the Planning exit.'))
-        self.assertEqual(walk(work('delivery-release/v1'), row('ready'))[0], 'readiness')
-        self.assertEqual(walk(work('delivery-release/v1'), row('ready', ready=object()))[0], 'verify')
-        self.assertIsNone(walk(work('delivery-release/v1', status='verified'), row('ready', ready=object()))[0])
+        # 10 Dec 2026 (L13 boards): Progress, Readiness decision, Record the release
+        def row(decision='held', sources='held', released=False, can_record=False):
+            return {'delivery': {'checks': {'planning_decision': {'status': decision}, 'planning_sources': {'status': sources}},
+                                 'released': released, 'can_record': can_record}}
+        current, rows = walk(work('delivery-release/v1'), row())
+        self.assertEqual((current, rows['progress']), ('progress', 'current'))
+        self.assertEqual(walk(work('delivery-release/v1'), row(sources='ready'))[0], 'decision')
+        mine, other = steps(work('delivery-release/v1'), {**row(sources='ready'), 'needs_me': True}, panels=('release-register',))
+        self.assertEqual((mine['target'], mine['button'], other['text']), ('release-register', 'Go to the decision', 'Waiting for the PMO Lead to decide the release readiness.'))
+        self.assertEqual(walk(work('delivery-release/v1'), row('ready', 'held'))[0], 'release')
+        mine, other = steps(work('delivery-release/v1'), row('ready', can_record=True), panels=('release-register',))
+        self.assertEqual((mine['for_you'], mine['button'], other['text']), (True, 'Go to the release', 'Waiting for the release recorder to record the release.'))
+        # recorded, but the work is not verified yet: the last station is the factory's own check
+        self.assertEqual(walk(work('delivery-release/v1'), row('ready', released=True))[0], 'release')
+        self.assertIsNone(walk(work('delivery-release/v1', status='verified'), row('ready', released=True))[0])
+        self.assertEqual(walk(work('delivery-release/v1', status='verified'), row('ready'))[0], 'release')   # verified, but not yet released
 
     def test_go_live(self):
         def row(version=None, publication=None, delivered=False, acceptance=None):
