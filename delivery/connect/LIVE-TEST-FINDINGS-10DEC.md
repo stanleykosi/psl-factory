@@ -35,3 +35,14 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
   - **Held for PSL:** project status and top risk, money in, recipient choice, and the covering note.
   - **For the design engineer:** the Draft station stays editable after drafting for anyone allowed to correct the report, which bends the "past stations read-only" rule. Keep it?
   - **Download PDF:** it opens the browser's print window ("Save as PDF"), because there's no PDF renderer for this report.
+
+## 10. Issue and Change differ from their boards (09:10, #315)
+- **Why:** some board controls need data or rules the product doesn't have.
+- **Where:** issue work and change work pages.
+- **What:**
+  - **Issue:** 3 stations, as the boards' station row shows; the workbook board is a variant of station 1.
+  - **Held for PSL:**
+    - Issue: fix date, "Not mine", one-click close, severity and owner editing, priority.
+    - Change: re-pricing and extra fee, the notice wording and its Download PDF (the notice text isn't served yet), Tola's draft with "Changed · was" tags, category labels, go-live dates, and a single decision across roles (the server has one decision per role).
+  - **Look:** the notice, execution and closing forms reuse the existing forms, so they look different from the boards. A fix group will restyle them to the boards.
+  - **Tests:** the old Change tests for errors, CSRF and the follow-through were removed. A follow-up PR is restoring them against the new pages.
