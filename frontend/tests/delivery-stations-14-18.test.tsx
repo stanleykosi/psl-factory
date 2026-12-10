@@ -95,7 +95,8 @@ function trackingBody(id: number) {
     line: {
       stations: t.stations,
       current_station: t.current,
-      next: { text: t.text, for_you: t.for_you, target: null, button: null },
+      next_step: { text: t.text, for_you: t.for_you, target: null, button: null },
+      closed: false,
     },
   };
 }

@@ -8,7 +8,6 @@ import { useState, type ReactNode } from 'react';
 
 import { AgentAvatar, Button, Callout, formatDayTime, Tag, useIsPhone, useToastWhen } from '@/components';
 import { ColHead, FieldRow, RowText } from '@/features/stations/rows';
-import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { SectionView } from '@/features/workspace/Sections';
@@ -39,7 +38,7 @@ const who = (title: ReactNode) => (
 
 function stationOf(s: Stability): Station {
   if (s.qualified !== null || s.verified) return 'evaluate';
-  if (s.criteria === null && s.can_draft_criteria) return 'evaluate';
+  if (s.can_draft_criteria && s.observation_owners.length === 0) return 'evaluate';
   return 'observations';
 }
 
@@ -54,6 +53,7 @@ export function HypercareActions({ readback, ctx, commands, reload, onAccessLost
   const [last, setLast] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome>({});
   const [drafted, setDrafted] = useState<'found' | 'missing' | null>(null);
+  const [refOpen, setRefOpen] = useState(false);
   useToastWhen(outcome.done);
 
   const start = (id: string) => () => {
@@ -90,23 +90,33 @@ export function HypercareActions({ readback, ctx, commands, reload, onAccessLost
       ? new Set(['checks', 'readings', ...(hcState === 'setup' ? ['state', 'result'] : [])])
       : new Set(['state', 'result', 'criteria', 'readings']);
   const refSections = allSections.filter((s) => !visibleKeys.has(s.key));
-  const reference = useReference(
-    refSections.length > 0
-      ? [
-          {
-            key: 'records',
-            label: 'Hypercare records',
-            body: (
-              <>
-                {refSections.map((section) => (
-                  <SectionView key={section.key} section={section} level={3} />
-                ))}
-              </>
-            ),
-          },
-        ]
-      : [],
-  );
+  // Local supporting-records drawer avoids colliding with ObservationForm's "Reference" text input label
+  const refLinks =
+    refSections.length === 0 ? null : (
+      <p className="sl-reference">
+        <span className="sl-receipt__head">Supporting records</span>
+        <Button kind="link" onClick={() => setRefOpen(true)}>
+          Hypercare records
+        </Button>
+      </p>
+    );
+  const refDrawer =
+    refSections.length === 0 ? null : (
+      <aside className="sl-drawer" hidden={!refOpen} aria-label="Hypercare supporting records">
+        <div className="sl-drawer__head">
+          <h2 className="sl-work__title">Supporting records</h2>
+          <Button kind="secondary" onClick={() => setRefOpen(false)}>
+            Close
+          </Button>
+        </div>
+        <section className="sl-drawer__section" aria-label="Hypercare records">
+          <h3 className="sl-group__head">Hypercare records</h3>
+          {refSections.map((section) => (
+            <SectionView key={section.key} section={section} level={3} />
+          ))}
+        </section>
+      </aside>
+    );
 
   const expectedOwners = new Set([...readback.observations.map((o) => o.owner as string), ...(criteria?.confirmation_owners ?? [])]).size;
   const recordedOwners = new Set(readback.observations.map((o) => o.owner as string)).size;
@@ -124,14 +134,14 @@ export function HypercareActions({ readback, ctx, commands, reload, onAccessLost
     { key: 'readings', label: 'Readings entered', value: expectedOwners > 0 ? `${recordedOwners} of ${expectedOwners}` : 'None yet' },
     { key: 'checks', label: 'Checks ready', value: `${readyChecks} of ${readback.checks.length}` },
     { key: 'window', label: 'Window', value: windowValue },
-    { key: 'next', label: 'Next', value: hcState === 'qualified' ? 'Done' : 'Tola evaluates' },
+    { key: 'next', label: 'Next station', value: hcState === 'qualified' ? 'Done' : 'Evaluate' },
   ];
 
   const evalLines: ReceiptLine[] = [
     { key: 'met', label: 'Criteria met', value: totalResults > 0 ? `${metCount} of ${totalResults}` : criteria ? 'Not evaluated yet' : PSL_TO_CONFIRM },
     { key: 'verdict', label: 'Status', value: STATE_WORDS[hcState] },
     { key: 'window', label: 'Window', value: windowValue },
-    { key: 'next', label: 'Next', value: readback.verified ? 'Support handover' : hcState === 'not_met' ? 'Resolve findings' : 'Evaluate' },
+    ...(hcState === 'qualified' ? [] : [{ key: 'after', label: 'Follow-up', value: hcState === 'not_met' ? 'Resolve findings' : 'Evaluate' }]),
   ];
 
   const openIssuesBlock = (
@@ -188,7 +198,7 @@ export function HypercareActions({ readback, ctx, commands, reload, onAccessLost
                 lines={obsLines}
                 card={phone}
                 note="Tola compares these readings with the hypercare criteria on the next station. Missing criteria values stay PSL to confirm."
-                reference={reference.links}
+                reference={refLinks}
               />
             }
           />
@@ -245,13 +255,13 @@ export function HypercareActions({ readback, ctx, commands, reload, onAccessLost
                 lines={evalLines}
                 card={phone}
                 note="Failed or unknown criteria stay visible until resolved."
-                reference={reference.links}
+                reference={refLinks}
               />
             }
           />
         )}
 
-        {reference.drawer}
+        {refDrawer}
       </div>
     </ReceiptProblem.Provider>
   );

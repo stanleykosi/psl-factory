@@ -70,6 +70,7 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
   };
   const tracked = (id: string): typeof send => ({ ...send, run: submit(id) });
 
+  const showInlineFinance = station === 'decision' && viewed === null && Boolean(finance);
   const allSections = closureSections(readback, ctx);
   const byKey = new Map(allSections.map((s) => [s.key, s]));
   const visibleKeys =
@@ -78,7 +79,7 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
       : station === 'finance'
         ? new Set(['state', 'finance'])
         : station === 'decision'
-          ? new Set(['state', 'checks'])
+          ? new Set(['state', 'checks', ...(showInlineFinance ? ['finance'] : [])])
           : new Set(['state', 'debt']);
   const refSections = allSections.filter((s) => !visibleKeys.has(s.key));
   const reference = useReference(
@@ -182,10 +183,11 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
             id="station-finance"
             label="Finance check"
             title={phone ? <span><strong>Finance check.</strong> Milestone notifications</span> : 'Money in the closure report · check against your records'}
-            badge={finance ? <Tag tone="person">YOUR CONFIRMATION IS NEEDED</Tag> : financeCheck?.status === 'current' || financeCheck?.status === 'recorded' ? <Tag tone="done">CONFIRMED</Tag> : undefined}
+            badge={finance ? <Tag tone="person">YOUR TURN</Tag> : financeCheck?.status === 'current' || financeCheck?.status === 'recorded' ? <Tag tone="done">CONFIRMED</Tag> : undefined}
             work={
               <>
                 {byKey.get('state') && <SectionView section={byKey.get('state')!} level={2} />}
+                {linksBar}
                 {byKey.get('finance') && <SectionView section={byKey.get('finance')!} level={2} />}
                 {!byKey.get('finance') && !finance && (
                   <>
@@ -216,12 +218,13 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
             id="station-decision"
             label="Closure decision"
             title={phone ? <span><strong>Closure decision.</strong> Read only</span> : 'Everything the decision rests on · read only'}
-            badge={decide ? <Tag tone="person">YOUR DECISION IS NEEDED</Tag> : closureState === 'closed' ? <Tag tone="done">CLOSED</Tag> : undefined}
+            badge={decide ? <Tag tone="person">YOUR TURN</Tag> : closureState === 'closed' ? <Tag tone="done">CLOSED</Tag> : undefined}
             work={
               <>
                 {byKey.get('state') && <SectionView section={byKey.get('state')!} level={2} />}
                 {linksBar}
                 {byKey.get('checks') && <SectionView section={byKey.get('checks')!} level={2} />}
+                {showInlineFinance && byKey.get('finance') && <SectionView section={byKey.get('finance')!} level={2} />}
                 {decide && (
                   <section className="wr-block" aria-label="Close or return">
                     <h3 className="wr-head">Close or return</h3>
@@ -238,6 +241,7 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
                     </div>
                   </section>
                 )}
+                {showInlineFinance && finance && <FinanceForm readback={readback} send={tracked(IDS.finance)} command={finance} />}
                 <p className="st-foot">Closing ends project work; Finance keeps any open receivables on its own books.</p>
               </>
             }

@@ -250,7 +250,7 @@ export function GoLiveActions({ readback, ctx, commands, reload, onAccessLost }:
             id="station-review"
             label="Document review"
             title={phone ? <span><strong>What goes to the client.</strong> Read only</span> : 'What goes to the client · read only'}
-            badge={reviewVerdicts.length > 0 ? <Tag tone="person">YOUR REVIEW IS NEEDED</Tag> : sent ? <Tag tone="done">APPROVED</Tag> : undefined}
+            badge={reviewVerdicts.length > 0 ? <Tag tone="person">YOUR TURN</Tag> : sent ? <Tag tone="done">APPROVED</Tag> : undefined}
             work={
               <>
                 <ColHead title="Review status" note={versionId !== null ? `Version #${versionId}` : 'Waiting for draft'} />
