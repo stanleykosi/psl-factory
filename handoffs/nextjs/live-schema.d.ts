@@ -22017,7 +22017,7 @@ export interface operations {
                     recorder_id: number;
                     /** @enum {string} */
                     recorder_role: "HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team" | "";
-                    evidence_id: number;
+                    evidence_id?: number | null;
                     reason: string;
                     work_id?: number | null;
                     source_id?: number | null;
