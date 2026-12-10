@@ -16,6 +16,7 @@ export type Station = 'problem' | 'decide' | 'draft' | 'review' | 'send';
 export const NOTE_LIMIT = 4000;
 export const NOTE_HELD = 'Add a note to return or refuse';
 export const RECIPIENTS_HIDDEN = 'Recipients not available to you.';
+export const RECIPIENTS_NONE = 'No recipients are set up for this project yet.';
 export const RECEIPT_SENTENCE = 'This records that the message was received; it doesn’t resolve the issue.';
 const NO_TOKEN = 'This can’t be changed right now.';
 
@@ -74,9 +75,21 @@ export function reasonHeld(reason: string): string | null {
   return reason.trim().length > NOTE_LIMIT ? `Keep the reason to ${NOTE_LIMIT} characters.` : null;
 }
 
+/** Who the note goes to: the names, "none set up" when the read says nobody is configured, otherwise "not available to you". */
+export function recipientsText(who: readonly string[] | null | undefined): string {
+  if (!who) return RECIPIENTS_HIDDEN;
+  return who.length > 0 ? who.join(', ') : RECIPIENTS_NONE;
+}
 function recipientsLine(r: Readback): string {
   const who = r.communication?.recipients;
-  return who ? `Recipients: ${who.join(', ')}` : RECIPIENTS_HIDDEN;
+  return who && who.length > 0 ? `Recipients: ${who.join(', ')}` : recipientsText(who);
+}
+
+/** The plain words for where a send stands, for the send station's footer and receipt note; never the work's technical next step. */
+export function sendingWords(r: Pick<Readback, 'jobs'>, recording: boolean): string {
+  if (recording) return 'Waiting for the project’s PM to send the approved note and record it.';
+  if (r.jobs.length > 0) return 'The factory is sending the approved note. This page updates when it has gone.';
+  return 'The note is approved and waiting for the factory to send it. Nothing is needed from you now; this page updates when it has gone.';
 }
 
 /** What the page draws from the read, in order: asked for, the latest refusal or return, the message, the receipts, the decisions. */

@@ -95,10 +95,27 @@ def json_body(request, schema):
         raise Problem(400, 'invalid_json', 'Send a valid JSON document.') from None
     failures = list(islice(STRICT_VALIDATOR(schema, format_checker=FORMATS).iter_errors(body), 12))
     if failures:
-        fields = [{'name': '.'.join(map(str, item.absolute_path)) or 'body',
-                   'message': 'Check the required fields and allowed values.'} for item in failures]
-        raise Problem(422, 'invalid_input', 'Check the request fields.', fields=fields)
+        fields = [{'name': '.'.join(map(str, item.absolute_path)) or 'body', 'message': _plain_failure(item)} for item in failures]
+        raise Problem(422, 'invalid_input', 'Something you entered needs changing.', fields=fields)
     return body
+
+
+# 10 Dec 2026: a refused field says what is wrong with it in plain words, never "check the required fields and allowed values".
+PLAIN_FAILURES = {
+    'minLength': 'Write something here; it can’t be empty.',
+    'maxLength': 'This is too long. Shorten it.',
+    'required': 'Something needed is missing.',
+    'enum': 'Choose one of the listed options.',
+    'const': 'Choose one of the listed options.',
+    'format': 'This isn’t in the form expected, such as a date.',
+    'type': 'This isn’t the kind of value expected.',
+    'minimum': 'This number is too small.',
+    'maximum': 'This number is too large.',
+}
+
+
+def _plain_failure(item):
+    return PLAIN_FAILURES.get(item.validator, 'This isn’t a value that can be used here.')
 
 
 def _invalid_constant(value):

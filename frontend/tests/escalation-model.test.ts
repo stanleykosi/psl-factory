@@ -2,7 +2,7 @@
 // read, and what is refused before any request. The reads are the live-shaped mock's own answers.
 import { describe, expect, it } from 'vitest';
 
-import { askedFor, canReview, checkable, escalationCommands, escalationSections, IDS, noteHeld, offeredVerdicts, reasonHeld, verdictWord, type Readback } from '@/features/escalation/escalationModel';
+import { askedFor, canReview, checkable, escalationCommands, escalationSections, IDS, noteHeld, offeredVerdicts, reasonHeld, recipientsText, sendingWords, verdictWord, type Readback } from '@/features/escalation/escalationModel';
 
 // @ts-expect-error plain ESM module without type declarations
 import { escalationLive } from '../mock/escalation-live.mjs';
@@ -150,5 +150,24 @@ describe('the writes', () => {
     expect(checkable('awaiting_reconciliation')).toBe(true);
     expect(checkable('waiting')).toBe(false);
     expect(checkable(undefined)).toBe(false);
+  });
+});
+
+describe('the send station words (10 Dec 2026)', () => {
+  it('recipients: names, none set up, or hidden are three different sentences', () => {
+    expect(recipientsText(['Amara Nwosu'])).toBe('Amara Nwosu');
+    expect(recipientsText([])).toBe('No recipients are set up for this project yet.');
+    expect(recipientsText(null)).toBe('Recipients not available to you.');
+  });
+  it('sending: plain words for each state, never the work’s technical next step', () => {
+    expect(sendingWords({ jobs: [] }, true)).toContain('PM to send the approved note and record it');
+    expect(sendingWords({ jobs: [] }, false)).toContain('approved and waiting for the factory to send it');
+    expect(sendingWords({ jobs: [{ id: 1, state: 'pending', operations: [] }] }, false)).toContain('The factory is sending the approved note');
+    for (const jobs of [[], [{ id: 1, state: 'pending', operations: [] }]]) expect(sendingWords({ jobs }, false)).not.toMatch(/Reserve|configured recipients|Tola is reading/);
+  });
+  it('escalating needs no note; return and refuse do', () => {
+    expect(noteHeld('approve', '')).toBeNull();
+    expect(noteHeld('return', '')).not.toBeNull();
+    expect(noteHeld('reject', '')).not.toBeNull();
   });
 });
