@@ -25,3 +25,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 08:30 PR #315 (L06 Issue + L07 Change stations) conflicts after #314 took 1.100.0. Asked the builder to merge main and take 1.101.0.
 - 09:10 #315 (L06 Issue + L07 Change stations, API 1.101.0) merged and deployed. Backup pre-315; no migration; backend and worker restarted. Differences from the boards are in finding 10. The same builder is restoring the removed Change test cases (test/change-stations-coverage). Running: Emergency, Release, Change tests.
 - 09:25 Open: #316 (L12 Emergency stations) and #317 (restores the Change tests), CI running. Release is still building. Load came back down from 294 to 25. Live browser testing waits until the builders finish (design engineer's call).
+- 09:30 Design engineer: lines 11–18 go to the backend developer (HANDOVER-LINES-11-18.md). #316 Emergency and the Release PR stay open for him. This lane continues with lines 1–10.

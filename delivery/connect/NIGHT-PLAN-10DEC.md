@@ -22,3 +22,14 @@ The ask: phone boards for every PM line station, then build every line exactly a
 ## Already in flight at the start
 - Escalation, PR #307: being moved onto main with the design engineer's approved decisions.
 - Sending fix (minutes, weekly report, escalation): when a project has no named sender, the project's PM is accepted (approved 10 Dec).
+
+## Change at 09:30 (design engineer)
+Lines 11 to 18 go to the backend developer, who builds the new design and then live-tests each line. The note is `HANDOVER-LINES-11-18.md`.
+- This lane does not merge #316 (Emergency) or the coming Release PR. They are handed over open.
+- This lane builds no new lines in 11 to 18.
+
+This lane now covers lines 1 to 10:
+1. Merge the restored Change tests (#317).
+2. Live-test L01, L04, L05, L06 and L07 on live, with at most one builder running.
+3. Fix groups from the findings, starting with finding 11 (Issue owner step) and finding 8 (editable plan; the approval rule is held).
+4. Build Minutes (L08), Escalation (L09) and Weekly report (L10) to their boards, then live-test them.
