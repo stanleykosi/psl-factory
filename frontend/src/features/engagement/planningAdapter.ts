@@ -7,7 +7,7 @@ import { readStaffRecords, stepCommands } from '@/features/staff-records/staffRe
 import { readPanel, registerLineAdapter, type LineAdapter, type LineContext } from '@/features/workspace/adapter';
 
 import { PlanningActions } from './PlanningActions';
-import { planningSections, type OwnerRequests, type PlanningReadback, type ReadFailed } from './planningModel';
+import { type OwnerRequests, type PlanningReadback, type ReadFailed } from './planningModel';
 
 /** A read that failed on its own keeps the rest of the page. */
 async function alone<T>(read: Promise<T>): Promise<T | ReadFailed> {
@@ -33,7 +33,8 @@ async function read(ref: { key: string; url: string }, ctx?: LineContext): Promi
 export const planningAdapter: LineAdapter<PlanningReadback> = {
   key: 'planning-owner-requests',
   read,
-  sections: (readback) => planningSections(readback),
+  // the plan's records sit behind the station page's Reference link (PlanningActions)
+  sections: () => [],
   commands: (readback, ctx) => stepCommands(ctx.workId, readback.staff),
   Actions: PlanningActions,
 };
