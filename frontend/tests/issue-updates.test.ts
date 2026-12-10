@@ -161,9 +161,12 @@ describe('form rules', () => {
     expect(updateHeld({ ...ok, note: ' ' }, false)).toBe('Write the update.');
     expect(updateHeld({ ...ok, note: 'x'.repeat(2001) }, false)).toMatch(/over 2000/);
     expect(updateHeld({ ...ok, nextAction: '' }, false)).toBe('Write the next action.');
-    expect(updateHeld({ ...ok, proof: '' }, false)).toBe('Choose a proof.');
+    expect(updateHeld({ ...ok, proof: '' }, false)).toBeNull();
+    expect(updateHeld({ ...ok, proof: '', party: 'p', channel: 'email', sourceRef: 's' }, true)).toBe('Choose a proof.');
     expect(updateHeld(ok, false)).toBeNull();
     expect(updateHeld(ok, true)).toBe('Say who replied.');
+    expect(updateInputs({ ...ok, proof: '' }, false)).not.toHaveProperty('evidence_id');
+    expect(updateInputs(ok, false)).toHaveProperty('evidence_id', 41);
     expect(updateHeld({ ...ok, party: 'p' }, true)).toBe('Choose how they replied.');
     expect(updateHeld({ ...ok, party: 'p', channel: 'email' }, true)).toBe('Add the source reference.');
     expect(updateHeld({ ...ok, party: 'p', channel: 'email', sourceRef: 's' }, true)).toBeNull();

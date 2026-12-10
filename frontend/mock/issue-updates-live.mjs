@@ -167,12 +167,13 @@ function recorded(s, operation, note, nextAction) {
 }
 
 function respond(s, b) {
-  const keys = ['action', 'expected_revision', 'case_revision', 'task_id', 'task_revision', 'operation', 'evidence_id', 'note', 'next_action', 'team_reply'];
+  // evidence_id is optional (API 1.106.0): an internal owner's update is its own record; an external team still names its proof
+  const keys = ['action', 'expected_revision', 'case_revision', 'task_id', 'task_revision', 'operation', 'note', 'next_action', 'team_reply', ...('evidence_id' in b ? ['evidence_id'] : [])];
   if (!sameKeys(b, keys)) return refused(Object.keys(b).find((k) => !keys.includes(k)) ?? keys.find((k) => !(k in b)));
   if (!s.task || (s.team.mode === 'team' && !s.team.can_record)) return [403, BODIES[403]];
   if (b.expected_revision !== s.revision || b.case_revision !== s.caseRevision || b.task_id !== s.task.id || b.task_revision !== s.task.revision) return [409, BODIES[409]];
   if (!OPERATIONS.includes(b.operation)) return refused('operation');
-  if (!PROOFS.some((p) => p.id === b.evidence_id)) return invalid('evidence_id', 'Choose a proof from the list.');
+  if (s.team.mode === 'team' ? !PROOFS.some((p) => p.id === b.evidence_id) : 'evidence_id' in b && !PROOFS.some((p) => p.id === b.evidence_id)) return invalid('evidence_id', 'Choose a proof from the list.');
   if (!text(b.note, 4000)) return refused('note');
   if (!text(b.next_action, 1000)) return refused('next_action');
   if (s.team.mode === 'team') {

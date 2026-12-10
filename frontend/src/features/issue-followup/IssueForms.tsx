@@ -35,7 +35,7 @@ export function UpdateFormView({ mode, team, nextAction, panel, command, proofs 
   const [edited, setEdited] = useState<string | null>(null);
   const effective = { ...form, nextAction: edited ?? nextAction };
   const withTeam = mode === 'reply' || team;
-  const held = proofs.loading ? 'Loading the proofs.' : proofs.failed ? 'We couldn’t load the proofs. Reload the page to try again.' : updateHeld(effective, withTeam);
+  const held = withTeam && proofs.loading ? 'Loading the proofs.' : withTeam && proofs.failed ? 'We couldn’t load the proofs. Reload the page to try again.' : updateHeld(effective, withTeam);
   const set = <K extends keyof UpdateForm>(key: K, value: UpdateForm[K]) => setForm((f) => ({ ...f, [key]: value }));
   const title = mode === 'update' ? 'Post an update' : 'Record the owner’s reply';
   const press = async () => {
@@ -53,7 +53,7 @@ export function UpdateFormView({ mode, team, nextAction, panel, command, proofs 
       <TextArea label="Update" limit={LIMITS.note} value={form.note} disabled={panel.busy} onChange={(ev) => set('note', ev.target.value)} />
       <TextArea label="Next action" limit={LIMITS.nextAction} value={effective.nextAction} disabled={panel.busy} onChange={(ev) => setEdited(ev.target.value)} />
       {withTeam && <TeamFields form={form} disabled={panel.busy} set={(key: keyof ReplyFields, value: string) => set(key, value)} />}
-      <ProofSelect {...proofs} value={form.proof} onChange={(v) => set('proof', v)} disabled={panel.busy} />
+      <ProofSelect {...proofs} optional={!withTeam} value={form.proof} onChange={(v) => set('proof', v)} disabled={panel.busy} />
       <div className="wr-buttons">
         <Press panel={panel} command={command} label={mode === 'update' ? 'Post update' : 'Record the reply'} held={held} onPress={() => void press()} />
       </div>

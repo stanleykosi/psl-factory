@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 10 December 2026 · Live round 4: the owner's update needs no proof (API 1.106.0, no migration)
+
+An internal owner posts an update with only the type and what they found; the proof is optional. External teams keep their proof rule. Django tests run in CI.
+
 ## 10 December 2026 · Live round 2, group A: plain language and the issue owner step (API 1.105.0, no migration)
 
 Findings 13, 16, 17, 18, 19. Setting an issue's owner through the API now adopts the issue's new version at once (`sync_owner`, as the page form already did), so the work moves on to the owner's acknowledgement instead of stopping on a stale source. The work read gained `project` (title, client, the project's one appointed PM); the header names those and labels the person the work waits on as "Waiting on". Start menu shows plain line names; the Planning form asks for the "Signed SOW to plan from"; Client signs shows the SOW's own total when the live proposal has been superseded by the signed baseline; a Costing work verified before its baseline was signed is no longer flagged "needs review" for that alone; the Planning handoff reads "Planning handoff, <date>"; Change's "PSL to confirm" keeps its words. Held: the Decide station excludes whoever raised the escalation (existing independence rule), so a PM who raised it cannot decide it; not changed.
