@@ -15,7 +15,7 @@
 |---|---|---|
 | 11 Leadership report | `L11-leadership-*` | Built to the boards and live (#314). Not tested yet. |
 | 12 Emergency production fix | `L12-emergency-*` | Built, PR #316 open. |
-| 13 Release decision | `L13-release-*` | Being built; its PR will be left open for you. |
+| 13 Release decision | `L13-release-*` | Built, PR #318 open. |
 | 14 Go-live | `L14-golive-*` | Not started. |
 | 15 Hypercare | `L15-hypercare-*` | Not started. |
 | 16 Handover | `L16-handover-*` | Not started. |
