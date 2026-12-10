@@ -218,3 +218,21 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
   - Make the proof optional for an internal owner's acknowledge or progress update. Post update should need only the update type and what was found.
   - If the server requires an evidence ref for issue updates, the record itself (who, when, what) is the evidence. Don't make the owner pick a technical record.
   - Not posted in the test, to avoid picking a made-up proof.
+
+## Re-test after #336 (10 Dec, 17:05, as Camala)
+- **28, proof:** ✅ fixed. "Proof · optional" shows, and Post update is enabled with only the type and what was found. Camala posted "Acknowledge": "Lendora's bank has not yet sent the sandbox details… Ojowa is chasing them, due 18 Dec." It saved: the history shows "Owner acknowledged 10 Dec 17:04".
+
+### 29. Issue: acknowledging marks the whole line Done and shows "Closed" while the issue is still open (work 8)
+- **Why:** the owner only acknowledged; nothing was fixed. But all three stations now show Done and the header says DONE. A PM would think the issue is closed and stop chasing it.
+- **Where:** /work/8 after the owner's Acknowledge.
+- **What:**
+  - **Wrong state:**
+    - Station 3 is labelled "CLOSED" while its summary says "Status Open · Resolved Not yet · Closed on Not yet".
+    - The banner "Why it is stuck. Verify the current investigation and recorded owner response" is in technical words, on a line that says Done.
+    - The history entry reads "Owner acknowledged · known" ("known" is a raw value).
+    - Straight after Post update the page briefly went back to station 1, "The issue · Your turn", with "Waiting for the owner's update".
+  - **Expected, per board L06:**
+    - Acknowledge and progress keep the line at station 2 ("Owner acknowledges and reports"), showing the owner's latest update.
+    - Only a "Fixed" or "resolved" report moves it to station 3, "Close", where the PM checks it.
+    - The line is Done only when the PM records Resolved and closes it.
+    - The "Is it resolved?" Resolved / Not resolved control is right for station 3, but should appear only after the owner reports it fixed.
