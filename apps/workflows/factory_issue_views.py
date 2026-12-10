@@ -73,7 +73,7 @@ def presentation(actor,work):
     panel['display_gaps'] = [gap_labels.get(gap,gap) for gap in (panel.get('native') or {}).get('gaps',[])]
     panel['can_record_team'] = panel['team']['mode']=='team' and panel['team']['can_record'] and panel['can_respond']
     row['needs_me']=panel['can_respond'] and any(t.status=='open' for t in panel['tasks']) or row['can_advance']
-    if work.status=='verified' and not panel['readiness_changed']:row['next_action']='Owner follow-up recorded. Review issue resolution in the issue register.'
+    if work.status=='verified' and not panel['readiness_changed']:row.update(next_action='Owner follow-up recorded. Review issue resolution in the issue register.',blocker='')
     return row
 
 

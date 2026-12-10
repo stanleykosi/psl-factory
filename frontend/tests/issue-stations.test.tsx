@@ -95,6 +95,36 @@ describe('the issue line’s stations', () => {
     expect(screen.queryByRole('button', { name: /^Close the issue$/ })).toBeNull();
     expect(document.body.textContent).not.toMatch(/Not mine|Fix needed by/);
   });
+  it('an acknowledgement keeps the line at the owner’s station: no Done, no CLOSED label, and the history has no raw value', async () => {
+    await open(7901);
+    fireEvent.click(screen.getByRole('radio', { name: 'Acknowledge' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /What you found/ }), { target: { value: 'Seen it' } });
+    const post = () => screen.getAllByRole('button', { name: 'Post update' }).at(-1) as HTMLButtonElement;
+    await waitFor(() => expect(post().disabled).toBe(false));
+    fireEvent.click(post());
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    await waitFor(() => expect(bar().getAllByRole('listitem')[1].textContent).toMatch(/Owner acknowledges and reports/));
+    const items = bar().getAllByRole('listitem').map((li) => li.textContent ?? '');
+    expect(items[2]).not.toMatch(/Done/);
+    expect(items[1]).not.toMatch(/Done/);
+    fireEvent.click(bar().getByRole('button', { name: /Close/ }));
+    expect((await screen.findAllByText('Owner acknowledged')).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/CLOSED|\bknown\b/);
+  });
+  it('Close is the current station once the owner has resolved it, and is labelled ready to close, not CLOSED', async () => {
+    await open(7912);
+    const items = bar().getAllByRole('listitem').map((li) => li.textContent ?? '');
+    expect(items[1]).toMatch(/Done/);
+    expect(items[2]).toMatch(/Close.*(Your turn|Waiting)/);
+    expect(await screen.findByText('READY TO CLOSE')).toBeTruthy();
+    expect(screen.queryByText('CLOSED')).toBeNull();
+  });
+  it('only a closed issue is labelled CLOSED, and every station is done', async () => {
+    await open(7913);
+    const items = bar().getAllByRole('listitem').map((li) => li.textContent ?? '');
+    expect(items.every((t) => /Done/.test(t))).toBe(true);
+    expect(await screen.findByText('CLOSED')).toBeTruthy();
+  });
   it('on a phone the bar is the phone bar, with no Keep, Edit or Remove buttons and no source chips', async () => {
     window.matchMedia = ((q: string) => ({ matches: /max-width/.test(q), media: q, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined, onchange: null, dispatchEvent: () => false })) as never;
     await open(7901);

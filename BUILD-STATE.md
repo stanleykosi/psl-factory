@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 10 December 2026 · Live round 5: acknowledging does not finish the issue line (no contract change)
+
+The issue line's stations follow the issue's own status: only Resolved reaches Close and only Closed is Done. The work's `verified` status still means "the owner's update was checked"; it no longer shows the line as Done. Django tests run in CI.
+
 ## 10 December 2026 · Live round 4: the owner's update needs no proof (API 1.106.0, no migration)
 
 An internal owner posts an update with only the type and what they found; the proof is optional. External teams keep their proof rule. Django tests run in CI.

@@ -269,7 +269,7 @@ function OwnerStation(props: StationProps) {
 
 // --- station 3: close --------------------------------------------------------------------------------------------------------
 
-function CloseStation({ readback, phone, reference, verified, failed, caseId }: StationProps & { failed: boolean }) {
+function CloseStation({ readback, phone, reference, failed, caseId }: StationProps & { failed: boolean }) {
   const f = readback.followup;
   const { issue } = f;
   const timeline = 'error' in readback.detail ? [] : readback.detail.timeline;
@@ -287,7 +287,7 @@ function CloseStation({ readback, phone, reference, verified, failed, caseId }: 
       id="station-close"
       label="Check it is resolved"
       title={<Title phone={phone}>{phone ? <><strong>Check it is resolved.</strong></> : 'Check it is resolved'}</Title>}
-      badge={<Tag tone={verified || closed ? 'done' : resolved ? 'person' : 'waiting'}>{verified || closed ? 'CLOSED' : resolved ? 'READY TO CLOSE' : 'NOT RESOLVED YET'}</Tag>}
+      badge={<Tag tone={closed ? 'done' : resolved ? 'person' : 'waiting'}>{closed ? 'CLOSED' : resolved ? 'READY TO CLOSE' : 'NOT RESOLVED YET'}</Tag>}
       work={
         <>
           <ColHead title="What happened so far" note={failed ? 'Not available' : `${timeline.length} entries`} />
@@ -297,7 +297,7 @@ function CloseStation({ readback, phone, reference, verified, failed, caseId }: 
               {mark(true)}
               <span className="st-line__body">
                 <strong>{row.kind === 'acknowledgement' ? 'Owner acknowledged' : row.kind === 'state' ? 'Status changed' : row.kind === 'request' ? 'Update asked for' : 'Reminder'}</strong>
-                <span>{row.status}</span>
+                {row.kind === 'state' && <span>{row.status}</span>}
               </span>
               <span className="st-line__when">{formatDayTime(row.at)}</span>
             </div>

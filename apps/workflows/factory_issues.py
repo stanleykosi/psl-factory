@@ -156,7 +156,7 @@ def eligible(work,value,state,latest,missing,stale,ts,jobs):
     if not investigation(work,state):return ['ACT04'],'Investigate the current issue and available source evidence'
     if state['native']['owner_context']['mode']=='team' and state['native']['owner_context']['status']!='current':
         return [],'Choose the team and its follow-up coordinator'
-    if response(work):return ['ACT13'],'Verify the current investigation and recorded owner response'
+    if response(work):return ['ACT13'],'Checking the owner’s update.'
     if any(t.status=='open' for t in ts):return [],'Waiting for the owner’s update'
     return ['ACT05'],'Request the owner’s update'
 
@@ -333,7 +333,10 @@ def projection(actor,work):
     try:
         _,value=profile(work,recovery=True);state,*rest=snapshot(work,value,reader=actor);n=state['native'];options,message=eligible(work,value,state,*rest);latest=investigation(work,state)
         if work.status=='verified':verify(work,actor)
-    except (ValidationError,PermissionDenied) as exc:message=finding(exc);changed=work.status=='verified'
+    except (ValidationError,PermissionDenied) as exc:
+        message=finding(exc);changed=work.status=='verified'
+        # a resolved or closed issue moved on by its own register: the owner's update is not "changed", the line follows the issue's status
+        if isinstance(exc,ValidationError) and issue.current.status in ['Resolved','Closed']:message='';changed=False
     ts=list(tasks(work))
     owner_actions=set(Grant.objects.filter(case=work.case,user_id=issue.current.owner_id,user__is_active=True,
         active=True,action__in=['issue.own','issue.work']).values_list('action',flat=True))

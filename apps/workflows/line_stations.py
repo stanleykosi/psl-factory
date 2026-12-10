@@ -27,6 +27,8 @@ UNREADABLE = (ValidationError, PermissionDenied, ObjectDoesNotExist, KeyError, A
 Station = namedtuple('Station', 'key label kind role act wait panel button', defaults=(None, None))
 
 LINES = {}
+# lines whose finish is their own native record, not the factory's check: an issue is done when it is Closed (QA's and the PM's closure log)
+NATIVE_FINISH = {'pmo-issues/v1'}
 
 
 def line(definition, *stations):
@@ -95,7 +97,7 @@ def progress(work, row):
     # the factory's own check finishes the line: the 'verify' station (or, on a line with none, the last one) is done only when
     # the work is verified and nothing it relied on has changed
     last = 'verify' if any(s.key == 'verify' for s in stations) else stations[-1].key
-    if done.get(last) != SKIP:
+    if done.get(last) != SKIP and work.definition not in NATIVE_FINISH:
         done[last] = done.get(last, True) is True and verified(work, row)
     current, rows = None, []
     for s in stations:
@@ -363,11 +365,14 @@ def _minutes(work, row):
               'acknowledge the issue and report progress', 'issue-followup', 'Go to the issue'),
       Station('close', 'Close', PERSON, 'the project’s PM', 'Check the issue is resolved, then close it.', 'close the issue', 'issue-followup', 'Go to the issue'))
 def _issues(work, row):
-    from .factory_issues import response
     panel = row['issues']
-    native = panel.get('native') or {}
-    return {'investigate': panel.get('investigation') is not None,
-            'owner': bool(native.get('acknowledged')) and response(work) is not None}
+    issue = panel.get('issue')
+    status = issue.current.status if issue is not None else (panel.get('native') or {}).get('status')   # the issue's own record, even when the reading failed
+    # the stations follow the issue's own status, never "a response exists" or the work's verified check: Acknowledge, Started and
+    # Progress updates keep the line with the owner; the owner's resolution moves it to Close; only the closure log (Closed) finishes it.
+    # An update moves the work to a new source, so any finished reading by Tola counts for station 1.
+    return {'investigate': panel.get('investigation') is not None or investigated(work),
+            'owner': status in ('Resolved', 'Closed'), 'close': status == 'Closed'}
 
 
 # Change request (pmo-change/v1). Board: L07 Request a change (7 stations, 10 Dec 2026). The change is logged before the work starts, so
