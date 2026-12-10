@@ -185,3 +185,24 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
   - "Recipients not available to you" is shown to the PMO Lead and the PM alike, so nobody can check who the client note goes to.
   - "The factory sends the approved note by itself", but after about a minute it still showed "Not sent yet".
   - Compare minutes work 17, which finished as delivered to Camala (finding 24). Check where the factory actually sends client notes in this setup.
+
+## Re-test after the round 2 fixes (10 Dec, 15:10–15:30, API 1.105.0, as Camala)
+- **Escalation (work 18):** ✅ end to end. After the Lendora change, Send showed "Sending from the factory is not set up… Send the approved note yourself, then record it here." Recorded: to Ojowa Odunayo, Lendora · Email · 10 Dec. Status is now "Sent, waiting for the reply", with an optional client-reply form.
+- **Issue (work 8):** ✅ no longer stuck. It moved to "Owner acknowledges and reports" with owner Camala.
+- **Weekly report (work 11):** ✅ the loop is gone. It now waits for the PMO Lead review, and the title reads "Weekly report · Lendora · loan management platform". The Scope section is still long, because this draft was made before the trim.
+- **Headers:** ✅ they show "Lendora · loan management platform · Lendora · PM Camala Chelsea", with "Waiting on …" where relevant.
+- **My work:** ✅ the finished Costing no longer shows as FIX.
+
+### 26. Issue: the owner (Camala) gets "Your turn" but no form to acknowledge or report (work 8)
+- **Why:** the line now waits on the owner, and the owner is Camala, but she can't act, so the line can't finish.
+- **Where:** /work/8 → Owner acknowledges and reports, signed in as Camala (owner and PM).
+- **What:**
+  - It shows "Your turn", the banner "Why it is stuck. Waiting for the owner's update", and the panel says "Nothing to record on this station from you."
+  - The owner's acknowledge and report form should show for the assigned owner. Check the owner write's permission (issue.own) and what the station offers when the owner is also the PM.
+
+### 27. My work: finished Minutes show as "FIX · Current meeting or action changes need new minutes" (work 17)
+- **Where:** /my-work → Formal minutes and action handoff · MTG-002 · All 5 stations done · VERIFIED.
+- **What:**
+  - This is the same pattern as the Costing "FIX" fixed in #331. After the line finishes, a later change (here, the escalation's and issue's changes to actions or records) flags it as needing rework.
+  - A finished line should not show a fix verb unless someone really must redo it. If the minutes really need a new version, say so plainly with a "Start new minutes" action.
+  - My work rows still use the old line names ("Formal minutes and action handoff", "Issue investigation and owner follow-up"). Only the Start menu was renamed.
