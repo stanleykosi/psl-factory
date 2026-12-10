@@ -162,7 +162,7 @@ describe('pause and continue (AC14 to AC18, AC21)', () => {
     await open(5202);
     fireEvent.click(button('Pause background work'));
     await waitFor(() => expect(posts()).toHaveLength(1));
-    const working = button('Working…');
+    const working = button(/^More actions$|^Working…$/);
     expect(working.disabled).toBe(true);
     fireEvent.click(working);
     fireEvent.click(working);
