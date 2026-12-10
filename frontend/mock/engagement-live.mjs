@@ -143,7 +143,7 @@ const PLANNING = {
       handed_at: null,
     },
     baseline: {
-      state: 'ready', revision: 3, held: '', can_agree: true, methods: ['email', 'signed_pdf'], signer: 'Dominion Obafemi', signer_named: false,
+      state: 'ready', revision: 3, held: '', can_agree: true, methods: ['email', 'signed_pdf'], signer: 'Dominion Obafemi', signer_named: false, signer_title: 'Operations Director', agreed_on: '2026-12-09',
       steps: [
         { key: 'approved', label: 'Costing and SOW approved', state: 'done', detail: 'The PM, PMO Lead, Finance and CEO approved this exact proposal in Costing.' },
         { key: 'signed', label: 'Client signed the SOW', state: 'done', detail: 'The client’s signed response is recorded.' },
@@ -280,6 +280,11 @@ function planningWrite(id, csrfOk, rawBytes) {
   if (body.action === 'confirm_plan' && p.plan_confirmation?.can_confirm && body.packet_id === p.packet_id) {
     livePlan[id] = { ...p, revision: p.revision + 1, plan_confirmation: { confirmed: true, can_confirm: false }, schedule: p.schedule && { ...p.schedule, confirmed: { at: '2026-12-10T09:30:00Z', by: 'Camala Chelsea' } } };
     return [200, { revision: p.revision + 1, record_id: p.packet_id }];
+  }
+  if (body.action === 'save_plan' && p.plan_confirmation?.can_confirm && body.packet_id === p.packet_id && Array.isArray(body.phases) && body.phases.length > 0) {
+    const number = (p.schedule?.revision?.number ?? 0) + 1;
+    livePlan[id] = { ...p, revision: p.revision + 1, schedule: p.schedule && { ...p.schedule, revision: { number, at: '2026-12-10T09:20:00Z', by: 'Camala Chelsea', phases: body.phases } } };
+    return [200, { revision: p.revision + 1, record_id: number }];
   }
   if (body.action === 'agree_baseline' && p.baseline?.can_agree && p.baseline.methods.includes(body.method) && body.sow_locator && body.prd_locator && body.sow_locator !== body.prd_locator) {
     livePlan[id] = { ...p, revision: p.revision + 1, baseline: { ...p.baseline, state: 'adopted', can_agree: false, steps: [] }, schedule: p.schedule && { ...p.schedule, agreed: { at: '2026-12-10T09:40:00Z', by: 'Camala Chelsea', version: 3 } } };

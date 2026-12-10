@@ -32,28 +32,32 @@ EMPTY_TEXT = {'type': 'string'}
 FACT = obj({'id': ID, 'version': REVISION, 'source_id': ID, 'source_party': TEXT, 'received_at': DATETIME,
     'summary': TEXT, 'effort_state': EFFORT, 'person_days': nullable(DAYS), 'changed_effort': BOOLEAN})
 RECORDED = obj({'revision': REVISION, 'record_id': ID})
+DATE = {'type': 'string', 'format': 'date'}
 CONFIRMATION = obj({'confirmed': BOOLEAN, 'can_confirm': BOOLEAN})
 BASELINE = obj({'state': choice('adopted', 'ready', 'held', 'not_ready'), 'revision': nullable(REVISION), 'held': EMPTY_TEXT,
     'steps': array(obj({'key': TEXT, 'label': TEXT, 'state': choice('done', 'waiting', 'held'), 'detail': TEXT}), limit=10),
     'sources': array(obj({'label': TEXT, 'evidence_id': ID}), limit=10), 'can_agree': BOOLEAN,
-    'methods': array(TEXT, limit=20), 'signer': nullable(TEXT), 'signer_named': BOOLEAN}, optional=('signer_named',))
+    'methods': array(TEXT, limit=20), 'signer': nullable(TEXT), 'signer_named': BOOLEAN, 'signer_title': nullable(TEXT), 'agreed_on': nullable(DATE)},
+    optional=('signer_named', 'signer_title', 'agreed_on'))
 
 
 # 10 Dec 2026 (L05 stations): the plan the station boards draw, from records the server already holds: Costing's milestones by week and
 # billing split, the planned start from the engagement, and who recorded the plan, the baseline and the hand-off, and when.
-DATE = {'type': 'string', 'format': 'date'}
 STEP = obj({'at': DATETIME, 'by': TEXT})
 WEEK = {'type': 'integer', 'minimum': 1, 'maximum': 52}
+# 10 Dec 2026: the PM's own version of the plan (a phase and its milestone by name, its weeks, and which Costing milestone it came from)
+PHASE = obj({'origin': nullable({'type': 'integer', 'minimum': 0, 'maximum': 13}), 'phase': {**TEXT, 'maxLength': 160}, 'milestone': {**TEXT, 'maxLength': 160}, 'weeks': WEEK})
 SCHEDULE = obj({'planned_start': nullable(DATE), 'weeks': nullable(WEEK),
     'milestones': array(obj({'name': TEXT, 'start_week': WEEK, 'end_week': WEEK}), limit=14),
     'billing_stages': array(obj({'name': TEXT, 'percent': TEXT, 'trigger': TEXT}), limit=6),
-    'confirmed': nullable(STEP), 'agreed': nullable(obj({'at': DATETIME, 'by': TEXT, 'version': REVISION})), 'handed_at': nullable(DATETIME)})
+    'confirmed': nullable(STEP), 'agreed': nullable(obj({'at': DATETIME, 'by': TEXT, 'version': REVISION})), 'handed_at': nullable(DATETIME),
+    'revision': nullable(obj({'number': REVISION, 'at': DATETIME, 'by': TEXT, 'phases': array(PHASE, limit=14)}))}, optional=('revision',))
 
 
 def schedule(actor, case, head, ready):
     """The plan as it stands: None when the project has no milestones, billing split or recorded step yet."""
     from apps.identity.services import can
-    from apps.pmo import commercial_stations as stations, planning_costing
+    from apps.pmo import commercial_stations as stations, planning_costing, planning_revision
     from apps.pmo.commercial_models import BaselineAdoption
     from apps.pmo.engagement_models import EngagementDetails
     from apps.pmo.models import CommercialCase
@@ -68,12 +72,14 @@ def schedule(actor, case, head, ready):
     done = planning_costing.confirmation(case, head) if head else None
     adoption = BaselineAdoption.objects.filter(revision__dossier__case=case).select_related('actor', 'revision').order_by('-pk').first()
     handed = DeliverySource.objects.filter(dossier__case=case, kind='scope_baseline', evidence=ready).order_by('-pk').first() if ready and can(actor, case, 'delivery.read') else None
+    revised = planning_revision.latest(case, head)
     if not (milestones or stages or done or adoption or handed):
         return None
     return {'planned_start': start, 'weeks': max((row['end_week'] for row in milestones), default=None), 'milestones': milestones, 'billing_stages': stages,
             'confirmed': {'at': done.created_at, 'by': name_of(done.actor)} if done else None,
             'agreed': {'at': adoption.created_at, 'by': name_of(adoption.actor), 'version': adoption.revision.number} if adoption else None,
-            'handed_at': handed.created_at if handed else None}
+            'handed_at': handed.created_at if handed else None,
+            'revision': {'number': revised.number, 'at': revised.created_at, 'by': name_of(revised.actor), 'phases': revised.phases} if revised else None}
 
 
 @endpoint(response=obj({
@@ -166,6 +172,7 @@ COMMAND = {'oneOf': [
          'purpose': choice(*PURPOSES), 'meeting_version_id': ID}),
     obj({'action': {'const': 'attach_agreed_plan'}, 'revision': REVISION, 'packet_id': ID, 'upload_id': ID}),
     obj({'action': {'const': 'confirm_plan'}, 'revision': REVISION, 'packet_id': ID}),
+    obj({'action': {'const': 'save_plan'}, 'revision': REVISION, 'packet_id': ID, 'phases': array(PHASE, limit=14)}),
     obj({'action': {'const': 'agree_baseline'}, 'revision': REVISION, 'method': {**TEXT, 'maxLength': 200},
          'sow_locator': {**TEXT, 'maxLength': 500}, 'prd_locator': {**TEXT, 'maxLength': 500},
          'signer_name': {**TEXT, 'maxLength': 160}}, optional=('signer_name',)),
@@ -189,6 +196,12 @@ def command(request, case_id, *, body):
         pks = list(FactoryWork.objects.filter(case_id=case_id, definition=factory_planning.DEFINITION).values_list('pk', flat=True)[:20])
         transaction.on_commit(lambda: [wake_waiting(pk) for pk in pks])
         return {'revision': Case.objects.get(pk=case_id).revision, 'record_id': body['packet_id']}
+    if action == 'save_plan':
+        # The PM's changes to Tola's plan, before it is confirmed; the same PM who may confirm it. Costing's estimate is not changed.
+        from apps.core.models import Case
+        from apps.pmo import planning_revision
+        saved = planning_revision.save(actor, case_id, body['packet_id'], body['revision'], body['phases'])
+        return {'revision': Case.objects.get(pk=case_id).revision, 'record_id': saved.pk}
     if action == 'agree_baseline':
         # The project's baseline is its own record (Costing's approved, client-signed SOW); no Planning permission is borrowed for it.
         from apps.pmo import planning_baseline

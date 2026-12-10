@@ -1,14 +1,17 @@
 'use client';
 
-// F-112B: the controls for steps 2 to 5 of a change, drawn inside ChangeActions: review the notice and the go-live note, record the
-// execution evidence, close with signatures, retry or cancel a delivery job, restart. Every control exists because the read lists it
-// (a document's `verdicts`, a job's `can_retry`, `can_close`, `can_restart`); nothing here knows who may act. One press is one request.
-// Sending, locking and error words come from ChangeActions' useWorkCommand. Success is never said here: the sections say what the
-// re-read shows.
-import { useState } from 'react';
+// F-112B: the controls for steps 5 to 7 of a change: review the notice and the go-live note, record the execution evidence, close with
+// signatures, retry or cancel a delivery job, restart. Every control exists because the read lists it (a document's `verdicts`, a job's
+// `can_retry`, `can_close`, `can_restart`); nothing here knows who may act. One press is one request. Sending, locking and error words come
+// from ChangeActions' useWorkCommand. Success is never said here: the sections say what the re-read shows.
+// 10 Dec 2026 (L07 boards 5 to 7): the station pages draw these as rows in the station panel, and the buttons sit in the sticky summary's
+// confirm bar. `useFollow` keeps the drafts, the confirmations and the sending; the station places what it returns.
+import { useState, type ReactNode } from 'react';
 
-import { Button, DateField, Dialog, Select, TextArea, TextField, type SelectOption } from '@/components';
+import { Button, DateField, Dialog, Select, TextArea, type SelectOption } from '@/components';
+import { ColHead, FieldRow, RowInput } from '@/features/stations/rows';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
+import type { PrimaryAction } from '@/features/work-item/live/StationLayout';
 
 import {
   blankSignature,
@@ -57,32 +60,41 @@ type Props = {
   pending: string | null;
   /** Sends once; resolves true when the write was accepted. */
   run: (id: string, inputs: Record<string, unknown>) => Promise<boolean>;
-  /** 10 Dec 2026 (L07 boards): the station page draws one part at a time (the notice, the execution and go-live note, the closure). */
-  only?: 'notice' | 'execution' | 'close';
+  /** The station page draws one part: the notice, the execution and go-live note, or the closure. */
+  only: 'notice' | 'execution' | 'close';
 };
+
+/** What a station places: the rows of its panel, the buttons of its confirm bar and the confirmation dialogs. */
+export type Follow = { work: ReactNode; action?: PrimaryAction; more: PrimaryAction[]; dialogs: ReactNode };
 
 const docTitle = (purpose: 'notice' | 'go_live') => (purpose === 'go_live' ? 'Go-live note' : 'Change notice');
 const BLANK_CLOSE: CloseChoice = { mode: undefined, receipt: undefined, pm: blankSignature(), client: blankSignature(), note: '' };
 const MODES: SelectOption[] = (Object.keys(MODE_WORDS) as CloseMode[]).map((m) => ({ value: m, label: MODE_WORDS[m] }));
 
-function SignatureBlock({ who, draft, proofs, set }: { who: string; draft: SignatureDraft; proofs: SelectOption[]; set: (patch: Partial<SignatureDraft>) => void }) {
+/** The signature's rows: the proof, five words copied from it and the time. The label column says what it is; the field's own name says whose. */
+function SignatureRows({ who, draft, proofs, set }: { who: string; draft: SignatureDraft; proofs: SelectOption[]; set: (patch: Partial<SignatureDraft>) => void }) {
   return (
-    <div className="wr-block" role="group" aria-label={`${who} signature`}>
-      <Select label={`${who} signature proof`} placeholder="Choose the proof" options={proofs} value={draft.evidence} onChange={(evidence) => set({ evidence })} />
+    <div role="group" aria-label={`${who} signature`}>
+      <FieldRow label="Proof">
+        <Select hideLabel label={`${who} signature proof`} placeholder="Choose the proof" options={proofs} value={draft.evidence} onChange={(evidence) => set({ evidence })} />
+      </FieldRow>
       {SIGNATURE_FIELDS.map(([key, label]) => (
-        <TextField key={key} label={`${who} ${label.toLowerCase()}`} value={draft[key]} onChange={(e) => set({ [key]: e.target.value })} />
+        <FieldRow key={key} label={label}>
+          <RowInput label={`${who} ${label.toLowerCase()}`} maxLength={200} value={draft[key]} onChange={(v) => set({ [key]: v })} />
+        </FieldRow>
       ))}
-      <DateField time label={`${who} signed at`} value={draft.signed_at} onChange={(signed_at) => set({ signed_at })} />
+      <FieldRow label="Signed at">
+        <DateField time hideLabel label={`${who} signed at`} value={draft.signed_at} onChange={(signed_at) => set({ signed_at })} />
+      </FieldRow>
     </div>
   );
 }
 
-export function FollowActions({ change: c, commands, blocked, busy, pending, run, only }: Props) {
+export function useFollow({ change: c, commands, blocked, busy, pending, run, only }: Props): Follow {
   const byId = (id: string) => commands.find((x) => x.id === id);
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [reasons, setReasons] = useState<Record<number, string>>({});
   const [exec, setExec] = useState<{ kind: string | undefined; evidence: string | undefined; note: string; scope: string }>({ kind: undefined, evidence: undefined, note: '', scope: '' });
-  const [closing, setClosing] = useState(only === 'close');
   const [close, setClose] = useState<CloseChoice>(BLANK_CLOSE);
   const [restartReason, setRestartReason] = useState('');
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -93,18 +105,87 @@ export function FollowActions({ change: c, commands, blocked, busy, pending, run
   const proofs: SelectOption[] = c.evidence.map((p) => ({ value: String(p.id), label: proofLabel(p) }));
   const reasonFor = (cmd: CommandDescriptor | undefined, own: string | null) => (cmd ? (cmd.disabledReason ?? blocked(cmd.id) ?? own) : 'Not available.');
   const closeCmd = byId('change.close');
+  const action = (a: Omit<PrimaryAction, 'busyLabel' | 'disabled'>): PrimaryAction => ({ ...a, busyLabel: 'Working…', disabled: busy });
+  const actions: PrimaryAction[] = [];
 
   // ---- document review ----
-  const reviewing = c.documents.filter((d) => d.verdicts.length > 0 && (only === undefined || (only === 'notice' && d.purpose === 'notice') || (only === 'execution' && d.purpose === 'go_live')));
+  const reviewing = c.documents.filter((d) => d.verdicts.length > 0 && ((only === 'notice' && d.purpose === 'notice') || (only === 'execution' && d.purpose === 'go_live')));
   const sendReview = (versionId: number, verdict: Verdict) => {
     const choice = { versionId, verdict, note: notes[versionId] ?? '' };
     if (reviewHeld(c, choice) !== null) return;
     void run('change.document_review', reviewInputs(choice)).then((ok) => ok && setNotes((n) => ({ ...n, [versionId]: '' })));
   };
+  const reviewRows = reviewing.map((d) => {
+    const title = docTitle(d.purpose);
+    const note = notes[d.id] ?? '';
+    for (const verdict of d.verdicts) {
+      const cmd = byId('change.document_review');
+      actions.push(
+        action({
+          label: VERDICT_WORDS[verdict],
+          ariaLabel: `${VERDICT_WORDS[verdict]} the ${title.toLowerCase()}`,
+          kind: verdict === 'approve' ? 'primary' : verdict === 'reject' ? 'reject' : 'secondary',
+          reason: reasonFor(cmd, reviewHeld(c, { versionId: d.id, verdict, note })),
+          busy: pending === 'change.document_review',
+          onClick: () => (CONFIRMED.includes(verdict) ? setConfirm({ kind: 'review', versionId: d.id, verdict }) : sendReview(d.id, verdict)),
+        }),
+      );
+    }
+    return (
+      <div key={d.id} role="group" aria-label={`Review the ${title.toLowerCase()}`}>
+        <ColHead title={`Review the ${title.toLowerCase()}`} note="Your note goes with your answer" />
+        <FieldRow label="Your note" bare>
+          <TextArea label={`${title} review note`} limit={NOTE_LIMIT} value={note} onChange={(e) => setNotes((n) => ({ ...n, [d.id]: e.target.value }))} />
+        </FieldRow>
+      </div>
+    );
+  });
 
   // ---- execution ----
   const execCmd = byId('change.execution');
   const execOwn = executionHeld(c, exec);
+  const evidenceRows =
+    only === 'execution' && c.stage === 'execution' && execCmd ? (
+      <div role="group" aria-label="Record execution evidence">
+        <ColHead title="Record execution evidence" note="One step at a time" />
+        {recorded.length > 0 && <p className="st-foot">Sent from this page: {recorded.join(', ')}. The step above updates when the page reads the change again.</p>}
+        <FieldRow label="Which step">
+          <Select hideLabel label="Which step" placeholder="Choose the step" options={EXECUTION_KINDS.map(([value, label]) => ({ value, label }))} value={exec.kind} onChange={(kind) => setExec((e) => ({ ...e, kind }))} />
+        </FieldRow>
+        <FieldRow label="What was done" bare>
+          <TextArea label="What was done" limit={NOTE_LIMIT} value={exec.note} onChange={(e) => setExec((x) => ({ ...x, note: e.target.value }))} />
+        </FieldRow>
+        {proofs.length === 0 ? (
+          <FieldRow label="Proof">
+            <span className="st-text">{FOLLOW_TEXT.noProof}</span>
+          </FieldRow>
+        ) : (
+          <FieldRow label="Proof">
+            <Select hideLabel label="Proof" placeholder="Choose the proof" options={proofs} value={exec.evidence} onChange={(evidence) => setExec((x) => ({ ...x, evidence }))} />
+          </FieldRow>
+        )}
+        <FieldRow label="Scope items" bare>
+          <TextArea label="Scope items, one per line" optional limit={NOTE_LIMIT} value={exec.scope} onChange={(e) => setExec((x) => ({ ...x, scope: e.target.value }))} />
+        </FieldRow>
+      </div>
+    ) : null;
+  if (evidenceRows && execCmd) {
+    actions.push(
+      action({
+        label: 'Record evidence',
+        reason: reasonFor(execCmd, execOwn),
+        busy: pending === execCmd.id,
+        onClick: () => {
+          const kind = exec.kind;
+          void run(execCmd.id, executionInputs(exec)).then((ok) => {
+            if (!ok) return;
+            setRecorded((r) => [...r, kindWords(kind ?? '')]);
+            setExec({ kind: undefined, evidence: undefined, note: '', scope: '' });
+          });
+        },
+      }),
+    );
+  }
 
   // ---- delivery jobs ----
   const jobCmd = byId('change.operate_delivery');
@@ -113,6 +194,44 @@ export function FollowActions({ change: c, commands, blocked, busy, pending, run
     if (jobHeld(c, choice) !== null) return;
     void run('change.operate_delivery', jobInputs(choice)).then((ok) => ok && setReasons((r) => ({ ...r, [job.id]: '' })));
   };
+  const jobs = only !== 'close' && jobCmd ? c.jobs.filter((j) => j.can_retry || cancelOffered(j)) : [];
+  const jobRows =
+    jobs.length > 0 && jobCmd ? (
+      <div role="group" aria-label="Delivery jobs">
+        <ColHead title="Delivery jobs" note="Retry or cancel with a reason" />
+        {jobs.map((job) => {
+          const reasonText = reasons[job.id] ?? '';
+          return (
+            <div key={job.id} role="group" aria-label={`Job ${job.id}`}>
+              <FieldRow label={`Job ${job.id} · ${job.status}`} bare>
+                <TextArea label={`Job ${job.id} reason`} limit={NOTE_LIMIT} value={reasonText} onChange={(e) => setReasons((r) => ({ ...r, [job.id]: e.target.value }))} />
+              </FieldRow>
+              <div className="st-choicerow">
+                {(['retry', 'cancel'] as const)
+                  .filter((op) => (op === 'retry' ? job.can_retry : cancelOffered(job)))
+                  .map((operation) => {
+                    const reason = reasonFor(jobCmd, jobHeld(c, { job, operation, reason: reasonText }));
+                    return (
+                      <Button
+                        key={operation}
+                        kind={operation === 'cancel' ? 'secondary' : 'primary'}
+                        disabled={busy || reason !== null}
+                        busy={pending === jobCmd.id}
+                        busyLabel="Working…"
+                        reason={reason}
+                        aria-label={`${operation === 'retry' ? 'Retry' : 'Cancel'} job ${job.id}`}
+                        onClick={() => setConfirm({ kind: 'job', job, operation })}
+                      >
+                        {operation === 'retry' ? 'Retry' : 'Cancel'}
+                      </Button>
+                    );
+                  })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    ) : null;
 
   // ---- close ----
   const setSig = (who: 'pm' | 'client') => (patch: Partial<SignatureDraft>) => setClose((f) => ({ ...f, [who]: { ...f[who], ...patch } }));
@@ -124,201 +243,82 @@ export function FollowActions({ change: c, commands, blocked, busy, pending, run
       if (!ok) return;
       setClosedWith(sent);
       setClose(BLANK_CLOSE);
-      setClosing(false);
     });
   };
   const receipts: SelectOption[] = receiptChoices(c).map((id) => ({ value: String(id), label: `Receipt ${id}` }));
+  const closing = only === 'close' && c.can_close && c.closure_id === null && closeCmd;
+  const closeRows = closing ? (
+    <div role="group" aria-label="Record signatures">
+      <ColHead title="Who signs and how" note="Choose one" />
+      <FieldRow label="Signing">
+        <Select hideLabel label="How it is signed" placeholder="Choose" options={MODES} value={close.mode} onChange={(mode) => setClose((f) => ({ ...f, mode: mode as CloseMode }))} />
+      </FieldRow>
+      <FieldRow label="Receipt">
+        {receipts.length === 0 ? <span className="st-text">No receipt is recorded for the notice or the go-live note yet.</span> : <Select hideLabel label="Receipt" placeholder="Choose the receipt" options={receipts} value={close.receipt} onChange={(receipt) => setClose((f) => ({ ...f, receipt }))} />}
+      </FieldRow>
+      {proofs.length === 0 && (
+        <FieldRow label="Proof">
+          <span className="st-text">{FOLLOW_TEXT.noProof}</span>
+        </FieldRow>
+      )}
+      <ColHead title="PM’s signature" note="Internal · copy from the signed proof" />
+      <SignatureRows who="PM" draft={close.pm} proofs={proofs} set={setSig('pm')} />
+      {close.mode === 'signed' && (
+        <>
+          <ColHead title="Client’s signature (recorded by you; the client does not log in)" note="Outside proof" />
+          <SignatureRows who="Client" draft={close.client} proofs={proofs} set={setSig('client')} />
+        </>
+      )}
+      <FieldRow label="Closing note" bare>
+        <TextArea label="Closing note" limit={NOTE_LIMIT} value={close.note} onChange={(e) => setClose((f) => ({ ...f, note: e.target.value }))} />
+      </FieldRow>
+      <p className="st-foot">{FOLLOW_TEXT.signatureHelp}</p>
+    </div>
+  ) : null;
+  if (closing && closeCmd) {
+    actions.push(
+      action({
+        label: 'Close the change',
+        reason: reasonFor(closeCmd, closeHeld(c, close)),
+        busy: pending === closeCmd.id,
+        onClick: () => (close.mode === 'owner_applicability' ? setConfirm({ kind: 'close' }) : sendClose()),
+      }),
+    );
+  }
 
   // ---- restart ----
   const restartCmd = byId('change.restart');
+  const restarting = only === 'close' && c.can_restart && restartCmd;
+  const restartRows = restarting ? (
+    <div role="group" aria-label="Restart the change">
+      <ColHead title="Restart the change" note="Starts the approvals again" />
+      <FieldRow label="Why restart" bare>
+        <TextArea label="Why restart" limit={RESTART_LIMIT} value={restartReason} onChange={(e) => setRestartReason(e.target.value)} />
+      </FieldRow>
+    </div>
+  ) : null;
+  if (restarting && restartCmd) {
+    actions.push(action({ label: 'Restart', kind: 'secondary', reason: reasonFor(restartCmd, restartHeld(c, restartReason)), busy: pending === restartCmd.id, onClick: () => setConfirm({ kind: 'restart' }) }));
+  }
 
-  const noWords = (cmd: CommandDescriptor | undefined) => (cmd ? (cmd.disabledReason ?? null) : 'Not available.');
-
-  return (
+  const work = (
     <>
-      {reviewing.map((d) => {
-        const title = docTitle(d.purpose);
-        const note = notes[d.id] ?? '';
-        return (
-          <section key={d.id} className="wr-block" aria-label={`Review the ${title.toLowerCase()}`}>
-            <h3 className="wr-head">Review the {title.toLowerCase()}</h3>
-            <TextArea label={`${title} review note`} limit={NOTE_LIMIT} value={note} onChange={(e) => setNotes((n) => ({ ...n, [d.id]: e.target.value }))} />
-            <div className="wr-buttons">
-              {d.verdicts.map((verdict) => {
-                const cmd = byId('change.document_review');
-                const reason = reasonFor(cmd, reviewHeld(c, { versionId: d.id, verdict, note }));
-                return (
-                  <Button
-                    key={verdict}
-                    kind={verdict === 'approve' ? 'primary' : verdict === 'reject' ? 'reject' : 'secondary'}
-                    disabled={busy || reason !== null}
-                    busy={pending === 'change.document_review'}
-                    busyLabel="Working…"
-                    reason={reason}
-                    aria-label={`${VERDICT_WORDS[verdict]} the ${title.toLowerCase()}`}
-                    onClick={() => (CONFIRMED.includes(verdict) ? setConfirm({ kind: 'review', versionId: d.id, verdict }) : sendReview(d.id, verdict))}
-                  >
-                    {VERDICT_WORDS[verdict]}
-                  </Button>
-                );
-              })}
-            </div>
-          </section>
-        );
-      })}
-
-      {(only === undefined || only === 'execution') && c.stage === 'execution' && execCmd && (
-        <section className="wr-block" aria-label="Record execution evidence">
-          <h3 className="wr-head">Record execution evidence</h3>
-          {recorded.length > 0 && <p className="wr-line">Sent from this page: {recorded.join(', ')}. The step above updates when the page reads the change again.</p>}
-          <Select label="Which step" placeholder="Choose the step" options={EXECUTION_KINDS.map(([value, label]) => ({ value, label }))} value={exec.kind} onChange={(kind) => setExec((e) => ({ ...e, kind }))} />
-          <TextArea label="What was done" limit={NOTE_LIMIT} value={exec.note} onChange={(e) => setExec((x) => ({ ...x, note: e.target.value }))} />
-          {proofs.length === 0 ? (
-            <p className="wr-line">{FOLLOW_TEXT.noProof}</p>
-          ) : (
-            <Select label="Proof" placeholder="Choose the proof" options={proofs} value={exec.evidence} onChange={(evidence) => setExec((x) => ({ ...x, evidence }))} />
-          )}
-          <TextArea label="Scope items, one per line" optional limit={NOTE_LIMIT} value={exec.scope} onChange={(e) => setExec((x) => ({ ...x, scope: e.target.value }))} />
-          <div className="wr-buttons">
-            {(() => {
-              const reason = reasonFor(execCmd, execOwn);
-              return (
-                <Button
-                  disabled={busy || reason !== null}
-                  busy={pending === execCmd.id}
-                  busyLabel="Working…"
-                  reason={reason}
-                  onClick={() => {
-                    const kind = exec.kind;
-                    void run(execCmd.id, executionInputs(exec)).then((ok) => {
-                      if (!ok) return;
-                      setRecorded((r) => [...r, kindWords(kind ?? '')]);
-                      setExec({ kind: undefined, evidence: undefined, note: '', scope: '' });
-                    });
-                  }}
-                >
-                  Record evidence
-                </Button>
-              );
-            })()}
-          </div>
-        </section>
-      )}
-
-      {only !== 'close' && c.jobs.some((j) => j.can_retry || cancelOffered(j)) && jobCmd && (
-        <section className="wr-block" aria-label="Delivery jobs">
-          <h3 className="wr-head">Delivery jobs</h3>
-          {c.jobs
-            .filter((j) => j.can_retry || cancelOffered(j))
-            .map((job) => {
-              const reasonText = reasons[job.id] ?? '';
-              return (
-                <div key={job.id} className="wr-block" role="group" aria-label={`Job ${job.id}`}>
-                  <h4 className="wr-sub">Job {job.id} · {job.status}</h4>
-                  <TextArea label={`Job ${job.id} reason`} limit={NOTE_LIMIT} value={reasonText} onChange={(e) => setReasons((r) => ({ ...r, [job.id]: e.target.value }))} />
-                  <div className="wr-buttons">
-                    {(['retry', 'cancel'] as const)
-                      .filter((op) => (op === 'retry' ? job.can_retry : cancelOffered(job)))
-                      .map((operation) => {
-                        const reason = reasonFor(jobCmd, jobHeld(c, { job, operation, reason: reasonText }));
-                        return (
-                          <Button
-                            key={operation}
-                            kind={operation === 'cancel' ? 'secondary' : 'primary'}
-                            disabled={busy || reason !== null}
-                            busy={pending === jobCmd.id}
-                            busyLabel="Working…"
-                            reason={reason}
-                            aria-label={`${operation === 'retry' ? 'Retry' : 'Cancel'} job ${job.id}`}
-                            onClick={() => setConfirm({ kind: 'job', job, operation })}
-                          >
-                            {operation === 'retry' ? 'Retry' : 'Cancel'}
-                          </Button>
-                        );
-                      })}
-                  </div>
-                </div>
-              );
-            })}
-        </section>
-      )}
-
-      {(only === undefined || only === 'close') && c.can_close && c.closure_id === null && closeCmd && (
-        <section className="wr-block" aria-label="Record signatures">
-          <h3 className="wr-head">Record signatures</h3>
-          {!closing ? (
-            <div className="wr-buttons">
-              <Button kind="secondary" disabled={noWords(closeCmd) !== null} reason={noWords(closeCmd)} onClick={() => setClosing(true)}>
-                Record signatures
-              </Button>
-            </div>
-          ) : (
-            <>
-              <Select label="How it is signed" placeholder="Choose" options={MODES} value={close.mode} onChange={(mode) => setClose((f) => ({ ...f, mode: mode as CloseMode }))} />
-              {receipts.length === 0 ? (
-                <p className="wr-line">No receipt is recorded for the notice or the go-live note yet.</p>
-              ) : (
-                <Select label="Receipt" placeholder="Choose the receipt" options={receipts} value={close.receipt} onChange={(receipt) => setClose((f) => ({ ...f, receipt }))} />
-              )}
-              {proofs.length === 0 && <p className="wr-line">{FOLLOW_TEXT.noProof}</p>}
-              <p className="wr-line">{FOLLOW_TEXT.signatureHelp}</p>
-              <h4 className="wr-sub">PM’s signature</h4>
-              <SignatureBlock who="PM" draft={close.pm} proofs={proofs} set={setSig('pm')} />
-              {close.mode === 'signed' && (
-                <>
-                  <h4 className="wr-sub">Client’s signature (recorded by you; the client does not log in)</h4>
-                  <SignatureBlock who="Client" draft={close.client} proofs={proofs} set={setSig('client')} />
-                </>
-              )}
-              <TextArea label="Closing note" limit={NOTE_LIMIT} value={close.note} onChange={(e) => setClose((f) => ({ ...f, note: e.target.value }))} />
-              <div className="wr-buttons">
-                {(() => {
-                  const reason = reasonFor(closeCmd, closeHeld(c, close));
-                  return (
-                    <Button
-                      disabled={busy || reason !== null}
-                      busy={pending === closeCmd.id}
-                      busyLabel="Working…"
-                      reason={reason}
-                      onClick={() => (close.mode === 'owner_applicability' ? setConfirm({ kind: 'close' }) : sendClose())}
-                    >
-                      Close the change
-                    </Button>
-                  );
-                })()}
-                <Button kind="secondary" disabled={busy} onClick={() => setClosing(false)}>
-                  Not now
-                </Button>
-              </div>
-            </>
-          )}
-        </section>
-      )}
-
-      {(only === undefined || only === 'close') && c.closure_id !== null && closedWith && (
-        <p className="wr-line">
+      {reviewRows}
+      {evidenceRows}
+      {jobRows}
+      {closeRows}
+      {c.closure_id !== null && closedWith && (
+        <p className="st-foot">
           Signed from this page: {MODE_WORDS[closedWith.mode]}. PM signature proof no. {closedWith.pm}
           {closedWith.client ? `, client signature proof no. ${closedWith.client}` : ''}.
         </p>
       )}
+      {restartRows}
+    </>
+  );
 
-      {(only === undefined || only === 'close') && c.can_restart && restartCmd && (
-        <section className="wr-block" aria-label="Restart the change">
-          <h3 className="wr-head">Restart the change</h3>
-          <TextArea label="Why restart" limit={RESTART_LIMIT} value={restartReason} onChange={(e) => setRestartReason(e.target.value)} />
-          <div className="wr-buttons">
-            {(() => {
-              const reason = reasonFor(restartCmd, restartHeld(c, restartReason));
-              return (
-                <Button kind="secondary" disabled={busy || reason !== null} busy={pending === restartCmd.id} busyLabel="Working…" reason={reason} onClick={() => setConfirm({ kind: 'restart' })}>
-                  Restart
-                </Button>
-              );
-            })()}
-          </div>
-        </section>
-      )}
-
+  const dialogs = (
+    <>
       {confirm?.kind === 'review' && (
         <Dialog
           title={`${VERDICT_WORDS[confirm.verdict]} the ${docTitle(c.documents.find((d) => d.id === confirm.versionId)?.purpose ?? 'notice').toLowerCase()}`}
@@ -382,4 +382,6 @@ export function FollowActions({ change: c, commands, blocked, busy, pending, run
       )}
     </>
   );
+
+  return { work, action: actions[0], more: actions.slice(1), dialogs };
 }

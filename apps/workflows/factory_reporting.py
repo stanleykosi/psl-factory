@@ -31,6 +31,9 @@ SCHEMA={'type':'object','properties':{'protocol':{'const':PROTOCOL},'inputs':INP
 START_INPUT={'type':'object','properties':INPUT['properties'],'required':[],'additionalProperties':False}
 SECTIONS={'executive_summary','scope','status','risks','timeline','dependencies','next_steps'}
 TEMPLATE_REQUIRED = 'Choose a client report template before Tola can prepare the report.'
+# 10 Dec 2026 (L10 boards): the one finding the work page answers with a plain "review the changed sources" control
+SOURCES_CHANGED = 'Selected native report inventory changed; explicitly review the current source snapshot'
+TOLA_PREPARED = 'Tola prepared the client report for review.'
 
 def default_week(now=None):
     """The reporting week the factory reports on (9 Dec 2026): the last whole Monday-to-Sunday week, in PSL's own time (Lagos)."""
@@ -113,7 +116,7 @@ def _assert_current_source(work, reader, data, action):
         require(work.source_head.created_by,work.case,grant)
     current_inventory = inventory(reader, work.case, data['inputs'])
     if current_inventory['manifest'] != data['manifest']:
-        raise ValidationError('Selected native report inventory changed; explicitly review the current source snapshot')
+        raise ValidationError(SOURCES_CHANGED)
     return current_inventory
 
 
@@ -547,5 +550,5 @@ def projection(actor,work,*,include_progress=False,execution_profile=None):
         except PermissionDenied:pass
     from . import factory_reporting_sent as sent
     record_mode=bool(v and sent.uses_record(work))
-    return {'data':data,'document':v,'receipts':receipts,'jobs':jobs,'finding':issue,'readiness_changed':changed,'next_options':options,'next_action':next_action,'can_correct':can_correct,'can_restart':can_restart,'review_verdicts':verdicts, 'template_required':template_required,
+    return {'data':data,'document':v,'receipts':receipts,'jobs':jobs,'finding':issue,'readiness_changed':changed,'next_options':options,'next_action':next_action,'sources_changed':current_inventory is None and issue==SOURCES_CHANGED,'can_correct':can_correct,'can_restart':can_restart,'review_verdicts':verdicts, 'template_required':template_required,
             'return_review':review if review and review.verdict in ['return','reject'] else None,'delivery':delivery,'progress':progress,'record_mode':record_mode,'sent_record':sent.sent_record(work,v) if v else None,'can_record_sent':bool(record_mode and v and not sent.why_not_record(actor,work,v))}

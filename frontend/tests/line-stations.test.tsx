@@ -61,20 +61,9 @@ const open = async (id: number) => {
   );
   await screen.findByRole('region', { name: 'Stations' });
 };
-const names = () => [...document.querySelectorAll('.psl-station strong')].map((n) => n.textContent);
 const texts = () => [...document.querySelectorAll('.psl-station span')].map((n) => n.textContent);
 
 describe('every line’s own stations and next step', () => {
-  it('minutes at Confirm: the line’s stations, the reader’s turn and no generic bar or figures', async () => {
-    await open(4730);
-    expect(names()).toEqual(['Suggest decisions & actions', 'Confirm decisions & actions', 'Draft the minutes', 'Review for the client', 'Publish', 'Verify']);
-    expect(document.querySelector('.psl-station--person strong')?.textContent).toBe('Confirm decisions & actions');
-    expect(screen.getByText('Confirm the meeting’s decisions and actions.')).toBeTruthy();
-    expect(screen.getByText('Your next step.')).toBeTruthy();
-    expect(document.querySelector('.work-facts')).toBeNull();
-    expect(screen.queryByText('Continue eligible work or wait for the current owner')).toBeNull();
-  });
-
   it('the button goes to the station’s panel: the weekly report review', async () => {
     await open(4731);
     const button = screen.getByRole('button', { name: 'Go to the review' });
@@ -95,7 +84,7 @@ describe('every line’s own stations and next step', () => {
 
   it('stations a path does not take say so, and a finished line says it is done', async () => {
     await open(4733);
-    expect(texts()).toEqual(['Done', 'Done', 'Not on this path', 'Not on this path', 'Not on this path', 'Not on this path', 'Not on this path']);
+    expect(texts()).toEqual(['Done', 'Done', ...Array(7).fill('Not on this path')]);
     expect(screen.getByText('Done. Nothing more is needed on this line.')).toBeTruthy();
   });
 

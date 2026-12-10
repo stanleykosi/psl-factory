@@ -72,7 +72,7 @@ class TheWalk(TestCase):
     def test_an_unreadable_record_is_never_done_and_a_later_record_never_shows_done_before_an_earlier_station(self):
         w = work('pmo-weekly-report/v1', status='verified')
         current, rows = walk(w, {})                     # the row has no report panel: nothing can be read
-        self.assertEqual(current, 'collect')
+        self.assertEqual(current, 'week')
         self.assertNotIn('done', rows.values())
         version = Version('approve')
         row = {'reporting': {'data': {'inputs': {}, 'manifest': None}, 'document': version, 'receipts': [], 'jobs': []}}
@@ -80,17 +80,17 @@ class TheWalk(TestCase):
         self.assertEqual(current, 'publish')            # a version exists, so the earlier stations count; the send has not run
         row['reporting']['document'] = None
         current, rows = walk(work('pmo-weekly-report/v1'), row)
-        self.assertEqual((current, rows['review']), ('collect', 'todo'))
+        self.assertEqual((current, rows['review']), ('week', 'todo'))
 
     def test_stopped_changed_and_uncertain_work_say_so_instead_of_a_station_step(self):
         row = {'reporting': {'data': {'inputs': {'content_id': 4}, 'manifest': {'a': 1}}, 'document': None, 'receipts': [], 'jobs': []}}
         w = work('pmo-weekly-report/v1', status='cancelled')
-        self.assertEqual(ls.next_step(w, row, 'assemble', set())['text'], 'This work was stopped. Its history is kept below.')
+        self.assertEqual(ls.next_step(w, row, 'update', set())['text'], 'This work was stopped. Its history is kept below.')
         w = work('pmo-weekly-report/v1')
-        step = ls.next_step(w, {**row, 'readiness_changed': True, 'can_reassess': True}, 'assemble', set())
+        step = ls.next_step(w, {**row, 'readiness_changed': True, 'can_reassess': True}, 'update', set())
         self.assertEqual((step['for_you'], step['text']), (True, 'A record this work relied on has changed. Check the change before the work goes on.'))
-        step = ls.next_step(w, {**row, 'can_reconcile': False}, 'assemble', set())
-        self.assertEqual(step['text'], 'Tola is assembling the report on the client template. Nothing is needed from you now.')
+        step = ls.next_step(w, {**row, 'can_reconcile': False}, 'update', set())
+        self.assertEqual(step['text'], 'Tola is writing the update and assembling the report on the client template. Nothing is needed from you now.')
         w.status = 'waiting_effect'
         step = ls.next_step(w, row, 'publish', set())
         self.assertEqual((step['for_you'], step['text']), (False, 'We don’t know whether the last send arrived. Waiting for it to be checked.'))
@@ -157,9 +157,9 @@ class PmoLines(TestCase):
                 'receipts': list(receipts), 'jobs': list(jobs)}
 
     def test_weekly_report(self):
-        self.assertEqual(walk(work('pmo-weekly-report/v1'), {'reporting': self.report()})[0], 'collect')
+        self.assertEqual(walk(work('pmo-weekly-report/v1'), {'reporting': self.report()})[0], 'week')
         row = {'reporting': self.report(content_id=None, template_id=3)}
-        self.assertEqual(walk(work('pmo-weekly-report/v1'), row)[0], 'write')
+        self.assertEqual(walk(work('pmo-weekly-report/v1'), row)[0], 'update')
         row = {'reporting': self.report(Version(), content_id=4, template_id=3)}
         self.assertEqual(walk(work('pmo-weekly-report/v1'), row)[0], 'review')
         _, other = steps(work('pmo-weekly-report/v1'), row)
@@ -168,10 +168,11 @@ class PmoLines(TestCase):
         self.assertEqual(walk(work('pmo-weekly-report/v1'), row)[0], 'review')        # a returned report is not approved
         unknown = Job(status='unknown')
         current, rows = walk(work('pmo-weekly-report/v1'), {'reporting': self.report(Version('approve'), jobs=[unknown], content_id=4)})
-        self.assertEqual((current, rows['check']), ('publish', 'todo'))
+        self.assertEqual((current, rows['publish']), ('publish', 'todo'))      # a send whose result is unknown stays on the send
+        self.assertEqual(list(rows), ['week', 'update', 'review', 'publish'])
         sent = {'reporting': self.report(Version('approve'), receipts=[1], jobs=[Job(status='confirmed')], content_id=4)}
         current, rows = walk(work('pmo-weekly-report/v1'), sent)
-        self.assertEqual((current, rows['check']), ('verify', 'skipped'))
+        self.assertEqual(current, 'publish')
         self.assertIsNone(walk(work('pmo-weekly-report/v1', status='verified'), sent)[0])
 
     def test_leadership_report_reviews_monthly_reports_only(self):
@@ -435,8 +436,37 @@ class MinutesAudience(TestCase):
 
     def test_client_minutes_have_a_review_and_a_publish_step(self):
         current, rows = self.minutes('client')
-        self.assertEqual((current, rows['review'], rows['publish']), ('confirm', 'todo', 'todo'))
+        self.assertEqual((current, rows['review'], rows['send']), ('actions', 'todo', 'todo'))
 
     def test_internal_minutes_skip_them(self):
         _, rows = self.minutes('internal')
-        self.assertEqual((rows['review'], rows['publish']), ('skipped', 'skipped'))
+        self.assertEqual((rows['review'], rows['send']), ('skipped', 'skipped'))
+
+    def test_the_five_stations_are_the_boards(self):
+        _, rows = self.minutes('client')
+        self.assertEqual(list(rows), ['meeting', 'actions', 'draft', 'review', 'send'])
+
+    def test_the_draft_is_the_pms_station_until_it_is_sent_for_review(self):
+        import json
+        w = work('pmo-minutes/v1')
+        w.source_head = SimpleNamespace(body=json.dumps({'audience': 'client'}))
+        panel = {**self.panel, 'native': {'stage': 'publication', 'review_request_needed': True}, 'confirmation': object(), 'can_request_review': True}
+        current, rows = walk(w, {'minutes': panel})
+        self.assertEqual((current, rows['draft'], rows['review']), ('draft', 'current', 'todo'))
+        mine, _ = steps(w, {'minutes': panel}, panels=['minutes'])
+        _, other = steps(w, {'minutes': {**panel, 'can_request_review': False}}, panels=['minutes'])
+        self.assertEqual((mine['text'], mine['target'], mine['for_you']), ('Send the draft minutes to the PMO Lead for review.', 'minutes', True))
+        self.assertEqual(other['text'], 'Waiting for the project’s PM to send the minutes for review.')
+        # once it is with the PMO Lead the draft is done and the review is the current station
+        sent = {**panel, 'native': {'stage': 'publication', 'review_request_needed': False}}
+        self.assertEqual(walk(w, {'minutes': sent})[0], 'review')
+
+    def test_where_sending_is_not_set_up_the_pm_sees_the_record_step(self):
+        w = work('pmo-minutes/v1')
+        import json
+        w.source_head = SimpleNamespace(body=json.dumps({'audience': 'client'}))
+        panel = {**self.panel, 'native': {'stage': 'publication'}, 'confirmation': object(), 'record_mode': True, 'can_record_sent': True}
+        mine, _ = steps(w, {'minutes': panel}, panels=['minutes'])
+        _, other = steps(w, {'minutes': {**panel, 'can_record_sent': False}}, panels=['minutes'])
+        self.assertEqual((mine['text'], mine['target']), ('Send the approved minutes, then record who they went to.', 'minutes'))
+        self.assertEqual(other['text'], 'Waiting for the project’s PM to record that the minutes were sent.')

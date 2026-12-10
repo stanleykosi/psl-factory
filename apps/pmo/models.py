@@ -109,6 +109,7 @@ class MeetingVersion(AppendOnly):
     purpose = models.CharField(max_length=240)
     summary = models.TextField()
     participant_ids = models.JSONField()
+    client_attendees = models.JSONField(default=list)
     decisions = models.JSONField()
     evidence = models.ForeignKey('core.Evidence',on_delete=models.PROTECT)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
@@ -225,6 +226,7 @@ from .signature_models import CommercialSignaturePacket, CommercialSignatureUse,
 
 from .progress_models import DeliveryProgressSource, DeliveryProgressObservation, DeliveryProgressCorrelation
 from .planning_input_models import PlanningDepartmentInput
+from .plan_revision_models import PlanRevision
 from .go_live_reply_models import GoLiveClientReply, GoLiveReplyIssue, GoLiveRemediation
 from .archive_transfer_models import ArchiveCopyPlan, ArchiveCopyFile, ArchiveCopyJob, ArchiveCopyAttempt, ArchiveCopyReceipt, SyntheticArchiveObject
 from .issue_team_models import IssueTeamAssignment, IssueTeamReply

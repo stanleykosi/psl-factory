@@ -18,3 +18,37 @@
   .st-plan .psl-btn { min-width: 44px; min-height: 44px; justify-content: center; }
   .st-plan.st-plan--head { display: none; }
 }
+
+/* 10 Dec 2026 (L05 board 1): the editable plan. grip | phase | weeks | starts | milestone | due | billing stage | Why? | × (last).
+   A changed field's tag (.st-was, from features/stations) floats on the phase cell and never moves the layout. */
+.st-edit { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1.5fr) max-content 64px minmax(0, 1.5fr) 64px minmax(0, 1.1fr) 50px 44px; align-items: center; column-gap: 10px; min-height: 52px; box-sizing: border-box; padding: 4px 14px; background: var(--surface); border-bottom: 1px solid var(--rule-soft); font-size: 14px; }
+.st-edit--head { min-height: 30px; padding-top: 0; padding-bottom: 0; background: var(--steel); border-top: 1px solid var(--rule-soft); font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }
+.st-edit--changed { background: var(--signal-tint); }
+.st-edit--dragging { opacity: .5; }
+.st-edit--removed .st-input, .st-edit--removed .st-edit__cell { text-decoration: line-through; color: var(--ink-muted); }
+.st-edit__cell { position: relative; display: flex; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+.st-edit__cell .st-input { flex: 1; }
+.st-edit__cell::before { content: attr(data-label); display: none; font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }
+.st-edit__grip { display: inline-flex; align-items: center; justify-content: center; width: 28px; min-height: 36px; color: var(--ink-muted); cursor: grab; }
+.st-edit__grip:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.st-edit__grip[aria-disabled="true"] { cursor: default; opacity: .4; }
+.st-edit .psl-btn { white-space: nowrap; justify-self: start; min-height: 36px; }
+.st-edit .sl-step { flex: none; }
+.st-edit .sl-step input { width: 36px; height: 34px; box-sizing: border-box; border: 0; padding: 0; text-align: center; background: transparent; font: inherit; color: var(--ink); }
+.st-plan--invoice { grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr); }
+.st-moved s { color: var(--ink-muted); font-weight: 400; margin-right: 6px; }
+.st-changed { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--rule-soft); }
+.st-changed p { margin: 0; font-size: 13px; line-height: 1.45; }
+.st-hint { margin: 0; padding-top: 8px; font-size: 12px; line-height: 1.5; color: var(--ink-muted); }
+
+@media (max-width: 719.98px) {
+  .st-edit { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 12px; row-gap: 8px; padding: 10px 14px; }
+  .st-edit--head { display: none; }
+  .st-edit > .st-edit__cell { flex: 1 1 120px; flex-direction: column; align-items: stretch; gap: 2px; }
+  .st-edit > .st-edit__cell::before { display: block; }
+  .st-edit > .st-edit__phase { flex: 1 1 calc(100% - 100px); }
+  .st-edit .sl-step { align-self: flex-start; }
+  .st-edit .sl-step button, .st-edit .sl-step input { min-height: 44px; height: 44px; line-height: 44px; }
+  .st-edit__grip { min-width: 44px; min-height: 44px; }
+  .st-edit .psl-btn { min-width: 44px; min-height: 44px; justify-content: center; }
+}

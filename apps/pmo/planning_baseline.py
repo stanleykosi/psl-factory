@@ -73,7 +73,7 @@ def read(actor, case):
     steps.append(_step('signed', 'Client signed the SOW', DONE if signed else WAITING,
                        'The client’s signed response is recorded.' if signed else 'The client has not signed this statement of work yet; record their response in Costing.'))
     rules, held = _rules(case)
-    signer, methods, named = None, [], False
+    signer, methods, named, title, agreed_on = None, [], False, None, None
     metadata = value = None
     if signed:
         try:
@@ -92,7 +92,7 @@ def read(actor, case):
     elif value is None:
         steps.append(_step('rules', 'Who signed for the client', HELD, 'The client’s signed response is not recorded in the current form. Record it again in Costing.'))
     else:
-        signer = value['client_name']
+        signer, title, agreed_on = value['client_name'], value.get('client_title'), (value.get('responded_at') or '')[:10] or None
         if rules is None and client_signature.available(case):
             methods = list(client_signature.METHODS)
             steps.append(_step('rules', 'Who signed for the client', DONE, f'{signer}, as you recorded on Costing. The company rule: the signer you name, by email or signed PDF.'))
@@ -121,7 +121,7 @@ def read(actor, case):
     held_message = next((s['detail'] for s in steps if s['state'] == HELD), '')
     return {'state': 'ready' if ready else 'held' if held_message else 'not_ready', 'revision': revision.number, 'steps': steps,
             'sources': sources, 'can_agree': bool(ready and can(actor, case, 'baseline.sign')), 'methods': methods,
-            'signer': signer, 'signer_named': named, 'held': held_message}
+            'signer': signer, 'signer_named': named, 'signer_title': title, 'agreed_on': agreed_on, 'held': held_message}
 
 
 @transaction.atomic
