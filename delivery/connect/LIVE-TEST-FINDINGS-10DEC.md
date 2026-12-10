@@ -64,3 +64,4 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
   - Live testing has to run with at most one builder.
   - The My work poll should back off while the tab is hidden.
   - The /me and /role-dashboard reads are sent twice per page load; send them once.
+- **Decided 10:05 (design engineer, PSL to confirm):** changing the plan after a signed SOW needs no approval. The PM records it, with who and when kept. Finding 8 is no longer held.

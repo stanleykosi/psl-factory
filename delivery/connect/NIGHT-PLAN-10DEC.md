@@ -38,5 +38,5 @@ This lane now covers lines 1 to 10:
 Build queue, at most 3 builders. Release is for the backend developer and finishes on its own.
 1. Running: Issue owner step (finding 11), Weekly report L10 (also fixes finding 3).
 2. Next: Minutes L08 and Escalation L09 to their boards.
-3. Then: the Change notice, execution and close forms restyled to the boards (finding 10), and Planning's editable plan (finding 8), once the approval rule is answered.
+3. Then: the Change notice, execution and close forms restyled to the boards (finding 10), and Planning's editable plan (finding 8). The PM records plan changes; no approval (design engineer, 10:05).
 4. Then live-test lines 1–10 end to end with at most one builder running.
