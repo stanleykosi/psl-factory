@@ -261,3 +261,30 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
     - The right panel shows "Client: Ibadan", cut short; it should read "Ibadan Dairies".
     - "What Costing will read · 3 checks" lists 4 rows, with Deadline twice.
     - The start form ticks "I confirm the client name and submission details match the RFP." That tick becomes unnecessary once Tola reads it.
+
+## Costing on the new bid (work 19, Ibadan Dairies), 10 Dec 17:55, as Camala
+✅ **Through to the approvals:**
+- **Scope:** "Ask Tola to propose the scope" gave 1 development deliverable, 1 core module and 2 out-of-scope rows (the RFP is only three lines).
+- **Estimates:** Tola gave PM/BA 5d, Senior Developer 10d, Developer 10d and QA 5d, so 30 days and ₦2.9m. Running costs were entered as 0 (demo values).
+- **Milestones:** Tola planned three: Requirements (week 1), Build (weeks 2–3) and QA (week 4).
+- **Costing:** calculated by itself. Total cost ₦3.19m (10% contingency); prices Standard ₦3,828,000, Baseline ₦3,668,500 and Floor ₦3,509,000.
+- **Price & billing split:** Tola's new billing stages were "Contract signed · SOW signed / UAT passed / Full rollout · Go-live", each share "PSL to confirm". I entered 30/40/30 as demo values.
+- **PM approval:** recorded; it now waits for the PMO Lead.
+
+### 32. Approve asks for a note although the page says only Return and Refuse need one (Costing → Approvals)
+- **Why:** this is the same as finding 20 on escalation. The PM clicks Approve and gets "Write a note first.", while the text under the buttons says "Return and Refuse need your reason in the note."
+- **Where:** /work/19 → Approvals → Approve.
+- **What:** let Approve go without a note, as the page says. If PSL wants a note on every approval, change the text instead. Check every approval station for the same problem.
+
+### 33. Estimates: confirming didn't move on until milestones existed, and Tola left the running costs blank
+- **Why:**
+  - After "Confirm estimate" the page said "Confirmed by Camala Chelsea · 17:47", but the station stayed "Your turn", with no message saying what was missing.
+  - "Ask Tola to plan the milestones" then failed with "refresh this work before asking Tola to draft." (409), which is lowercase and technical.
+  - After a page reload Tola planned the milestones, and the next confirm moved on.
+  - Tola also proposed no running costs, so the PM had to type 0 six times.
+- **Where:** /work/19 → Estimates.
+- **What:**
+  - Tola proposes the milestones together with the estimate, so the station isn't left half done.
+  - If milestones are missing, say so under the button: "Add the milestones, or ask Tola to plan them."
+  - Refresh the page by itself instead of telling the PM to.
+  - Tola proposes the running costs: 0, with a Why?, where the bid doesn't mention them.
