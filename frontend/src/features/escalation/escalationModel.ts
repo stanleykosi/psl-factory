@@ -10,6 +10,8 @@ import type { Item, Section } from '@/features/workspace/labels';
 export type Readback = paths['/api/v1/work/{work_id}/escalation']['get']['responses'][200]['content']['application/json'];
 export type Decision = Readback['history'][number];
 export type Job = Readback['jobs'][number];
+export type Problem = NonNullable<Readback['problem']>;
+export type Station = 'problem' | 'decide' | 'draft' | 'review' | 'send';
 
 export const NOTE_LIMIT = 4000;
 export const NOTE_HELD = 'Add a note to return or refuse';
@@ -142,4 +144,33 @@ export function escalationCommands(r: Readback, ctx: Pick<LineContext, 'workId' 
     makeCommand({ id: IDS.writeAgain, label: 'Ask Tola to write it again', url: own, tokens, action: 'write_again', successStatuses: [200], ...noToken }),
     makeCommand({ id: IDS.review, label: 'Review the message', url: `${route}/reviews`, tokens, action: null, fixed: { kind: 'document', version_id: r.document_version_id }, successStatuses: [200], ...noVersion, ...noToken }),
   ];
+}
+
+// --- 10 Dec 2026 (L09 boards): the five stations ------------------------------------------------------------------------------
+
+export const PSL_TO_CONFIRM = 'PSL to confirm';
+/** The button words of the decide station: the boards say "Escalate and let Tola draft" for the escalate verdict. */
+export const DECIDE_BUTTON = { approve: 'Escalate and let Tola draft', reject: 'Don’t escalate', return: 'Return for rework' } as const;
+export const REVIEW_BUTTON = { approve: 'Approve', return: 'Return' } as const;
+export const SEND_HOW = [
+  { value: 'email', label: 'Email' },
+  { value: 'whatsapp', label: 'WhatsApp' },
+  { value: 'portal', label: 'Client portal' },
+  { value: 'by_hand', label: 'By hand' },
+  { value: 'other', label: 'Other' },
+];
+export const howWords = (how: string) => SEND_HOW.find((h) => h.value === how)?.label ?? how;
+export const wordCount = (value: string) => value.trim().split(/\s+/).filter(Boolean).length;
+export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const goesTo = (r: Pick<Readback, 'target'>) => (r.target === 'Client' ? 'The client' : r.target === 'PMO' ? 'Inside PSL (the PMO)' : r.target);
+
+/** The station on screen when the work page has no tracking read to say: follow the escalation's own records. */
+export function stationOf(r: Readback): Station {
+  if (r.sending?.sent || r.receipts.length > 0 || r.jobs.length > 0) return 'send';
+  if (r.document_version_id !== null) {
+    if (r.trail?.decision?.verdict === 'approve') return 'send';
+    if (canReview(r)) return 'review';
+    return r.can_request_communication_review || (r.rework && !r.rework.asked) ? 'draft' : 'review';
+  }
+  return r.client_decisions.length > 0 || r.stage === 'decision' ? 'decide' : 'problem';
 }

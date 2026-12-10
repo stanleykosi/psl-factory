@@ -26417,6 +26417,7 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                             note: string | null;
+                            by?: string;
                         }[];
                         communication: {
                             title: string;
@@ -26470,6 +26471,31 @@ export interface operations {
                         } | null;
                         deciders: string[];
                         next_action: string;
+                        problem?: {
+                            reference: string;
+                            title: string;
+                            severity: string | null;
+                            status: string;
+                            owner: string;
+                            days_open: number;
+                            next_action: string | null;
+                            milestone: string | null;
+                            reason: string | null;
+                            raised_by: string;
+                            /** Format: date-time */
+                            raised_at: string;
+                        } | null;
+                        trail?: {
+                            /** Format: date-time */
+                            drafted_at: string;
+                            decision: {
+                                /** @enum {string} */
+                                verdict: "approve" | "return" | "reject";
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                            } | null;
+                        } | null;
                     };
                 };
             };

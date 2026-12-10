@@ -62,16 +62,16 @@ class FactoryEscalationTests(TestCase):
         from .line_station_helpers import walk
         self.start();self.advance()
         current, rows, mine, other = walk(self, self.a, self.w)
-        self.assertEqual((current, rows['investigate'], rows['check']), ('decide', 'done', 'skipped'))
+        self.assertEqual((current, rows['problem'], len(rows)), ('decide', 'done', 5))
         self.assertEqual((mine['for_you'], mine['target']), (True, 'escalation'))
         self.assertEqual(other['text'], 'Waiting for the project’s PM or a PMO Lead to decide whether to escalate.')
         self.decision();self.advance()
         current, rows, mine, other = walk(self, self.a, self.w)
-        self.assertEqual((current, rows['decide'], rows['draft']), ('review', 'done', 'done'))
-        self.assertEqual(other['text'], 'Waiting for the PMO Lead to review the communication.')
+        self.assertEqual((current, rows['decide']), ('draft', 'done'))
+        self.assertEqual(other['text'], 'Waiting for the project’s PM to check the draft and send it for review.')
         self.review();self.finish()
         current, rows, _, _ = walk(self, self.a, self.w)
-        self.assertEqual((current, rows['publish'], rows['check'], rows['verify']), (None, 'done', 'skipped', 'done'))
+        self.assertEqual((current, rows['draft'], rows['review'], rows['send']), (None, 'done', 'done', 'done'))
 
     def test_line_stations_after_a_decision_not_to_escalate(self):
         from .line_station_helpers import walk
@@ -81,7 +81,7 @@ class FactoryEscalationTests(TestCase):
         self.decision('reject');self.advance()
         current, rows, _, _ = walk(self, self.a, self.w)
         self.assertEqual(rows['decide'], 'done')
-        self.assertEqual({rows[k] for k in ('draft', 'review', 'publish', 'check', 'verify')}, {'skipped'})
+        self.assertEqual({rows[k] for k in ('draft', 'review', 'send')}, {'skipped'})
         self.assertIsNone(current)
     def test_client_deescalation_requires_its_current_approval(self):
         self.start('de_escalate');self.advance();self.assertIsNone(domain.document(self.w));self.decision();self.advance();self.review();proof=self.finish();self.assertEqual(proof['direction'],'de_escalate')

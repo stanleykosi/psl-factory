@@ -139,11 +139,6 @@ def next_step(work, row, current, panels):
         target = 'weekly-report' if mine and 'weekly-report' in panels else None
         return _step('Record that the report was sent to the client.' if mine
                      else 'Waiting for the project’s PM to record that the report was sent to the client.', mine, target, 'Go to the record' if target else None)
-    if work.definition == 'pmo-escalation/v1' and current == 'publish' and (row.get('escalation') or {}).get('sending', {}).get('mode') == 'record':
-        mine = bool(row['escalation']['sending']['can_record_sent'])   # 9 Dec 2026: sending is not set up; the PM records the send
-        target = 'escalation' if mine and 'escalation' in panels else None
-        return _step('Send the approved note, then record who it went to.' if mine
-                     else 'Waiting for the project’s PM to record that the note was sent.', mine, target, 'Go to the record' if target else None)
     if work.definition == 'pmo-minutes/v1' and current == 'draft' and ((row.get('minutes') or {}).get('native') or {}).get('review_request_needed'):
         mine = bool(row['minutes'].get('can_request_review'))   # 10 Dec 2026: the draft is ready; the PM sends it to the PMO Lead for review
         target = 'minutes' if mine and 'minutes' in panels else None
@@ -154,6 +149,23 @@ def next_step(work, row, current, panels):
         target = 'minutes' if mine and 'minutes' in panels else None
         return _step('Send the approved minutes, then record who they went to.' if mine
                      else 'Waiting for the project’s PM to record that the minutes were sent.', mine, target, 'Go to the record' if target else None)
+    if work.definition == 'pmo-escalation/v1':
+        panel = row.get('escalation') or {}
+        mode = (panel.get('sending') or {}).get('mode')
+        if current == 'send' and mode == 'record':
+            mine = bool(panel['sending']['can_record_sent'])   # 9 Dec 2026: sending is not set up; the PM records the send
+            target = 'escalation' if mine and 'escalation' in panels else None
+            return _step('Send the approved note, then record who it went to.' if mine
+                         else 'Waiting for the project’s PM to record that the note was sent.', mine, target, 'Go to the record' if target else None)
+        if current == 'send':
+            return _step('The factory is sending the communication. Nothing is needed from you now.')
+        if current == 'draft':
+            if panel.get('document') is None:
+                return _step('Tola is drafting the communication. Nothing is needed from you now.')
+            mine = bool(row.get('needs_me')) and bool(panel.get('can_request_review') or (panel.get('rework') or {}).get('can_write_again'))   # 10 Dec 2026: the PM's turn on this very station
+            target = 'escalation' if mine and 'escalation' in panels else None
+            return _step('Check Tola’s draft, then send it for review.' if mine else 'Waiting for the project’s PM to check the draft and send it for review.',
+                         mine, target, 'Go to the draft' if target else None)
     mine = bool(row.get('needs_me'))
     if work.definition == 'engagement/v1':
         mine = current in (row.get('engagement') or {}).get('acts', ())   # 10 Dec 2026: the reader's turn on this very station
@@ -414,33 +426,38 @@ def _emergency(work, row):
             'review_report': stage == 'complete' or (version is not None and (approved(version) or bool(panel['jobs'])))}
 
 
-# Escalation (pmo-escalation/v1). Board: LINE-pmo-escalation (7 steps). Native: factory_escalation.report (decision, returned,
-# not_escalated, communication, complete). A decision not to escalate ends the line: the later stations are not on its path.
+# Escalation (pmo-escalation/v1). Board: L09 Escalation (5 stations, 10 Dec 2026): the problem (the one-step start, then Tola reading the issue's
+# record), the decision, the PM's draft check and send for review, the PMO Lead's review, and the send with its confirmation. The delivery check
+# and the factory's own verification belong to the Send station. Native: factory_escalation.report (decision, returned, not_escalated,
+# communication, complete). A decision not to escalate ends the line: the later stations are not on its path.
 @line('pmo-escalation/v1',
-      agent('investigate', 'Investigate', 'Tola', 'investigating the escalation'),
-      Station('decide', 'Decide whether to escalate', PERSON, 'the project’s PM or a PMO Lead', 'Decide whether to escalate this to the client.',
+      agent('problem', 'The problem', 'Tola', 'reading the problem'),
+      Station('decide', 'Decide to escalate', PERSON, 'the project’s PM or a PMO Lead', 'Decide whether to escalate this to the client.',
               'decide whether to escalate', 'escalation', 'Go to the decision'),
-      agent('draft', 'Draft the communication', 'Tola', 'drafting the communication'),
-      Station('review', 'Review the communication', PERSON, 'the PMO Lead', 'Review the communication, then approve, return or refuse it.',
+      Station('draft', 'Draft the message', PERSON, 'the project’s PM', 'Check Tola’s draft, then send it for review.',
+              'check the draft and send it for review', 'escalation', 'Go to the draft'),
+      Station('review', 'Review', PERSON, 'the PMO Lead', 'Review the communication, then approve or return it.',
               'review the communication', 'escalation', 'Go to the review'),
-      auto('publish', 'Send the communication', 'sending the communication', 'the configured publisher'),
-      auto('check', 'Check delivery', 'checking whether the communication arrived'),
-      verify('Verify the send', 'checking the communication and its send'))
+      Station('send', 'Send and confirm', PERSON, 'the project’s PM', 'Send the approved note, then record who it went to.',
+              'send the note and confirm it', 'escalation', 'Go to the record'))
 def _escalation(work, row):
     panel = row['escalation']
     stage = (panel.get('native') or {}).get('stage')
     if stage == 'not_escalated':
-        return {'investigate': True, 'decide': True, **dict.fromkeys(('draft', 'review', 'publish', 'check', 'verify'), SKIP)}
+        return {'problem': True, 'decide': True, **dict.fromkeys(('draft', 'review', 'send'), SKIP)}
     version = panel['document']
     talking = stage in ('communication', 'complete')
     client = (panel.get('native') or {}).get('request') is not None and work.request.get('target') == 'Client'
     # An internal note needs no client decision, and no review when its template says so (a client note is always reviewed).
     reviewless = version is not None and version.audience != 'client' and version.template.definition.get('internal_review_required') is False
     mode = panel['sending']
-    return {'investigate': investigated(work) or talking, 'decide': talking if client else SKIP, 'draft': talking and version is not None,
-            'review': SKIP if reviewless else stage == 'complete' or talking and (approved(version) or bool(panel['jobs'])),
-            # 9 Dec 2026: where sending is not set up the PM records the send; that record is the 'publish' step and there is no delivery check
-            **({'publish': mode['sent'] is not None, 'check': SKIP} if mode['mode'] == 'record' else sending(panel['jobs'], panel['receipts']))}
+    rework = panel.get('rework')
+    # the PM's own step: the draft is checked and sent for review (or, after a return, written again) before the review can start
+    drafted = talking and version is not None and not (panel.get('review_request_needed') and not reviewless) and not (rework and not rework['asked'])
+    # 9 Dec 2026: where sending is not set up the PM records the send; that record is the 'send' station and there is no delivery check
+    sent = mode['sent'] is not None if mode['mode'] == 'record' else sending(panel['jobs'], panel['receipts'])['publish']
+    return {'problem': investigated(work) or talking, 'decide': talking if client else SKIP, 'draft': drafted,
+            'review': SKIP if reviewless else stage == 'complete' or talking and (approved(version) or bool(panel['jobs'])), 'send': sent}
 
 
 # --- Delivery lines ----------------------------------------------------------------------------------------------------------
