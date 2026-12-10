@@ -138,13 +138,17 @@ def agree(actor, case_id, expected, method, sow_locator, prd_locator, signer_nam
     if method not in view['methods']:
         raise ValidationError('Choose how the client signed.')
     sow_locator, prd_locator = (sow_locator or '').strip(), (prd_locator or '').strip()
+    revision = _current(case)
+    response = revision.responses.order_by('-pk').first()
+    if method == 'email':
+        # Agreed by email there is no page to point at: the places are the signed SOW Costing recorded and the PRD recorded with it.
+        sow_locator = sow_locator or f'Signed SOW as recorded in Costing (client response {response.evidence_id})'
+        prd_locator = prd_locator or f'PRD recorded with the baseline (agreed by email, client response {response.evidence_id})'
     if not sow_locator or not prd_locator or sow_locator == prd_locator:
         raise ValidationError('Say where in the signed document the SOW and the PRD were each signed; the two places must differ.')
     name = (signer_name or '').strip() or view['signer']
     if not name or len(name) > 160:
         raise ValidationError('Name the person who signed for the client.')
-    revision = _current(case)
-    response = revision.responses.order_by('-pk').first()
     rules, _ = _rules(case)
     if rules is None:
         client_signature.put_in_force(case)

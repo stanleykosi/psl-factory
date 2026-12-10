@@ -28962,6 +28962,11 @@ export interface operations {
                             due_date: string | null;
                             milestone_id: number | null;
                             stage_position: number | null;
+                            billing_stage?: {
+                                name: string;
+                                percent: string;
+                                trigger: string;
+                            } | null;
                             completed_at: string | null;
                             contract_stage: boolean;
                             missing_reason: string | null;
@@ -34662,6 +34667,8 @@ export interface operations {
                                 at: string;
                                 by: string;
                                 version: number;
+                                signer?: string | null;
+                                client?: string | null;
                             } | null;
                             handed_at: string | null;
                             revision?: {

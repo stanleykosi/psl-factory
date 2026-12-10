@@ -76,6 +76,16 @@ def _shares(days, total):
     return out
 
 
+def _proportional(days, total):
+    """Whole weeks for each key in plain proportion to its days (at least 1 each), adding to `total` where the minimums allow (largest remainder)."""
+    whole = sum(days.values())
+    exact = {k: Decimal(total) * days[k] / whole for k in days}
+    out = {k: max(1, int(exact[k])) for k in days}
+    for k in sorted(days, key=lambda k: exact[k] - int(exact[k]), reverse=True)[:max(total - sum(out.values()), 0)]:
+        out[k] += 1
+    return out
+
+
 def split(estimates, scope, stages, milestones):
     """Tola's phases from Costing: the modules and the team days by role. Every phase has a name, a milestone, its weeks, the billing stage it
     carries (an index into Costing's stages, or None) and a reason with the numbers."""
@@ -97,14 +107,18 @@ def split(estimates, scope, stages, milestones):
         fixed.append('pilot')
     fixed.append('rollout')
     length = max((m['end_week'] for m in milestones), default=0) or math.ceil(max(Decimal(r['days_each']) for r in rows) / ASSUMED_WEEK_DAYS)
-    weeks = _shares(days, min(max(length - len(fixed), len(days)), MAX_WEEKS - len(fixed)))
+    # The weeks left after the fixed one-week phases are shared by team days. A very short build leaves no room to share (every phase would get its
+    # one-week minimum whatever its days), so the team phases then share the build length itself and the fixed weeks come on top (PSL to confirm).
+    room = length - len(fixed)
+    weeks = _shares(days, min(room, MAX_WEEKS - len(fixed))) if room > len(days) else _proportional(days, min(max(length, len(days)), MAX_WEEKS - len(fixed)))
     order = [k for k in ('design', 'build', 'integrations', 'uat') if k in days or k in fixed] + [k for k in ('pilot', 'rollout') if k in fixed]
     out = []
     for key in order:
         if key in days:
             members = sorted(groups[key], key=lambda r: -Decimal(r['total_days']))
             held = sum(Decimal(r['total_days']) for r in members)
-            reason = f'{_names(members)} hold {_days(str(held))} of the {_days(str(everyone))} team days, so Tola gave {PHASES[key][0].lower()} {weeks[key]} {"week" if weeks[key] == 1 else "weeks"} of the {length or sum(weeks.values())}-week build.'
+            share = (held * 100 / everyone).quantize(Decimal(1))
+            reason = f'{_names(members)} hold {_days(str(held))} of the {_days(str(everyone))} team days ({share}%), so Tola gave {PHASES[key][0].lower()} {weeks[key]} {"week" if weeks[key] == 1 else "weeks"} of the {length or sum(weeks.values())}-week build.'
         else:
             reason = f'No team days are tied to {PHASES[key][0].lower()}, so Tola allows {FIXED_WEEKS} week (PSL to confirm).'
         out.append({'origin': len(out), 'phase': PHASES[key][0], 'milestone': PHASES[key][1], 'weeks': weeks.get(key, FIXED_WEEKS), 'stage': None, 'why': reason})

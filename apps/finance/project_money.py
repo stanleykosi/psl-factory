@@ -118,7 +118,7 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
             grouped.setdefault(prep.kind, []).append(invoice)
 
     def add(key, label, amount, currency, completion, attached, sources, *, due_date=None, contract_stage=False,
-            missing_reason=None, expected_name=None):
+            missing_reason=None, expected_name=None, billing_stage=None, position=None):
         nonlocal selected
         lines = []
         for invoice in attached:
@@ -140,7 +140,8 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
         item = {'key': key, 'label': label, 'amount': amount, 'currency': currency, 'completion': completion, 'invoices': lines,
                 'due_date': due_date, 'contract_stage': contract_stage,
                 'url': money_url + '?' + urlencode({'figure': key}) if has_figure else None,
-                'sources': sources, 'missing_reason': missing_reason, 'expected_name': expected_name}
+                'sources': sources, 'missing_reason': missing_reason, 'expected_name': expected_name,
+                'billing_stage': billing_stage, 'position': position}
         rows.append(item)
         if key == figure and has_figure:
             selected = item
@@ -172,6 +173,24 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
                 reason = 'The reviewed stage terms do not state an amount.' if record else 'There are no current reviewed terms for this stage.'
             add(stage, label, amount, cover.currency, completion, attached, sources,
                 due_date=record.get('due_date'), contract_stage=True, missing_reason=reason, expected_name=expected_name)
+
+    else:
+        # No signed stage terms are bound yet: the milestones of the plan the PM confirmed are the project's delivery milestones, each with the
+        # billing stage it carries. Amounts come only from reviewed stage terms, so they stay unknown here.
+        from apps.pmo.planning_revision import confirmed_milestones
+
+        from apps.pmo.commercial_stations import approved_price
+
+        try:
+            currency = approved_price(case)[1]
+        except ValidationError:
+            currency = ''
+        done = Milestone.objects.filter(case=case, evidence__in=public_evidence(case.evidence.all()))
+        for number, planned in enumerate(confirmed_milestones(case), start=1):
+            stage = planned.billing_stage
+            add(f'planned-{planned.pk}', planned.name, None, currency, done.filter(name=planned.name).order_by('-pk').first(), [],
+                [], contract_stage=True, missing_reason='PSL to confirm: the amount comes from the reviewed stage terms of the signed agreement.',
+                expected_name=planned.name, billing_stage=stage and {key: stage.get(key) for key in ('name', 'percent', 'trigger')}, position=number)
 
     grouped_ids = {item.pk for values in grouped.values() for item in values}
     for invoice in invoices:

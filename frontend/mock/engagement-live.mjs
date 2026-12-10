@@ -171,7 +171,7 @@ PLANNING[4659] = {
   can_record_input: false,
   plan_confirmation: { confirmed: true, can_confirm: false },
   baseline: { state: 'adopted', revision: 3, held: '', can_agree: false, methods: [], signer: null, signer_named: true, steps: [], sources: [] },
-  schedule: { ...PLANNING[4655].schedule, confirmed: { at: '2026-12-09T15:40:00Z', by: 'Camala Chelsea' }, agreed: { at: '2026-12-09T16:02:00Z', by: 'Camala Chelsea', version: 3 }, handed_at: '2026-12-09T16:03:00Z' },
+  schedule: { ...PLANNING[4655].schedule, confirmed: { at: '2026-12-09T15:40:00Z', by: 'Camala Chelsea' }, agreed: { at: '2026-12-09T16:02:00Z', by: 'Camala Chelsea', version: 3, signer: 'Funmi Adeyemi', client: 'Ibadan Dairies' }, handed_at: '2026-12-09T16:03:00Z' },
 };
 let livePlan = {};
 const planOf = (id) => livePlan[id] ?? PLANNING[id];
@@ -296,7 +296,7 @@ function planningWrite(id, csrfOk, rawBytes) {
     livePlan[id] = { ...p, revision: p.revision + 1, schedule: p.schedule && { ...p.schedule, revision: { number, at: '2026-12-10T09:20:00Z', by: 'Camala Chelsea', phases: body.phases } } };
     return [200, { revision: p.revision + 1, record_id: number }];
   }
-  if (body.action === 'agree_baseline' && p.baseline?.can_agree && p.baseline.methods.includes(body.method) && body.sow_locator && body.prd_locator && body.sow_locator !== body.prd_locator) {
+  if (body.action === 'agree_baseline' && p.baseline?.can_agree && p.baseline.methods.includes(body.method) && (body.method === 'email' || (body.sow_locator && body.prd_locator && body.sow_locator !== body.prd_locator))) {
     livePlan[id] = { ...p, revision: p.revision + 1, baseline: { ...p.baseline, state: 'adopted', can_agree: false, steps: [] }, schedule: p.schedule && { ...p.schedule, agreed: { at: '2026-12-10T09:40:00Z', by: 'Camala Chelsea', version: 3 } } };
     return [200, { revision: p.revision + 1, record_id: 99 }];
   }
