@@ -57,9 +57,11 @@ def confirm(actor, case_id, packet_id, expected):
         raise PermissionDenied('The project’s PM confirms the plan.')
     if confirmation(case, packet):
         return packet
-    from .planning_revision import latest
+    from .planning_revision import assert_matches, latest, record_milestones
 
+    assert_matches(case, packet)    # every billing stage on exactly one milestone, adding up to the SOW
     revised = latest(case, packet)
+    record_milestones(case, packet)    # the delivery and PMO milestones come from the PM's confirmed plan
     event(actor, case, ACTION, packet_id=packet.pk, packet_sha256=packet.sha256, **({'plan_revision': revised.number} if revised else {}))
     bump(case)
     return packet

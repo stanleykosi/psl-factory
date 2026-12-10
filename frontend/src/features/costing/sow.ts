@@ -198,11 +198,10 @@ export function stagesTotal(stages: Stage[]): { text: string; exact: boolean } |
   return { text: total === 10000 ? `Adds up to ${text}` : `Adds up to ${text} (must be 100%)`, exact: total === 10000 };
 }
 
-export function splitHeld(stages: Stage[], milestones: string[] = []): string | null {
+export function splitHeld(stages: Stage[]): string | null {
   if (stages.length === 0) return 'Add the billing stages.';
   if (stages.some((s) => !s.name.trim() || !s.trigger.trim())) return 'Give every billing stage a name and when it is billed.';
-  const picked = stages.map((s) => s.name.trim()).filter((name) => milestones.includes(name));
-  if (new Set(picked).size !== picked.length) return 'Bill each milestone once.';
+  if (stages.some((s) => s.percent.trim() === '')) return 'Enter each stage’s share (PSL to confirm).';
   const total = stagesTotal(stages);
   if (!total) return 'Enter each billing percentage as a number such as 30 or 12.5.';
   return total.exact ? null : `${total.text}.`;

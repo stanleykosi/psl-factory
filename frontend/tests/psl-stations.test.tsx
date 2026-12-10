@@ -248,8 +248,8 @@ describe('the other stations', () => {
   it('Price and billing split shows the three prices and the split that adds to 100%', async () => {
     await open(4725);
     expect(await screen.findByRole('group', { name: 'Price · choose one' })).toBeTruthy();
-    // the confirmed milestones are the default stages; the PM sets each %
-    ['30', '40', '30'].forEach((v, n) => fireEvent.change(screen.getByRole('textbox', { name: `Stage ${n + 1} percent` }), { target: { value: v } }));
+    // Tola's suggested stages are the default (four, with no share); the PM sets each %
+    ['20', '20', '40', '20'].forEach((v, n) => fireEvent.change(screen.getByRole('textbox', { name: `Stage ${n + 1} percent` }), { target: { value: v } }));
     expect(within(screen.getByLabelText('Receipt')).getByText('✓ Adds to 100%')).toBeTruthy();
     expect(screen.getByText('₦11,178,720')).toBeTruthy();
   });

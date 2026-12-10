@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.103.0",
+    "version": "1.104.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -39145,6 +39145,33 @@
                     "split_locked": {
                       "type": "boolean"
                     },
+                    "suggested_billing_stages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "percent": {
+                            "type": "string",
+                            "maxLength": 0
+                          },
+                          "trigger": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "percent",
+                          "trigger"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 6
+                    },
                     "overview": {
                       "anyOf": [
                         {
@@ -39743,6 +39770,7 @@
                     "proposal_reason",
                     "split",
                     "split_locked",
+                    "suggested_billing_stages",
                     "overview",
                     "prepared_by",
                     "changes_asked",
@@ -105020,16 +105048,183 @@
                                   "trigger": {
                                     "type": "string",
                                     "minLength": 1
+                                  },
+                                  "amount": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "name",
                                   "percent",
-                                  "trigger"
+                                  "trigger",
+                                  "amount"
                                 ],
                                 "additionalProperties": false
                               },
                               "maxItems": 6
+                            },
+                            "sow_total": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "initial_stage": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 5
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "tola_phases": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "origin": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 13
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "phase": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  },
+                                  "milestone": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  },
+                                  "weeks": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 52
+                                  },
+                                  "stage": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 5
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "why": {
+                                    "type": "string",
+                                    "maxLength": 600
+                                  }
+                                },
+                                "required": [
+                                  "origin",
+                                  "phase",
+                                  "milestone",
+                                  "weeks",
+                                  "stage",
+                                  "why"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 14
+                            },
+                            "planned_milestones": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "phase": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "weeks": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 52
+                                  },
+                                  "start_week": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 52
+                                  },
+                                  "end_week": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 52
+                                  },
+                                  "billing_stage": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "name": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          "percent": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          "trigger": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "percent",
+                                          "trigger"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "phase",
+                                  "weeks",
+                                  "start_week",
+                                  "end_week",
+                                  "billing_stage"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 14
                             },
                             "confirmed": {
                               "anyOf": [
@@ -105147,13 +105342,31 @@
                                             "type": "integer",
                                             "minimum": 1,
                                             "maximum": 52
+                                          },
+                                          "stage": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 5
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "why": {
+                                            "type": "string",
+                                            "maxLength": 600
                                           }
                                         },
                                         "required": [
                                           "origin",
                                           "phase",
                                           "milestone",
-                                          "weeks"
+                                          "weeks",
+                                          "stage",
+                                          "why"
                                         ],
                                         "additionalProperties": false
                                       },
@@ -105179,6 +105392,10 @@
                             "weeks",
                             "milestones",
                             "billing_stages",
+                            "sow_total",
+                            "initial_stage",
+                            "tola_phases",
+                            "planned_milestones",
                             "confirmed",
                             "agreed",
                             "handed_at"
@@ -105793,13 +106010,31 @@
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 52
+                            },
+                            "stage": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 5
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "why": {
+                              "type": "string",
+                              "maxLength": 600
                             }
                           },
                           "required": [
                             "origin",
                             "phase",
                             "milestone",
-                            "weeks"
+                            "weeks",
+                            "stage",
+                            "why"
                           ],
                           "additionalProperties": false
                         },

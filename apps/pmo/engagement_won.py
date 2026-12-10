@@ -129,6 +129,9 @@ def adopt(actor,case_id,predecessor=None):
         payload['costing_backed']=True
     if original and payload==value['payload']:packet=original
     else:packet=planning.capture(actor,case.pk,payload,predecessor)
+    if costing:
+        from .planning_revision import draft
+        draft(actor,case,packet)    # Tola splits the phases (a configured model's; else the rule's split is read when needed)
     marker={'packet':packet.pk,'capture':selected['capture'],'disposition':selected['disposition'],
             'manifest_sha256':digest(selected),'historical_authority_reused':False,'planning_approval_granted':False}
     if not Audit.objects.filter(case=case,actor=actor,action='planning.won_sources_adopted',data=marker).exists():
