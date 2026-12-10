@@ -26481,6 +26481,37 @@ export interface operations {
                             brief: boolean;
                             client_contact: boolean;
                         };
+                        project_name: string;
+                        contact: {
+                            id: number;
+                            name: string;
+                            role: string;
+                            client_name: string;
+                        } | null;
+                        contract_total: string | null;
+                        contract_currency: string | null;
+                        billing_stage_count: number | null;
+                        pm: {
+                            name: string;
+                            role: string;
+                        } | null;
+                        steps: {
+                            details: {
+                                /** Format: date-time */
+                                at: string;
+                                by: string;
+                            } | null;
+                            assignment: {
+                                /** Format: date-time */
+                                at: string;
+                                by: string;
+                            } | null;
+                            registration: {
+                                /** Format: date-time */
+                                at: string;
+                                by: string;
+                            } | null;
+                        };
                     };
                 };
             };

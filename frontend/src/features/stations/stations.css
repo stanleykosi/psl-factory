@@ -1,0 +1,90 @@
+/* 10 Dec 2026: the PM lines' station pages (Log a received bid, Engagement), drawn from the boards in design/canvas/pm-lines. They sit on the
+   Costing line's station layout (work-item/live/station-layout.css: .sl, .sl-work, .sl-receipt, .sl-sticky); these are the rows and the phone bar. */
+
+/* a grey band between groups of rows */
+.st-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: 30px; box-sizing: border-box; padding: 0 14px; background: var(--steel); border-top: 1px solid var(--rule-soft); border-bottom: 1px solid var(--rule-soft); font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }
+.st-head:first-child { border-top: 0; }
+
+/* label | field | Why? | × (last) */
+.st-row { position: relative; display: grid; grid-template-columns: 150px minmax(0, 1fr) 50px; align-items: center; column-gap: 10px; min-height: 52px; box-sizing: border-box; padding: 4px 14px; background: var(--surface); border-bottom: 1px solid var(--rule-soft); }
+.st-row--last { grid-template-columns: 150px minmax(0, 1fr) 50px 44px; }
+.st-row--bare { grid-template-columns: minmax(0, 1fr) 50px; }
+.st-row--bare.st-row--last { grid-template-columns: minmax(0, 1fr) 50px 44px; }
+.st-row--changed { background: var(--signal-tint); }
+.st-row__label { font-size: 14px; }
+.st-row__field { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.st-row .psl-btn { white-space: nowrap; justify-self: start; min-height: 36px; }
+.st-input { flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 8px; border: 2px solid var(--ink); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; }
+.st-input[readonly] { border-color: var(--rule-soft); background: var(--surface-subtle); }
+.st-input:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+/* "Changed · was …" floats on the field's top-right edge and never moves the layout */
+.st-was { position: absolute; top: -9px; right: 6px; z-index: 1; display: inline-flex; padding: 1px 6px; background: var(--signal); color: var(--on-strong); font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap; pointer-events: none; }
+/* a quiet note beside a field: as wide as its words */
+.st-note { flex: none; padding: 1px 6px; background: var(--waiting-tint); color: var(--waiting-ink); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.st-text { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.st-row--removed .st-input, .st-row--removed .st-text { text-decoration: line-through; color: var(--ink-muted); }
+
+/* one of many: each as wide as its words */
+.st-choices { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.st-choice { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); border-radius: 2px; font-weight: 600; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.st-choice[aria-checked="true"] { background: var(--ink); color: var(--on-strong); }
+.st-choice:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.st-choice:disabled { cursor: default; opacity: .6; }
+.st-choice[aria-checked="true"]:disabled { opacity: 1; }
+.st-choicerow { display: flex; align-items: center; gap: 12px; padding: 10px 14px 6px; }
+.st-choicerow .psl-btn { margin-left: auto; }
+.st-add { padding: 0 14px 12px; }
+.st-add .psl-btn { white-space: nowrap; }
+
+/* Why? opens a full-width row directly under its own row */
+.st-whyrow { background: var(--surface-subtle); border-bottom: 1px solid var(--rule-soft); }
+.st-why { padding: 6px 14px 10px; font-size: 13px; line-height: 1.45; }
+.st-why p { margin: 0; }
+.st-why strong { color: var(--action-ink); }
+.st-why__quote { display: block; margin-top: 4px !important; padding-left: 10px; border-left: 3px solid var(--action); }
+
+/* a closing line at the foot of the work (the board's grey footnote) */
+.st-foot { margin-top: auto; padding: 8px 14px; border-top: 2px solid var(--ink); background: var(--surface-subtle); font-size: 12px; line-height: 1.5; color: var(--ink-muted); }
+.st-line { display: flex; align-items: center; gap: 12px; padding: 8px 14px; min-height: 56px; box-sizing: border-box; border-bottom: 1px solid var(--rule-soft); }
+.st-line__mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--verified-tint); color: var(--verified-ink); font-weight: 700; font-size: 13px; }
+.st-line__mark--held { background: var(--waiting-tint); color: var(--waiting-ink); }
+.st-line__body { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.st-line__body span { font-size: 13px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.st-line__when { flex: none; font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); text-transform: uppercase; }
+.st-line .psl-btn { white-space: nowrap; }
+
+/* the phone's station bar: the segments, then "n of N · name · state" opening the list */
+.st-phonebar { display: flex; flex-direction: column; }
+.st-phonebar__segs { display: flex; gap: 3px; }
+.st-phonebar__seg { all: unset; box-sizing: border-box; flex: 1; min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.st-phonebar__seg i { display: block; width: 100%; height: 8px; background: var(--rule-soft); }
+.st-phonebar__seg[data-kind="done"] i { background: var(--ink); }
+.st-phonebar__seg[data-kind="you"] i { background: var(--signal); }
+.st-phonebar__seg[data-kind="waiting"] i { background: var(--action); }
+.st-phonebar__seg[aria-pressed="true"] i { outline: 2px solid var(--ink); outline-offset: 2px; }
+.st-phonebar__seg:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.st-phonebar__list { background: var(--surface); border: var(--rule-strong) solid var(--ink); }
+.st-phonebar__list > summary { list-style: none; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px; font-size: 13px; cursor: pointer; }
+.st-phonebar__list > summary::-webkit-details-marker { display: none; }
+.st-phonebar__list > summary em { font-style: normal; font-weight: 600; color: var(--signal-ink); }
+.st-phonebar__item { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 14px; border-top: 1px solid var(--rule-soft); font-weight: 500; cursor: pointer; }
+.st-phonebar__item b { width: 20px; font-family: var(--font-mono); font-size: 11px; }
+.st-phonebar__item span { flex: 1; min-width: 0; }
+.st-phonebar__item small { font-size: 12px; color: var(--ink-muted); font-weight: 400; }
+.st-phonebar__item[aria-current="step"] { color: var(--signal-ink); font-weight: 700; }
+.st-phonebar__item:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+
+/* the page head of a line that has no work item behind it (Log a received bid) */
+.st-pagehead { display: flex; flex-direction: column; gap: var(--space-2); }
+
+@media (max-width: 719.98px) {
+  .st-row, .st-row--last, .st-row--bare, .st-row--bare.st-row--last { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 6px; padding: 6px 14px; }
+  .st-row__label { flex: 1 0 100%; min-width: 0; }
+  .st-row__field { flex: 1 1 140px; }
+  .st-input { height: 44px; }
+  .st-row .psl-btn { min-width: 44px; min-height: 44px; justify-content: center; }
+  .st-choice { min-height: 44px; white-space: normal; }
+  .st-choicerow { flex-wrap: wrap; }
+  .st-was { top: -10px; }
+  .st-line .psl-btn { min-height: 44px; }
+}

@@ -322,6 +322,12 @@ def projection(actor,work):
     if work.status=='verified':
         try:verified_output(work)
         except (ValidationError,PermissionDenied,get_user_model().DoesNotExist):result.update(changed=True,finding='The prior identity or planning handoff needs current-source review')
+    if result['capture']:
+        # 10 Dec 2026 (L04 stations): whether the details are recorded and whether the PM came from the project's one appointment
+        from apps.pmo import engagement_details
+        result['details']=engagement_details.Details.objects.filter(case=work.case,capture_id=result['capture']).exists()
+        last=engagement.latest(work.case,'assignment') if result['assignment'] else None
+        result['assignment_automatic']=bool(last and last.pk==result['assignment'] and last.data.get('automatic'))
     return result
 
 
@@ -339,9 +345,21 @@ def human_roles(actor,case,operation):
     except (ValidationError,PermissionDenied):return []
 
 
+def acts(actor,work,state):
+    """The stations this reader can act on now (10 Dec 2026): the station page's own "your turn", from the same grants as the engagement read."""
+    if state['changed'] or work.status in ('verified','cancelled','followup_needed') or not state['capture']:return []
+    out=[]
+    try:require(actor,work.case,'engagement.capture');out.append('details')
+    except (ValidationError,PermissionDenied):pass
+    if state['assignment']is None and human_roles(actor,work.case,'assign'):out.append('assign')
+    if state['planning_work'] and not state['registration'] and human_roles(actor,work.case,'register'):out.append('registered')
+    return out
+
+
 def operator_projection(actor,work):
     from .factory_views import permitted
     state=projection(actor,work);out={'engagement':state}
+    state['acts']=acts(actor,work,state)
     if state['changed']:
         out.update(state='Engagement evidence needs review',blocker=state['finding'],next_action='Review native engagement and planning sources',can_advance=False,needs_me=permitted(actor,work,'factory.manage'))
     elif work.status not in ['verified','cancelled','followup_needed']:

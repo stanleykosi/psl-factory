@@ -1,5 +1,6 @@
 """Source-owned engagement, assignment and exact Planning registration handoff."""
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -11,6 +12,7 @@ from apps.core.read_budget import limit_queries
 from apps.identity.services import active_case_grants, require
 from apps.pmo import engagement, engagement_details
 from apps.pmo.engagement_forms import PROOFS
+from apps.pmo.sow_document import signed_billing_stages
 from apps.policy.document_validators import ROLES
 from apps.policy.engagement_validators import REGISTER
 from apps.policy.services import active_component, reference_values
@@ -18,7 +20,7 @@ from apps.workflows import factory_engagement as workflow
 
 from .commands import require_line
 from .delivery import NOTE, PROOF, proof_rows, recorded
-from .http import BOOLEAN, ID, REVISION, TEXT, array, choice, endpoint, nullable, obj
+from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, array, choice, endpoint, nullable, obj
 from .intake import KEY, start_projects
 from .intake_sources import positive_id
 from .reviews import VERSIONS
@@ -45,6 +47,10 @@ COMMANDS = {
 DETAILS = obj({'id': ID, 'reference': TEXT, 'plan_id': ID, 'evidence_id': ID, 'planned_start': nullable(DATE),
                'contact_id': nullable(ID), 'brief': {'type': 'string'}})
 LINK = obj({'label': TEXT, 'url': TEXT})
+# 10 Dec 2026 (L04 stations): what the station boards show that the server already holds. The contact and client name are the project
+# contact's (read only by the people who may manage the engagement); the contract total is the signed SOW's (finance readers only).
+CONTACT = obj({'id': ID, 'name': TEXT, 'role': TEXT, 'client_name': TEXT})
+STEP = obj({'at': DATETIME, 'by': TEXT})
 
 
 def registration_needs(case):
@@ -101,7 +107,10 @@ def options(request, case_id):
     'packet_sources': array(obj({'key': choice('scope', 'price', 'plan'), 'label': TEXT,
                                  'evidence_id': nullable(ID), 'url': nullable(TEXT)}), limit=3),
     'details': nullable(DETAILS), 'project_contact_id': nullable(ID), 'request_source_id': nullable(ID),
-    'registration_needs': obj({'planned_start': BOOLEAN, 'brief': BOOLEAN, 'client_contact': BOOLEAN})}, optional=('request_source_id',)),
+    'registration_needs': obj({'planned_start': BOOLEAN, 'brief': BOOLEAN, 'client_contact': BOOLEAN}),
+    'project_name': TEXT, 'contact': nullable(CONTACT), 'contract_total': nullable(TEXT), 'contract_currency': nullable(TEXT), 'billing_stage_count': nullable({'type': 'integer', 'minimum': 0}),
+    'pm': nullable(obj({'name': TEXT, 'role': TEXT})), 'steps': obj({'details': nullable(STEP), 'assignment': nullable(STEP), 'registration': nullable(STEP)})},
+    optional=('request_source_id',)),
     summary='Read the exact engagement assignment, registration inputs and Planning handoff')
 def detail(request, work_id):
     actor = request.user
@@ -151,10 +160,28 @@ def detail(request, work_id):
             plan = candidates.filter(kind='plan').first()
             if plan:
                 choices = choices[:34] + [plan]
-        contact_id = None
+        contact_id = contact = None
         if manage:
-            contact_id = ClientContactRevision.objects.filter(case=case, purpose='project', customer='').order_by('-number')
-            contact_id = contact_id.values_list('pk', flat=True).first()
+            contact = ClientContactRevision.objects.filter(case=case, purpose='project', customer='').order_by('-number').first()
+            contact_id = contact.pk if contact else None
+        # the signed SOW's total and number of billing stages, for the readers who may see the project's money
+        contract_total = contract_currency = billing_stage_count = None
+        if 'finance.read' in grants:
+            try:
+                signed = signed_billing_stages(actor, case)
+            except (PermissionDenied, ValidationError):
+                signed = None
+            if signed:
+                contract_total, contract_currency, billing_stage_count = signed['total'], signed['currency'], len(signed['stages'])
+        name_of = lambda user: user.get_full_name() or user.username
+        pm = None
+        if latest_assignment and native['assignment']:
+            person = get_user_model().objects.filter(pk=latest_assignment.data.get('pm_id')).first()
+            pm = {'name': name_of(person), 'role': latest_assignment.data.get('role') or 'PM'} if person else None
+        registration = engagement.latest(case, 'registration') if native['registration'] else None
+        step = lambda row: {'at': row.created_at, 'by': name_of(row.actor)} if row else None
+        steps = {'details': step(current), 'assignment': step(latest_assignment if native['assignment'] else None),
+                 'registration': step(registration)}
     return {'expected_revision': work.revision, 'case_revision': case.revision, 'capture': capture,
             'assignment_id': native['assignment'], 'registration_id': native['registration'], 'planning_work_id': native['planning_work'],
             'planning_receipt_id': native.get('receipt'), 'planning_packet_id': native.get('planning_packet'), 'finding': native['finding'],
@@ -162,7 +189,9 @@ def detail(request, work_id):
             'project': {'label': workspace_name(case), 'url': prefix}, 'planning': link_to_planning, 'packet_sources': packet,
             'source_proofs': proof_rows(choices), 'details': saved, 'project_contact_id': contact_id,
             'request_source_id': capture['evidence_id'] if capture and manage and not case.synthetic else None,
-            'registration_needs': registration_needs(case)}
+            'registration_needs': registration_needs(case), 'project_name': workspace_name(case),
+            'contact': {'id': contact.pk, 'name': contact.name, 'role': contact.role, 'client_name': contact.client_name} if contact else None,
+            'contract_total': contract_total, 'contract_currency': contract_currency, 'billing_stage_count': billing_stage_count, 'pm': pm, 'steps': steps}
 
 
 @endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, **fields}, optional=('brief', 'details'))

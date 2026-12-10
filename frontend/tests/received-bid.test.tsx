@@ -147,7 +147,7 @@ describe('the one POST (AC2, AC3, AC7)', () => {
     expect(hits(/receipts\/501$/, 'GET')).toHaveLength(1);
     expect(screen.getByText('RFP-2026-041')).toBeTruthy();
     expect(screen.getByText(/rfp\.pdf/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open Unassigned' }).getAttribute('href')).toBe('/my-work?queue=unassigned');
+    expect(screen.getByRole('link', { name: 'Open the bid' }).getAttribute('href')).toBe('/received-bids/2f0c8a54-6b0e-4f7a-9d1a-0c5b2f6f1a11');
     // no work item is named and none is opened
     expect(document.body.textContent).not.toMatch(/work item|W-\d/i);
     expect(hits(/^\/api\/v1\/(work|cases)/)).toHaveLength(0);

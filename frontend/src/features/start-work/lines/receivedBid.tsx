@@ -348,8 +348,8 @@ function OwnDrawer({ onBack, onClose, pathname }: { onBack: () => void; onClose:
                   </>
                 )}
               </dl>
-              <Link href="/my-work?queue=unassigned" className="psl-link" onClick={onClose}>
-                Open Unassigned
+              <Link href={`/received-bids/${logged.case_id}`} className="psl-link" onClick={onClose}>
+                Open the bid
               </Link>
             </>
           ) : (
@@ -358,8 +358,8 @@ function OwnDrawer({ onBack, onClose, pathname }: { onBack: () => void; onClose:
               <Button kind="secondary" busy={reading} busyLabel="Reading…" onClick={() => void readReceipt(logged)}>
                 Read the receipt again
               </Button>
-              <Link href="/my-work?queue=unassigned" className="psl-link" onClick={onClose}>
-                Open Unassigned
+              <Link href={`/received-bids/${logged.case_id}`} className="psl-link" onClick={onClose}>
+                Open the bid
               </Link>
             </>
           )}
