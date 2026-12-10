@@ -76,7 +76,7 @@ def draft_minutes(actor,case_id,meeting_id,template_id,audience,expected):
     lines='\n'.join(action_line(item) for item in actions) or 'No action commitments recorded'
     values={'executive_summary':'Purpose: '+current.purpose+'\n'+current.summary,'scope':'Meeting statements and change references do not amend the signed baseline.',
         'status':f'Meeting {meeting.reference}, revision {current.number}, held {day_text(current.occurred_at)}',
-        'participants':', '.join(person_name(pk) for pk in current.participant_ids) or 'Participants not yet mapped',
+        'participants':', '.join([*(person_name(pk) for pk in current.participant_ids),*(f"{c['name']} (client)" for c in current.client_attendees)]) or 'Participants not yet mapped',
         'decisions':decisions,'actions':lines,'owners':'\n'.join(f'{a.reference}: '+owner_text(a.current,'Unassigned') for a in actions) or 'No action owners recorded',
         'deadlines':'\n'.join(f'{a.reference}: '+(day_text(a.current.due_at) if a.current.due_at else 'Unknown') for a in actions) or 'No action deadlines recorded'}
     source_text='Formal minutes source: '+str(current.evidence_id)+'\n'+'\n'.join(key+': '+value for key,value in values.items())

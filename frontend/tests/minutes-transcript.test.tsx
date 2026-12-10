@@ -3,7 +3,7 @@
 // one, adds more by hand and confirms; nothing is sent before the press. A client attendee can own an action. When Tola could not
 // read the notes the page says so in plain words and the PM types the minutes. Against a stubbed fetch (the backend is proven by
 // tests/test_minutes_transcript.py).
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
@@ -26,6 +26,10 @@ const ready = {
 const readback = (tola: Record<string, unknown>, suggestions: unknown[] = []): Readback =>
   ({
     reference: 'MTG-001',
+    stage: 'confirmation',
+    next_step: '',
+    meeting: null,
+    notes: { source: 'upload', filename: 'kickoff.pdf', added_by: 'Camala Chelsea', added_at: '2026-12-09T08:40:00Z' },
     audience: 'client',
     can_confirm: true,
     earlier: null,
@@ -73,8 +77,9 @@ const open = async (r: Readback) => {
       <MinutesActions readback={r} ctx={ctx} commands={minutesCommands(r, ctx)} reload={async () => null} onAccessLost={() => undefined} />
     </ToastProvider>,
   );
-  await screen.findByText('Confirm the decisions and actions');
-  await waitFor(() => expect(screen.getByText('Who was there')).toBeTruthy());
+  await screen.findByRole('button', { name: 'Confirm decisions and actions' });
+  await waitFor(() => expect(fetchStub.mock.calls.some(([r]) => r.url.endsWith('/meetings/options'))).toBe(true));
+  await act(async () => {});
 };
 
 describe('Tola’s suggestions', () => {
@@ -87,7 +92,10 @@ describe('Tola’s suggestions', () => {
     expect((screen.getByLabelText('Decision 1') as HTMLTextAreaElement).value).toBe('Start from the signed SOW; virtual football waits.');
     expect((screen.getByLabelText('Action 1') as HTMLInputElement).value).toBe('Send the sandbox accounts.');
     expect((screen.getByLabelText('Client attendee’s name') as HTMLInputElement).value).toBe('Adaeze Okonkwo');
-    expect(screen.getAllByText(/Tola suggested this. From the notes:/)).toHaveLength(4);
+    // the words each one came from sit behind its Why?
+    expect(screen.queryByText(/we start from the signed SOW/)).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Why\? / })).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: 'Why? Decision 1' }));
     expect(screen.getByText(/we start from the signed SOW/)).toBeTruthy();
     expect(posts()).toHaveLength(0);
   });
@@ -96,10 +104,12 @@ describe('Tola’s suggestions', () => {
     await open(readback(ready, suggested));
     fireEvent.change(screen.getByLabelText('Action 1'), { target: { value: 'Send the sandbox accounts and the reporting template.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Remove action 3' }));
+    // the removed row stays, struck through, with Put back
+    expect(screen.getByRole('button', { name: 'Put back' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add an action' }));
-    fireEvent.change(screen.getByLabelText('Action 3'), { target: { value: 'Ask for the regulator’s contact.' } });
+    fireEvent.change(screen.getByLabelText('Action 4'), { target: { value: 'Ask for the regulator’s contact.' } });
     expect(posts()).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm the minutes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm decisions and actions' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     const [request] = posts()[0];
     expect(new URL(request.url).pathname).toBe('/api/v1/work/7/minutes/confirmation');
@@ -123,9 +133,9 @@ describe('typing the minutes', () => {
     await open(readback({ state: 'unavailable', message: why, summary: null, purpose: null, held_at: null }));
     expect(screen.getByText(why)).toBeTruthy();
     expect(screen.queryByText(/Tola suggested this/)).toBeNull();
-    expect(screen.getByText('If the client sent you the actions, add them here yourself.')).toBeTruthy();
+    expect(screen.getByText(/If the client sent you the actions, add them here yourself/)).toBeTruthy();
     expect(screen.getByText('Say when the meeting was held')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Confirm the minutes' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Confirm decisions and actions' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Add an action' }));
     expect(screen.getByLabelText('Action 1')).toBeTruthy();
     expect(within(document.body).queryByLabelText('Client attendee’s name')).toBeNull();
@@ -142,7 +152,7 @@ describe('typing the minutes', () => {
 describe('the rows and what is still missing', () => {
   it('opens with the suggestions, a client owner as a name and a PSL owner by id', () => {
     const { decisions, actions } = openingRows(readback(ready, suggested));
-    expect(decisions).toEqual([{ text: 'Start from the signed SOW; virtual football waits.', quote: 'we start from the signed SOW' }]);
+    expect(decisions).toEqual([{ text: 'Start from the signed SOW; virtual football waits.', quote: 'we start from the signed SOW', was: 'Start from the signed SOW; virtual football waits.' }]);
     expect(actions.map((a) => [a.owner, a.client, a.due])).toEqual([
       ['client', 'Adaeze Okonkwo', '2026-12-16'],
       ['1', '', '2026-12-12'],

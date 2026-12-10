@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.101.0",
+    "version": "1.102.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -68765,6 +68765,124 @@
                         }
                       ]
                     },
+                    "meeting": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "held_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "purpose": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "summary": {
+                              "type": "string"
+                            },
+                            "attendees": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "side": {
+                                    "type": "string",
+                                    "enum": [
+                                      "psl",
+                                      "client"
+                                    ]
+                                  },
+                                  "role": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "side",
+                                  "role"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 100
+                            },
+                            "decisions": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 50
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "held_at",
+                            "purpose",
+                            "summary",
+                            "attendees",
+                            "decisions"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "notes": {
+                      "type": "object",
+                      "properties": {
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "upload",
+                            "typed"
+                          ]
+                        },
+                        "filename": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "added_by": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "added_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "source",
+                        "filename",
+                        "added_by",
+                        "added_at"
+                      ],
+                      "additionalProperties": false
+                    },
                     "earlier": {
                       "anyOf": [
                         {
@@ -68794,6 +68912,13 @@
                                 "maximum": 9223372036854775807
                               }
                             },
+                            "client_attendee_keys": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
                             "decisions": {
                               "type": "array",
                               "items": {
@@ -68808,6 +68933,7 @@
                             "purpose",
                             "summary",
                             "participant_ids",
+                            "client_attendee_keys",
                             "decisions"
                           ],
                           "additionalProperties": false
@@ -68839,6 +68965,8 @@
                     "sending",
                     "actions",
                     "returned",
+                    "meeting",
+                    "notes",
                     "earlier"
                   ],
                   "additionalProperties": false
@@ -79312,6 +79440,16 @@
                             "evidence_id"
                           ],
                           "additionalProperties": false
+                        }
+                      },
+                      "client_attendee_keys": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
                         }
                       },
                       "existing_action_ids": {
@@ -101111,6 +101249,32 @@
                     },
                     "more_proofs": {
                       "type": "boolean"
+                    },
+                    "client_contacts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "role": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name",
+                          "role"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 50
                     }
                   },
                   "required": [

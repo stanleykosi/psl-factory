@@ -24786,6 +24786,28 @@ export interface operations {
                             /** Format: date-time */
                             at: string;
                         } | null;
+                        meeting: {
+                            kind: string;
+                            /** Format: date-time */
+                            held_at: string;
+                            purpose: string;
+                            summary: string;
+                            attendees: {
+                                name: string;
+                                /** @enum {string} */
+                                side: "psl" | "client";
+                                role: string | null;
+                            }[];
+                            decisions: string[];
+                        } | null;
+                        notes: {
+                            /** @enum {string} */
+                            source: "upload" | "typed";
+                            filename: string | null;
+                            added_by: string;
+                            /** Format: date-time */
+                            added_at: string;
+                        };
                         earlier: {
                             kind: string;
                             /** Format: date-time */
@@ -24793,6 +24815,7 @@ export interface operations {
                             purpose: string;
                             summary: string;
                             participant_ids: number[];
+                            client_attendee_keys: string[];
                             decisions: string[];
                         } | null;
                     };
@@ -27309,6 +27332,7 @@ export interface operations {
                             change_evidence_id?: number | null;
                             reason?: string;
                         }[];
+                        client_attendee_keys?: string[];
                         existing_action_ids?: number[];
                         note?: string;
                     };
@@ -33580,6 +33604,11 @@ export interface operations {
                         more_participants: boolean;
                         more_owners: boolean;
                         more_proofs: boolean;
+                        client_contacts?: {
+                            key: string;
+                            name: string;
+                            role: string;
+                        }[];
                     };
                 };
             };

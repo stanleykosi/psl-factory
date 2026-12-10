@@ -412,8 +412,37 @@ class MinutesAudience(TestCase):
 
     def test_client_minutes_have_a_review_and_a_publish_step(self):
         current, rows = self.minutes('client')
-        self.assertEqual((current, rows['review'], rows['publish']), ('confirm', 'todo', 'todo'))
+        self.assertEqual((current, rows['review'], rows['send']), ('actions', 'todo', 'todo'))
 
     def test_internal_minutes_skip_them(self):
         _, rows = self.minutes('internal')
-        self.assertEqual((rows['review'], rows['publish']), ('skipped', 'skipped'))
+        self.assertEqual((rows['review'], rows['send']), ('skipped', 'skipped'))
+
+    def test_the_five_stations_are_the_boards(self):
+        _, rows = self.minutes('client')
+        self.assertEqual(list(rows), ['meeting', 'actions', 'draft', 'review', 'send'])
+
+    def test_the_draft_is_the_pms_station_until_it_is_sent_for_review(self):
+        import json
+        w = work('pmo-minutes/v1')
+        w.source_head = SimpleNamespace(body=json.dumps({'audience': 'client'}))
+        panel = {**self.panel, 'native': {'stage': 'publication', 'review_request_needed': True}, 'confirmation': object(), 'can_request_review': True}
+        current, rows = walk(w, {'minutes': panel})
+        self.assertEqual((current, rows['draft'], rows['review']), ('draft', 'current', 'todo'))
+        mine, _ = steps(w, {'minutes': panel}, panels=['minutes'])
+        _, other = steps(w, {'minutes': {**panel, 'can_request_review': False}}, panels=['minutes'])
+        self.assertEqual((mine['text'], mine['target'], mine['for_you']), ('Send the draft minutes to the PMO Lead for review.', 'minutes', True))
+        self.assertEqual(other['text'], 'Waiting for the project’s PM to send the minutes for review.')
+        # once it is with the PMO Lead the draft is done and the review is the current station
+        sent = {**panel, 'native': {'stage': 'publication', 'review_request_needed': False}}
+        self.assertEqual(walk(w, {'minutes': sent})[0], 'review')
+
+    def test_where_sending_is_not_set_up_the_pm_sees_the_record_step(self):
+        w = work('pmo-minutes/v1')
+        import json
+        w.source_head = SimpleNamespace(body=json.dumps({'audience': 'client'}))
+        panel = {**self.panel, 'native': {'stage': 'publication'}, 'confirmation': object(), 'record_mode': True, 'can_record_sent': True}
+        mine, _ = steps(w, {'minutes': panel}, panels=['minutes'])
+        _, other = steps(w, {'minutes': {**panel, 'can_record_sent': False}}, panels=['minutes'])
+        self.assertEqual((mine['text'], mine['target']), ('Send the approved minutes, then record who they went to.', 'minutes'))
+        self.assertEqual(other['text'], 'Waiting for the project’s PM to record that the minutes were sent.')

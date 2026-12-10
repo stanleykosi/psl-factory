@@ -41,13 +41,14 @@ def obj_optional(properties,optional):
 FIELDS=obj_optional({'kind':{'enum':meetings.MEETING_KINDS},'occurred_at':text(80),'purpose':text(240),'summary':text(16000),'participant_ids':{'type':'array','maxItems':50,'uniqueItems':True,'items':ID},
  'decisions':{'type':'array','maxItems':50,'items':obj({'text':text(2000),'evidence_id':ID,'change_evidence_id':NULLID})},
  'actions':{'type':'array','maxItems':50,'items':obj_optional({'reference':text(160),'description':text(1000),'owner_id':NULLID,'client_owner':text(160),'due_at':{'anyOf':[text(80),{'type':'null'}]},'evidence_id':ID,'change_evidence_id':NULLID,'reason':text(4000)},('reference','reason','change_evidence_id','client_owner'))},
- 'existing_action_ids':{'type':'array','maxItems':50,'uniqueItems':True,'items':ID},'note':text(2000)},('note','existing_action_ids'))
+ 'client_attendee_keys':{'type':'array','maxItems':50,'uniqueItems':True,'items':text(80)},
+ 'existing_action_ids':{'type':'array','maxItems':50,'uniqueItems':True,'items':ID},'note':text(2000)},('note','existing_action_ids','client_attendee_keys'))
 DEFAULT_REASON='Recorded by the project manager from the meeting.'
 DEFAULT_NOTE='Confirmed by the project manager against the meeting notes.'
 
 def with_defaults(case,fields):
     """9 Dec 2026: the action reference is automatic (ACT-001 ...), the reason and the check note are optional."""
-    fields=dict(fields);fields.setdefault('existing_action_ids',[]);fields['note']=(fields.get('note') or '').strip() or DEFAULT_NOTE
+    fields=dict(fields);fields.setdefault('existing_action_ids',[]);fields.setdefault('client_attendee_keys',[]);fields['note']=(fields.get('note') or '').strip() or DEFAULT_NOTE
     taken=set(ActionItem.objects.filter(case=case).values_list('reference',flat=True));number=len(taken);rows=[]
     for item in fields.get('actions',[]):
         item=dict(item)
@@ -228,10 +229,12 @@ def confirm(actor,work_id,expected,case_expected,fields,extraction_id):
     for a in fields['actions']:
         if a['evidence_id']!=note.pk:raise ValidationError('Confirmed actions must cite selected meeting notes')
         if a['owner_id'] is not None and a['client_owner']:raise ValidationError('An action has either a PSL owner or a client owner, not both.')
+    from apps.core import client_project_people
+    attendees=client_project_people.chosen_attendees(actor,w.case,fields['client_attendee_keys']) if fields['client_attendee_keys'] else []
     m=meeting_intent(w.case,w.request['reference'],data)
     duplicate=ActionItem.objects.filter(case=w.case,reference__in=[a['reference'] for a in fields['actions']]).order_by('pk').first()
     if duplicate:raise ValidationError('Action reference '+duplicate.reference+' already exists. Retain existing action ID '+str(duplicate.pk)+'; use native action management for owner or deadline changes.')
-    v=meetings.record_meeting(actor,w.case_id,w.request['reference'],fields['kind'],fields['occurred_at'],fields['purpose'],fields['summary'],fields['participant_ids'],fields['decisions'],note.pk,w.case.revision,m.pk if m else None)
+    v=meetings.record_meeting(actor,w.case_id,w.request['reference'],fields['kind'],fields['occurred_at'],fields['purpose'],fields['summary'],fields['participant_ids'],fields['decisions'],note.pk,w.case.revision,m.pk if m else None,client_attendees=attendees)
     for item in fields['actions']:
         w.case.refresh_from_db();meetings.create_action(actor,w.case_id,item['reference'],item['description'],item['owner_id'],item['due_at'],note.pk,item['reason'],w.case.revision,v.meeting_id,change_evidence_id=item['change_evidence_id'],client_owner=item['client_owner'])
     linked=set(meetings.meeting_actions(v.meeting).values_list('pk',flat=True))
@@ -538,7 +541,9 @@ def projection(actor,work):
             if actor.pk == u.pk:
                 review_verdicts = available
     m=Meeting.objects.filter(case=work.case,reference=work.request['reference']).first()
-    return {'can_review':bool(review_verdicts),'can_request_review':can_request_review,'review_verdicts':review_verdicts,'reviewer_names':reviewers,'jobs':list(PublicationJob.objects.filter(publication__factory_work=work).select_related('publication').order_by('pk')),'document':binding,'extraction':extraction(work),'confirmation':confirmation(work),'actions':list(meetings.meeting_actions(m)) if m else [],'native':n,'next_options':options,'next_action':message,'finding':message if not options else '', 'readiness_changed':changed}
+    return {'can_review':bool(review_verdicts),'can_request_review':can_request_review,'review_verdicts':review_verdicts,'reviewer_names':reviewers,'jobs':list(PublicationJob.objects.filter(publication__factory_work=work).select_related('publication').order_by('pk')),'document':binding,'extraction':extraction(work),'confirmation':confirmation(work),'actions':list(meetings.meeting_actions(m)) if m else [],'native':n,'next_options':options,'next_action':message,'finding':message if not options else '', 'readiness_changed':changed,
+            'record_mode':bool(binding and binding.version.audience=='client' and by_record(work.case)),
+            'can_record_sent':bool(binding and binding.version.audience=='client' and n['stage']=='publication' and by_record(work.case) and why_not_record(actor,work,None,binding) is None)}
 
 
 def delivery_readback(work, actor):
