@@ -9,9 +9,10 @@
 // Scenarios (cookie psl_mock_scenario or header x-mock-scenario): a status number answers every route with it; w403, w403csrf, w409,
 // w422, w429, w503, w500 answer the writes; wdrop (the write ran, the answer is lost) and wdrop0 (the answer is lost, nothing ran);
 // uat500 fails only the client-testing read.
+// 10 Dec 2026 (L13 stations): every id also serves /tracking, the stations as the server walks them (apps/workflows/line_stations.py): progress, decision, release.
 import { workLive } from './work-live.mjs';
 
-export const RELEASE_PATH = /^\/api\/v1\/(?:work\/(48(?:0[1-9]|1[0-4]|90))(\/planning-exit|\/release-register)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(48(?:0[1-9]|1[0-4]))\/delivery\/7\/client-testing|setup\/(?:00000000-0000-4000-8000-00000000|P-)(48(?:0[1-9]|1[0-4]))\/decision-appointments)$/;
+export const RELEASE_PATH = /^\/api\/v1\/(?:work\/(48(?:0[1-9]|1[0-4]|90))(\/planning-exit|\/release-register|\/tracking)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(48(?:0[1-9]|1[0-4]))\/delivery\/7\/client-testing|setup\/(?:00000000-0000-4000-8000-00000000|P-)(48(?:0[1-9]|1[0-4]))\/decision-appointments)$/;
 
 const NOW = '2026-11-26T09:00:00Z';
 const HEX = 'a'.repeat(64);
@@ -85,6 +86,26 @@ export const resetReleaseLive = () => {
 };
 const current = (id) => live[id] ?? START[id];
 
+const STATION_LABELS = [['progress', 'Progress', 'Tola', true], ['decision', 'Readiness decision', 'the PMO Lead', false], ['release', 'Record the release', 'the release recorder', false]];
+/** The stations as the server walks them: the evidence check is done once the PMO Lead can decide, the decision once approved, the release once recorded. */
+function stationsOf(c) {
+  const { register: r, exit: e } = c;
+  if (r.release !== null) return ['done', 'done', 'done'];
+  if (e.latest_decision?.verdict === 'approve') return ['done', 'done', 'current'];
+  if (e.verdicts.length > 0) return ['done', 'current', 'todo'];
+  return ['current', 'todo', 'todo'];
+}
+function tracking(id) {
+  const c = current(id);
+  const [, template] = workLive({ method: 'get', url: new URL('http://mock/api/v1/work/4102/tracking'), scenario: undefined, csrfOk: true, persona: 'finance_lead' });
+  const marks = stationsOf(c);
+  const stations = STATION_LABELS.map(([key, label, role, agent], i) => ({ key, label, role, agent, status: marks[i] }));
+  const now = stations.find((s) => s.status === 'current')?.key ?? null;
+  const mine = (now === 'decision' && c.exit.verdicts.length > 0) || (now === 'release' && (c.register.actions.includes('observe_release') || c.register.actions.includes('prepare_readiness')));
+  const next = now === null ? { text: 'Done. Nothing more is needed on this line.', for_you: false, target: null, button: null } : mine ? { text: now === 'decision' ? 'Review the release readiness, then approve it or return it.' : 'Record the actual release with its proof.', for_you: true, target: 'release-register', button: now === 'decision' ? 'Go to the decision' : 'Go to the release' } : { text: now === 'progress' ? 'Tola is checking the design, test and client testing evidence. Nothing is needed from you now.' : 'Waiting for the PMO Lead to decide the release readiness.', for_you: false, target: null, button: null };
+  return { ...template, work_id: id, line: { stations, current_station: now, closed: false, next_step: next } };
+}
+
 const item = (id) => {
   const c = current(id);
   const [, template] = workLive({ method: 'get', url: new URL('http://mock/api/v1/work/4101'), scenario: undefined, csrfOk: true, persona: 'finance_lead' });
@@ -99,7 +120,7 @@ const item = (id) => {
     status_label: c.state === 'owner_needed' ? 'Needs an owner' : label,
     reference: 'REL-0091',
     output_url: null,
-    tracking_url: null,
+    tracking_url: `/api/v1/work/${id}/tracking`,
     agent: null,
     verified_at: null,
     updated_at: NOW,
@@ -236,5 +257,6 @@ export function releaseLive({ method, url, scenario, csrfOk, persona, rawBytes }
   if (found[3]) return scenario === 'uat500' ? [500, SCENARIO.w500[1]] : [200, UAT(id)];
   if (found[4]) return [200, APPOINTMENTS];
   if (!part) return [200, item(id)];
+  if (part === '/tracking') return [200, tracking(id)];
   return [200, part === '/planning-exit' ? current(id).exit : current(id).register];
 }
