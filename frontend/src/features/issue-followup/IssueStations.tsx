@@ -185,7 +185,7 @@ function OwnerStation(props: StationProps) {
   const acknowledged = issue.acknowledged_at !== null;
   const lines: ReceiptLine[] = [
     { key: 'logged', label: 'Logged', value: issue.opened_at ? formatDayTime(issue.opened_at) : NOT_RECORDED },
-    { key: 'owner', label: 'Owner', value: team.assignment_id !== null && team.label ? first(team.label) : 'No owner yet' },
+    { key: 'owner', label: 'Owner', value: team.assignment_id !== null && team.label ? first(team.label) : 'Not set' },
     { key: 'ack', label: 'Acknowledged', sub: issue.acknowledged_at ? formatDayTime(issue.acknowledged_at) : undefined, value: acknowledged ? 'Yes' : 'Not yet' },
     { key: 'status', label: 'Status', value: issue.status },
   ];
@@ -204,7 +204,7 @@ function OwnerStation(props: StationProps) {
               <strong>{issue.title}</strong> · {[issue.severity, issue.module].filter(Boolean).join(' · ') || NOT_RECORDED} · {issue.opened_at ? `logged ${formatDayTime(issue.opened_at)}` : 'not dated'}
             </RowText>
           </FieldRow>
-          {noOwner && <p className="st-foot">{[team.finding, f.next_action].filter(Boolean).join(' ')}</p>}
+          {noOwner && !picker.field && <p className="st-foot">{[team.finding, f.next_action].filter(Boolean).join(' ')}</p>}
           {picker.field && (
             <>
               <ColHead title="Set the owner" note="The project’s PM" />

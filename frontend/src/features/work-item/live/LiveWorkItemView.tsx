@@ -139,6 +139,16 @@ function Tabs2({ base, tab }: { base: string; tab: 'overview' | 'history' }) {
 /** What the read says in the owner's place when no one holds the step: not a person's name. */
 const NO_PERSON = new Set(['Unassigned', 'No action required']);
 
+/** 10 Dec 2026: the project and its client, then the project's own PM; the person the work waits on is named as that, never as PM. */
+export function headerSubtitle(item: LiveWorkItem): string {
+  const project = item.project;
+  const waiting = item.owner && !NO_PERSON.has(item.owner) && item.owner !== project?.pm ? `Waiting on ${item.owner}` : null;
+  return [project?.title ?? item.reference, project?.client, project?.pm ? `PM ${project.pm}` : null, waiting].filter(Boolean).join(' · ');
+}
+
+/** The reason a work is held, without a code such as STALE_VERSION in front of it. */
+export const plainBlocker = (text: string): string => text.replace(/^[A-Z][A-Z_]{3,}:\s*/, '');
+
 /** "With Ada Okafor"; when nobody has taken the step yet, the role the line says does it ("With the PMO Lead"), never "With Unassigned". */
 export function withWhom(owner: string, tracking: LiveTracking | null): string {
   if (owner === 'No action required') return owner;
@@ -175,7 +185,7 @@ function Header({ item, tracking, base, tab, controls, turn, automatic = null }:
   const tabs = <Tabs2 base={base} tab={tab} />;
   if (controls) {
     // 7 Dec 2026 (Live receipt): the title and its subtitle on the left; the badge, Overview | History and More actions on the right
-    const subtitle = [item.reference, item.owner && !NO_PERSON.has(item.owner) ? `PM ${item.owner}` : null].filter(Boolean).join(' · ');
+    const subtitle = headerSubtitle(item);
     if (phone) {
       // the phone board: title with the three-dot button at its right, the subtitle, the badges, then Overview | History as a full-width toggle
       return (
@@ -505,7 +515,7 @@ function Overview({
           {/* the weekly report says "sources changed" itself, with its button, on the station; its other holds read plainly */}
           {item.blocker && !(item.line === WEEKLY_LINE && (reads['weekly-report'] as { sources_changed?: boolean } | undefined)?.sources_changed) && (
             <Callout kind="warning" announce={false} className="work-next">
-              {item.line === WEEKLY_LINE ? <strong>On hold.</strong> : <strong>Why it is stuck.</strong>} {item.blocker}
+              {item.line === WEEKLY_LINE ? <strong>On hold.</strong> : <strong>Why it is stuck.</strong>} {plainBlocker(item.blocker)}
             </Callout>
           )}
           <StationViewContext.Provider value={engageViewing}>
@@ -530,7 +540,7 @@ function Overview({
           {costing ? <PslStationBar page={costing} viewing={viewing} onSelect={setPicked} /> : pending ? <StationSkeleton /> : page ? <LineStationBar page={page} /> : null}
           {!costing && !pending && item.blocker && (
             <Callout kind="warning" announce={false} className="work-next">
-              <strong>Why it is stuck.</strong> {item.blocker}
+              <strong>Why it is stuck.</strong> {plainBlocker(item.blocker)}
             </Callout>
           )}
           <StationViewContext.Provider value={viewing}>
@@ -563,7 +573,7 @@ function Overview({
         <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />
         {item.blocker && (
           <Callout kind="warning" announce={false} className="work-next">
-            <strong>Why it is stuck.</strong> {item.blocker}
+            <strong>Why it is stuck.</strong> {plainBlocker(item.blocker)}
           </Callout>
         )}
         {!page && item.next_step && (

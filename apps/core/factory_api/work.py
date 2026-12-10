@@ -69,7 +69,8 @@ DETAIL = obj({
     'profile_adoption': obj({'configuration_id': ID, 'version': REVISION}),
     'current_activity': obj({'label': TEXT, 'watching': BOOLEAN}),
     'tracking_url': nullable(TEXT), 'proofs_url': nullable(TEXT),
-}, optional=('department_handoff_url', 'profile_adoption', 'current_activity'))
+    'project': nullable(obj({'title': TEXT, 'client': nullable(TEXT), 'pm': nullable(TEXT)})),
+}, optional=('department_handoff_url', 'profile_adoption', 'current_activity', 'project'))
 # Optional: steps staff record for roles with no login (change, go-live, handover lines only).
 STAFF_RECORD_STEPS = array(obj({'key': TEXT, 'for_role': TEXT, 'label': TEXT, 'can_record': BOOLEAN,
     'recorders': array(TEXT, limit=20), 'held_reason': nullable(TEXT), 'url': TEXT}), limit=10)
@@ -493,6 +494,25 @@ def panels_for(work, row):
         output if work.status == 'verified' and not row.get('readiness_changed') else None)
 
 
+def project_context(actor, case):
+    """The project's name, its client and its PM (the one person Who does what appoints), for the work page's header.
+
+    Not the person the work waits on: the header used to name whoever acts next as PM. Each part is left out when not recorded or not readable."""
+    from apps.core.models import ClientContactRevision
+    from apps.identity.services import can
+    from apps.pmo.engagement import sole_pm
+
+    client = pm = None
+    if can(actor, case, 'engagement.read'):
+        client = ClientContactRevision.objects.filter(case=case, purpose='project').order_by('-number').values_list('client_name', flat=True).first()
+        try:
+            person = sole_pm(case)
+        except (PermissionDenied, ValidationError):
+            person = None
+        pm = (person.get_full_name() or person.get_username()) if person else None
+    return {'title': workspace_name(case), 'client': client or None, 'pm': pm}
+
+
 @endpoint(response=DETAIL, summary='Read the current work, independent tasks and permitted actions')
 def detail(request, work_id):
     work, row, protected = observed_work(request.user, work_id)
@@ -559,6 +579,7 @@ def detail(request, work_id):
         **summary(row), 'revision': work.revision, 'case_revision': work.case.revision,
         'tracking_url': f'/api/v1/work/{work.pk}/tracking',
         'proofs_url': f'/api/v1/work/{work.pk}/proofs',
+        'project': project_context(request.user, work.case),
         'next_step': row.get('next_action') or 'Review the current work.', 'blocker': row.get('blocker') or '',
         'tasks': tasks, 'actions': actions, 'aggregate': aggregate, 'panels': panels, 'output_url': output,
         'available_control': control,

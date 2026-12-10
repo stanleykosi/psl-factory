@@ -111,7 +111,11 @@ class IssueTeamTests(TestCase):
                    'work_id': self.work.pk, 'source_id': self.work.source_head_id}
         assigned = self.client.post(detail_path + '/assignment', command, content_type='application/json')
         self.assertEqual(assigned.status_code, 201, assigned.content)
-        self.assertTrue(factory_issues.sync_owner(self.work.pk))
+        # 10 Dec 2026 (live round 2, finding 13): setting the owner moves the work on by itself, to the owner's acknowledgement.
+        before = command['source_id']
+        self.work.refresh_from_db()
+        self.assertNotEqual(self.work.source_head_id, before)
+        self.assertFalse(factory_issues.sync_owner(self.work.pk))
         factory.run_until_wait(self.work.pk)
         work_path = f'/api/v1/work/{self.work.pk}/issue-followup'
         response = self.client.get(work_path)
@@ -198,6 +202,17 @@ class IssueTeamTests(TestCase):
         self.assertTrue(factory_issues.sync_owner(self.work.pk))
         factory.run_until_wait(self.work.pk)
         self.assertTrue(factory_issues.tasks(self.work).filter(status='open').exists())
+
+    def test_work_read_names_the_project_and_its_pm_not_the_person_the_work_waits_on(self):
+        from datetime import datetime, timezone as tz
+        from apps.core.factory_api.planning import handoff_label
+        self.client.force_login(self.a)
+        project = self.client.get(f'/api/v1/work/{self.work.pk}').json()['project']
+        self.assertEqual(project['title'], self.c.title)
+        self.assertIn(project['pm'], (None, self.a.get_full_name() or self.a.get_username()))
+        made = datetime(2026, 12, 9, tzinfo=tz.utc)
+        self.assertEqual(handoff_label('planning-packet-188', made), 'Planning handoff, 9 Dec 2026')
+        self.assertEqual(handoff_label('LENDORA-1', made), 'LENDORA-1')
 
     def test_internal_owner_needs_no_proof_upload_and_keeps_who_set_it_and_when(self):
         logged_with = self.issue.current.evidence_id

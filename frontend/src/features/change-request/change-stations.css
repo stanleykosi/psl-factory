@@ -26,3 +26,5 @@
 /* 10 Dec 2026 (L07 boards 5 to 7): the shared fields sit in the station rows, each taking the width of its row. */
 .st-row__field > .psl-field { flex: 1; min-width: 0; }
 .st-row__field > .psl-field:has(.psl-select) { flex: 0 1 320px; }
+/* 10 Dec 2026: a read-only value beside a note ('PSL to confirm') keeps its words whole; the shared text breaks anywhere and was left one letter wide. */
+#station-decide .st-row__field > .st-text, #station-authorize .st-row__field > .st-text { flex: 1 1 auto; min-width: min-content; overflow-wrap: break-word; }

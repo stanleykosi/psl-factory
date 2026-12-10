@@ -35,3 +35,17 @@ export function optionalAsLine(lineKey: string): boolean {
   return OPTIONAL_LINE.has(lineKey);
 }
 
+/** 10 Dec 2026: the plain names the Start menu uses for the project lines, instead of the server's technical titles. */
+const PLAIN_LINE_TITLES: Record<string, string> = {
+  'engagement/v1': 'Log an engagement',
+  'planning/v1': 'Plan a project',
+  'pmo-minutes/v1': 'Minutes from a meeting',
+  'pmo-escalation/v1': 'Escalate an issue',
+  'pmo-weekly-report/v1': 'Weekly client report',
+  'delivery-release/v1': 'Release readiness',
+};
+
+export function plainLineTitle(line: { key: string; title: string }): string {
+  return PLAIN_LINE_TITLES[line.key] ?? line.title;
+}
+

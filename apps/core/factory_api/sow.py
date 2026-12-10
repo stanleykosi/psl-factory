@@ -323,6 +323,9 @@ def detail(request, work_id):
         total = native.money(*price) if price else None
     version = factory_commercial.document(work)
     pinned = native.for_version(version)
+    if total is None and pinned:
+        # The SOW as sent carries its own price; its PDF is served to the same readers, so the page shows it too.
+        total = (pinned.payload.get('pricing') or {}).get('total_text')
     found = native.blockers(case, revision) if not pinned else []
     key, label = stations.path(case)
     layout = stations.psl_line(case, data) if data is not None else None

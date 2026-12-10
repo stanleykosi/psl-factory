@@ -7,7 +7,13 @@ export const planning = engineForm({
   key: 'planning/v1',
   drawerTitle: 'Plan a project',
   startLabel: 'Start planning',
-  labels: { packet_id: { label: 'Planning packet' } },
+  labels: {
+    packet_id: {
+      label: 'Signed SOW to plan from',
+      help: 'The signed statement of work this project is planned from.',
+      empty: 'No signed SOW to plan from yet. Planning starts once Costing has a signed SOW for this project.',
+    },
+  },
   sources: { packet_id: { kind: 'sources', field: 'packet_id' } },
   needs: ['packet_id'],
 });

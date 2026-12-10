@@ -456,6 +456,12 @@ def assign(request, case_id, issue_id, *, body):
     row = issue_teams.assign(request.user, case.pk, issue_id, body['state_id'], body['mode'], body['team_key'],
                              body['recorder_id'], body['recorder_role'], body.get('evidence_id'), body['reason'],
                              body['case_revision'], work_id=body.get('work_id'), source_id=body.get('source_id'))
+    if row.auto_work_id:
+        # The owner step adopts the issue's new version itself, as the page form does; otherwise the work stops on a stale source.
+        try:
+            flow.sync_owner(row.auto_work_id)
+        except (PermissionDenied, ValidationError):
+            pass
     case.refresh_from_db(fields=['revision'])
     return {'id': row.pk, 'case_revision': case.revision}
 
