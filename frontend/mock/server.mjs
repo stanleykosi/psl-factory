@@ -505,7 +505,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         if (reply[0] === 'drop') return req.socket.destroy();
         return send(res, ...reply);
       }
-      // F-121: the escalation page (work ids 7201 to 7212, escalation-live.mjs); every other id falls through.
+      // F-121: the escalation page (work ids 7201 to 7214, escalation-live.mjs); every other id falls through.
       if (ESCALATION_PATH.test(url.pathname)) {
         const cookies = parseCookies(req.headers.cookie);
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;

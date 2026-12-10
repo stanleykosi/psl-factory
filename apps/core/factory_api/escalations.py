@@ -48,6 +48,11 @@ OPTION = obj({'id': ID, 'reference': TEXT, 'title': TEXT, 'severity': nullable(T
 DECISION = obj({'id': ID, 'request_id': ID, 'role': TEXT, 'verdict': VERDICT, 'created_at': DATETIME})
 COMMUNICATION = obj({'title': TEXT, 'version': ID, 'sections': array(
     obj({'heading': TEXT, 'text': {'type': 'string'}})), 'recipients': nullable(array(TEXT))})
+# 10 Dec 2026 (L09 stations): the issue behind the escalation and why it was raised (for the Problem station), and who drafted and reviewed the
+# note and when (for the Review and Send stations). Read from the request's own records; a reader who may not read them gets null.
+PROBLEM = obj({'reference': TEXT, 'title': TEXT, 'severity': nullable(TEXT), 'status': TEXT, 'owner': TEXT, 'days_open': {'type': 'integer', 'minimum': 0},
+               'next_action': nullable(TEXT), 'milestone': nullable(TEXT), 'reason': nullable({'type': 'string'}), 'raised_by': TEXT, 'raised_at': DATETIME})
+TRAIL = obj({'drafted_at': DATETIME, 'decision': nullable(obj({'verdict': VERDICT, 'by': TEXT, 'at': DATETIME}))})
 RECEIPT = obj({'id': ID, 'publication_id': ID, 'recorded_at': DATETIME})
 REGISTER = {
     'classify': {'issue_id': ID, 'state_id': ID, 'classification': CLASSIFICATION, 'timeline_impact': nullable(BOOLEAN),
@@ -128,10 +133,11 @@ def prepare(request, case_id, *, body):
 @endpoint(response=obj({**VERSIONS, 'id': ID, 'direction': TEXT, 'target': TEXT, 'stage': {'type': 'string'},
     'document_version_id': nullable(ID), 'can_request_communication_review': BOOLEAN, 'review_verdicts': array(VERDICT),
     'client_decisions': array(obj({'role': ROLE, 'verdicts': array(VERDICT)})),
-    'history': array(obj({**DECISION['properties'], 'note': nullable({'type': 'string'})}), limit=30),
+    'history': array(obj({**DECISION['properties'], 'note': nullable({'type': 'string'}), 'by': TEXT}, optional=('by',)), limit=30),
     'communication': nullable(COMMUNICATION), 'receipts': array(RECEIPT, limit=30),
     'jobs': array(obj({'id': ID, 'state': TEXT, 'operations': array(choice('cancel', 'retry'))}), limit=30),
-    'sending': SENDING, 'rework': nullable(REWORK), 'deciders': array(TEXT), 'next_action': TEXT}),
+    'sending': SENDING, 'rework': nullable(REWORK), 'deciders': array(TEXT), 'next_action': TEXT,
+    'problem': nullable(PROBLEM), 'trail': nullable(TRAIL)}, optional=('problem', 'trail')),
     summary='Read the scoped client decision, communication review and original delivery records')
 def detail(request, work_id):
     actor = request.user
@@ -141,7 +147,7 @@ def detail(request, work_id):
         row = panel['request']
         eligible = factory.decision_controls(actor, work.case, panel['decision_roles'])
         communication = None
-        if panel['document'] and (panel['review_verdicts'] or panel['can_request_review'] or
+        if panel['document'] and (panel['review_verdicts'] or panel['can_request_review'] or panel['sending']['can_record_sent'] or
                                   actor.pk == panel['document'].created_by_id):
             try:
                 require(actor, work.case, 'document.read')
@@ -160,7 +166,9 @@ def detail(request, work_id):
                 communication = {'title': version.document.title, 'version': version.number, 'recipients': recipients,
                                  'sections': [{'heading': item['heading'], 'text': item['text']}
                                               for item in version.payload['sections']]}
+    trail = trail_view(panel['document']) if communication else None
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'id': row.pk,
+            'problem': problem_view(actor, work.case, row, bool(eligible)), 'trail': trail,
             'direction': row.direction, 'target': row.target, 'stage': panel['native'].get('stage', ''),
             'document_version_id': panel['document'].pk if panel['document'] else None,
             'can_request_communication_review': panel['can_request_review'], 'review_verdicts': panel['review_verdicts'],
@@ -169,13 +177,42 @@ def detail(request, work_id):
             'deciders': panel['owner_names'], 'rework': panel['rework'],
             'history': [{'id': decision.pk, 'request_id': decision.request_id, 'role': decision.role,
                          'verdict': decision.verdict, 'created_at': decision.created_at,
-                         'note': decision.note if eligible or actor.pk in (row.actor_id, decision.actor_id) else None}
+                         'note': decision.note if eligible or actor.pk in (row.actor_id, decision.actor_id) else None,
+                         'by': decision.actor.get_full_name() or decision.actor.get_username()}
                         for decision in panel['decision_history'][-30:]],
             'receipts': [{'id': receipt.pk, 'publication_id': receipt.publication_id,
                           'recorded_at': receipt.created_at} for receipt in panel['receipts'][-30:]],
             'jobs': [{'id': job.pk, 'state': job.status,
                       'operations': ['cancel', 'retry'] if job.can_retry else ['cancel'] if job.can_operate else []}
                      for job in panel['jobs'][-30:]]}
+
+
+def problem_view(actor, case, row, deciding):
+    """The issue the escalation is about and the reason it was raised; None where the reader may not read the project's issues."""
+    from .issues import milestone_block
+    try:
+        require(actor, case, 'issue.read')
+    except PermissionDenied:
+        return None
+    issue = public_current_issues(case).select_related('current__owner').filter(pk=row.profile.state.issue_id).first()
+    if issue is None:
+        return None
+    state = issue.current
+    block = milestone_block(case, issue)
+    # the reason is the requester's own words: for the requester, the deciders and anyone who may escalate on this project
+    may = deciding or actor.pk == row.actor_id or bool(active_case_grants(actor, [case.pk], actions=['issue.escalate']))
+    return {'reference': issue.reference, 'title': state.title, 'severity': state.severity or None, 'status': state.status,
+            'owner': state.owner.get_full_name() or state.owner.get_username(), 'days_open': start_line._days_open(state),
+            'next_action': state.next_action or None, 'milestone': block['name'] if block else None, 'reason': row.note if may else None,
+            'raised_by': row.actor.get_full_name() or row.actor.get_username(), 'raised_at': row.created_at}
+
+
+def trail_view(version):
+    """When the note was drafted and its latest review decision, for a reader who may read the note."""
+    decided = version.reviews.select_related('actor').order_by('-pk').first()
+    return {'drafted_at': version.created_at,
+            'decision': {'verdict': decided.verdict, 'by': decided.actor.get_full_name() or decided.actor.get_username(), 'at': decided.created_at}
+            if decided and decided.verdict in ('approve', 'return', 'reject') else None}
 
 
 @endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, **fields}, optional=('where',) if action == 'record_sent' else ())

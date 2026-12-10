@@ -75171,6 +75171,10 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "by": {
+                            "type": "string",
+                            "minLength": 1
                           }
                         },
                         "required": [
@@ -75480,6 +75484,158 @@
                     "next_action": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "problem": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "reference": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "severity": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "status": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "owner": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "days_open": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "next_action": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "milestone": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "raised_by": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "raised_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "required": [
+                            "reference",
+                            "title",
+                            "severity",
+                            "status",
+                            "owner",
+                            "days_open",
+                            "next_action",
+                            "milestone",
+                            "reason",
+                            "raised_by",
+                            "raised_at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "trail": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "drafted_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "decision": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "verdict": {
+                                      "type": "string",
+                                      "enum": [
+                                        "approve",
+                                        "return",
+                                        "reject"
+                                      ]
+                                    },
+                                    "by": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "at": {
+                                      "type": "string",
+                                      "format": "date-time"
+                                    }
+                                  },
+                                  "required": [
+                                    "verdict",
+                                    "by",
+                                    "at"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "drafted_at",
+                            "decision"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [

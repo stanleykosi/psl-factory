@@ -4,7 +4,7 @@ import { call, liveApi } from '@/api/client';
 import { registerLineAdapter, type LineAdapter } from '@/features/workspace/adapter';
 
 import { EscalationActions } from './EscalationActions';
-import { escalationCommands, escalationSections, type Readback } from './escalationModel';
+import { escalationCommands, type Readback } from './escalationModel';
 
 async function read(_ref: { key: string; url: string }, ctx?: { workId: number }): Promise<Readback> {
   if (!ctx) throw new Error('The escalation page needs its work item.');
@@ -14,7 +14,8 @@ async function read(_ref: { key: string; url: string }, ctx?: { workId: number }
 export const escalationAdapter: LineAdapter<Readback> = {
   key: 'escalation',
   read,
-  sections: escalationSections,
+  // the escalation's records sit behind the station pages' Reference link (EscalationActions)
+  sections: () => [],
   commands: escalationCommands,
   Actions: EscalationActions,
 };
