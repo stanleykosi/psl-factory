@@ -46,3 +46,21 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
     - Change: re-pricing and extra fee, the notice wording and its Download PDF (the notice text isn't served yet), Tola's draft with "Changed · was" tags, category labels, go-live dates, and a single decision across roles (the server has one decision per role).
   - **Look:** the notice, execution and closing forms reuse the existing forms, so they look different from the boards. A fix group will restyle them to the boards.
   - **Tests:** the old Change tests for errors, CSRF and the follow-through were removed. A follow-up PR is restoring them against the new pages.
+
+## 11. Issue: setting an owner asks for a "proof" from a technical list (09:15, live, work 8)
+- **Why:** an issue with no owner can only move on if the PM sets one. The form makes the PM pick a "Proof" from about 35 raw records ("Policy decision · version 14", "Prd · version 1", "Sow · version 1"). This breaks the rules that internal records need no proof upload and that the page speaks plain business language. The coordinator list also offers only Camala. On the board, the owner is the engineer, Tunde Bakare (CTO), and is set when the issue is logged.
+- **Where:** /work/8 (Lendora ISS-001), Owner station, "Set an owner".
+- **What:**
+  - Set the owner at "The issue" station, as the board shows, with a plain person picker and no proof.
+  - The picker should list the project's people.
+  - The right panel says "Nothing to record on this station from you" while "Set an owner" is the PM's next step. Make the panel's main button "Set the owner".
+  - "Why it is stuck. Waiting for the owner's update" is wrong when there is no owner; it should say "No owner yet".
+  - The header misses the board's project, client and bid line under the title.
+
+## 12. The live app is slow while builders run (09:15)
+- **Why:** with three builders running type checks and tests, the laptop hit a load of 294, with swap 4.3 of 5.1 GB used. My work and the work pages took 20–40 s. My work polls the queue every 12–20 s, and each call keeps the 4 gunicorn workers at about 40% CPU each.
+- **Where:** /my-work, /work/<id>.
+- **What:**
+  - Live testing has to run with at most one builder.
+  - The My work poll should back off while the tab is hidden.
+  - The /me and /role-dashboard reads are sent twice per page load; send them once.
