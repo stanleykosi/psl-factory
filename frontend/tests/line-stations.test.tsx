@@ -84,7 +84,7 @@ describe('every line’s own stations and next step', () => {
 
   it('stations a path does not take say so, and a finished line says it is done', async () => {
     await open(4733);
-    expect(texts()).toEqual(['Done', 'Done', 'Not on this path', 'Not on this path', 'Not on this path', 'Not on this path', 'Not on this path']);
+    expect(texts()).toEqual(['Done', 'Done', ...Array(7).fill('Not on this path')]);
     expect(screen.getByText('Done. Nothing more is needed on this line.')).toBeTruthy();
   });
 

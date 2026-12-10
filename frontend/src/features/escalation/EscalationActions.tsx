@@ -582,7 +582,7 @@ function SendStation({ r, phone, reference, printed, state, form, set, record, s
     <StationLayout
       id="station-send"
       label="Send and confirm"
-      title={sent ? `Sent ${formatDate(sent.sent_on)}${sent.to ? ` · to ${sent.to}` : ''}` : arrived ? 'Delivered · a receipt is recorded' : writing ? 'Send it and confirm it arrived' : 'Waiting for the note to be sent'}
+      title={sent ? `Sent ${formatDate(sent.sent_on)}${sent.to ? ` · to ${sent.to}` : ''}` : arrived ? 'It arrived · a receipt is recorded' : writing ? 'Send it and confirm it arrived' : 'Waiting for the note to be sent'}
       badge={state === 'verified' ? <Tag tone="done">VERIFIED</Tag> : sent || arrived ? <Tag tone="done">SENT</Tag> : approved ? <Tag tone="done">APPROVED</Tag> : writing ? <Tag tone="person">YOUR TURN</Tag> : undefined}
       work={
         <>
