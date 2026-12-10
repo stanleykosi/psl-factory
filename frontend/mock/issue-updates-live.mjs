@@ -1,16 +1,16 @@
 // F-111B: the issue page's writes (SCR-30 part 2) in the live shapes of contract 1.26.0: GET /work/{id}, GET and POST
 // /work/{id}/issue-followup (respond), GET /projects/{case}/issues, GET /projects/{case}/issues/{id} and .../messages, and POST
-// .../team-replies, .../assignment and .../messages. Work ids 7901 to 7911 only (the spec named 5111 to 5119; 51xx is part 1's); the
+// .../team-replies, .../assignment and .../messages. Work ids 7901 to 7913 only (the spec named 5111 to 5119; 51xx is part 1's); the
 // issue id is the work id plus 100 and the project is 00000000-0000-4000-8000-00000000<work id> (or P-<work id>). Every other id falls
 // through. Sample data; no business rules: the writes change the sample so the page's re-read shows it.
 // 7901 internal owner with a response task (update form); 7902 team owner, no task (reply form); 7903 no owner (Set an owner);
 // 7904 no message yet; 7905 draft not reviewed; 7906 draft approved, not sent; 7907 sent, no receipt; 7908 delivered; 7909 forbidden
-// (every flag false); 7910 team owner with a response task (update form with the reply fields).
+// (every flag false); 7912 resolved by its owner (Close is current); 7913 closed (all done); 7910 team owner with a response task (update form with the reply fields).
 // Scenarios (cookie psl_mock_scenario or header x-mock-scenario): a status number answers every route here with it; w403, w403csrf,
 // w409, w422, w429, w503, w500 answer only the writes; wdrop (the write ran, the answer is lost) and wdrop0 (nothing ran).
 import { workLive } from './work-live.mjs';
 
-export const ISSUE_UPDATES_PATH = /^\/api\/v1\/(?:work\/(79(?:0[1-9]|1[01]))(\/issue-followup|\/tracking)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(79(?:0[1-9]|1[01]))\/issues(?:\/(\d+)(?:\/(messages|team-replies|assignment))?)?)$/;
+export const ISSUE_UPDATES_PATH = /^\/api\/v1\/(?:work\/(79(?:0[1-9]|1[0-3]))(\/issue-followup|\/tracking)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(79(?:0[1-9]|1[0-3]))\/issues(?:\/(\d+)(?:\/(messages|team-replies|assignment))?)?)$/;
 
 const NOW = '2026-11-27T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -54,6 +54,8 @@ const START = {
   7907: { title: 'Alerts arrive twice', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: false }, task: null, can: true, messages: [draft({ draft_id: 73, status: 'Sent', review_id: 3, verdict: 'approve', dispatch_id: 8 })] },
   7908: { title: 'Timeouts on the supplier portal', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: false }, task: null, can: true, messages: [draft({ draft_id: 74, status: 'Delivered', review_id: 3, verdict: 'approve', dispatch_id: 8, receipt: RECEIPT })] },
   7909: { title: 'Menu hidden on small screens', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: false }, task: null, can: false, messages: [] },
+  7912: { title: 'Totals wrong after a fix', team: { mode: 'internal', status: 'acknowledged', assignment_id: 7, label: 'Ada Okafor', can_record: false }, task: null, can: true, status: 'Resolved', next: 'Check the issue is resolved.', messages: [] },
+  7913: { title: 'Old export bug', team: { mode: 'internal', status: 'acknowledged', assignment_id: 7, label: 'Ada Okafor', can_record: false }, task: null, can: true, status: 'Closed', next: 'The issue is closed.', messages: [] },
   7911: { title: 'Export fails for large projects (lists served)', assignment: true, team: { mode: 'team', status: 'unassigned', assignment_id: null, label: 'No owner', can_record: false, finding: 'This issue has no owner.' }, task: null, can: true, status: 'Open', next: 'Choose an owner for this issue.', messages: [] },
   7910: { title: 'Search ignores accents', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: true }, task: { id: 89, revision: 1 }, can: true, messages: [] },
 };
@@ -99,8 +101,9 @@ const work = (id, s) => ({
 /** The tracking read's stations, from the issue as the server walks it (apps/workflows/line_stations.py): The issue, Owner acknowledges and reports, Close. */
 function tracking(id, s) {
   const [, template] = workLive({ method: 'get', url: new URL('http://mock/api/v1/work/4102/tracking'), scenario: undefined, csrfOk: true, persona: 'finance_lead' });
-  const acknowledged = s.issue.acknowledged_at !== null;
-  const stations = [['investigate', 'The issue', 'Tola', true, true], ['owner', 'Owner acknowledges and reports', 'the issue’s owner', false, acknowledged], ['close', 'Close', 'the project’s PM', false, false]];
+  // the issue's own status walks the line: an acknowledgement or progress update keeps it with the owner; only Resolved moves it to Close, and only Closed finishes it
+  const resolved = ['Resolved', 'Closed'].includes(s.issue.status);
+  const stations = [['investigate', 'The issue', 'Tola', true, true], ['owner', 'Owner acknowledges and reports', 'the issue’s owner', false, resolved], ['close', 'Close', 'the project’s PM', false, s.issue.status === 'Closed']];
   let current = null;
   const rows = stations.map(([key, label, role, agent, done]) => {
     let status;
@@ -163,7 +166,7 @@ function recorded(s, operation, note, nextAction) {
   s.issue = { ...s.issue, status: 'In Progress', acknowledged_at: s.issue.acknowledged_at ?? NOW, next_action: nextAction };
   s.next = nextAction;
   s.team = { ...s.team, status: operation === 'acknowledge' ? 'acknowledged' : operation };
-  s.timeline = [...s.timeline, { kind: 'acknowledgement', id: s.timeline.length + 1, status: note.slice(0, 40), at: NOW }];
+  s.timeline = [...s.timeline, { kind: 'acknowledgement', id: s.timeline.length + 1, status: 'known', at: NOW }];
 }
 
 function respond(s, b) {

@@ -206,6 +206,20 @@ class PmoLines(TestCase):
         rows, current = ls.progress(work('pmo-issues/v1'), {'issues': {'investigation': None, 'native': {}}})
         self.assertEqual(([r['label'] for r in rows], current), (['The issue', 'Owner acknowledges and reports', 'Close'], 'investigate'))
 
+    def test_issue_followup_follows_the_issues_own_status(self):
+        # 10 Dec 2026 (live 29): Acknowledge, Started and Progress keep the line at station 2; only Resolved reaches Close; only Closed finishes it
+        def issue(status):
+            return {'issues': {'investigation': None, 'native': {'status': status}, 'issue': SimpleNamespace(current=SimpleNamespace(status=status))}}
+        for status in ('Open', 'In Progress'):
+            current, rows = walk(work('pmo-issues/v1', investigated=True, status='verified'), issue(status))   # a verified update is not a fixed issue
+            self.assertEqual((current, rows['investigate'], rows['owner'], rows['close']), ('owner', 'done', 'current', 'todo'))
+        current, rows = walk(work('pmo-issues/v1', investigated=True, status='verified'), issue('Resolved'))
+        self.assertEqual((current, rows['owner'], rows['close']), ('close', 'done', 'current'))
+        self.assertIsNone(walk(work('pmo-issues/v1', investigated=True), issue('Closed'))[0])       # done by the closure log, not the factory's check
+        self.assertEqual(walk(work('pmo-issues/v1', investigated=True), issue('Open'))[0], 'owner')  # not resolved: back with the owner
+        mine, _ = steps(work('pmo-issues/v1', investigated=True), issue('Open'))
+        self.assertNotIn('Done', mine['text'])
+
     def test_emergency_change(self):
         def row(stage, document=None):
             return {'emergency': {'status': {'stage': stage, 'outcome': None}, 'document': document}}

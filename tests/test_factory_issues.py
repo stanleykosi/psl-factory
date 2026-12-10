@@ -107,8 +107,9 @@ class FactoryIssueTests(TestCase):
     def test_line_stations_walk_from_the_issue_records(self):
         """6 Dec 2026: the work page's own stations (LINE-pmo-issues) from fresh to verified, and the next step per reader."""
         from .line_station_helpers import walk
+        from apps.workflows import factory_views
         current, rows, _, other = walk(self, self.a, self.work)
-        self.assertEqual((current, rows), ('investigate', {'investigate': 'current', 'owner': 'todo', 'verify': 'todo'}))
+        self.assertEqual((current, rows), ('investigate', {'investigate': 'current', 'owner': 'todo', 'close': 'todo'}))
         self.assertEqual(other['text'], 'Tola is investigating the issue. Nothing is needed from you now.')
         self.advance()
         current, rows, mine, other = walk(self, self.a, self.work)
@@ -116,8 +117,13 @@ class FactoryIssueTests(TestCase):
         self.assertEqual((mine['for_you'], mine['target'], mine['button']), (True, 'issue-followup', 'Go to the issue'))
         self.assertEqual(other['text'], 'Waiting for the issue’s owner to acknowledge the issue and report progress.')
         self.respond();self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
+        # 10 Dec 2026 (live 29): an acknowledgement is not a fix. The issue is still Open, so the line stays with its owner, unfinished
         current, rows, mine, _ = walk(self, self.a, self.work)
-        self.assertEqual((current, set(rows.values()), mine['text']), (None, {'done'}, 'Done. Nothing more is needed on this line.'))
+        self.assertEqual((current, rows), ('owner', {'investigate': 'done', 'owner': 'current', 'close': 'todo'}))
+        self.assertNotEqual(mine['text'], 'Done. Nothing more is needed on this line.')
+        row=factory_views.presentation(self.a,self.work)
+        self.assertEqual(row['blocker'],'')
+        self.assertNotIn('Verify the current investigation',row['next_action'])
     def test_the_named_person_owner_is_offered_the_report_task_without_a_team_recorder(self):
         """10 Dec 2026 (live 26): an internal owner has no team recorder (can_record is false), so the form follows response_task."""
         self.advance();self.client.force_login(self.a)
