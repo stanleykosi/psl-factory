@@ -86,3 +86,35 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
   - Before the click, Send showed "Your turn" and also "Nothing is needed from you now". There were 0 recipients and no form to record the send.
   - The title reads "Reviewed weekly client report", not "Weekly report · Lendora". The header has no project or client.
   - The report's Scope section pastes the whole SOW scope, several hundred words, into a weekly update.
+
+### 15. Minutes: Send for review fails once with "This changed while you were working" (work 17)
+- **Why:** the PM had changed nothing, so the first click shouldn't be refused.
+- **Where:** /work/17 → Draft minutes → Send for review.
+- **What:**
+  - The first POST to review-request returned 409 stale_version, and the page said "This changed while you were working…". The second click worked.
+  - After sending, the header reads "PM Kosisochukwu Alimba", not Camala; the header shows the wrong person as PM.
+  - The draft station has several problems:
+    - "Why it is stuck. Send the exact client minutes draft for review." — it isn't stuck; it's the PM's turn.
+    - Attendees "Not recorded" and Participants "not yet mapped", though the summary names Ojowa.
+    - Timeline, Risks and Dependencies read "not established by this selected local PMO packet… explicit coverage gap", which is technical wording.
+    - Owners and Deadlines repeat the Actions list.
+
+### 16. Nothing to plan: no project is ready for Planning, so the new plan editor and billing stages can't be tried on live data
+- **Why:** to test Tola's phases and billing stages, a project must come through Costing with the new billing stages and a signed SOW.
+- **Where:** Start → Planning → Project: Anchoria and AMG both show "Nothing to start from yet on this project". Lendora's plan was confirmed on 9 Dec under the old code.
+- **What:**
+  - A new project has to run from Costing to signed SOW, which needs the team leads' estimates and the approvers.
+  - The Start form asks for a "Planning packet", which is technical wording; it should say which signed SOW or engagement.
+
+### 17. Plain-language gaps seen across lines
+- **Start menu names:**
+  - "Engagement identity and planning handoff";
+  - "Escalation decisions and verified communication";
+  - "Reviewed weekly client report";
+  - "Formal minutes and action handoff";
+  - "Delivery gates and release evidence".
+- **Headers:** no project or client line on Weekly report, Issue, Minutes or Planning; Planning shows only "LENDORA-2026-12-09".
+- **Costing:**
+  - Client signs shows "Price: Unknown" on a signed SOW.
+  - My work shows work 5 as "FIX · Prior commercial submission needs review" while the work is Verified and all 9 stations are done.
+- **Planning receipt:** it shows the technical id "planning-packet-188".
