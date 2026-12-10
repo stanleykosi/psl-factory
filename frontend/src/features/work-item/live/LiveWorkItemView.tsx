@@ -65,10 +65,13 @@ const ENGAGEMENT_LINE = 'engagement/v1';
 const PLANNING_LINE = 'planning/v1';
 // and the Leadership report (the L11 boards)
 const LEADERSHIP_LINE = 'pmo-leadership-report/v1';
+// and the weekly client report (the L10 boards)
+const WEEKLY_LINE = 'pmo-weekly-report/v1';
 const STATION_LINES: Record<string, string> = {
   [ENGAGEMENT_LINE]: 'Engagement stations in order',
   [PLANNING_LINE]: 'Planning stations in order',
   [LEADERSHIP_LINE]: 'Leadership report stations in order',
+  [WEEKLY_LINE]: 'Weekly report stations in order',
   'pmo-issues/v1': 'Issue stations in order',
   'pmo-change/v1': 'Change stations in order',
 };
@@ -285,7 +288,8 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, onFa
   const drawer = drawn ? (ref?.target(panel.key) ?? null) : null;
   // 7 Dec 2026: on the Costing line's page a panel this reader may not see says so in the reference drawer, not as a line on the page
   if (notYours) return drawn ? drawer && createPortal(<p className="work-panel-hidden">{PANEL_NOT_YOURS}</p>, drawer) : <p className="work-panel-hidden">{PANEL_NOT_YOURS}</p>;
-  const sections = ready?.sections.map((section) => <SectionView key={section.key} section={section} level={2} />);
+  // the weekly report's station pages draw its records themselves
+  const sections = viewing !== null && panel.key === 'weekly-report' ? [] : ready?.sections.map((section) => <SectionView key={section.key} section={section} level={2} />);
   const actions = ready && Actions && (
     <PanelBoundary>
       <Actions
@@ -489,9 +493,10 @@ function Overview({
       <div className="work-columns work-columns--lone">
         <div className="work-column">
           <StationBar page={engage} label={STATION_LINES[item.line]} viewing={engageViewing} onSelect={setEngageViewing} />
-          {item.blocker && (
+          {/* the weekly report says "sources changed" itself, with its button, on the station; its other holds read plainly */}
+          {item.blocker && !(item.line === WEEKLY_LINE && (reads['weekly-report'] as { sources_changed?: boolean } | undefined)?.sources_changed) && (
             <Callout kind="warning" announce={false} className="work-next">
-              <strong>Why it is stuck.</strong> {item.blocker}
+              {item.line === WEEKLY_LINE ? <strong>On hold.</strong> : <strong>Why it is stuck.</strong>} {item.blocker}
             </Callout>
           )}
           <StationViewContext.Provider value={engageViewing}>

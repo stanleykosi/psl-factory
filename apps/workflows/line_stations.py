@@ -253,25 +253,22 @@ def _engagement(work, row):
 
 # --- PMO lines ---------------------------------------------------------------------------------------------------------------
 
-# Weekly client report (pmo-weekly-report/v1). Board: LINE-pmo-weekly-report (7 steps).
+# Weekly client report (pmo-weekly-report/v1). Boards: L10 Weekly client report (4 stations, 10 Dec 2026): the week (Tola collects the
+# records), the update (Tola writes and assembles it on the client template; the PM changes the words), the PMO Lead's review and the send.
+# The delivery check and the receipts check are the send's own, so a send whose result is unknown shows on the send.
 @line('pmo-weekly-report/v1',
-      auto('collect', 'Collect the week’s records', 'collecting the week’s meetings, actions, milestones, issues and changes'),
-      agent('write', 'Write the update', 'Tola', 'writing the update from the project’s records'),
-      agent('assemble', 'Assemble the report', 'Tola', 'assembling the report on the client template'),
+      agent('week', 'The week', 'Tola', 'collecting the week’s meetings, actions, milestones, issues and changes'),
+      agent('update', 'The update', 'Tola', 'writing the update and assembling the report on the client template'),
       Station('review', 'PMO Lead review', PERSON, 'the PMO Lead', 'Review the report, then approve, return or refuse it.', 'review the report',
               'weekly-report', 'Go to the review'),
-      auto('publish', 'Publish to the client', 'sending the report to the client', 'the configured publisher'),
-      auto('check', 'Check delivery', 'checking whether the report arrived'),
-      verify('Verify client receipts', 'checking the client’s receipts'))
+      auto('publish', 'Send to the client', 'sending the report to the client', 'the configured publisher'))
 def _weekly(work, row):
     panel = row['reporting']
-    inputs = panel['data']['inputs']
     version = panel['document']
-    return {'collect': bool(panel['data'].get('manifest')) or version is not None,
-            'write': bool(inputs.get('content_id')) or version is not None, 'assemble': version is not None,
+    return {'week': bool(panel['data'].get('manifest')) or version is not None, 'update': version is not None,
             'review': approved(version) or bool(panel['receipts']),
-            # 9 Dec 2026: where sending is not set up the PM records the send; that record is the 'publish' step and there is no delivery check
-            **({'publish': panel.get('sent_record') is not None, 'check': SKIP} if panel.get('record_mode') else sending(panel['jobs'], panel['receipts']))}
+            # 9 Dec 2026: where sending is not set up the PM records the send; that record is the 'publish' step
+            'publish': panel.get('sent_record') is not None if panel.get('record_mode') else sending(panel['jobs'], panel['receipts'])['publish']}
 
 
 # Leadership report (pmo-leadership-report/v1). Board: L11 Leadership report (4 stations, 10 Dec 2026): the period, the draft, the review (monthly
