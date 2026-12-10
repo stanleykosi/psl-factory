@@ -369,7 +369,15 @@ def signed_price(actor, case):
         return None
     split = records(adoption.revision)['split']
     rows = split.payload.get('billing_stages') if split else None
-    return {'currency': known[0], 'total': format(known[1], 'f'), 'stages': len(rows) if rows else None}
+    # 10 Dec 2026 (finding 43): each stage's amount is its share of the signed price, the last stage taking the rounding (as Costing's
+    # Client signs station shows it). Read only; no stage terms or invoices are created from it.
+    amounts, given = [], Decimal('0.00')
+    for i, row in enumerate(rows or []):
+        amount = known[1] - given if i == len(rows) - 1 else (known[1] * Decimal(row['percent']) / 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        given += amount
+        amounts.append({'name': row['name'], 'percent': row['percent'], 'trigger': row['trigger'], 'amount': amount})
+    return {'currency': known[0], 'total': format(known[1], 'f'), 'stages': len(rows) if rows else None,
+            'split': amounts, 'signed_id': baseline.signed_id, 'signed_at': baseline.signed.created_at}
 
 
 # Finance reads the signed SOW's stages.

@@ -16,6 +16,8 @@ import { stageLabel, type MoneyItem } from './moneyModel';
 import { AsOf, NONE, TabEmpty } from './TabParts';
 import { useMilestones, type ProofState } from './useMilestones';
 
+/** The label the server puts on an amount that is the signed SOW's own billing split (a plan's milestones before reviewed stage terms). */
+const FROM_SIGNED_SOW = 'From the signed SOW';
 const NO_FINANCE = 'Contract amounts, invoices and payments aren’t available to your role.';
 
 /** What a row needs: the proofs read on press, and (F-78) the link to SCR-19 when the server's own read allows a completion. */
@@ -63,6 +65,9 @@ function AmountCell({ item }: { item: MoneyItem }) {
   return (
     <>
       <Value text={contractAmount(item)} />
+      {contractAmount(item) !== undefined && item.sources.some((source) => source.label === FROM_SIGNED_SOW) && (
+        <span className="ptabs__block ptabs__hint">{FROM_SIGNED_SOW}</span>
+      )}
       {contractAmount(item) === undefined && item.missing_reason && <span className="ptabs__block ptabs__hint">{item.missing_reason}</span>}
       {item.changes.map((change) => (
         <span key={change.link_id}>
