@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 10 December 2026 · Station pages for Issue and Change (API 1.100.0, no migration)
+
+Issue (3 stations) and Change (7 stations) now follow their boards using the shared station pattern. Authorization unchanged; past stations open read only. Held as "PSL to confirm" or hidden: issue fix date and one-click close (closure stays the QA plus PM log in Registers), change re-pricing, notice wording and Download PDF, Tola comparison tags, go-live dates.
+
 ## 10 December 2026 · Station pages for L05 Planning (API 1.98.0, no migration)
 
 Planning (3 stations: Plan, Baseline agreed, Hand off to delivery) now looks and works like its boards, desktop and phone, on the shared station page in `frontend/src/features/stations/`. The tracking read's planning line is now those 3 stations with a per-station "your turn" (the PM confirms the plan, the PM agrees the baseline; the factory hands off). `GET /projects/{case}/planning` gained a read-only `schedule` (Costing's milestones by week, its billing split, the planned start, who confirmed the plan, agreed the baseline and when, and when the hand-off was recorded). The plan itself is Costing's, so its rows are plain words: phases, weeks and dates cannot be edited in Planning (no server write exists; held). Not drawn because the product cannot do them: the client's title and date, a proof upload, "Asked for changes", "Team told", "Release work created", Tola's per-row reasons. Authorization unchanged.
