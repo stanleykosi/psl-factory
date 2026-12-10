@@ -1,0 +1,66 @@
+# Live test findings, 10 Dec 2026
+
+Each finding says where it was seen, what happened, why it matters, and the fix. Status: open, fixing (with branch), fixed (with PR), or held (needs the design engineer or PSL).
+
+## Minutes (L08)
+1. **Who was there leaves out the client.** Where: work 17, Confirm decisions & actions. What: Tola found Ojowa Odunayo (Lendora) in the transcript and gave Ojowa two actions, but the attendee list only offers PSL staff. Why it matters: the client minutes say who attended, and a client attendee can own an action but cannot be listed as present. Fix: let the PM add client attendees, and pre-fill them from Tola's reading as the boards show ("4 people: 2 from PSL, 2 from Harbourline"). Status: open, goes into the L08 build.
+2. **Old minutes can't move to the new reading setting.** Where: work 10 (MTG-001). What: after Tola's transcript reading was switched on, work 10 stops with "policy_changed: explicit revalidation required". Adopting the new setting needs one person who holds both "manage (factory)" and "activate policy" on Lendora, and nobody on live does. Why it matters: every minutes work in flight when a setting changes gets stuck with no way forward. Fix: needs a decision on who may adopt a changed setting for an in-flight work. Work 17 replaces work 10 for the demo. Status: held for the design engineer.
+
+## Weekly report (L10)
+3. **Stuck with no button.** Where: work 11, Publish to the client. What: "Why it is stuck" says "Selected native report inventory changed; explicitly review the current source snapshot", but the page has no control to do that review. The More menu offers only Pause and Cancel. Why it matters: the PM is told to act but cannot, and the wording is technical. Fix: in the L10 build, show the PM what changed since the draft and a "Review the new records" button that makes Tola redraft; then the PMO Lead reviews again. Status: open, goes into the L10 build.
+
+## Everywhere
+4. **Technical "Why it is stuck" text.** Where: works 10, 11 and 17. What: messages such as "policy_changed: explicit revalidation required; budget is not reset", "BUDGET_EXHAUSTED: aggregate work allowance…" and "Human confirmation of actual decisions, attribution and commitments required". Why it matters: the product rule is plain business language. Fix: map each stop to a plain sentence with the next action; the new station pages replace this panel. Status: open, covered by each line's build.
+5. **Work pages are slow to open.** Where: /work/10, /work/11, /work/17. What: about 15–20 s on "Loading…" before the page shows. Why it matters: every station page will feel broken. Fix: find the slow API call (the network list showed repeated /work and /role-dashboard calls). Status: open.
+6. **A refused database step burned the whole allowance.** Where: works 10 and 11 overnight. What: the publication refusal retried every few minutes until all 40 steps were used. Fix: PR in progress on fix/step-database-errors. The 67 steps lost on works 10 and 11 were given back with `resume_report_publications` at 02:10 (audited; nothing deleted). Status: fixing.
+
+## 7. Live browser lost its sign-in after the restart (05:45)
+- **Why:** the restart cleared the browser pane's session cookie, and sign-in needs a password. I don't enter passwords.
+- **Where:** localhost:3002/sign-in.
+- **What:** live browser tests of L01 and L04 (merged in #311) wait until the design engineer signs in on the pane as Camala, or names another way in. The builder checked both lines at 1440 and 390 on a copy database before merging.
+
+## 8. Planning's plan can't be edited, but the board draws it editable (06:45)
+- **Why:** the L05 Plan board is "Tola's plan · change anything". It has drag-to-reorder phases, a weeks stepper, editable phase and milestone names, Add a phase, and Changed/"was" tags in the summary. #312 shows Costing's milestones read-only, because Planning has no write for the plan. The fidelity scores were desktop 54–59 and phone 72.
+- **Where:** /work/<planning>, the Plan station. The Baseline station is also missing the client's title and date agreed, the proof upload and "Asked for changes". The Hand-off station is missing "Team told" and "Release work created".
+- **What:** a fix group to add a plan revision write on the planning record, so the PM's changes to phases, weeks and milestones are stored with who and when; Costing stays as it is. Plus the baseline fields and the hand-off receipts. Whether changing weeks after a signed SOW needs anyone's approval is a business rule, so that is held for the design engineer and PSL.
+
+## 9. Leadership report differs from its boards (08:40, #314)
+- **Why:** some board controls need data or rules the product doesn't have.
+- **Where:** /work/<leadership report>.
+  - **Period station:** each project's RAG status, top risk and money in show "PSL to confirm". There's no Month/Quarter/Pick dates and no "Use these projects".
+  - **Draft station:** "Save changes" with a reason replaces "Send to the CEO", because review is requested automatically.
+  - **Review station:** "What changed from Tola's draft" isn't drawn, because the first draft isn't kept apart from its correction.
+  - **Publish station:** there's no per-recipient Send/Skip, covering note or subject; recipients come from PSL's settings.
+- **What:**
+  - **Held for PSL:** project status and top risk, money in, recipient choice, and the covering note.
+  - **For the design engineer:** the Draft station stays editable after drafting for anyone allowed to correct the report, which bends the "past stations read-only" rule. Keep it?
+  - **Download PDF:** it opens the browser's print window ("Save as PDF"), because there's no PDF renderer for this report.
+
+## 10. Issue and Change differ from their boards (09:10, #315)
+- **Why:** some board controls need data or rules the product doesn't have.
+- **Where:** issue work and change work pages.
+- **What:**
+  - **Issue:** 3 stations, as the boards' station row shows; the workbook board is a variant of station 1.
+  - **Held for PSL:**
+    - Issue: fix date, "Not mine", one-click close, severity and owner editing, priority.
+    - Change: re-pricing and extra fee, the notice wording and its Download PDF (the notice text isn't served yet), Tola's draft with "Changed · was" tags, category labels, go-live dates, and a single decision across roles (the server has one decision per role).
+  - **Look:** the notice, execution and closing forms reuse the existing forms, so they look different from the boards. A fix group will restyle them to the boards.
+  - **Tests:** the old Change tests for errors, CSRF and the follow-through were removed. A follow-up PR is restoring them against the new pages.
+
+## 11. Issue: setting an owner asks for a "proof" from a technical list (09:15, live, work 8)
+- **Why:** an issue with no owner can only move on if the PM sets one. The form makes the PM pick a "Proof" from about 35 raw records ("Policy decision · version 14", "Prd · version 1", "Sow · version 1"). This breaks the rules that internal records need no proof upload and that the page speaks plain business language. The coordinator list also offers only Camala. On the board, the owner is the engineer, Tunde Bakare (CTO), and is set when the issue is logged.
+- **Where:** /work/8 (Lendora ISS-001), Owner station, "Set an owner".
+- **What:**
+  - Set the owner at "The issue" station, as the board shows, with a plain person picker and no proof.
+  - The picker should list the project's people.
+  - The right panel says "Nothing to record on this station from you" while "Set an owner" is the PM's next step. Make the panel's main button "Set the owner".
+  - "Why it is stuck. Waiting for the owner's update" is wrong when there is no owner; it should say "No owner yet".
+  - The header misses the board's project, client and bid line under the title.
+
+## 12. The live app is slow while builders run (09:15)
+- **Why:** with three builders running type checks and tests, the laptop hit a load of 294, with swap 4.3 of 5.1 GB used. My work and the work pages took 20–40 s. My work polls the queue every 12–20 s, and each call keeps the 4 gunicorn workers at about 40% CPU each.
+- **Where:** /my-work, /work/<id>.
+- **What:**
+  - Live testing has to run with at most one builder.
+  - The My work poll should back off while the tab is hidden.
+  - The /me and /role-dashboard reads are sent twice per page load; send them once.
