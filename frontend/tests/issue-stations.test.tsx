@@ -66,7 +66,7 @@ describe('the issue line’s stations', () => {
   });
   it('an internal owner posts an update with no proof: the proof is optional and no evidence id is sent', async () => {
     await open(7901);
-    expect(screen.getAllByText('Proof · optional').length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Proof · optional')).length).toBeGreaterThan(0);
     const post = () => screen.getAllByRole('button', { name: 'Post update' }).at(-1) as HTMLButtonElement;
     expect(post().disabled).toBe(true);
     fireEvent.click(screen.getByRole('radio', { name: 'Acknowledge' }));

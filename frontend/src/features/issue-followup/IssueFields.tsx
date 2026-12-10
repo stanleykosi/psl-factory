@@ -16,8 +16,7 @@ const words = (kind: string) => {
 export function ProofSelect({ proofs, value, onChange, disabled, loading = false, failed = false, optional = false }: { proofs: ProofList; value: string; onChange: (v: string) => void; disabled: boolean; loading?: boolean; failed?: boolean; optional?: boolean }) {
   // a choice that has left the list is not a choice
   const chosen = proofs.some((p) => String(p.id) === value) ? value : undefined;
-  if (optional && proofs.length === 0) return null;
-  if (!loading && !failed && proofs.length === 0) return <p className="wr-line">{NO_PROOF}</p>;
+  if (!loading && !failed && proofs.length === 0) return optional ? null : <p className="wr-line">{NO_PROOF}</p>;
   return (
     <Select
       label={optional ? 'Proof · optional' : 'Proof'}
