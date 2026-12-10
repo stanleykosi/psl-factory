@@ -52,3 +52,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 17:55 Costing on Ibadan Dairies (work 19) through Scope, Estimates, Costing and Price & billing split (Tola's new billing stages, 30/40/30 demo shares). PM approved; waiting for the PMO Lead. Findings 32 (Approve needs a note) and 33 (Estimates confirm without milestones; 409 refresh).
 - 18:16 Work 19 approvals all done: PM 17:53, PMO Lead 18:07, Finance (Temisan) 18:12, CEO (Dele) 18:15. Bid outcome is with the PM. Minor: the 'Approved by' list on Bid outcome leaves out the PM; Approve needed a note at every step (finding 32).
 - 18:33 Work 19: bid recorded Won (demo award letter, delivery/connect/demo-files/ibadan/); Tola drafted the SOW overview and it was saved; SOW review is with the PMO Lead.
+- 18:40 Work 19: Kosisochukwu approved the SOW for the client (no note needed, correct). Client signs is with the PM. A demo signed SOW was made.
