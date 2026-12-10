@@ -40,6 +40,7 @@ const PLAIN_LINE_TITLES: Record<string, string> = {
   'engagement/v1': 'Log an engagement',
   'planning/v1': 'Plan a project',
   'pmo-minutes/v1': 'Minutes from a meeting',
+  'pmo-issues/v1': 'Log an issue',
   'pmo-escalation/v1': 'Escalate an issue',
   'pmo-weekly-report/v1': 'Weekly client report',
   'delivery-release/v1': 'Release readiness',

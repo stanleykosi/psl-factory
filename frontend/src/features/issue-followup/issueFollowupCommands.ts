@@ -65,7 +65,8 @@ export function controls(r: Readback) {
   const f = r.followup;
   const open = isOpen(f);
   return {
-    update: open && f.team.can_record && f.response_task !== null,
+    // the server offers response_task only to the assigned owner; an internal (named person) owner has no team recorder, so can_record is a team-only test
+    update: open && (f.team.mode === 'internal' || f.team.can_record) && f.response_task !== null,
     reply: open && f.team.can_record && f.response_task === null && f.team.assignment_id !== null,
     assign: open && (f.can_request_update || f.team.assignment_id === null),
     message: open && f.can_request_update && !failed(r.messages),

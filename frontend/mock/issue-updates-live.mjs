@@ -45,7 +45,7 @@ const draft = (patch) => ({ draft_id: 70, version: 1, kind: 'request', body: 'Pl
 const RECEIPT = { id: 9, delivered: true, delivered_at: '2026-11-26T09:01:00Z', recorded_at: '2026-11-26T09:02:00Z', source_evidence_id: null, reference: 'R-9' };
 
 const START = {
-  7901: { title: 'Login fails on older Android phones', team: { mode: 'internal', status: 'acknowledged', assignment_id: 7, label: 'Ada Okafor', can_record: true }, task: { id: 88, revision: 3 }, can: true, messages: [] },
+  7901: { title: 'Login fails on older Android phones', team: { mode: 'internal', status: 'acknowledged', assignment_id: 7, label: 'Ada Okafor', can_record: false }, task: { id: 88, revision: 3 }, can: true, messages: [] },
   7902: { title: 'Slow reports on the finance dashboard', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: true }, task: null, can: true, messages: [] },
   7903: { title: 'Export fails for large projects', team: { mode: 'team', status: 'unassigned', assignment_id: null, label: 'No owner', can_record: false, finding: 'This issue has no owner.' }, task: null, can: true, status: 'Open', next: 'Choose an owner for this issue.', messages: [] },
   7904: { title: 'Duplicate invoices on retry', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: false }, task: null, can: true, messages: [] },
@@ -169,7 +169,7 @@ function recorded(s, operation, note, nextAction) {
 function respond(s, b) {
   const keys = ['action', 'expected_revision', 'case_revision', 'task_id', 'task_revision', 'operation', 'evidence_id', 'note', 'next_action', 'team_reply'];
   if (!sameKeys(b, keys)) return refused(Object.keys(b).find((k) => !keys.includes(k)) ?? keys.find((k) => !(k in b)));
-  if (!s.task || !s.team.can_record) return [403, BODIES[403]];
+  if (!s.task || (s.team.mode === 'team' && !s.team.can_record)) return [403, BODIES[403]];
   if (b.expected_revision !== s.revision || b.case_revision !== s.caseRevision || b.task_id !== s.task.id || b.task_revision !== s.task.revision) return [409, BODIES[409]];
   if (!OPERATIONS.includes(b.operation)) return refused('operation');
   if (!PROOFS.some((p) => p.id === b.evidence_id)) return invalid('evidence_id', 'Choose a proof from the list.');
@@ -217,7 +217,7 @@ function assign(s, b, id) {
   if (b.work_id !== id || b.source_id !== 700 + s.issue.id) return invalid('work_id', 'That is not this issue’s follow-up.');
   return {
     effect: () => {
-      s.team = { ...s.team, mode: b.mode, status: 'assigned', assignment_id: 11, label: b.mode === 'team' ? ASSIGNMENT.teams.find((t) => t.key === b.team_key).label : owner.name, can_record: true, finding: '' };
+      s.team = { ...s.team, mode: b.mode, status: 'assigned', assignment_id: 11, label: b.mode === 'team' ? ASSIGNMENT.teams.find((t) => t.key === b.team_key).label : owner.name, can_record: b.mode === 'team', finding: '' };
       s.task = { id: 9100 + id, revision: 1 };
       s.issue = { ...s.issue, owner_id: owner.id, next_action: 'Wait for the owner to update the issue.' };
       s.next = 'Wait for the owner to update the issue.';

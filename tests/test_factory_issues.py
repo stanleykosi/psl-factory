@@ -118,6 +118,32 @@ class FactoryIssueTests(TestCase):
         self.respond();self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
         current, rows, mine, _ = walk(self, self.a, self.work)
         self.assertEqual((current, set(rows.values()), mine['text']), (None, {'done'}, 'Done. Nothing more is needed on this line.'))
+    def test_the_named_person_owner_is_offered_the_report_task_without_a_team_recorder(self):
+        """10 Dec 2026 (live 26): an internal owner has no team recorder (can_record is false), so the form follows response_task."""
+        self.advance();self.client.force_login(self.a)
+        page=self.client.get(f'/api/v1/work/{self.work.pk}/issue-followup').json()
+        self.assertEqual((page['team']['mode'],page['team']['can_record']),('internal',False))
+        self.assertEqual(page['response_task']['id'],domain.tasks(self.work).get(status='open').pk)
+    def test_a_verified_line_stays_verified_when_related_records_change_later(self):
+        """10 Dec 2026 (live 27): a later change is a plain note on a verified row, never a fix, and the output is not counted broken."""
+        from apps.core.factory_api import work as work_api
+        from apps.workflows import factory_views
+        self.advance();self.respond();self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
+        update_issue(self.a,self.c.pk,self.state.issue_id,self.state.pk,'manage',self.e['requirements'].pk,'Later change',rev(self.c),next_action='A later action')
+        item=work_api.queue_observations(FactoryWork.objects.filter(pk=self.work.pk),self.a).get()
+        self.assertTrue(factory_views.presentation(self.a,item)['readiness_changed'])
+        row=factory_views.listed_presentation(self.a,item)
+        self.assertFalse(row['readiness_changed']);self.assertFalse(factory_views.exception_inbox_row(row,item.status))
+        summary=work_api.queue_summary(row,'verified')
+        self.assertNotEqual(summary['action_kind'],'fix');self.assertEqual(summary['station']['key'],'verified')
+        self.assertEqual(summary['status_label'],factory_views.CHANGED_AFTER_VERIFIED_DEFAULT)
+    def test_the_minutes_note_reads_plainly_and_only_a_verified_row_is_settled(self):
+        from types import SimpleNamespace as W
+        from apps.workflows.factory_views import settled
+        row={'work':W(status='verified',definition='pmo-minutes/v1'),'readiness_changed':True,'needs_me':True,'state':'x'}
+        self.assertEqual(settled(row)['state'],'Actions changed after these minutes. Start new minutes if needed.')
+        open_row={'work':W(status='ready',definition='pmo-minutes/v1'),'readiness_changed':True,'state':'x'}
+        self.assertIs(settled(open_row),open_row)
     def test_stale_source_requires_explicit_refresh_and_shared_budget_is_retained(self):
         self.advance();spent=self.work.budget_used
         update_issue(self.a,self.c.pk,self.state.issue_id,self.state.pk,'manage',self.e['requirements'].pk,'New next action',rev(self.c),next_action='New source action')

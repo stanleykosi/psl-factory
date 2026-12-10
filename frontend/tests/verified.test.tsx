@@ -46,7 +46,7 @@ describe('verified outputs', () => {
     expect(within(first).getByText('Chidi Okafor')).toBeTruthy();
     expect(within(first).getByText('23 Nov 11:24').getAttribute('dateTime')).toBe('2026-11-23T10:24:00Z');
     expect(within(first).getByRole('button', { name: 'Open output' })).toBeTruthy();
-    expect(within(second).getByText(/PMO minutes/)).toBeTruthy();
+    expect(within(second).getByText(/Minutes from a meeting/)).toBeTruthy();
     expect(within(second).getByText('Unassigned')).toBeTruthy();
     expect(within(second).getByText('SAMPLE DATA')).toBeTruthy();
     // no recorded verification time and no output: unknown, never a guess from updated_at
