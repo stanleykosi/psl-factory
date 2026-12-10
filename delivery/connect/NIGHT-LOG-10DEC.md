@@ -48,3 +48,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 16:25 #334 merged (e5f9cb5a) and deployed (backup pre-334, no migrations). Re-test: issue owner form shows (26 ✅), My work has no FIX on finished minutes and plain names (27 ✅). New finding 28: the owner's update still requires a Proof.
 - 17:06 #336 merged (989d8dfc) and deployed (API 1.106.0, backup pre-336). 28 ✅: Camala posted an acknowledgement with no proof. New finding 29: acknowledging marks the issue line Done/Closed while the issue is still open.
 - 17:40 #337 merged (77b08709) and deployed (backup pre-337). Started L01/L04 testing: L01 needs the PMO Lead or CEO to log the bid; L04 needs a signed SOW, so L01→Costing→SOW→L04→L05 is one chain. Finding 30: technical Engagement start form.
+- 17:46 L01 tested end to end as Kosisochukwu: new bid Ibadan Dairies logged and Costing started for Camala. Finding 31: Tola doesn't read the RFP at intake; small slips. Next: Costing as Camala.

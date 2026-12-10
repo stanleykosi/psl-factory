@@ -248,3 +248,16 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
   - Per board L04-1, Tola fills the details from the signed SOW, and the PM only confirms. The start should need only the project.
   - If the project has no signed SOW, say plainly: "Anchoria has no signed SOW yet. An engagement starts after the client signs. Open Costing." Disable Start until then.
   - Hide the route codes. Pick the route from what exists: a won bid gives A; otherwise ask in plain words.
+
+## L01 Log a received bid, end to end (10 Dec, 17:45, as Kosisochukwu, PMO Lead)
+✅ **Works.** Start → Log a received bid → uploaded the demo RFP "Ibadan Dairies · supplier ordering app" (IBD-RFP-2026-12) → it appears under Unassigned → "Read the bid" → Confirm → "Confirm and start Costing" → chose Camala with a reason → "Costing has started. Camala Chelsea costs this bid." Both stations are Done.
+
+### 31. Bid: the PMO Lead types what Tola should read, and small layout slips
+- **Why:** board L01-1 has Tola read the RFP (client, title, deadline, contacts, requirements) with Why? and quotes. Live asks the PMO Lead to type the project name, reference, client name, deadline and how to submit, then shows those back "From what was logged". It's double work, and the PMO Lead can mistype what the document says.
+- **Where:** Start → Log a received bid (the form), and /received-bids/<id> → Read the bid.
+- **What:**
+  - Make the start form ask only for the document and when it arrived. Tola reads the rest, and the PMO Lead confirms or changes it on "Read the bid", with Why? quoting the RFP.
+  - **Small slips:**
+    - The right panel shows "Client: Ibadan", cut short; it should read "Ibadan Dairies".
+    - "What Costing will read · 3 checks" lists 4 rows, with Deadline twice.
+    - The start form ticks "I confirm the client name and submission details match the RFP." That tick becomes unnecessary once Tola reads it.
