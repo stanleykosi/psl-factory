@@ -123,17 +123,32 @@ class PreSaleLines(TestCase):
         self.assertEqual((current, set(rows.values())), (None, {'done'}))
 
     def test_engagement(self):
-        state = {'changed': False, 'planning_packet': None, 'assignment': None, 'planning_work': None, 'registration': None}
-        self.assertEqual(walk(work('engagement/v1'), {'engagement': state})[0], 'investigate')
-        middle = dict(state, planning_packet=3)
-        current, rows = walk(work('engagement/v1'), {'engagement': middle})
-        self.assertEqual((current, rows['packet']), ('assign', 'done'))
-        _, other = steps(work('engagement/v1'), {'engagement': middle})
-        self.assertEqual(other['text'], 'Waiting for the engagement assigner to assign the PM.')
-        done = dict(middle, assignment=1, planning_work=2, registration=4)
+        """L04 boards (10 Dec 2026): Project details, Assign the PM (skipped when the PM is already named), Registered."""
+        state = {'changed': False, 'planning_packet': None, 'assignment': None, 'planning_work': None, 'registration': None,
+                 'details': False, 'assignment_automatic': False, 'acts': []}
+        current, rows = walk(work('engagement/v1'), {'engagement': state})
+        self.assertEqual((current, list(rows)), ('details', ['details', 'assign', 'registered']))
+        # the reader's turn is the station's own: the PMO Lead who can only assign is not told it is their turn on Project details
+        pm, other = steps(work('engagement/v1'), {'engagement': dict(state, acts=['details'])})
+        self.assertTrue(pm['for_you'])
+        self.assertEqual(pm['text'], 'Check Tola’s project details, then confirm them.')
+        pm_only_assigns, other = steps(work('engagement/v1'), {'engagement': dict(state, acts=['assign'])})
+        self.assertFalse(pm_only_assigns['for_you'])
+        self.assertEqual(other['text'], 'Waiting for the project’s PM to confirm the project details.')
+        recorded = dict(state, details=True, planning_packet=3)
+        current, rows = walk(work('engagement/v1'), {'engagement': recorded})
+        self.assertEqual((current, rows['details']), ('assign', 'done'))
+        self.assertTrue(steps(work('engagement/v1'), {'engagement': dict(recorded, acts=['assign'])})[0]['for_you'])
+        # the PM named from the project's one appointment: Assign the PM is not on this path
+        named = dict(recorded, assignment=1, assignment_automatic=True)
+        current, rows = walk(work('engagement/v1'), {'engagement': named})
+        self.assertEqual((current, rows['assign']), ('registered', 'skipped'))
+        done = dict(named, planning_work=2, registration=4)
         self.assertEqual(walk(work('engagement/v1', status='verified'), {'engagement': done})[0], None)
-        self.assertEqual(walk(work('engagement/v1'), {'engagement': done})[0], 'verify')
-        self.assertEqual(walk(work('engagement/v1', status='verified'), {'engagement': dict(done, changed=True)})[0], 'investigate')
+        self.assertEqual(walk(work('engagement/v1'), {'engagement': done})[0], 'registered')
+        # registering with its details in one press: the details station is done by the registration itself
+        self.assertEqual(walk(work('engagement/v1'), {'engagement': dict(done, details=False)})[1]['details'], 'done')
+        self.assertEqual(walk(work('engagement/v1', status='verified'), {'engagement': dict(done, changed=True)})[0], 'details')
 
 
 class PmoLines(TestCase):

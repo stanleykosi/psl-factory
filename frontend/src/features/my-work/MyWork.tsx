@@ -199,7 +199,7 @@ function MyWorkBody() {
   let body;
   if (unassigned) {
     // F-88: the received RFPs waiting for a PM come from their own read, not the work list; the drawer opens over them
-    body = <UnassignedBids openId={view.assign} hrefFor={(caseId) => `/my-work${viewSearch({ ...view, assign: caseId })}`} onClose={closeAssign} pathname="/my-work?queue=unassigned" />;
+    body = <UnassignedBids openId={view.assign} hrefFor={(caseId) => `/received-bids/${caseId}`} onClose={closeAssign} pathname="/my-work?queue=unassigned" />;
   } else if (list.status === 'loading') {
     body = <WorkListLoading>Loading your queue…</WorkListLoading>;
   } else if (list.status === 'error' && list.error.kind === 'forbidden') {
