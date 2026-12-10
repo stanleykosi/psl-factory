@@ -130,10 +130,16 @@ class PlanningBaselineTests(CommercialClientFixture, TestCase):
         self.assertIsNotNone(baseline.signed_id)
         self.assertEqual(planning_baseline.read(self.actor, self.case)['state'], 'adopted')
 
+    def company_rule(self):
+        # The company rule: one signer slot that stands for whoever the PM records, by email or signed PDF.
+        identity = add_evidence(self.actor, self.case.pk, 'client_identity', 'Synthetic signer slot', 'synthetic:slot')
+        artifact(self.actor, self.case, client_signature.COMPONENT, 'schema:psl/client-signature-contract/v1',
+                 {**client_signature.value(identity.pk), 'allow_synthetic': True}, self.e['policy_decision'])
+        self.record()
+
     def test_agreed_by_email_needs_no_page_references_and_a_signed_copy_still_does(self):
         # 10 Dec live test: by email there is no document page; the signed SOW Costing recorded and the PRD recorded with it are the places.
-        self.configure()
-        self.record(party_ref='synthetic-client')
+        self.company_rule()
         refused = self.agree(method='signed_pdf', sow_locator='', prd_locator='')
         self.assertEqual(refused.status_code, 422, refused.content)
         self.assertIn('where in the signed document', refused.json()['message'])
@@ -146,8 +152,7 @@ class PlanningBaselineTests(CommercialClientFixture, TestCase):
 
     def test_the_receipt_names_the_client_signer_and_the_pm_who_recorded_it(self):
         from apps.core.factory_api.planning import schedule
-        self.configure()
-        self.record(party_ref='synthetic-client')
+        self.company_rule()
         self.assertEqual(self.agree(method='email', sow_locator='', prd_locator='').status_code, 200)
         agreed = schedule(self.actor, self.case, None, None)['agreed']
         self.assertEqual(agreed['signer'], 'Synthetic client representative')
@@ -162,8 +167,7 @@ class PlanningBaselineTests(CommercialClientFixture, TestCase):
         rows = [('Design and setup', 'Designs approved', 1, None), ('Core build', 'Core build complete', 3, None), ('UAT', 'UAT passed', 1, 1), ('Rollout', 'Full rollout', 1, 3)]
         phases = [{'origin': i, 'phase': p, 'milestone': m, 'weeks': w, 'stage': s, 'why': ''} for i, (p, m, w, s) in enumerate(rows)]
         packet = Evidence.objects.get(pk=self.proposal.sources['plan'])
-        self.configure()
-        self.record(party_ref='synthetic-client')
+        self.company_rule()
         self.assertEqual(self.agree(method='email', sow_locator='', prd_locator='').status_code, 200)
         with patch.object(planning_revision, 'costing_stages', lambda case: stages), patch.object(planning_revision, 'standing', lambda case, p: phases):
             planning_revision.record_milestones(self.case, packet)
