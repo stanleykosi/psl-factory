@@ -12,6 +12,7 @@ from apps.core import client_contacts, project_journey, workbench
 from apps.core.design_views import discoverable_work
 from apps.core.models import ClientContactRevision
 from apps.core.presentation import workspace_name
+from apps.core.read_observation import read_observation
 from apps.identity.factory_access import project_actions, project_cases
 from apps.finance import hr_workspace, month_end, project_money
 from apps.identity.services import active_case_grants
@@ -49,6 +50,7 @@ def project_for(actor, case_id):
     'name': TEXT, 'work_desk_url': TEXT, 'destinations': array(DESTINATION), 'startable_lines': array(TEXT),
     'csrf_token': TEXT, 'assistant_agents': array(choice(*PERSONAS)), 'positions': array(POSITION, limit=50),
 }), summary='Bootstrap the same-origin Django session')
+@read_observation
 def me(request):
     from django.conf import settings
     from apps.core import client_directory

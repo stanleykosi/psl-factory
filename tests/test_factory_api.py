@@ -214,6 +214,29 @@ class FactoryApiTests(TestCase):
         self.assertEqual(self.post(url, {**payload, 'expected_revision': 1.0}, client,
                                    HTTP_X_CSRFTOKEN=profile['csrf_token']).status_code, 422)
 
+    def test_a_list_asks_for_the_readers_access_once_and_rows_stay_the_same(self):
+        from django.core.cache import cache
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from apps.core.read_observation import observation_scope
+        from apps.workflows import factory_views
+
+        def access_reads(rows):
+            cache.clear()
+            with CaptureQueriesContext(connection) as queries, observation_scope():
+                for _ in range(rows):
+                    factory_views.listed_presentation(self.actor, self.work)
+            return sum('"identity_grant"."id" AS "pk"' in q['sql'] for q in queries)
+
+        self.assertEqual(access_reads(1), 1)
+        self.assertEqual(access_reads(4), 1)
+        cache.clear()
+        alone = factory_views.listed_presentation(self.actor, self.work)
+        cache.clear()
+        with observation_scope():
+            shared = factory_views.listed_presentation(self.actor, self.work)
+        self.assertEqual(alone, shared)
+
     def test_current_scope_and_bounded_queue_do_not_expose_private_work(self):
         self.client.force_login(self.actor)
         work_url = f'{BASE}/work/{self.work.pk}'
