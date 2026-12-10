@@ -11,6 +11,7 @@ from apps.core.views import accessible_case
 from apps.documents.controlled import publication_requirements
 from apps.identity.services import active_case_grants, require
 from apps.pmo import escalations as native
+from apps.pmo.change_deciders import is_pmo_lead, is_project_pm
 from apps.pmo.issue_access import public_current_issues
 from apps.pmo.models import EscalationDecision, EscalationProfile, EscalationRequest
 from apps.workflows import factory_escalation as factory, factory_escalation_sent as sent, factory_escalation_start as start_line
@@ -28,7 +29,7 @@ DIRECTION = choice('escalate', 'de_escalate')
 DESTINATION = choice('Client', 'PMO', 'CTO')
 CLASSIFICATION = choice('unclassified', 'internal', 'client_dependent')
 COMMANDS = {
-    'decide_client_action': {'request_id': ID, 'role': ROLE, 'verdict': VERDICT, 'note': NOTE, 'delegated': BOOLEAN},
+    'decide_client_action': {'request_id': ID, 'role': ROLE, 'verdict': VERDICT, 'note': {'type': 'string', 'maxLength': 4000}, 'delegated': BOOLEAN},
     'request_communication_review': {'version_id': ID},
     'recover_delivery': {'job_id': ID, 'operation': choice('cancel', 'retry'), 'reason': NOTE},
     'check_original_delivery': {},
@@ -147,8 +148,10 @@ def detail(request, work_id):
         row = panel['request']
         eligible = factory.decision_controls(actor, work.case, panel['decision_roles'])
         communication = None
+        # 10 Dec 2026: the project's PM (who sends) and a PMO Lead (who reviews) read the note and who it goes to at every station, not only
+        # while a review or a send is open for them.
         if panel['document'] and (panel['review_verdicts'] or panel['can_request_review'] or panel['sending']['can_record_sent'] or
-                                  actor.pk == panel['document'].created_by_id):
+                                  actor.pk == panel['document'].created_by_id or is_project_pm(actor, work.case) or is_pmo_lead(actor, work.case)):
             try:
                 require(actor, work.case, 'document.read')
                 _, _, version = factory.exact_document(work, actor)
@@ -158,14 +161,15 @@ def detail(request, work_id):
                 recipients = None
                 try:
                     _, ids, _ = publication_requirements(work.case, version)
-                except (PermissionDenied, ValidationError):
+                except PermissionDenied:
                     pass
+                except ValidationError:
+                    recipients = []  # sending is not set up for this project: nobody is configured to receive it
                 else:
                     people = get_user_model().objects.in_bulk(ids)
                     recipients = [people[pk].get_full_name() or people[pk].get_username() for pk in ids]
                 communication = {'title': version.document.title, 'version': version.number, 'recipients': recipients,
-                                 'sections': [{'heading': item['heading'], 'text': item['text']}
-                                              for item in version.payload['sections']]}
+                                 'sections': letter_sections(version.payload['sections'])}
     trail = trail_view(panel['document']) if communication else None
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'id': row.pk,
             'problem': problem_view(actor, work.case, row, bool(eligible)), 'trail': trail,
@@ -185,6 +189,18 @@ def detail(request, work_id):
             'jobs': [{'id': job.pk, 'state': job.status,
                       'operations': ['cancel', 'retry'] if job.can_retry else ['cancel'] if job.can_operate else []}
                      for job in panel['jobs'][-30:]]}
+
+
+# 10 Dec 2026: the note reads as a short letter. The stored sections keep their template keys; the page and the printed note show them in
+# letter order under plain headings (the greeting needs none, so it is shown as "In short").
+LETTER = {'executive_summary': 'In short', 'scope': 'The problem', 'risks': 'Why it matters', 'dependencies': 'What we need from you',
+          'timeline': 'When', 'status': 'Where it stands', 'next_steps': 'Next steps'}
+
+
+def letter_sections(sections):
+    order = list(LETTER)
+    ranked = sorted(sections, key=lambda item: order.index(item['heading']) if item['heading'] in LETTER else len(order))
+    return [{'heading': LETTER.get(item['heading'], item['heading'].replace('_', ' ').capitalize()), 'text': item['text']} for item in ranked]
 
 
 def problem_view(actor, case, row, deciding):
