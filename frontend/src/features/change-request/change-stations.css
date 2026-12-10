@@ -23,3 +23,6 @@
 }
 .cs-more { margin-bottom: 8px; }
 .cs-more > summary { cursor: pointer; font-size: 13px; font-weight: 600; min-height: 32px; display: flex; align-items: center; }
+/* 10 Dec 2026 (L07 boards 5 to 7): the shared fields sit in the station rows, each taking the width of its row. */
+.st-row__field > .psl-field { flex: 1; min-width: 0; }
+.st-row__field > .psl-field:has(.psl-select) { flex: 0 1 320px; }

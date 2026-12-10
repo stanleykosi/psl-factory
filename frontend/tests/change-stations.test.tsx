@@ -272,3 +272,62 @@ describe('row rules', () => {
     expect(document.querySelector('.st-phonebar')).toBeTruthy();
   });
 });
+
+describe('Notice, Execution and Close: the board layout (rows in the panel, the buttons in the confirm bar)', () => {
+  beforeEach(() => vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })));
+  const receipt = () => screen.getByRole('complementary', { name: 'Receipt' });
+  const panel = (name: string) => screen.getByRole('region', { name });
+
+  it('the notice: rows in the station panel, the review buttons in the receipt’s confirm bar, and no old form blocks', async () => {
+    await open(7701);
+    const sum = receipt();
+    for (const v of ['Approve', 'Return', 'Reject']) expect(within(sum).getByRole('button', { name: `${v} the change notice` })).toBeTruthy();
+    expect(within(panel('Change notice')).queryByRole('button', { name: /the change notice$/ })).toBeNull();
+    expect(document.querySelector('.wr-block')).toBeNull();
+    // the review note is a row of the panel
+    expect(within(panel('Change notice')).getByLabelText('Change notice review note')).toBeTruthy();
+    // what is held stays PSL to confirm: the wording, the price and the PDF
+    expect(within(panel('Change notice')).getAllByText(/PSL to confirm/).length).toBeGreaterThan(0);
+    expect(within(sum).getByText('Download PDF').nextSibling?.textContent).toBe('PSL to confirm');
+    expect(within(sum).getByText('Names the change and the module')).toBeTruthy();
+  });
+
+  it('the execution step: its form is rows, Record evidence is in the receipt, and the per-step evidence is held', async () => {
+    await open(7704);
+    expect(within(panel('Execution and go-live evidence')).getByRole('combobox', { name: 'Which step' })).toBeTruthy();
+    expect(within(receipt()).getByRole('button', { name: 'Record evidence' })).toBeTruthy();
+    expect(within(panel('Execution and go-live evidence')).queryByRole('button', { name: 'Record evidence' })).toBeNull();
+    expect(screen.getByText(/What Tola finds in the project records for each step is PSL to confirm/)).toBeTruthy();
+    expect(document.querySelector('.wr-block')).toBeNull();
+  });
+
+  it('the close: both signatures are rows, Close the change is in the receipt, and a closed change offers only Restart there', async () => {
+    await open(7708);
+    expect(within(receipt()).getByRole('button', { name: 'Close the change' })).toBeTruthy();
+    expect(within(panel('Close with signatures')).getByRole('combobox', { name: 'PM signature proof' })).toBeTruthy();
+    expect(within(panel('Close with signatures')).queryByRole('button', { name: 'Close the change' })).toBeNull();
+    expect(document.querySelector('.wr-block')).toBeNull();
+    cleanup();
+    await open(7710);
+    expect(within(receipt()).getByRole('button', { name: 'Restart' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Close the change' })).toBeNull();
+  });
+
+  it('a past station reads the record and offers nothing to change', async () => {
+    await open(7710);
+    atStation(/Change notice/);
+    expect(screen.queryByRole('button', { name: /^(Approve|Return|Reject) the/ })).toBeNull();
+    expect(screen.queryByLabelText('Change notice review note')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Record evidence' })).toBeNull();
+  });
+});
+
+describe('Notice, Execution and Close on a phone', () => {
+  beforeEach(() => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('max-width'), media: q, addEventListener: () => {}, removeEventListener: () => {} })));
+  it('the review buttons sit in the sticky bar and the note is a row of the station', async () => {
+    await open(7701);
+    const sticky = screen.getByRole('region', { name: 'Your action' });
+    for (const v of ['Approve', 'Return', 'Reject']) expect(within(sticky).getByRole('button', { name: `${v} the change notice` })).toBeTruthy();
+    expect(screen.getByLabelText('Change notice review note')).toBeTruthy();
+  });
+});
