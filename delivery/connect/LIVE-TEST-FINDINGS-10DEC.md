@@ -65,3 +65,24 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
   - The My work poll should back off while the tab is hidden.
   - The /me and /role-dashboard reads are sent twice per page load; send them once.
 - **Decided 10:05 (design engineer, PSL to confirm):** changing the plan after a signed SOW needs no approval. The PM records it, with who and when kept. Finding 8 is no longer held.
+
+## Live test round 2 (10 Dec, from 13:20, lines 1–10 on API 1.104.0, as Camala)
+
+### 13. Issue: setting the owner sends the issue back to station 1, stuck on a technical error (work 8)
+- **Why:** after the PM sets the owner, the work should move on to the owner's acknowledgement. Instead it goes back to "The issue · Your turn" with no button to go forward, so the line is a dead end.
+- **Where:** /work/8 → Owner acknowledges and reports → Set the owner (Camala Chelsea).
+- **What:**
+  - The owner is saved: it shows "Owner: Camala".
+  - The banner then reads "Why it is stuck. STALE_VERSION: issue or reference head changed; explicitly adopt the current source", and station 1 is "Your turn" with no action button.
+  - Setting the owner changes the issue's version, and the work then waits for someone to adopt the new version. The owner step should adopt it itself, or the page should offer a plain "Use the issue as it is now" button.
+  - Also: "No owner yet…" is repeated three times on the owner station, the Owner label shows twice, and the right panel's hint said "Choose the follow-up coordinator."
+  - The picker still offers only Camala: no engineer holds issue.own on Lendora (access question still open).
+
+### 14. Weekly report: at Send, "Review the changed sources" silently restarts the PMO Lead review (work 11)
+- **Why:** the PM is at the last station to send an approved report. The button reads like "look at what changed", but it sends the report back for approval with no warning and never shows what changed.
+- **Where:** /work/11 → Send to the client → "Review the changed sources".
+- **What:**
+  - After the click, Review is "Waiting" and Send is "Not yet". There was no confirm and no list of the changed records.
+  - Before the click, Send showed "Your turn" and also "Nothing is needed from you now". There were 0 recipients and no form to record the send.
+  - The title reads "Reviewed weekly client report", not "Weekly report · Lendora". The header has no project or client.
+  - The report's Scope section pastes the whole SOW scope, several hundred words, into a weekly update.
