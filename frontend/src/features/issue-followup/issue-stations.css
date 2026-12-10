@@ -1,0 +1,3 @@
+/* 10 Dec 2026: the L06 station pages. The rows, bar and receipt are the shared ones (features/stations); only what the issue's boards add is here. */
+.wr-actions .st-add textarea { width: 100%; }
+.wr-actions .st-add .wr-block { margin-top: 8px; }

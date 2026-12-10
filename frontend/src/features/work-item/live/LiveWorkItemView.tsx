@@ -61,12 +61,18 @@ import '../work-item.css';
 const COSTING_LINE = 'commercial/v1';
 // 10 Dec 2026: the Engagement line draws the same station page as Costing (the L04 boards), from the tracking read's stations
 const ENGAGEMENT_LINE = 'engagement/v1';
-// 10 Dec 2026: and so does Planning (the L05 boards)
+// 10 Dec 2026: Planning (the L05 boards), Log an issue (L06) and Request a change (L07) draw the same station page, each from its own boards
 const PLANNING_LINE = 'planning/v1';
 // and the Leadership report (the L11 boards)
 const LEADERSHIP_LINE = 'pmo-leadership-report/v1';
-const stationLine = (line: string) => line === ENGAGEMENT_LINE || line === PLANNING_LINE || line === LEADERSHIP_LINE;
-const STATION_LABEL: Record<string, string> = { [PLANNING_LINE]: 'Planning stations in order', [LEADERSHIP_LINE]: 'Leadership report stations in order' };
+const STATION_LINES: Record<string, string> = {
+  [ENGAGEMENT_LINE]: 'Engagement stations in order',
+  [PLANNING_LINE]: 'Planning stations in order',
+  [LEADERSHIP_LINE]: 'Leadership report stations in order',
+  'pmo-issues/v1': 'Issue stations in order',
+  'pmo-change/v1': 'Change stations in order',
+};
+const stationLine = (line: string) => Object.hasOwn(STATION_LINES, line);
 const UNAVAILABLE = 'This record is unavailable.';
 const PANEL_NOT_YOURS = 'Some details on this work aren’t available to your role.';
 
@@ -482,7 +488,7 @@ function Overview({
     return (
       <div className="work-columns work-columns--lone">
         <div className="work-column">
-          <StationBar page={engage} label={STATION_LABEL[item.line] ?? 'Engagement stations in order'} viewing={engageViewing} onSelect={setEngageViewing} />
+          <StationBar page={engage} label={STATION_LINES[item.line]} viewing={engageViewing} onSelect={setEngageViewing} />
           {item.blocker && (
             <Callout kind="warning" announce={false} className="work-next">
               <strong>Why it is stuck.</strong> {item.blocker}
