@@ -59,8 +59,9 @@ LINES = {
     'finance-bu/v1': ('factory-bu', {}),
     'engagement/v1': ('factory-engagement', {}),
     'pmo-minutes/v1': (None, {'executor_id': PM}),
-    # People stay per project: a database guard (escalation_factory_guard) reads the named people from the profile.
-    'pmo-escalation/v1': ('factory-escalation', {}),
+    # 9 Dec 2026 (Line 9): the PM prepares the escalation note and records its send, as on the weekly report. Where the factory's own
+    # sending is set up, the database guard (escalation_factory_guard) still reads the publisher named in the project's own setting.
+    'pmo-escalation/v1': ('factory-escalation', {'preparer_id': PM, 'executor_id': PM}),
     'pmo-weekly-report/v1': ('factory-reporting', {'preparer_id': PM, 'executor_id': PM}),
     'finance-schedules/v1': (None, {}),
     'finance-ppe/v1': (None, {}),

@@ -30,6 +30,9 @@ export const IDS = {
   check: 'escalation.check_original_delivery',
   recover: 'escalation.recover_delivery',
   review: 'review.document',
+  recordSent: 'escalation.record_sent',
+  recordAnswer: 'escalation.record_answer',
+  writeAgain: 'escalation.write_again',
 } as const;
 export const ALL_IDS: string[] = Object.values(IDS);
 
@@ -93,6 +96,18 @@ export function escalationSections(r: Readback, ctx: Pick<LineContext, 'state'>)
     out.push({ key: 'message', kind: 'text', title: reviewing ? `Message v${c.version} · to ${c.recipients?.join(', ')}` : `Message v${c.version}`, items });
   }
 
+  if (r.rework && !r.rework.asked) {
+    out.push({ key: 'rework', kind: 'text', title: 'Returned for rework', items: [text('rework', `${r.rework.by} returned the note${quoted(r.rework.note)}`)] });
+  }
+
+  if (r.sending?.sent) {
+    const sent = r.sending.sent;
+    out.push({ key: 'sent', kind: 'text', title: 'Sent', items: [text('sent', `Sent to ${sent.to} by ${sent.how}${sent.where ? ` (${sent.where})` : ''} on ${formatDate(sent.sent_on)}`, { detail: `Recorded by ${sent.by}`, ...(ctx.state === 'verified' ? { tag: { label: 'Verified', tone: 'verified' as const } } : {}) })] });
+  }
+  if (r.sending && r.sending.answers.length > 0) {
+    out.push({ key: 'answers', kind: 'text', title: 'The client’s answer', items: r.sending.answers.map((a) => text(`answer-${a.id}`, a.text, { detail: `${formatDate(a.answered_on)} · recorded by ${a.by}` })) });
+  }
+
   if (r.receipts.length > 0) {
     const items = r.receipts.map((x) => text(`receipt-${x.id}`, `Delivery recorded ${formatDayTime(x.recorded_at)}`, { detail: `Receipt ${x.id}` }));
     items.push(text('receipt-note', RECEIPT_SENTENCE, ctx.state === 'verified' ? { tag: { label: 'Verified', tone: 'verified' } } : {}));
@@ -122,6 +137,9 @@ export function escalationCommands(r: Readback, ctx: Pick<LineContext, 'workId' 
     makeCommand({ id: IDS.requestReview, label: 'Send for review', url: own, tokens, action: 'request_communication_review', fixed: { version_id: r.document_version_id }, successStatuses: [200], ...noVersion, ...noToken }),
     makeCommand({ id: IDS.check, label: 'Check original delivery', url: own, tokens, action: 'check_original_delivery', successStatuses: [200], ...noToken }),
     makeCommand({ id: IDS.recover, label: 'Recover delivery', url: own, tokens, action: 'recover_delivery', successStatuses: [200], ...noToken }),
+    makeCommand({ id: IDS.recordSent, label: 'Record that it was sent', url: own, tokens, action: 'record_sent', keyField: 'operation_key', successStatuses: [200], ...noToken }),
+    makeCommand({ id: IDS.recordAnswer, label: 'Record the client’s answer', url: own, tokens, action: 'record_answer', successStatuses: [200], ...noToken }),
+    makeCommand({ id: IDS.writeAgain, label: 'Ask Tola to write it again', url: own, tokens, action: 'write_again', successStatuses: [200], ...noToken }),
     makeCommand({ id: IDS.review, label: 'Review the message', url: `${route}/reviews`, tokens, action: null, fixed: { kind: 'document', version_id: r.document_version_id }, successStatuses: [200], ...noVersion, ...noToken }),
   ];
 }

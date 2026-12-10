@@ -20,6 +20,7 @@ import { financeSchedules } from './financeSchedules';
 import { leadershipReport, type LeadershipPrepared } from './leadershipReport';
 import { pmoChange } from './pmoChange';
 import { pmoEmergency, type EmergencyPrepared } from './pmoEmergency';
+import type { EscalationPrepared } from './pmoEscalation';
 import { pmoEscalation } from './pmoEscalation';
 import { pmoFinance } from './pmoFinance';
 import { logIssue } from './logIssue';
@@ -43,7 +44,7 @@ export type LineFormProps = {
 };
 
 /** What a start sends: `POST /work`'s body, or (minutes) the multipart parts built once so a resend is the same file and key. */
-export type Prepared = StartBody | MinutesPrepared | LeadershipPrepared | EmergencyPrepared;
+export type Prepared = StartBody | MinutesPrepared | LeadershipPrepared | EmergencyPrepared | EscalationPrepared;
 
 /** What a body needs from the shell: the chosen project and the one key for this body. */
 export type StartContext = { caseId: string; caseRevision: number; idempotencyKey: string };

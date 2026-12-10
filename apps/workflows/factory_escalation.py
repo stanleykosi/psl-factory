@@ -101,7 +101,18 @@ def published(work,actor=None):
     if not PublicationJob.objects.filter(publication=p,status='confirmed').exists() or not receipts or len(receipts)!=len(recipients) or {x.recipient_id for x in receipts}!=set(recipients) or any(x.payload!=v.payload or x.payload_sha256!=v.payload_sha256 for x in receipts):raise ValidationError('Every exact recipient receipt and confirmed communication outcome is required')
     return r,decision,v,p,receipts
 
+def delivered(work,actor=None):
+    """The reviewed communication reached its readers: by the factory's own publication, or by the PM's record where sending is not set up."""
+    from .factory_escalation_sent import uses_record,recorded
+    if uses_record(work):return recorded(work,actor)
+    return published(work,actor)
+
+
 def verify(work,actor=None):
+    from .factory_escalation_sent import uses_record,recorded
+    if uses_record(work):
+        r,d,v,review,row=recorded(work,actor)
+        return {'verified':True,'verification_scope':'reviewed_escalation_communication','head':work.source_head_id,'request':r.pk,'profile':r.profile_id,'issue_state':r.profile.state_id,'decision':d.pk if d else None,'direction':r.direction,'target':r.target,'document_version':v.pk,'publication':None,'sent_record':row.pk,'receipt_ids':[],'issue_resolution_verified':False,'external_delivery_verified':False}
     r,d,v,p,receipts=published(work,actor)
     return {'verified':True,'verification_scope':'reviewed_escalation_communication','head':work.source_head_id,'request':r.pk,'profile':r.profile_id,'issue_state':r.profile.state_id,'decision':d.pk if d else None,'direction':r.direction,'target':r.target,'document_version':v.pk,'publication':p.pk,'receipt_ids':[x.pk for x in receipts],'issue_resolution_verified':False}
 
@@ -114,11 +125,12 @@ def report(work,actor=None):
     if decision and decision['verdict'] in ('return', 'reject'):
         returned = decision['verdict'] == 'return'
         return dict(n, decision=decision['pk'], stage='returned' if returned else 'not_escalated',
-                    finding='Correct the source and record a fresh request.' if returned else 'The decision to stop this client escalation was recorded.')
+                    finding='The decision sent this back. Raise the escalation again with the changes.' if returned else 'The decision was not to escalate. The issue stays open; you can raise it again later.')
     try:
         d=native.approved_request(work.case,r);n.update(decision=d.pk if d else None,stage='communication')
-        published(work,actor);n['stage']='complete'
+        delivered(work,actor);n['stage']='complete'
     except (ValidationError,PermissionDenied) as exc:n['finding']=finding(exc)
+    if n['stage']=='decision' and not r.decisions.exists():n['finding']='Waiting for the project’s PM or a PMO Lead to decide whether to escalate this to the client.'
     return n
 
 @read_observation
@@ -137,22 +149,72 @@ def snapshot(work,value,reader=None):
                 review={'status':'request_needed'}
             else:
                 d=validate_review(work.case,v);review={'status':'ready','id':d.pk if d else None}
-        except (ValidationError,PermissionDenied) as exc:review={'status':'held','finding':finding(exc)}
-    state={'case_revision':work.case.revision,'profile':work.policy_id,'sources':[(e.pk,e.sha256) for e in latest.values()],'native':n,'checks':{'request':r.pk,'decisions':list(r.decisions.values_list('pk',flat=True))},'document':v.pk if v else None,'review':review,'publication':Publication.objects.filter(version=v,factory_work=work).values_list('pk',flat=True).first() if v else None,'jobs':[(j.pk,j.status) for j in jobs]}
+        except (ValidationError,PermissionDenied) as exc:
+            review={'status':'held','finding':finding(exc)}
+            last=v.reviews.order_by('-pk').first()
+            # 9 Dec 2026 (D-230 pattern): a returned note goes back to Tola, who writes a new version; the old one stays in the history.
+            if last and last.verdict=='return':review={'status':'returned','note':last.note,'review':last.pk,'redraft':redraft_reason(work,v,last)}
+    state={'case_revision':work.case.revision,'profile':work.policy_id,'sources':[(e.pk,e.sha256) for e in latest.values()],'native':n,'checks':{'request':r.pk,'decisions':list(r.decisions.values_list('pk',flat=True))},'document':v.pk if v else None,'review':review,'publication':Publication.objects.filter(version=v,factory_work=work).values_list('pk',flat=True).first() if v else None,'sent':_sent_id(work,v),'jobs':[(j.pk,j.status) for j in jobs]}
     state['hash']=digest(state);state['work_revision']=work.revision
     return state,latest,missing,stale,[],jobs
+
+def redraft_reason(work,version,review):
+    """The wording the PM gave after this return (their request to write the note again), or None while they have not."""
+    row=Audit.objects.filter(case=work.case,action='factory.escalation_redraft',data__work=work.pk,data__version=version.pk,data__review=review.pk).order_by('-pk').first()
+    return row.data['reason'] if row else None
+
+
+@transaction.atomic
+def request_redraft(actor,work_id,expected,case_expected,reason):
+    """After the PMO Lead returned the note: the PM changes the wording and asks Tola to write it again."""
+    from .factory import access
+    from .factory_progress import wake_waiting
+    w=Work.objects.select_for_update(of=('self',)).select_related('case','actor','source_head').get(pk=work_id,definition=DEFINITION)
+    access(actor,w.case,'factory.read',DEFINITION);w.case=lock_case(actor,w.case_id,'document.draft',case_expected)
+    if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.status in ('verified','cancelled','followup_needed'):raise ValidationError('Refresh the escalation before asking Tola to write it again.')
+    settled(w);_,_,v=exact_document(w,actor)
+    last=v.reviews.order_by('-pk').first()
+    if not last or last.verdict!='return':raise ValidationError('The PMO Lead has not sent this note back.')
+    if not isinstance(reason,str) or not reason.strip() or len(reason)>2000:raise ValidationError('Say what the note should now say (up to 2000 characters).')
+    _,value=profile_for(w);require_review_preparer_draft(actor,w,value)
+    row=event(actor,w.case,'factory.escalation_redraft',work=w.pk,version=v.pk,review=last.pk,reason=reason.strip())
+    from apps.core.services import bump
+    bump(w.case);w.status='ready';w.finding='';w.observation_hash='';w.revision+=1;w.save();wake_waiting(w.pk)
+    return row
+
+
+def profile_for(work):
+    from .factory import profile
+    return profile(work,recovery=True)
+
+
+def require_review_preparer_draft(actor,work,value):
+    require(actor,work.case,'document.draft')
+    if actor.pk!=principal(work,value,'preparer_id').pk:raise PermissionDenied('The current preparer of this note asks Tola to write it again.')
+
+
+def _sent_id(work,v):
+    from .factory_escalation_sent import sent_record
+    row=sent_record(work,v) if v else None
+    return row.pk if row else None
+
 
 def eligible(work,value,state,latest,missing,stale,tasks,jobs):
     job=pending_job(jobs)
     if job:return ['ACT11' if job.status=='pending' else 'ACT12'],'Deliver or reconcile the original communication'
     if any(j.status in ['held','leased'] for j in jobs):return [],'Resolve the original communication delivery before continuing'
-    if not Activity.objects.filter(work=work,key=investigation_key(work,state),status='succeeded').exists():return ['ACT04'],'Investigate the exact blocker, immediate impact and native approval needs'
+    if not Activity.objects.filter(work=work,key=investigation_key(work,state),status='succeeded').exists():return ['ACT04'],'Tola is reading the issue and who needs to decide.'
     if missing or stale:return [],'Current configured intake evidence required: '+', '.join(missing+stale)
     if state['native']['stage'] in ('decision', 'returned', 'not_escalated'):return [],state['native']['finding']
-    if state['native']['stage']=='complete':return ['ACT13'],'Verify the reviewed communication and every recipient receipt, not issue resolution'
-    if not state['document']:return ['ACT09'],'Prepare the controlled native communication'
-    if state['review']['status']=='request_needed':return [],'Send the exact communication for review.'
-    if state['review']['status']!='ready':return [],'Await exact document review or explicit source-owned replacement'
+    if state['native']['stage']=='complete':return ['ACT13'],'The factory is checking the note and its send. This does not resolve the issue.'
+    if not state['document']:return ['ACT09'],'Tola is drafting the note from the issue’s record.'
+    if state['review']['status']=='returned':
+        if state['review']['redraft'] is not None:return ['ACT09'],'Tola is writing the note again with your changes.'
+        return [],'The PMO Lead sent the note back: '+(state['review']['note'] or 'no comment given').rstrip('. ')+'. Change the wording and ask Tola to write it again.'
+    if state['review']['status']=='request_needed':return [],'Send the note to the PMO Lead for review.'
+    if state['review']['status']!='ready':return [],'Waiting for the PMO Lead to review the note.'
+    from .factory_escalation_sent import uses_record
+    if uses_record(work):return [],'Waiting for the project’s PM to record that the note was sent.'
     if not state['publication']:return ['ACT11'],'Reserve the reviewed communication for configured recipients'
     return [],state['native']['finding']
 
@@ -169,7 +231,12 @@ def act(work,choice,value,latest,missing,tasks,jobs):
     if kind=='ACT09':
         native.approved_request(c,r);u=principal(work,value,'preparer_id');v=document(work)
         if not data['template_id']:raise ValidationError('Select the controlled communication template')
-        if not v:v=native.draft_escalation(u,c.pk,r.pk,data['template_id'],c.revision)
+        last=v.reviews.order_by('-pk').first() if v else None
+        if v and last and last.verdict=='return':
+            reason=redraft_reason(work,v,last)
+            if reason is None:raise ValidationError('The PMO Lead sent the note back. Change the wording and ask Tola to write it again.')
+            v=native.draft_escalation(u,c.pk,r.pk,data['template_id'],c.revision,previous=v,reason=reason)
+        elif not v:v=native.draft_escalation(u,c.pk,r.pk,data['template_id'],c.revision)
         return {'head':work.source_head_id,'request':r.pk,'document_version':v.pk}
     if kind in ['ACT11','ACT12']:
         job=pending_job(jobs)
@@ -275,18 +342,48 @@ def decide(actor,work_id,expected,case_expected,request_id,role,verdict,note,del
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
     access(actor,w.case,'factory.read',DEFINITION);r,_=source(w,actor);settled(w)
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or r.pk!=request_id or w.status=='verified':raise ValidationError('Choose exact current native client decision wait')
+    from apps.identity.factory_access import role_managed
+    if role_managed(actor) and actor.pk==r.actor_id:
+        names=', '.join(u.get_full_name() or u.username for u,_ in native_deciders(w.case,r))
+        raise ValidationError('You raised this escalation, so someone else decides it'+(': '+names if names else '')+'.')
+    native.store_decision_access(w.case,actor)
     return native.decide_escalation(actor,w.case_id,r.pk,role,verdict,note,case_expected,delegated)
 
 
-def decision_controls(actor, case, roles):
-    from apps.policy.services import decision_authority
+def native_deciders(case, request):
+    """Who may decide this client escalation now: the project's PM and any PMO Lead named in its Who does what (D05).
 
+    Company-wide rule (9 Dec 2026, design engineer decision, PSL to confirm). Someone who raised the request does not decide it.
+    """
+    from apps.identity.factory_access import role_managed
+    from apps.policy.services import active_component, reference_values
+    try:
+        rows = reference_values(active_component('D05.role_principal_assignments', case))
+    except (ValidationError, PermissionDenied):
+        return []
+    seen, found = set(), []
+    for row in sorted(rows, key=lambda item: native.DECIDER_ROLES.index(item['role']) if item['role'] in native.DECIDER_ROLES else 9):
+        if row['role'] not in native.DECIDER_ROLES or row['user_id'] in seen:
+            continue
+        user = get_user_model().objects.filter(pk=row['user_id'], is_active=True).first()
+        if not user or (role_managed(user) and user.pk == request.actor_id):
+            continue
+        try:
+            native.decision_power(user, case, row['role'], 'approve')
+        except (ValidationError, PermissionDenied):
+            continue
+        seen.add(user.pk)
+        found.append((user, row['role']))
+    return found
+
+
+def decision_controls(actor, case, roles):
     controls = []
     for role in roles:
         verdicts = []
         for verdict in ('approve', 'return', 'reject'):
             try:
-                decision_authority(actor, case, role, verdict)
+                native.decision_power(actor, case, role, verdict)
             except (ValidationError, PermissionDenied):
                 continue
             verdicts.append(verdict)
@@ -302,6 +399,9 @@ def review(actor,work_id,expected,case_expected,version_id,verdict,note):
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
     access(actor,w.case,'factory.read',DEFINITION);source(w,actor);v=document(w);settled(w)
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or not v or v.pk!=version_id:raise ValidationError('Review exact current native communication')
+    # The database guard reads the reviewer's stored grant; the PMO Lead role already gives it (as on the weekly report).
+    from apps.identity import lead_review
+    lead_review.store_review_grant(w.case,actor)
     result = review_version(actor,w.case_id,v.pk,verdict,note,case_expected)
     wake_waiting(w.pk)
     return result
@@ -309,15 +409,17 @@ def review(actor,work_id,expected,case_expected,version_id,verdict,note):
 def projection(actor,work,*,include_progress=False):
     from .factory import profile
     from .factory_progress import current_plan_step
+    from .factory_escalation_sent import sending as sending_state
     from apps.policy.services import decision_authority
-    r,data=source(work,actor,False);v=document(work);issue='';options=[];next_action='Review current escalation source';n={};changed=False
+    r,data=source(work,actor,False);v=document(work);issue='';options=[];next_action='Review current escalation source';n={};changed=False;value=None
     progress = None; review_request_needed = can_request_review = False
     try:
         _,value=profile(work,recovery=True);state,*args=snapshot(work,value,reader=actor);n=state['native'];options,next_action=eligible(work,value,state,*args)
         review_request_needed = n['stage'] == 'communication' and state['review']['status'] == 'request_needed'
         if include_progress and current_plan_step(work, state['hash'], options) == 'ACT04':
             progress = {'label': 'Investigating the blocker and who needs to decide.', 'watching': True}
-        if work.status=='verified':verify(work,actor);next_action='Inspect the communication receipts. Issue resolution is tracked separately.'
+        if work.status=='verified':
+            result=verify(work,actor);next_action='The note’s send is recorded. Issue resolution is tracked separately.' if result.get('sent_record') else 'Inspect the communication receipts. Issue resolution is tracked separately.'
     except (ValidationError,PermissionDenied) as exc:issue=finding(exc);next_action=issue;changed=work.status=='verified'
     owners=[];roles=[];verdicts=[]
     live=not work.cancel_requested and work.status not in ['verified','cancelled','followup_needed'] and not (work.lease_until and work.lease_until>timezone.now())
@@ -330,12 +432,10 @@ def projection(actor,work,*,include_progress=False):
             can_request_review = True
         except (ValidationError, PermissionDenied):pass
     if live and n.get('stage')=='decision':
-        for user in get_user_model().objects.filter(is_active=True,grant__case=work.case,grant__action='issue.escalation_decide',grant__active=True).distinct():
-            for role in ['PMO Lead','Head of PMO']:
-                try:decision_authority(user,work.case,role,'approve')
-                except (ValidationError,PermissionDenied):continue
-                owners.append(user.get_full_name() or user.username)
-                if user.pk==actor.pk:roles.append(role)
+        for user,role in native_deciders(work.case,r):
+            name=user.get_full_name() or user.username
+            if name not in owners:owners.append(name)
+            if user.pk==actor.pk:roles.append(role)
     if live and v and HumanTask.objects.filter(version=v,status='open').exists():
         try:
             current_version(work.case,v.pk);review_pending=True;require(actor,work.case,'document.review_controlled')
@@ -343,6 +443,14 @@ def projection(actor,work,*,include_progress=False):
                 try:decision_authority(actor,work.case,'PMO Lead',verdict);verdicts.append(verdict)
                 except (ValidationError,PermissionDenied):pass
         except (ValidationError,PermissionDenied):pass
+    rework=None
+    last=v.reviews.order_by('-pk').first() if v and live else None
+    if last and last.verdict=='return':
+        asked=redraft_reason(work,v,last) is not None;can=False
+        if value is not None and not asked:
+            try:settled(work);require_review_preparer_draft(actor,work,value);can=True
+            except (ValidationError,PermissionDenied):pass
+        rework={'note':last.note,'by':last.actor.get_full_name() or last.actor.username,'can_write_again':can,'asked':asked}
     jobs=list(PublicationJob.objects.filter(publication__factory_work=work).order_by('pk'))
     for job in jobs:
         job.can_operate=False;job.can_retry=False
@@ -358,7 +466,7 @@ def projection(actor,work,*,include_progress=False):
     for head in Evidence.objects.filter(case=work.case,kind=KIND,pk__in=heads).order_by('pk'):
         requests.append(json.loads(head.body)['request_id'])
     from apps.pmo.models import EscalationDecision
-    return {'request':r,'data':data,'native':n,'document':v,'jobs':jobs,'receipts':list(PublicationReceipt.objects.filter(publication__factory_work=work).order_by('pk')),'decision_history':list(EscalationDecision.objects.filter(request_id__in=requests).order_by('pk')),'finding':issue,'readiness_changed':changed,'next_options':options,'next_action':next_action,'owner_names':sorted(set(owners)),'decision_roles':roles,'review_verdicts':verdicts,'progress':progress,
+    return {'request':r,'data':data,'native':n,'document':v,'jobs':jobs,'receipts':list(PublicationReceipt.objects.filter(publication__factory_work=work).order_by('pk')),'decision_history':list(EscalationDecision.objects.filter(request_id__in=requests).order_by('pk')),'finding':issue,'readiness_changed':changed,'next_options':options,'next_action':next_action,'owner_names':sorted(set(owners)),'decision_roles':roles,'review_verdicts':verdicts,'progress':progress,'sending':sending_state(actor,work,v),'rework':rework,
         'review_request_needed':review_request_needed,'can_request_review':can_request_review,'review_pending':review_pending}
 
 def reconcile(actor,work_id,expected,adapter=None):

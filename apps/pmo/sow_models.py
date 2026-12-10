@@ -129,3 +129,22 @@ class WeeklySentRecord(AppendOnly):
     operation_key = models.UUIDField(unique=True)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class EscalationSentRecord(AppendOnly):
+    """The project's PM recording that this exact escalation communication was sent (9 Dec 2026).
+
+    Used only when the factory's own sending is not set up for the project (as SowSentRecord, D-233). One record per communication
+    version; a reworked version needs its own. The answer to the escalation is separate and optional.
+    """
+    HOW = SowSentRecord.HOW
+    case = models.ForeignKey('core.Case', on_delete=models.PROTECT, related_name='+')
+    version = models.OneToOneField('documents.Version', on_delete=models.PROTECT, related_name='escalation_sent')
+    source_head = models.ForeignKey('core.Evidence', on_delete=models.PROTECT, related_name='+')
+    sent_to = models.CharField(max_length=160)
+    how = models.CharField(max_length=20, choices=HOW)
+    where = models.CharField(max_length=300, blank=True)
+    sent_on = models.DateField()
+    operation_key = models.UUIDField(unique=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
