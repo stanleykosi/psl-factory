@@ -1,8 +1,12 @@
 # PSL Operations Factory build state
 
-## 10 December 2026 · Station pages for Issue and Change (API 1.100.0, no migration)
+## 10 December 2026 · Station pages for Issue and Change (API 1.101.0, no migration)
 
 Issue (3 stations) and Change (7 stations) now follow their boards using the shared station pattern. Authorization unchanged; past stations open read only. Held as "PSL to confirm" or hidden: issue fix date and one-click close (closure stays the QA plus PM log in Registers), change re-pricing, notice wording and Download PDF, Tola comparison tags, go-live dates.
+
+## 10 December 2026 · Station pages for L11 Leadership report (API 1.100.0, no migration)
+
+The Leadership report (PMO Lead / CEO) now looks and works like its boards, desktop and phone, on the shared station page in `frontend/src/features/stations/`. The line is four stations (The period, Draft, Review, Publish; the delivery check and receipts check are part of Publish). The period is Tola's gathering and is read only: the period, the projects covered with the sources left out, and the record counts; each project's status, top risk and money in read "PSL to confirm" because the factory does not record them. The draft's sections are growing text boxes edited by clicking into them (the existing correction write, with a reason; "Changed · was" floats on the field). Review draws the report as it will read with the decision in the right panel (Approve, Return, Refuse, reason held until needed) and "Download PDF" at the top: the product has no PDF renderer for this report, so the report's own page is rendered and printed ("Save as PDF"). Publish lists the recipients and their receipts and says "Received by every recipient" only from the re-read. `GET /work/{id}/leadership-report` gained a read-only `document` (the retained report's sections and its latest decision). Held for PSL: choosing or skipping a recipient, the covering note, project status and money in. Not drawn: the board's "what changed from Tola's draft" (the first draft is not kept apart from its correction).
 
 ## 10 December 2026 · Station pages for L05 Planning (API 1.98.0, no migration)
 

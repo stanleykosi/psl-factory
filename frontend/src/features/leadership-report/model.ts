@@ -4,7 +4,7 @@
 // source the readback does not count reads "Not recorded", a count of 0 from the API reads 0, an empty section reads "Not recorded".
 import type { StaffRecords } from '@/features/staff-records/staffRecords';
 import type { LiveLeadershipReport } from '@/api/types';
-import { formatDateTime } from '@/components';
+import { formatDate, formatDateTime } from '@/components';
 import { makeCommand, type CommandDescriptor, type LineContext } from '@/features/workspace/adapter';
 import type { Item, Section } from '@/features/workspace/labels';
 
@@ -60,11 +60,37 @@ const COVERAGE: Record<Coverage, { label: string; tone: 'verified' | 'uncertain'
   unknown: { label: 'Unknown', tone: 'neutral' },
   not_applicable: { label: 'Not applicable', tone: 'neutral' },
 };
+export const coverageWords = (coverage: Coverage) => COVERAGE[coverage]?.label ?? capital(coverage);
 const SCOPE_WORDS: Record<Report['coverage']['scope'], string> = {
   selected_records: 'Selected records',
   approved_project_scope: 'Your approved projects',
   all_psl_projects: 'All PSL projects',
 };
+/** The report as it reads (10 Dec 2026, L11 stations): its sections in the document's order, and the latest decision. Null where the reader may not read it. */
+export type ReportDocument = NonNullable<Report['document']>;
+export type Station = 'period' | 'draft' | 'review' | 'publish';
+const HEADLINE = 'Headline';
+/** A section's plain name: the summary is the report's "Headline". */
+export const documentName = (key: string) => (key === 'executive_summary' ? HEADLINE : sectionName(key));
+export const wordCount = (text: string) => (text.trim() === '' ? 0 : text.trim().split(/\s+/).length);
+const DAY_MS = 86_400_000;
+/** "1 Nov to 30 Nov 2026": the period's end is the start of the next day, so the last day shown is the one before it. */
+export function periodWords(selection: Pick<Report['selection'], 'start_at' | 'end_at'>): string {
+  const start = new Date(selection.start_at);
+  const end = new Date(selection.end_at);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return NOT_RECORDED;
+  // a period ends at midnight (WAT) of the day after its last day
+  const last = formatDateTime(end).includes('· 00:00 ') ? new Date(end.getTime() - DAY_MS / 2) : end;
+  const from = formatDate(start);
+  const to = formatDate(last);
+  return from === to ? from : `${from.replace(/ \d{4}$/, (y) => (to.endsWith(y) ? '' : y))} to ${to}`;
+}
+/** The station on screen when the work page does not say (its tracking read is not in). */
+export function stationOf(report: Report): Station {
+  if (report.recipients.length > 0) return 'publish';
+  return report.document_version_id === null ? 'period' : 'review';
+}
+
 export const scopeWords = (scope: Report['coverage']['scope']) => SCOPE_WORDS[scope];
 
 const cited = (n: number) => `${n} ${n === 1 ? 'record' : 'records'} cited`;

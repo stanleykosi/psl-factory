@@ -102,6 +102,18 @@ class FactoryLeadershipTests(TestCase):
         delivery = self.client.get(detail).json()
         self.assertEqual([row['receipt_id'] for row in delivery['recipients']], proof['receipt_ids'])
 
+    def test_read_carries_the_report_as_it_reads_and_who_decided_it(self):
+        """10 Dec 2026 (L11 stations): the Review and Publish stations draw the retained report and its latest decision from the read."""
+        self.start_work();self.advance();self.client.force_login(self.actor)
+        detail=f'/api/v1/work/{self.work.pk}/leadership-report'
+        report=self.client.get(detail).json()['document']
+        self.assertEqual(report['sections'][0]['key'],'executive_summary')
+        self.assertTrue({'delivery_health','risks','performance','escalations','critical_incidents'}<={row['key'] for row in report['sections']})
+        self.assertTrue(all(row['coverage'] in ('supported','partial','unknown','not_applicable',None) and not row['text'].startswith('[') for row in report['sections']))
+        self.assertIsNone(report['decision'])
+        self.review();self.advance()
+        decision=self.client.get(detail).json()['document']['decision']
+        self.assertEqual((decision['verdict'],decision['by']),('approve',self.actor.get_full_name() or self.actor.username))
     def test_live_drafting_uses_the_current_claim_and_stops_at_review(self):
         from apps.agents.factory_catalogue import SyntheticFactoryCoordinator
 

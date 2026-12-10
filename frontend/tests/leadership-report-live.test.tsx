@@ -69,7 +69,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const open = async (id: number, wait: RegExp | string = 'What the report covers') => {
+const open = async (id: number, wait: RegExp | string = 'The report as it will read') => {
   render(
     <ToastProvider>
       <LiveWorkItemView id={String(id)} tab="overview" />
@@ -125,58 +125,64 @@ describe('the adapter', () => {
 });
 
 describe('reading', () => {
-  it('7101 drafting: the state, the activity, the left-out sentence and nothing that is not served (AC9)', async () => {
+  it('7101 drafting (the plain page): the period station says Tola is working, names the project left out, and offers no decision', async () => {
     await open(7101, /Drafting the monthly report/);
-    expect(await screen.findByText('Some projects are left out of this report for the sources you can’t see: Kora Logistics.')).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/step \d|Send for leadership review|Ask Tola|Milestones|Invoices|Meetings/i);
-    expect(screen.queryByRole('button', { name: /Approve|Edit the report/ })).toBeNull();
+    expect(await screen.findByText('Some sources left out')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Kora Logistics status' }).textContent).toContain('PSL to confirm');
+    expect(document.body.textContent).not.toMatch(/step \d|Send for leadership review|Ask Tola/i);
+    expect(screen.queryByRole('button', { name: /Approve|Save changes/ })).toBeNull();
   });
-  it('7102 review: five sections in order with coverage tags, Not recorded for the empty unknown one, the counts block (AC10, AC11)', async () => {
-    await open(7102);
-    const headings = ['Delivery health', 'Risks', 'Performance', 'Escalations', 'Critical incidents'];
+  it('7102 review: the report as it will read, in order, Not recorded for the empty unknown section, and each section says what it rests on (AC10, AC11)', async () => {
+    await open(7102, 'The report as it will read');
+    const names = ['Headline', 'Delivery health', 'Risks', 'Performance', 'Escalations', 'Critical incidents'];
     const text = document.body.textContent ?? '';
-    headings.reduce((at, h) => {
+    names.reduce((at, h) => {
       const next = text.indexOf(h, at);
       expect(next).toBeGreaterThan(at - 1);
       return next + 1;
-    }, text.indexOf('The report'));
-    const perf = screen.getByText('Performance').closest('li')!;
-    expect(perf.textContent).toContain('Not recorded');
-    expect(within(perf).getByText('Unknown')).toBeTruthy();
-    expect(screen.getByText('41 in this report')).toBeTruthy();
-    expect(screen.getByText('12 in this report')).toBeTruthy();
-    expect(screen.getAllByText('Not recorded').length).toBe(2);
-    expect(screen.getByText('Projects covered').nextSibling?.textContent).toBe('5');
-    expect(screen.getByText('All PSL projects')).toBeTruthy();
-    expect(screen.getByText('Kora Logistics: issues and changes not available to you.')).toBeTruthy();
+    }, text.indexOf('The report as it will read'));
+    expect(screen.getByRole('group', { name: 'Performance' }).textContent).toContain('Not recorded');
+    fireEvent.click(screen.getByRole('button', { name: 'Why? Risks' }));
+    expect(screen.getByText(/1 record cited\. Coverage: partly supported\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Why? Delivery health' }));
+    expect(screen.getByText(/3 records cited\. Coverage: supported\./)).toBeTruthy();
     expect(text).not.toMatch(/Invoices|\bof 5\b/);
   });
-  it('three buttons in order, only the offered ones, none when none are offered (AC13)', async () => {
-    await open(7102);
-    expect(screen.getAllByRole('button', { name: /Approve and send|Return with a note|Refuse/ }).map((b) => b.textContent)).toEqual(['Approve and send', 'Return with a note', 'Refuse']);
-    cleanup();
-    await open(7107);
-    expect(screen.getAllByRole('button', { name: /Approve and send|Return with a note|Refuse/ }).map((b) => b.textContent)).toEqual(['Approve and send']);
-    cleanup();
-    await open(7108);
-    expect(screen.queryByRole('button', { name: /Approve and send|Return|Refuse/ })).toBeNull();
-    expect(screen.queryByText('Your review')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit the report' })).toBeNull();
+  it('the period station reads the counts, "Not recorded" for a source the readback does not count, and never zero for what it does not know (AC11)', async () => {
+    await open(7109);
+    fireEvent.click(screen.getByRole('button', { name: /^01.*The period/ }));
+    expect(screen.getByRole('group', { name: 'Meetings' }).textContent).toBe('41 in this report');
+    expect(screen.getByRole('group', { name: 'Actions' }).textContent).toBe('Not recorded');
+    expect(screen.getByRole('group', { name: 'Money in' }).textContent).toBe('PSL to confirm');
+    expect(screen.getByRole('group', { name: 'Period' }).textContent).toBe('1 Nov to 30 Nov 2026');
+    expect(screen.getByRole('group', { name: 'Kora Logistics status' }).textContent).toBe('Status: PSL to confirm');
+    expect(document.body.textContent).not.toMatch(/Invoices/);
   });
-  it('7103 Tuesday: four sections, no review card, no "no review" wording, one receipt missing, check what happened (AC20, AC21, AC22)', async () => {
-    await open(7103);
-    for (const h of ['Progress', 'Risks', 'Blockers', 'Dependencies']) expect(screen.getAllByText(h).length).toBeGreaterThan(0);
-    expect(document.body.textContent).not.toMatch(/no review|published without review|review required|Received by every recipient/i);
-    expect(screen.getByText('2 recipients')).toBeTruthy();
-    expect(screen.getByText('No receipt yet')).toBeTruthy();
-    expect(screen.getByText('Amaka Eze · Checking')).toBeTruthy();
-    expect(screen.getByText('Receipt recorded')).toBeTruthy();
+  it('three buttons in order, only the offered ones, none when none are offered (AC13)', async () => {
+    const names = () => screen.getAllByRole('button', { name: /^(Approve|Return|Refuse)$/ }).map((b) => b.textContent);
+    await open(7102, 'The report as it will read');
+    expect(names()).toEqual(['Approve', 'Return', 'Refuse']);
+    cleanup();
+    await open(7107, 'The report as it will read');
+    expect(names()).toEqual(['Approve']);
+    cleanup();
+    await open(7108, 'The report as it will read');
+    expect(screen.queryByRole('button', { name: /^(Approve|Return|Refuse)$/ })).toBeNull();
+    expect(screen.queryByLabelText(/Reason, needed only if you return it/)).toBeNull();
+    expect(screen.getByText('Waiting for CEO to review the report.')).toBeTruthy();
+  });
+  it('7103 Tuesday: no review station content, the recipients, one receipt missing, and check what happened (AC20, AC21, AC22)', async () => {
+    await open(7103, 'Who receives it');
+    expect(document.body.textContent).not.toMatch(/published without review|review required|Received by every recipient/i);
+    expect(screen.getByText('Amaka Eze')).toBeTruthy();
+    expect(screen.getAllByText('No receipt yet').length).toBeGreaterThan(0);
+    expect(screen.getByText('Sent · 1 of 2 receipts')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Check what happened/ })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/Resend|Send again|Try sending/);
   });
   it('7104 received: every row has a receipt, so the line shows; no check control (AC21, AC22)', async () => {
-    await open(7104);
-    expect(screen.getByText('Received by every recipient')).toBeTruthy();
+    await open(7104, 'Who receives it');
+    expect(screen.getAllByText('Received by every recipient').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: /Check what happened/ })).toBeNull();
   });
   it('7106 and an unknown id: exactly "This record is unavailable." (AC24)', async () => {
@@ -187,76 +193,87 @@ describe('reading', () => {
 });
 
 describe('deciding', () => {
+  const READY = 'The report as it will read';
   it('Approve sends one request with the readback tokens and the version, buttons are disabled while it runs, and nothing is claimed from the 200 (AC15)', async () => {
-    await open(7102);
-    fireEvent.click(button('Approve and send'));
+    await open(7102, READY);
+    fireEvent.click(button('Approve'));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(await sent()).toEqual([{ path: '/api/v1/work/7102/reviews', body: { kind: 'document', expected_revision: 7, case_revision: 12, version_id: 9001, verdict: 'approve', note: '' } }]);
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve and send' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull());
     expect(writes()).toHaveLength(1);
   });
-  it('Return and Refuse with an empty note are blocked with the message beside the note; Approve with none goes (AC14)', async () => {
-    await open(7102);
-    fireEvent.click(button('Return with a note'));
-    fireEvent.click(button('Refuse'));
-    expect(screen.getAllByText('Write a note first.').length).toBeGreaterThan(0);
+  it('Return and Refuse are held until there is a reason, and say why beside the buttons; Approve with none goes (AC14)', async () => {
+    await open(7102, READY);
+    expect(button('Return').disabled).toBe(true);
+    expect(button('Refuse').disabled).toBe(true);
+    expect(screen.getAllByText('Write a reason to return or refuse it.').length).toBeGreaterThan(0);
+    expect(button('Return').getAttribute('aria-describedby')).toBeTruthy();
+    fireEvent.click(button('Return'));
     await quiet();
     expect(writes()).toHaveLength(0);
-    type('Note', 'Please add the October escalations.');
-    fireEvent.click(button('Return with a note'));
+    type('Reason, needed only if you return it', 'Please add the October escalations.');
+    expect(button('Return').disabled).toBe(false);
+    fireEvent.click(button('Return'));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect((await sent())[0].body).toMatchObject({ verdict: 'return', note: 'Please add the October escalations.' });
   });
   it('a 403 says "You can’t decide this review." and not the server\'s words (AC16)', async () => {
     scenario = 'w403';
-    await open(7102);
-    fireEvent.click(button('Approve and send'));
+    await open(7102, READY);
+    fireEvent.click(button('Approve'));
     await screen.findByText('You can’t decide this review.');
     expect(document.body.textContent).not.toMatch(/Only the PMO Lead/);
   });
   it('a second reviewer on an old copy: a lasting notice, their unsent note, and no decide buttons once the task closed (AC16, checklist 1)', async () => {
-    await open(7102);
-    type('Note', 'Mine, unsent');
+    await open(7102, READY);
+    type('Reason, needed only if you return it', 'Mine, unsent');
     // the first reviewer decides in another tab
     expect(elsewhere(7102, '/reviews', { kind: 'document', expected_revision: 7, case_revision: 12, version_id: 9001, verdict: 'approve', note: '' })[0]).toBe(200);
-    fireEvent.click(button('Return with a note'));
+    fireEvent.click(button('Return'));
     await screen.findByText('This report changed. Read the new version before deciding.');
-    expect(screen.queryByRole('button', { name: /Approve and send|Return with a note|Refuse/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Approve|Return|Refuse)$/ })).toBeNull();
     expect((screen.getByLabelText('Your unsent note') as HTMLTextAreaElement).value).toBe('Mine, unsent');
     expect(writes()).toHaveLength(1);
   });
   it('a lost answer locks the buttons with the "couldn’t confirm" words and sends nothing again (AC16)', async () => {
     scenario = 'wdrop';
-    await open(7102);
-    fireEvent.click(button('Approve and send'));
+    await open(7102, READY);
+    fireEvent.click(button('Approve'));
     await screen.findByText('We couldn’t confirm that your decision was recorded. Check the page before trying again.');
     await quiet();
     expect(writes()).toHaveLength(1);
-    for (const b of screen.queryAllByRole('button', { name: /Approve and send|Return with a note|Refuse/ })) expect((b as HTMLButtonElement).disabled).toBe(true);
+    for (const b of screen.queryAllByRole('button', { name: /^(Approve|Return|Refuse)$/ })) expect((b as HTMLButtonElement).disabled).toBe(true);
   });
   it('7105: the item has no revision, so the buttons are disabled with the reason and no request goes (AC17)', async () => {
-    await open(7105);
-    expect(button('Approve and send').disabled).toBe(true);
+    await open(7105, READY);
+    expect(button('Approve').disabled).toBe(true);
     expect(screen.getAllByText('This report can’t be decided right now.').length).toBeGreaterThan(0);
-    fireEvent.click(button('Approve and send'));
+    fireEvent.click(button('Approve'));
     await quiet();
     expect(writes()).toHaveLength(0);
     expect(document.body.textContent).not.toMatch(/\b0 \(|revision 0/);
   });
 });
 
-describe('editing', () => {
-  it('opens with the existing text, needs a reason, sends all sections with evidence and coverage unchanged (AC18)', async () => {
-    await open(7102);
-    fireEvent.click(button('Edit the report'));
+describe('editing the draft', () => {
+  const draft = async () => {
+    await open(7109, 'The report as it will read');
+    fireEvent.click(screen.getByRole('button', { name: /^02.*Draft/ }));
+    await screen.findByText(/Tola’s draft · change anything/);
+  };
+  it('opens with the existing text, needs a change and a reason, sends all sections with evidence and coverage unchanged (AC18)', async () => {
+    await draft();
     expect((screen.getByLabelText('Risks') as HTMLTextAreaElement).value).toBe('Two vendor risks stay open.');
     expect(button('Save changes').disabled).toBe(true);
+    expect(screen.getAllByText('Change a section first.').length).toBeGreaterThan(0);
     type('Risks', 'Three vendor risks stay open.');
+    expect(button('Save changes').disabled).toBe(true);
+    expect(screen.getAllByText('Say why you are changing it.').length).toBeGreaterThan(0);
     type('Reason for the change', 'A third risk was recorded.');
     fireEvent.click(button('Save changes'));
     await waitFor(() => expect(writes()).toHaveLength(1));
     const [{ path, body }] = await sent();
-    expect(path).toBe('/api/v1/work/7102/leadership-report');
+    expect(path).toBe('/api/v1/work/7109/leadership-report');
     expect(Object.keys(body).sort()).toEqual(['case_revision', 'expected_revision', 'reason', 'sections', 'selection']);
     expect(body).toMatchObject({ expected_revision: 7, case_revision: 12, reason: 'A third risk was recorded.' });
     expect((body.selection as { scope: object }).scope).toEqual({ domains: ['meetings', 'actions', 'milestones', 'issues', 'changes', 'escalations'] });
@@ -267,23 +284,25 @@ describe('editing', () => {
   });
   it('a 409 keeps what was typed and says so (AC19)', async () => {
     scenario = 'w409';
-    await open(7102);
-    fireEvent.click(button('Edit the report'));
+    await draft();
     type('Risks', 'My edit');
     type('Reason for the change', 'Because');
     fireEvent.click(button('Save changes'));
     await screen.findByText('This report changed. Your edits are kept below; check them against the new version.');
     expect((screen.getByLabelText('Risks') as HTMLTextAreaElement).value).toBe('My edit');
   });
-  it('can_correct false has no Edit control (AC18)', async () => {
-    await open(7104);
-    expect(screen.queryByRole('button', { name: 'Edit the report' })).toBeNull();
+  it('can_correct false has nothing to edit and no Save (AC18)', async () => {
+    await open(7110, 'Who receives it');
+    fireEvent.click(screen.getByRole('button', { name: /^02.*Draft/ }));
+    await screen.findByText(/Tola’s draft · read only/);
+    expect((screen.getByLabelText('Risks') as HTMLTextAreaElement).readOnly).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
   });
 });
 
 describe('check what happened', () => {
   it('sends the reconcile once with the revision and re-reads (AC22)', async () => {
-    await open(7103);
+    await open(7103, 'Who receives it');
     fireEvent.click(button(/Check what happened/));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(await sent()).toEqual([{ path: '/api/v1/work/7103/actions', body: { expected_revision: 5, action: 'reconcile' } }]);

@@ -63,9 +63,12 @@ const COSTING_LINE = 'commercial/v1';
 const ENGAGEMENT_LINE = 'engagement/v1';
 // 10 Dec 2026: Planning (the L05 boards), Log an issue (L06) and Request a change (L07) draw the same station page, each from its own boards
 const PLANNING_LINE = 'planning/v1';
+// and the Leadership report (the L11 boards)
+const LEADERSHIP_LINE = 'pmo-leadership-report/v1';
 const STATION_LINES: Record<string, string> = {
   [ENGAGEMENT_LINE]: 'Engagement stations in order',
   [PLANNING_LINE]: 'Planning stations in order',
+  [LEADERSHIP_LINE]: 'Leadership report stations in order',
   'pmo-issues/v1': 'Issue stations in order',
   'pmo-change/v1': 'Change stations in order',
 };
