@@ -288,3 +288,46 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
   - If milestones are missing, say so under the button: "Add the milestones, or ask Tola to plan them."
   - Refresh the page by itself instead of telling the PM to.
   - Tola proposes the running costs: 0, with a Why?, where the bid doesn't mention them.
+
+## Ibadan Dairies, bid to delivery hand-off, live (10 Dec 18:30–18:55)
+
+Run as each real person on live: Camala (PM), Kosisochukwu (PMO Lead), Temisan (Finance), Dele (CEO). Demo values (award letter, signed SOW, client contact Funmi Adeyemi, test email) are labelled as demo in `delivery/connect/demo-files/ibadan/`.
+
+Passed end to end: L01 bid (work 19 start) → Costing (work 19, all 4 approvals, Won, SOW, PMO review, sent, signed) → L04 Engagement (work 20, registered, Planning started) → L05 Planning (work 21, Tola's 4 phases, billing stages on UAT and Rollout, PM changed core build to 2 weeks, baseline agreed, hand-off receipt).
+
+- **34 · Planning: phase lengths ignore the team days.**
+  - Why: Tola's Why? says "Senior Developer and Developer hold 20 of the 30 team days, so core build gets 1 week of the 4-week build". Every phase got 1 week, so the reason contradicts the number.
+  - Where: work 21, Plan station, phase rows and Why?.
+  - What: size each phase by its share of team days (core build here ≈ 2–3 weeks of 4), and make Why? state the share it used.
+- **35 · Planning: "Nothing to upload" sits above an upload box.**
+  - Why: the Plan station says "Nothing to upload", then shows "Agreed project plan · Drop a file here" and "Confirm this is the agreed plan" under Reference.
+  - Where: work 21, Plan station, below the summary.
+  - What: remove the old upload block from the Plan station (the board has none).
+- **36 · Planning: Record baseline agreed failed first time.**
+  - Why: the first click returned "Reload and check the current record." with nothing changed by anyone else. After a reload it worked. Same family as findings 15 and 33.
+  - Where: work 21, Baseline agreed station.
+  - What: find why the version check refuses the first submit after the plan is confirmed; fix the cause, not the symptom.
+- **37 · Planning: baseline asks where in the document things were signed.**
+  - Why: "SOW signed at" and "PRD signed at" ask for page references and must differ, although Costing already recorded the signed SOW and says the PRD is recorded on confirm. With "Agreed by email" there is no document page.
+  - Where: work 21, Baseline agreed station.
+  - What: prefill from the signed SOW on Costing; ask only when "Signed copy (PDF)" is chosen, and allow one reference.
+- **38 · Planning: baseline "agreed by Camala Chelsea".**
+  - Why: the receipt says "Version 1 · agreed by Camala Chelsea". The client (Funmi Adeyemi) agreed; Camala recorded it. A "Why it is stuck" banner also showed on the hand-off while it was running.
+  - Where: work 21, Hand off to delivery.
+  - What: "Agreed by Funmi Adeyemi (Ibadan Dairies), recorded by Camala Chelsea". No stuck banner while the factory works.
+- **39 · Hand-off: delivery has no milestones.**
+  - Why: the receipt says "4 milestones; PMO marks each one complete" and "3 billing stages", but the project's Milestones tab says "No milestones on this project yet", and the project header shows "Contract stages: Not available" and "Next milestone: Not available". PMO can't complete a milestone, so Finance can never invoice.
+  - Where: /projects/<Ibadan>/milestones and the project header.
+  - What: the hand-off must create the 4 delivery milestones from the confirmed plan with their billing stages (the #327 contract), and the project page must read them. Check whether #327's hand-off ran or the page reads the old table.
+- **40 · Engagement: the client contact needs an email the form calls optional.**
+  - Why: confirming the engagement refused with "Record the project name, client, primary representative and their contact email", but the client page's Add project contact marks Email "(optional)". The contact form also asks the PM to pick a "Record that shows this contact" from technical records.
+  - Where: work 20, Project details; /clients/<Ibadan> Add project contact.
+  - What: let the PM add the contact inline on Engagement as the board shows (name, title, email), with email required there; no record picker.
+- **41 · Engagement: Contract value "Not recorded".**
+  - Why: the signed SOW is ₦3,828,000, but Engagement shows Contract value "Not recorded" though its own Why? says it is read from the signed SOW.
+  - Where: work 20, Project details.
+  - What: read the total from the signed SOW.
+- **42 · Delivery work named "Release · planning-packet-295".**
+  - Why: the new delivery work on the project journey is called "Delivery gates and release evidence Release · planning-packet-295", a technical name.
+  - Where: project page, journey list.
+  - What: plain name, e.g. "Delivery · Ibadan Dairies · supplier ordering app".
