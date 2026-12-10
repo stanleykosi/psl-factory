@@ -331,3 +331,24 @@ Passed end to end: L01 bid (work 19 start) → Costing (work 19, all 4 approvals
   - Why: the new delivery work on the project journey is called "Delivery gates and release evidence Release · planning-packet-295", a technical name.
   - Where: project page, journey list.
   - What: plain name, e.g. "Delivery · Ibadan Dairies · supplier ordering app".
+
+## Re-test after round 6 (#338, #341 live, API 1.108.0), 10 Dec 20:45
+
+Fixed on live: 39 (Ibadan Dairies' Milestones tab now lists Designs approved, Core build complete, UAT passed with "Billing stage: UAT passed · 40%", Full rollout with "Full rollout · 30%"; header shows Next milestone Designs approved), 41 (Engagement receipt shows ₦3,828,000).
+
+- **43 · Milestone amounts show "Unknown" although the signed SOW has them.**
+  - Why: the signed SOW shows UAT passed ₦1,531,200 and Full rollout ₦1,148,400 (Costing, Client signs), but the Milestones tab shows "Unknown · PSL to confirm: the amount comes from the reviewed stage terms".
+  - Where: /projects/<Ibadan>/milestones.
+  - What: show the amount from the signed SOW's billing split, labelled as from the signed SOW. Invoicing stays on Finance's reviewed stage terms (unchanged).
+- **44 · Engagement receipt lost the client contact.**
+  - Why: at 18:49 the receipt said "Client contact saved · Funmi Adeyemi, Procurement Lead". After #341 the same receipt says "No primary contact recorded".
+  - Where: work 20, Registered receipt.
+  - What: read the recorded contact again (likely the new contact read in #340 looks in a different place than the old one wrote).
+- **45 · Delivery work still named "Release · planning-packet-295" on the project journey.**
+  - Why: finding 42's fix did not reach the project page's journey list for this existing work.
+  - Where: /projects/<Ibadan>, "The whole journey".
+  - What: plain name "Delivery · Ibadan Dairies · supplier ordering app" there too.
+- **46 · Contract stages shows 2, the SOW has 3.**
+  - Why: the project header says "Contract stages 2"; the contract-signed 30% stage is left out.
+  - Where: project header.
+  - What: count all three billing stages; show the signing stage as already due.
