@@ -69,7 +69,8 @@ DETAIL = obj({
     'profile_adoption': obj({'configuration_id': ID, 'version': REVISION}),
     'current_activity': obj({'label': TEXT, 'watching': BOOLEAN}),
     'tracking_url': nullable(TEXT), 'proofs_url': nullable(TEXT),
-}, optional=('department_handoff_url', 'profile_adoption', 'current_activity'))
+    'project': nullable(obj({'title': TEXT, 'client': nullable(TEXT), 'pm': nullable(TEXT)})),
+}, optional=('department_handoff_url', 'profile_adoption', 'current_activity', 'project'))
 # Optional: steps staff record for roles with no login (change, go-live, handover lines only).
 STAFF_RECORD_STEPS = array(obj({'key': TEXT, 'for_role': TEXT, 'label': TEXT, 'can_record': BOOLEAN,
     'recorders': array(TEXT, limit=20), 'held_reason': nullable(TEXT), 'url': TEXT}), limit=10)
@@ -134,11 +135,18 @@ def line_station(work, row):
     return {'index': at + 1, 'count': len(rows), 'name': rows[at]['label']}
 
 
+def titled(work):
+    """10 Dec 2026: a weekly report is named for its project ('Weekly report · Lendora'); other lines keep their line title."""
+    if work.definition == 'pmo-weekly-report/v1':
+        return f'Weekly report · {workspace_name(work.case)}'
+    return DEFINITIONS[work.definition]['title']
+
+
 def summary(row):
     work = row['work']
     reference = work.request.get('reference') if work.definition not in RESTRICTED_LINES else None
     return {
-        'id': work.pk, 'case_id': work.case_id, 'title': row.get('title') or DEFINITIONS[work.definition]['title'],
+        'id': work.pk, 'case_id': work.case_id, 'title': row.get('title') or titled(work),
         'line': work.definition, 'state': state(work, row), 'status_label': row['state'], 'owner': row.get('owner') or None,
         'reference': reference if isinstance(reference, str) and reference else None,
         'sample': work.case.synthetic, 'updated_at': work.updated_at, 'started_at': work.created_at,
@@ -493,6 +501,25 @@ def panels_for(work, row):
         output if work.status == 'verified' and not row.get('readiness_changed') else None)
 
 
+def project_context(actor, case):
+    """The project's name, its client and its PM (the one person Who does what appoints), for the work page's header.
+
+    Not the person the work waits on: the header used to name whoever acts next as PM. Each part is left out when not recorded or not readable."""
+    from apps.core.models import ClientContactRevision
+    from apps.identity.services import can
+    from apps.pmo.engagement import sole_pm
+
+    client = pm = None
+    if can(actor, case, 'engagement.read'):
+        client = ClientContactRevision.objects.filter(case=case, purpose='project').order_by('-number').values_list('client_name', flat=True).first()
+        try:
+            person = sole_pm(case)
+        except (PermissionDenied, ValidationError):
+            person = None
+        pm = (person.get_full_name() or person.get_username()) if person else None
+    return {'title': workspace_name(case), 'client': client or None, 'pm': pm}
+
+
 @endpoint(response=DETAIL, summary='Read the current work, independent tasks and permitted actions')
 def detail(request, work_id):
     work, row, protected = observed_work(request.user, work_id)
@@ -559,6 +586,7 @@ def detail(request, work_id):
         **summary(row), 'revision': work.revision, 'case_revision': work.case.revision,
         'tracking_url': f'/api/v1/work/{work.pk}/tracking',
         'proofs_url': f'/api/v1/work/{work.pk}/proofs',
+        'project': project_context(request.user, work.case),
         'next_step': row.get('next_action') or 'Review the current work.', 'blocker': row.get('blocker') or '',
         'tasks': tasks, 'actions': actions, 'aggregate': aggregate, 'panels': panels, 'output_url': output,
         'available_control': control,

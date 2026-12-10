@@ -203,7 +203,7 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
     job=pending_job(jobs)
     if job:return ['ACT11' if job.status=='pending' else 'ACT12'],'Deliver or reconcile the original communication'
     if any(j.status in ['held','leased'] for j in jobs):return [],'Resolve the original communication delivery before continuing'
-    if not Activity.objects.filter(work=work,key=investigation_key(work,state),status='succeeded').exists():return ['ACT04'],'Tola is reading the issue and who needs to decide.'
+    if not Activity.objects.filter(work=work,key=investigation_key(work,state),status='succeeded').exists():return ['ACT04'],('The factory is checking the issue again before the note goes on.' if state['document'] else 'Tola is reading the issue and who needs to decide.')
     if missing or stale:return [],'Current configured intake evidence required: '+', '.join(missing+stale)
     if state['native']['stage'] in ('decision', 'returned', 'not_escalated'):return [],state['native']['finding']
     if state['native']['stage']=='complete':return ['ACT13'],'The factory is checking the note and its send. This does not resolve the issue.'
@@ -215,7 +215,7 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
     if state['review']['status']!='ready':return [],'Waiting for the PMO Lead to review the note.'
     from .factory_escalation_sent import uses_record
     if uses_record(work):return [],'Waiting for the project’s PM to record that the note was sent.'
-    if not state['publication']:return ['ACT11'],'Reserve the reviewed communication for configured recipients'
+    if not state['publication']:return ['ACT11'],'The note is approved. The factory is getting it ready to send.'
     return [],state['native']['finding']
 
 def act(work,choice,value,latest,missing,tasks,jobs):

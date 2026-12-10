@@ -111,7 +111,7 @@ describe('set an owner', () => {
   });
   it('a person needs no proof and no reason; an external team still does', () => {
     expect(ownerHeld({ ...emptyOwner(), reason: 'r', proof: '41' }, 0, 3)).toBe('No one can be chosen.');
-    expect(ownerHeld({ ...emptyOwner() }, 2, 0)).toBe('Choose the follow-up coordinator.');
+    expect(ownerHeld({ ...emptyOwner() }, 2, 0)).toBe('Choose who will own this issue.');
     expect(ownerHeld({ ...emptyOwner(), owner: '4' }, 2, 0)).toBeNull();
     expect(ownerInputs({ ...emptyOwner(), owner: '4', proof: '41', reason: 'typed' })).not.toHaveProperty('evidence_id');
     const team = { ...emptyOwner(), owner: '4', kind: 'team', team: 'engineering', role: 'PM' };

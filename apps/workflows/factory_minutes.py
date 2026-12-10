@@ -61,7 +61,10 @@ def with_defaults(case,fields):
     if 'actions' in fields:fields['actions']=rows
     return fields
 
-def finding(exc):return '; '.join(exc.messages) if isinstance(exc,ValidationError) else str(exc)
+PLAIN={'A PMO Lead approval of this exact outward projection is required':'The PMO Lead has not approved these minutes yet.'}
+def finding(exc):
+    text='; '.join(exc.messages) if isinstance(exc,ValidationError) else str(exc)
+    return PLAIN.get(text,text)
 def readable(actor,case):
     from apps.core.workbench import active
     active(actor)
@@ -208,11 +211,11 @@ def settled(work):
     if p and not has_receipt(p):raise ValidationError('Reconcile original planning response first')
     if PublicationJob.objects.filter(publication__factory_work=work,status__in=['pending','unknown','leased','held']).exists():raise ValidationError('Resolve original publication before replacing sources')
 
-def human_work(actor,work_id,expected,case_expected):
+def human_work(actor,work_id,expected,case_expected,exact=True):
     from .factory import access
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
-    access(actor,w.case,'factory.read',DEFINITION);w.case=lock_case(actor,w.case_id,'meeting.read',case_expected)
-    if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.status in ['cancelled','followup_needed']:raise ValidationError('Refresh active minutes work')
+    access(actor,w.case,'factory.read',DEFINITION);w.case=lock_case(actor,w.case_id,'meeting.read',case_expected if exact else None)
+    if type(expected) is not int or exact and w.revision!=expected or w.cancel_requested or w.status in ['cancelled','followup_needed']:raise ValidationError('Refresh active minutes work')
     settled(w);return w
 
 @transaction.atomic
@@ -269,7 +272,6 @@ def why_not_record(actor,work,data=None,b=None):
     if work.cancel_requested or work.status in ['cancelled','followup_needed']:return 'This work is stopped.'
     data=data or source(work,actor,False)[0]
     if not data['publish']:return 'Internal minutes are not sent to the client.'
-    if not by_record(work.case):return 'The factory sends these minutes to the client.'
     try:
         b=b or current_document(work,actor);validate_review(work.case,b.version)
     except (ValidationError,PermissionDenied):return 'The minutes must be reviewed before they are sent.'
@@ -292,7 +294,9 @@ def record_sent(actor,work_id,expected,case_expected,sent_to,how,where,sent_on,o
     b=current_document(w,actor)
     row=MinutesSentRecord.objects.create(case=w.case,version=b.version,source_head=w.source_head,sent_to=sent_to,how=how,where=where,sent_on=sent_on,operation_key=operation_key,actor=actor)
     event(actor,w.case,'factory.minutes_sent_recorded',work=w.pk,record=row.pk,version=b.version_id,how=how)
-    bump(w.case);w.status='ready';w.finding='';w.revision+=1;w.save();wake_waiting(w.pk);return row
+    bump(w.case)
+    if by_record(w.case):w.status='ready';w.finding=''  # where the factory only filed the minutes, the PM's record is added to a finished line (10 Dec 2026)
+    w.revision+=1;w.save();wake_waiting(w.pk);return row
 
 @transaction.atomic
 def record_client_answer(actor,work_id,expected,case_expected,text_value,answered_on):
@@ -337,9 +341,11 @@ def request_outward_review(actor, work_id, expected, case_expected, version_id):
     from apps.documents.controlled import request_review
     from .factory_progress import wake_waiting
 
-    work = human_work(actor, work_id, expected, case_expected)
+    # 10 Dec 2026: the exact draft is named by version_id and checked below; the factory's own bookkeeping after Tola drafts moves the
+    # work and project versions, so a page that read just before it must not be refused for that alone
+    work = human_work(actor, work_id, expected, case_expected, exact=False)
     draft = exact_outward_draft(work, actor, version_id)
-    task = request_review(actor, work.case_id, draft.version_id, case_expected)
+    task = request_review(actor, work.case_id, draft.version_id, None)
     wake_waiting(work.pk)
     return task
 

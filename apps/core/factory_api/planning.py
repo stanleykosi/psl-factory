@@ -1,4 +1,5 @@
 """Current Planning packet, received facts and scoped Delivery handoff."""
+import re
 from time import monotonic
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -95,6 +96,13 @@ def schedule(actor, case, head, ready):
             'planned_milestones': [{'name': m.name, 'phase': m.phase, 'weeks': m.weeks, 'start_week': m.start_week, 'end_week': m.end_week, 'billing_stage': m.billing_stage} for m in planned]}
 
 
+def handoff_label(reference, made):
+    """The delivery hand-off as a person reads it: the stored id 'planning-packet-188' is a machine reference, not a name."""
+    if re.fullmatch(r'planning-packet-\d+', reference or ''):
+        return f"Planning handoff, {made.strftime('%-d %b %Y')}"
+    return reference
+
+
 @endpoint(response=obj({
     'revision': REVISION, 'packet_id': nullable(ID), 'packet': nullable(INPUT), 'finding': EMPTY_TEXT,
     'can_record_input': BOOLEAN, 'review_roles': array(TEXT), 'effort_reviewed': BOOLEAN,
@@ -154,7 +162,8 @@ def detail(request, case_id):
                     dossiers = DeliveryDossier.objects.filter(case=case, candidate_id=pinned['inputs']['candidate_id'])
                     handoffs = DeliverySource.objects.filter(dossier__in=dossiers, kind='scope_baseline', evidence=ready)
                     readiness = {'evidence_id': ready.pk, 'delivery_dossiers': [
-                        {'id': pk, 'label': label} for pk, label in dossiers.order_by('-pk').values_list('pk', 'candidate__reference')[:25]],
+                        {'id': pk, 'label': handoff_label(label, made)}
+                        for pk, label, made in dossiers.order_by('-pk').values_list('pk', 'candidate__reference', 'created_at')[:25]],
                         'source_ids': list(handoffs.order_by('-pk').values_list('pk', flat=True)[:25])}
     from apps.pmo import planning_agreement
     agreed = planning_agreement.latest(case, head) if head and packet_value is not None else None

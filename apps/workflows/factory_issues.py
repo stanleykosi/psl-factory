@@ -50,7 +50,7 @@ def source(work,actor=None,current=True):
     audit=Audit.objects.filter(case=work.case,actor_id=e.created_by_id,action__in=['factory.issue_intake','factory.issue_source','factory.issue_owner_source'],data={'evidence_id':e.pk,'sha256':e.sha256}).first()
     if not audit or data['issue_id']!=work.request['issue_id']:raise ValidationError('Exact issue intake provenance required')
     issue,now=inputs(actor,work.case,data['issue_id'])
-    if current and now!=data:raise ValidationError('STALE_VERSION: issue or reference head changed; explicitly adopt the current source')
+    if current and now!=data:raise ValidationError('STALE_VERSION: The issue changed since this work last read it. Ask for an update to use it as it is now.')
     if current:
         for action in ['case.read','issue.read','evidence.add',{'factory.issue_intake':'factory.start','factory.issue_source':'factory.manage','factory.issue_owner_source':'issue.work'}[audit.action]]:require(e.created_by,work.case,action)
     return issue,data

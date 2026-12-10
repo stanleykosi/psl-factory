@@ -12,7 +12,7 @@ import { safeHref } from '@/features/work-item/live/model';
 import { SignedOutState } from '@/shell/FrameStates';
 
 import { DrawerFrame, useWide } from './DrawerFrame';
-import { UNAVAILABLE_LINK, UNAVAILABLE_NOTE } from './labels';
+import { plainLineTitle, UNAVAILABLE_LINK, UNAVAILABLE_NOTE } from './labels';
 import { lineFormFor, ownLineFor } from './lines';
 import type { Line } from './types';
 import type { LinesState } from './useStartWork';
@@ -60,7 +60,7 @@ function Unavailable({ line, wide }: { line: Line; wide: boolean }) {
   return (
     <div className="psl-choice sw-unavailable" data-line={line.key}>
       <span>
-        <strong>{line.title}</strong>
+        <strong>{plainLineTitle(line)}</strong>
         {wide && line.description && <small>{line.description}</small>}
         <small className="sw-unavailable__note">
           {UNAVAILABLE_NOTE} {href ? <a href={href}>{UNAVAILABLE_LINK}</a> : null}
@@ -78,7 +78,7 @@ export function LineChooser({ state, onRetry, onNext, onClose, pathname }: Props
   const items = useMemo(() => (state.status === 'ready' ? state.data.items : []), [state]);
   const shown = useMemo(() => {
     const needle = wide ? q.trim().toLowerCase() : '';
-    return items.filter((line) => `${line.title}\n${line.description}`.toLowerCase().includes(needle));
+    return items.filter((line) => `${plainLineTitle(line)}\n${line.description}`.toLowerCase().includes(needle));
   }, [items, q, wide]);
   // Runs of startable lines are one radio group each; an unavailable card sits between them where it was returned.
   const runs = useMemo(() => {
@@ -147,7 +147,7 @@ export function LineChooser({ state, onRetry, onNext, onClose, pathname }: Props
                   cards
                   value={chosen ?? undefined}
                   onChange={setChosen}
-                  options={run.lines.map((line) => ({ value: line.key, label: line.title, detail: wide ? line.description : undefined }))}
+                  options={run.lines.map((line) => ({ value: line.key, label: plainLineTitle(line), detail: wide ? line.description : undefined }))}
                 />
               ),
             )}

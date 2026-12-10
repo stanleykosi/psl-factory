@@ -137,3 +137,50 @@ class EscalationLineTests(TestCase):
             self.advance()
             self.assertEqual(self.w.status, 'verified', self.w.finding)
             self.assertEqual(first.reviews.get().verdict, 'return')
+
+    # 10 Dec 2026 (live round 2, group B): escalating needs no note, the note is a short letter, Send speaks plainly.
+    def test_escalating_needs_no_note_but_return_and_refuse_do(self):
+        self.raise_it()
+        self.advance()
+        for verdict in ('return', 'reject'):
+            self.w.refresh_from_db()
+            with self.assertRaisesMessage(ValidationError, 'rationale'):
+                domain.decide(self.a, self.w.pk, self.w.revision, rev(self.c), self.r.pk, 'Head of PMO', verdict, '')
+        self.w.refresh_from_db()
+        row = domain.decide(self.a, self.w.pk, self.w.revision, rev(self.c), self.r.pk, 'Head of PMO', 'approve', '')
+        self.assertEqual((row.verdict, row.note), ('approve', ''))
+
+    def test_the_note_is_a_short_letter_with_a_plain_subject_and_no_repeats(self):
+        from apps.core.factory_api.escalations import LETTER, letter_sections
+        with patch('apps.pmo.sow_sent.sending_set_up', return_value=False):
+            self.raise_it()
+            self.advance()
+            self.decision('approve')
+            self.advance()
+            version = domain.document(self.w)
+        self.assertIsNotNone(version, self.w.finding)
+        self.assertEqual(version.document.title, f'{self.c.title}: {self.state.title}')
+        self.assertNotIn('escalate to', version.document.title)
+        sections = letter_sections(version.payload['sections'])
+        headings = [s['heading'] for s in sections]
+        self.assertEqual(headings, [LETTER[k] for k in LETTER if LETTER[k] in headings])
+        self.assertEqual(headings[0], 'In short')
+        self.assertFalse(any('_' in h for h in headings))
+        self.assertLessEqual(len(sections), 7)
+        texts = [s['text'] for s in sections]
+        self.assertEqual(len(texts), len(set(texts)))
+        self.assertTrue(texts[0].startswith('Hello,'))
+        self.assertTrue(texts[-1].rstrip().endswith(self.a.get_full_name() or self.a.username))
+        self.assertFalse(any('Unknown:' in t or 'coverage gap' in t for t in texts))
+
+    def test_send_station_next_step_is_plain(self):
+        with patch('apps.pmo.sow_sent.sending_set_up', return_value=True):
+            self.raise_it()
+            self.advance()
+            self.decision()
+            self.advance()
+            self.review()
+            text = domain.projection(self.a, self.w)['next_action']
+        self.assertNotIn('Reserve', text)
+        self.assertNotIn('configured recipients', text)
+        self.assertNotIn('Tola is reading', text)

@@ -82,7 +82,7 @@ describe('planning and commercial', () => {
   it('planning sends exactly the packet; no reference is asked for', async () => {
     const dialog = await openLine('Plan a project', 'Plan a project');
     await choose(dialog, 'Project', 'Project 01');
-    await choose(dialog, 'Planning packet', /planning_packet/);
+    await choose(dialog, 'Signed SOW to plan from', /planning_packet/);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start planning' }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/13902'));
     expect(await bodies()).toEqual([{ line: 'planning/v1', case_id: CASE_1, case_revision: 4, idempotency_key: expect.any(String), intake: { packet_id: 81 } }]);
@@ -101,15 +101,15 @@ describe('planning and commercial', () => {
     override = (_r, url) => (url.pathname.endsWith('/intake-sources') ? json(200, { case_revision: 4, fields: [], field: 'packet_id', items: [], next_before: null }) : undefined);
     const dialog = await openLine('Plan a project', 'Plan a project');
     await choose(dialog, 'Project', 'Project 01');
-    fireEvent.click(within(dialog).getByRole('combobox', { name: /^Planning packet/ }));
-    expect(await screen.findByText('Nothing to start from yet on this project.')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('combobox', { name: /^Signed SOW to plan from/ }));
+    expect(await screen.findByText('No signed SOW to plan from yet. Planning starts once Costing has a signed SOW for this project.')).toBeTruthy();
   });
 
   it('names each missing control and sends nothing', async () => {
     const dialog = await openLine('Plan a project', 'Plan a project');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start planning' }));
     const summary = await screen.findByRole('alert');
-    for (const text of ['Project is required.', 'Planning packet is required.']) expect(within(summary).getByText(text)).toBeTruthy();
+    for (const text of ['Project is required.', 'Signed SOW to plan from is required.']) expect(within(summary).getByText(text)).toBeTruthy();
     expect(await bodies()).toEqual([]);
   });
 
@@ -117,7 +117,7 @@ describe('planning and commercial', () => {
     override = (r, url) => (r.method === 'POST' && url.pathname === '/api/v1/work' ? json(422, { code: 'invalid', message: 'Check.', fields: [{ name: 'intake.packet_id', message: 'Choose a current packet.' }] }) : undefined);
     const dialog = await openLine('Plan a project', 'Plan a project');
     await choose(dialog, 'Project', 'Project 01');
-    await choose(dialog, 'Planning packet', /planning_packet/);
+    await choose(dialog, 'Signed SOW to plan from', /planning_packet/);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start planning' }));
     expect((await within(dialog).findAllByText('Choose a current packet.')).length).toBeGreaterThan(0);
     expect(dialog.querySelector('#sw-field-packet_id')?.textContent).toContain('Choose a current packet.');

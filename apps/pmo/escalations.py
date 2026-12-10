@@ -128,7 +128,10 @@ def decision_power(actor, case, role, verdict, delegated=False):
 @transaction.atomic
 def decide_escalation(actor,case_id,request_id,role,verdict,note,expected,delegated=False):
     case=lock_case(actor,case_id,'issue.escalation_decide',expected);r=current_request(case,request_id)
-    note_required(note)
+    # 10 Dec 2026: escalating needs no note (the page says only return and refuse do); the others still need a reason.
+    if verdict=='approve':
+        if not isinstance(note,str) or len(note)>4000:raise ValidationError('The note must be text of at most 4000 characters')
+    else:note_required(note)
     if r.target!='Client' or role not in DECIDER_ROLES or verdict not in ['approve','return','reject']:
         raise ValidationError('Only a client escalation is decided here, by the project’s PM or a PMO Lead.')
     from apps.identity.factory_access import role_managed
@@ -173,7 +176,8 @@ def draft_escalation(actor,case_id,request_id,template_id,expected,previous=None
     audience='client' if r.target=='Client' else 'internal'
     fields=LocalIssueEscalationAdapter().fields(r,template,audience)
     if reason and 'next_steps' in fields:fields['next_steps']=dict(fields['next_steps'],text=reason)
-    version=create_version(actor,case.pk,template.pk,f'Issue {r.profile.state.issue.reference}: {r.direction} to {r.target} #{r.pk}',audience,fields,case.revision,
+    # 10 Dec 2026: a plain subject, the project and the problem, not the issue's reference and the request's number.
+    version=create_version(actor,case.pk,template.pk,f'{case.title}: {r.profile.state.title}',audience,fields,case.revision,
         document_id=previous.document_id if previous else None)
     EscalationDocumentBinding.objects.create(version=version,request=r,decision=decision)
     return version

@@ -36,9 +36,10 @@ import {
   plural,
   PSL_TO_CONFIRM,
   reasonHeld,
-  RECIPIENTS_HIDDEN,
+  recipientsText,
   REVIEW_BUTTON,
   SEND_HOW,
+  sendingWords,
   stationOf,
   verdictWord,
   wordCount,
@@ -402,7 +403,7 @@ function DraftStation({ r, phone, reference, again, onAgain, askAgain, toReview 
             )}
             <ColHead title="Tola’s draft" note={`Version ${m.version}`} />
             <FieldRow label="To">
-              <RowText label="To">{m.recipients && m.recipients.length > 0 ? m.recipients.join(', ') : RECIPIENTS_HIDDEN}</RowText>
+              <RowText label="To">{recipientsText(m.recipients)}</RowText>
             </FieldRow>
             <FieldRow label="Cc" note={PSL_TO_CONFIRM}>
               <RowText label="Cc">Not recorded</RowText>
@@ -474,7 +475,7 @@ function ReviewStation({ r, phone, reference, printed, note, onNote, buttons }: 
             <>
               <ColHead title="The note as it will read" note={plural(m.sections.length, 'paragraph', 'paragraphs')} />
               <FieldRow label="To and copy" why="Who receives the note is set by PSL’s recipient settings.">
-                <RowText label="To and copy">{m.recipients && m.recipients.length > 0 ? m.recipients.join(', ') : RECIPIENTS_HIDDEN}</RowText>
+                <RowText label="To and copy">{recipientsText(m.recipients)}</RowText>
               </FieldRow>
               {m.sections.map((s, i) => (
                 <FieldRow key={i} label={s.heading}>
@@ -623,7 +624,7 @@ function SendStation({ r, phone, reference, printed, state, form, set, record, s
               <p className="st-foot">Sending from the factory is not set up for this project. Send the approved note yourself, then record it here.</p>
             </>
           ) : (
-            <p className="st-foot">{sending?.record_reason || (recording ? 'Waiting for the project’s PM to send the approved note and record it.' : r.next_action || 'The note is not sent yet.')}</p>
+            <p className="st-foot">{sending?.record_reason || sendingWords(r, recording)}</p>
           )}
           <ColHead title="Did it arrive?" note={recording ? 'Recorded by the PM' : arrived ? plural(receipts, 'receipt', 'receipts') : 'Receipts from the factory'} />
           {recipients.length > 0 ? (
@@ -634,7 +635,7 @@ function SendStation({ r, phone, reference, printed, state, form, set, record, s
             ))
           ) : (
             <FieldRow label="Recipients">
-              <RowText label="Recipients">{recording && sent ? `Recorded as sent to ${sent.to}` : RECIPIENTS_HIDDEN}</RowText>
+              <RowText label="Recipients">{recording && sent ? `Recorded as sent to ${sent.to}` : recipientsText(m?.recipients)}</RowText>
             </FieldRow>
           )}
           <FieldRow label="Follow up if no reply" note={PSL_TO_CONFIRM}>
@@ -721,9 +722,7 @@ function SendStation({ r, phone, reference, printed, state, form, set, record, s
               ? 'Records you, the time and who received it. Nothing to upload.'
               : sent
                 ? 'The send is recorded. The problem closes only when the issue is resolved; that is tracked on the issue.'
-                : recording
-                  ? 'Waiting for the project’s PM to send the approved note and record it.'
-                  : 'The factory sends the approved note by itself. Nothing is needed from you now.'
+                : sendingWords(r, recording)
           }
           reference={reference}
         />

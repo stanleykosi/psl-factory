@@ -26,7 +26,7 @@ export function useOwnerPicker({ readback, panel, show, assign, owners, proofs }
     if ((await panel.run('assign', assign, ownerInputs(form))) === 'sent') setOwner('');
   };
   const field = (
-    <FieldRow label="Owner" why="The owner acknowledges the issue and reports. Choose from the people on this project. Nothing needs to be uploaded.">
+    <FieldRow label="Who owns it" why="The owner acknowledges the issue and reports. Choose from the people on this project. Nothing needs to be uploaded.">
       {owners.length === 0 && !proofs.loading && !proofs.failed ? (
         <p className="wr-line">{NO_OWNERS} PSL to confirm who may own issues on this project.</p>
       ) : (

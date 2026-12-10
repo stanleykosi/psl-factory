@@ -54,15 +54,16 @@ def action_line(item):
 
 
 CLIENT_SCOPE_COVERAGE = 'Unknown: approved project scope is not established by this selected local weekly PMO fact set. This report does not amend scope.'
+MINUTES_GAP = 'Not discussed in this meeting.'  # 10 Dec 2026: what minutes say of a topic the meeting did not cover
 CLIENT_DEPENDENCY_COVERAGE = 'Unknown: project dependencies are not established by this selected weekly fact and narrative set. Obtain current dependency evidence; no absence of dependencies is implied.'
 
 
-def fields_for(template,audience,values,evidence_id):
+def fields_for(template,audience,values,evidence_id,gap=None):
     allowed=template.definition['audience_fields'].get(audience)
     if not allowed:raise ValidationError('Template does not support the intended audience')
     from apps.documents.pmo_sections import complete_native_client_sections
     fields = {key:{'text':values[key],'evidence_ids':[evidence_id]} for key in allowed if key in values}
-    return complete_native_client_sections(fields, audience, [evidence_id])
+    return complete_native_client_sections(fields, audience, [evidence_id], gap)
 
 
 @transaction.atomic
@@ -84,7 +85,7 @@ def draft_minutes(actor,case_id,meeting_id,template_id,audience,expected):
     old=MinutesReportBinding.objects.filter(meeting=meeting,version__audience=audience).order_by('-pk').select_related('version').first()
     title='Minutes: '+meeting.reference
     case.refresh_from_db()
-    version=create_version(actor,case.pk,template.pk,title,audience,fields_for(template,audience,values,evidence.pk),case.revision,
+    version=create_version(actor,case.pk,template.pk,title,audience,fields_for(template,audience,values,evidence.pk,MINUTES_GAP),case.revision,
         old.version.document_id if old and old.version.audience==audience else None)
     binding=MinutesReportBinding.objects.create(version=version,meeting=meeting,manifest=meeting_manifest(meeting))
     event(actor,case,'minutes.drafted',meeting=meeting.pk,version=version.pk,binding=binding.pk,scope_changed=False)
