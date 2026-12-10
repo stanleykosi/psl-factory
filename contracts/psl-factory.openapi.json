@@ -1058,7 +1058,7 @@
     },
     "/api/v1/accounts/invitations/accept": {
       "post": {
-        "summary": "Set up a staff account under the inviter\u2019s current reviewed authority",
+        "summary": "Set up a staff account under the inviter’s current reviewed authority",
         "operationId": "accounts_accept_invitation",
         "parameters": [
           {
@@ -1819,7 +1819,7 @@
     },
     "/api/v1/staff/{person_id}": {
       "get": {
-        "summary": "Read the staff account\u2019s scoped workspace access",
+        "summary": "Read the staff account’s scoped workspace access",
         "operationId": "staff_access_person",
         "parameters": [
           {
@@ -11812,7 +11812,7 @@
                         "const": ""
                       }
                     ],
-                    "description": "Required for a stated deadline. Otherwise omit it or send the native form\u2019s empty value."
+                    "description": "Required for a stated deadline. Otherwise omit it or send the native form’s empty value."
                   },
                   "prospect_name": {
                     "type": "string",
@@ -12466,7 +12466,7 @@
     },
     "/api/v1/received-bids/{case_id}/document": {
       "get": {
-        "summary": "Read whether you may replace the received bid document, and the bid\u2019s replacements",
+        "summary": "Read whether you may replace the received bid document, and the bid’s replacements",
         "operationId": "received_bids_document",
         "parameters": [
           {
@@ -29827,7 +29827,7 @@
         }
       },
       "post": {
-        "summary": "Record the current department owner\u2019s exact source observation",
+        "summary": "Record the current department owner’s exact source observation",
         "operationId": "planning_observe",
         "parameters": [
           {
@@ -41919,7 +41919,7 @@
     },
     "/api/v1/work/{work_id}/project-rates": {
       "get": {
-        "summary": "Read the project\u2019s rates by role: the card rate, any different rate in force and any request waiting",
+        "summary": "Read the project’s rates by role: the card rate, any different rate in force and any request waiting",
         "operationId": "project_rates_detail",
         "parameters": [
           {
@@ -42974,7 +42974,7 @@
     },
     "/api/v1/work/{work_id}/payroll-operations": {
       "get": {
-        "summary": "Read authorised payroll working references and the assigned matcher\u2019s exact HR receipt options",
+        "summary": "Read authorised payroll working references and the assigned matcher’s exact HR receipt options",
         "operationId": "payroll_sources_work_options",
         "parameters": [
           {
@@ -47238,7 +47238,7 @@
     },
     "/api/v1/projects/{case_id}/finance-readings/{reading_id}/approval": {
       "post": {
-        "summary": "Record the Finance reviewer\u2019s corrections and approve the current reading",
+        "summary": "Record the Finance reviewer’s corrections and approve the current reading",
         "operationId": "finance_readings_approve",
         "parameters": [
           {
@@ -47715,7 +47715,7 @@
     },
     "/api/v1/projects/{case_id}/accounting-intake": {
       "get": {
-        "summary": "Read supplied trial balance and unit proof choices with the actor\u2019s own intake receipts",
+        "summary": "Read supplied trial balance and unit proof choices with the actor’s own intake receipts",
         "operationId": "accounting_intake_options",
         "parameters": [
           {
@@ -52901,7 +52901,7 @@
     },
     "/api/v1/work/{work_id}/forecast/observations/{observation_id}": {
       "get": {
-        "summary": "Read private evidence of the actor\u2019s delivery observation",
+        "summary": "Read private evidence of the actor’s delivery observation",
         "operationId": "forecasting_delivery_proof",
         "parameters": [
           {
@@ -55074,7 +55074,7 @@
     },
     "/api/v1/projects/{case_id}/modules": {
       "get": {
-        "summary": "Read the project\u2019s current module list: the approved scope plus changes closed with signatures and verified",
+        "summary": "Read the project’s current module list: the approved scope plus changes closed with signatures and verified",
         "operationId": "changes_modules",
         "parameters": [
           {
@@ -56162,7 +56162,7 @@
     },
     "/api/v1/projects/{case_id}/issues/workbook": {
       "get": {
-        "summary": "Read the project\u2019s linked issue workbook and whether PSL\u2019s Microsoft 365 connection is set up",
+        "summary": "Read the project’s linked issue workbook and whether PSL’s Microsoft 365 connection is set up",
         "operationId": "issues_workbook",
         "parameters": [
           {
@@ -56291,7 +56291,7 @@
         }
       },
       "post": {
-        "summary": "Link the project\u2019s Microsoft 365 issue workbook (its PM or a PMO lead)",
+        "summary": "Link the project’s Microsoft 365 issue workbook (its PM or a PMO lead)",
         "operationId": "issues_link_workbook",
         "parameters": [
           {
@@ -59259,7 +59259,7 @@
         }
       },
       "post": {
-        "summary": "Prepare, review, release or recover this issue\u2019s exact owner message",
+        "summary": "Prepare, review, release or recover this issue’s exact owner message",
         "operationId": "issue_communications_command",
         "parameters": [
           {
@@ -68311,7 +68311,7 @@
     },
     "/api/v1/work/{work_id}/payroll-recovery": {
       "get": {
-        "summary": "Read the caller\u2019s prior payroll receipt or the current profile for a fresh preparation instruction",
+        "summary": "Read the caller’s prior payroll receipt or the current profile for a fresh preparation instruction",
         "operationId": "payroll_sources_recovery",
         "parameters": [
           {
@@ -74076,7 +74076,7 @@
     },
     "/api/v1/work/{work_id}/weekly-report/client-answer": {
       "post": {
-        "summary": "Record the client\u2019s answer to the weekly report (optional)",
+        "summary": "Record the client’s answer to the weekly report (optional)",
         "operationId": "weekly_reports_record_answer",
         "parameters": [
           {
@@ -80957,7 +80957,7 @@
     },
     "/api/v1/work/{work_id}/minutes/client-answer": {
       "post": {
-        "summary": "Record the client\u2019s answer to the minutes (optional)",
+        "summary": "Record the client’s answer to the minutes (optional)",
         "operationId": "commands_record_minutes_answer",
         "parameters": [
           {
@@ -81961,7 +81961,7 @@
     },
     "/api/v1/work/{work_id}/bid-outcomes/{outcome_id}/followup": {
       "get": {
-        "summary": "Read the assigned project manager\u2019s current follow-up, reviewed routes and receipt history",
+        "summary": "Read the assigned project manager’s current follow-up, reviewed routes and receipt history",
         "operationId": "bid_delivery_followup",
         "parameters": [
           {
@@ -85290,6 +85290,36 @@
                                 "type": "integer",
                                 "minimum": 1,
                                 "maximum": 9223372036854775807
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "billing_stage": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "percent": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "trigger": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "percent",
+                                  "trigger"
+                                ],
+                                "additionalProperties": false
                               },
                               {
                                 "type": "null"
@@ -92002,7 +92032,7 @@
         }
       },
       "post": {
-        "summary": "Record the independent proposal verdict or the original author\u2019s withdrawal",
+        "summary": "Record the independent proposal verdict or the original author’s withdrawal",
         "operationId": "costing_decide_proposal",
         "parameters": [
           {
@@ -95369,7 +95399,7 @@
     },
     "/api/v1/projects/{case_id}/escalation-start": {
       "get": {
-        "summary": "List the project\u2019s issues an escalation can start from, and who decides a client escalation",
+        "summary": "List the project’s issues an escalation can start from, and who decides a client escalation",
         "operationId": "escalations_start_options",
         "parameters": [
           {
@@ -95546,7 +95576,7 @@
         }
       },
       "post": {
-        "summary": "Raise an escalation from one of the project\u2019s issues: record the request and start the line in one step",
+        "summary": "Raise an escalation from one of the project’s issues: record the request and start the line in one step",
         "operationId": "escalations_start_one_step",
         "parameters": [
           {
@@ -95723,7 +95753,7 @@
     },
     "/api/v1/projects/{case_id}/escalation-start/suggestion": {
       "get": {
-        "summary": "Tola\u2019s suggested reason for escalating an issue, with the records it was written from",
+        "summary": "Tola’s suggested reason for escalating an issue, with the records it was written from",
         "operationId": "escalations_start_suggestion",
         "parameters": [
           {
@@ -105802,6 +105832,28 @@
                                       "type": "integer",
                                       "minimum": 1,
                                       "maximum": 2147483647
+                                    },
+                                    "signer": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "client": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     }
                                   },
                                   "required": [
@@ -106601,12 +106653,10 @@
                       },
                       "sow_locator": {
                         "type": "string",
-                        "minLength": 1,
                         "maxLength": 500
                       },
                       "prd_locator": {
                         "type": "string",
-                        "minLength": 1,
                         "maxLength": 500
                       },
                       "signer_name": {
@@ -107269,7 +107319,7 @@
         }
       },
       "post": {
-        "summary": "Assign an exact Planning source clarification or record the currently assigned owner\u2019s evidenced response",
+        "summary": "Assign an exact Planning source clarification or record the currently assigned owner’s evidenced response",
         "operationId": "planning_clarify",
         "parameters": [
           {
@@ -115057,7 +115107,7 @@
     },
     "/api/v1/clients/{case_id}/workspace-link": {
       "get": {
-        "summary": "Read the workspace\u2019s reviewed organisation link and exact pending proposals",
+        "summary": "Read the workspace’s reviewed organisation link and exact pending proposals",
         "operationId": "client_records_workspace_links",
         "parameters": [
           {
@@ -116455,7 +116505,7 @@
     },
     "/api/v1/setup/{case_id}/costing-rule": {
       "get": {
-        "summary": "Read the organisation\u2019s costing rule: daily rates, margins, sample check and confirmations",
+        "summary": "Read the organisation’s costing rule: daily rates, margins, sample check and confirmations",
         "operationId": "costing_setup_costing_rule",
         "parameters": [
           {
@@ -137826,7 +137876,7 @@
         }
       },
       "post": {
-        "summary": "Assign one exact Finance review to a current member of the Finance Lead\u2019s own team, never its preparer",
+        "summary": "Assign one exact Finance review to a current member of the Finance Lead’s own team, never its preparer",
         "operationId": "finance_reviews_assign",
         "parameters": [
           {
@@ -139208,7 +139258,7 @@
     },
     "/api/v1/assistant/conversations": {
       "get": {
-        "summary": "List the current user\u2019s accessible assistant conversations",
+        "summary": "List the current user’s accessible assistant conversations",
         "operationId": "agents_conversations",
         "parameters": [],
         "responses": {
@@ -145788,7 +145838,7 @@
         }
       },
       "Http404": {
-        "description": "The record is unavailable or outside the current user\u2019s access.",
+        "description": "The record is unavailable or outside the current user’s access.",
         "content": {
           "application/json": {
             "schema": {

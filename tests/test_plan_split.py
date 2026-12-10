@@ -33,7 +33,7 @@ class SplitTests(SimpleTestCase):
             ('UAT', 'UAT passed', 2), ('Pilot', 'Pilot live', 1), ('Rollout', 'Full rollout', 1)])
         self.assertEqual(sum(p['weeks'] for p in phases), 12)    # Costing's own length
         self.assertEqual([p['origin'] for p in phases], list(range(6)))
-        self.assertIn('Developer and Senior Developer hold 110 of the 225 team days, so Tola gave core build 4 weeks of the 12-week build.', phases[1]['why'])
+        self.assertIn('Developer and Senior Developer hold 110 of the 225 team days (49%), so Tola gave core build 4 weeks of the 12-week build.', phases[1]['why'])
         self.assertIn('PM/BA and UI/UX hold 60 of the 225 team days', phases[0]['why'])
         self.assertIn('No team days are tied to pilot, so Tola allows 1 week (PSL to confirm).', phases[4]['why'])
 
@@ -70,11 +70,25 @@ class SplitTests(SimpleTestCase):
         self.assertEqual(phases[-1]['stage'], 1)
 
     def test_a_longer_build_gives_every_team_phase_at_least_a_week_and_the_total_is_costings(self):
-        for end in (6, 7, 20, 40):
+        for end in (7, 20, 40):
             estimates = {**ESTIMATES, 'milestones': [{'name': 'Pilot live', 'start_week': 1, 'end_week': end}]}
             phases = split(estimates)
             self.assertTrue(all(p['weeks'] >= 1 for p in phases))
-            self.assertEqual(sum(p['weeks'] for p in phases), max(end, 6))
+            self.assertEqual(sum(p['weeks'] for p in phases), end)
+
+    def test_a_very_short_build_still_sizes_phases_by_team_days_and_says_the_share_it_used(self):
+        # 10 Dec live test: a 4-week build with developers holding 20 of 30 team days gave every phase 1 week while the reason said otherwise.
+        estimates = {'roles': [role('Senior Developer', 1, 10), role('Developer', 1, 10), role('PM/BA', 1, 10)],
+                     'milestones': [{'name': 'Go live', 'start_week': 1, 'end_week': 4}]}
+        stages = [{'name': 'Contract signed', 'percent': '50', 'trigger': 'SOW signed'}, {'name': 'Full rollout', 'percent': '50', 'trigger': 'Go-live'}]
+        phases = split(estimates, SCOPE, stages)
+        weeks = {p['phase']: p['weeks'] for p in phases}
+        self.assertGreater(weeks['Core build'], weeks['Design and setup'])
+        self.assertGreaterEqual(weeks['Core build'], 2)
+        self.assertEqual((weeks['UAT'], weeks['Rollout']), (1, 1))    # no team days: PSL to confirm
+        build = next(p for p in phases if p['phase'] == 'Core build')
+        self.assertIn('hold 20 of the 30 team days (67%), so Tola gave core build', build['why'])
+        self.assertIn(f'{build["weeks"]} weeks of the 4-week build', build['why'])
 
     def test_with_no_costing_milestones_the_length_comes_from_the_longest_role(self):
         estimates = {'roles': [role('Developer', 1, 50)], 'milestones': []}

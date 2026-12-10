@@ -235,9 +235,10 @@ STAGE_CHANGE = obj({'link_id': ID, 'version_id': ID, 'reference': TEXT, 'number'
 FIGURE = obj({
     'key': TEXT, 'label': TEXT, 'amount': MONEY, 'currency': TEXT, 'due_date': nullable(DATES),
     'milestone_id': nullable(ID), 'stage_position': nullable(ID),
+    'billing_stage': nullable(obj({'name': TEXT, 'percent': TEXT, 'trigger': TEXT})),
     'completed_at': nullable(DATETIME), 'contract_stage': BOOLEAN, 'missing_reason': nullable(TEXT),
     'invoices': array(INVOICE), 'sources': array(MONEY_SOURCE), 'changes': array(STAGE_CHANGE, limit=12),
-})
+}, optional=('billing_stage',))
 
 
 def money_source(case, source):
@@ -269,7 +270,8 @@ def money(request, case_id):
         {'key': row['key'], 'label': row['label'], 'amount': str(row['amount']) if row['amount'] is not None else None,
          'currency': row['currency'], 'due_date': row['due_date'], 'contract_stage': row['contract_stage'],
          'milestone_id': row['completion'].pk if row['completion'] else None,
-         'stage_position': positions.get(row['key']) if row['contract_stage'] else None,
+         'stage_position': row.get('position') or (positions.get(row['key']) if row['contract_stage'] else None),
+         'billing_stage': row.get('billing_stage'),
          'completed_at': row['completion'].completed_at if row['completion'] else None,
          'missing_reason': row['missing_reason'], 'invoices': [
              {**{field: invoice[field] for field in ('reference', 'version', 'currency', 'at', 'status')},

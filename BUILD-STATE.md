@@ -8,6 +8,10 @@ Tola reads the uploaded RFP when a received bid is logged and proposes the proje
 
 The issue line's stations follow the issue's own status: only Resolved reaches Close and only Closed is Done. The work's `verified` status still means "the owner's update was checked"; it no longer shows the line as Done. Django tests run in CI.
 
+## 10 December 2026 · Live round 6: Planning hand-off and the project's milestones (API 1.107.0, no migration)
+
+The planned milestones PM confirms (with their billing stages) were saved but nothing read them: the project's Milestones tab and header read only milestones bound to signed stage terms. The `money` read now lists the confirmed plan's milestones, each with its billing stage, and the project header counts the billing stages and names the next milestone, when no signed stage terms are bound yet; amounts stay unknown ("PSL to confirm"). Tola sizes phases by team-day share even on a very short build and the Why? states the share. The old agreed-plan upload block is gone from the Plan station. The baseline form reads the record's current version before it submits, asks for page references only for a signed copy (the one-signature-per-document rule is unchanged), and the receipt reads "Agreed by <signer> (<client>), recorded by <PM>". No "Why it is stuck" banner while the factory hands off. Not done: Finance invoicing from a completed planned milestone still needs signed stage terms and billing predicates (policy). Django tests run in CI.
+
 ## 10 December 2026 · Live round 4: the owner's update needs no proof (API 1.106.0, no migration)
 
 An internal owner posts an update with only the type and what they found; the proof is optional. External teams keep their proof rule. Django tests run in CI.

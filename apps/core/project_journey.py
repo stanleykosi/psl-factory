@@ -84,7 +84,17 @@ def finance_facts(actor, case, *, milestones_only=False):
                     if not name or not completions.filter(name=name).exists():
                         next_milestone = name
                         break
-            return {'stages': len(stages) if coverage and stages else None, 'delivered': delivered, 'next': next_milestone}
+            count = len(stages) if coverage and stages else None
+            if not coverage:
+                # No signed stage terms bound yet: the plan the PM confirmed supplies the billing stages and the next milestone to complete.
+                from apps.pmo.planning_revision import confirmed_milestones
+
+                planned = confirmed_milestones(case)
+                if planned:
+                    count = sum(1 for row in planned if row.billing_stage)
+                    done = set(Milestone.objects.filter(case=case, evidence__in=public_evidence(case.evidence.all())).values_list('name', flat=True))
+                    next_milestone = next((row.name for row in planned if row.name not in done), None)
+            return {'stages': count, 'delivered': delivered, 'next': next_milestone}
     except ReadLimit:
         return {'limited': True}
 
