@@ -465,11 +465,13 @@ describe('Project contact add', () => {
     expect(within(form).getByLabelText('Client')).toHaveProperty('value', 'Acme Logistics');
     fireEvent.click(within(form).getByRole('button', { name: 'Save contact' }));
     expect(await screen.findByText('Add the contact’s name.', { selector: 'a' })).toBeTruthy();
+    expect(screen.getByText('Add the contact’s email. Registering the project needs it.', { selector: 'a' })).toBeTruthy();
+    expect(within(form).getByText('Email').textContent).not.toMatch(/optional/i);
     expect(writes()).toEqual([]);
     fireEvent.change(within(form).getByLabelText('Contact name'), { target: { value: 'Tolu Ade' } });
     fireEvent.change(within(form).getByLabelText(/Email/), { target: { value: 'tolu@example.org' } });
     fireEvent.change(within(form).getByLabelText(/Role or title/), { target: { value: 'Head of IT' } });
-    fireEvent.click(within(form).getByRole('combobox', { name: /Record that shows this contact/ }));
+    fireEvent.click(within(form).getByRole('combobox', { name: /Won bid, signed SOW or decision that shows this contact/ }));
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Bid outcome · Won · 9 Dec 2026', 'Statement of work approved · 9 Dec 2026', 'Original client request · 8 Dec 2026']);
     fireEvent.click(screen.getByRole('option', { name: 'Bid outcome · Won · 9 Dec 2026' }));
     await act(async () => {
@@ -490,7 +492,8 @@ describe('Project contact add', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add project contact' }));
     const form = screen.getByRole('form', { name: 'Add project contact' });
     fireEvent.change(within(form).getByLabelText('Contact name'), { target: { value: 'Tolu Ade' } });
-    fireEvent.click(within(form).getByRole('combobox', { name: /Record that shows this contact/ }));
+    fireEvent.change(within(form).getByLabelText(/Email/), { target: { value: 'tolu@example.org' } });
+    fireEvent.click(within(form).getByRole('combobox', { name: /Won bid, signed SOW or decision that shows this contact/ }));
     fireEvent.click(screen.getByRole('option', { name: 'Bid outcome · Won · 9 Dec 2026' }));
     await act(async () => {
       fireEvent.click(within(form).getByRole('button', { name: 'Save contact' }));

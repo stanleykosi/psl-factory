@@ -26904,6 +26904,7 @@ export interface operations {
                             name: string;
                             role: string;
                             client_name: string;
+                            email: string;
                         } | null;
                         contract_total: string | null;
                         contract_currency: string | null;
@@ -26990,6 +26991,12 @@ export interface operations {
                     planned_start: string | null;
                     contact_id: number | null;
                     brief?: string;
+                    contact?: {
+                        client_name: string;
+                        name: string;
+                        role: string;
+                        email: string;
+                    };
                 } | {
                     /** @constant */
                     action: "register";
@@ -27012,6 +27019,12 @@ export interface operations {
                         planned_start: string | null;
                         contact_id: number | null;
                         brief?: string;
+                        contact?: {
+                            client_name: string;
+                            name: string;
+                            role: string;
+                            email: string;
+                        };
                     };
                 } | {
                     /** @constant */

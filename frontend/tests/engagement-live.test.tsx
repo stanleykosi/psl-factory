@@ -192,6 +192,27 @@ describe('engagement writes (L04 boards)', () => {
     expect(screen.getByRole('button', { name: 'Open Planning' })).toBeTruthy();
   });
 
+  it('no primary contact yet: the PM adds it right here (name, title, email), the email is required, and no record is picked', async () => {
+    await openStation(4660);
+    const press = screen.getByRole('button', { name: 'Confirm project details' }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText('Planned start'), { target: { value: '2026-12-01' } });
+    fireEvent.change(screen.getByLabelText('Project description'), { target: { value: 'Track the fleet' } });
+    expect(screen.getByText('Add the primary client contact: name, title and email.')).toBeTruthy();
+    expect(screen.queryByText(/client record first/)).toBeNull();
+    expect(screen.queryByLabelText(/Record that shows/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Client name'), { target: { value: 'Kora Logistics Ltd' } });
+    fireEvent.change(screen.getByLabelText('Contact name'), { target: { value: 'Funmi Adeyemi' } });
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Head of supply' } });
+    expect(screen.getByText('Add the contact’s email. Registering the project needs it.')).toBeTruthy();
+    expect(press.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'funmi@example.invalid' } });
+    expect(press.disabled).toBe(false);
+    fireEvent.click(press);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const [register] = await sent();
+    expect(register.body).toMatchObject({ action: 'register', details: { contact_id: null, contact: { client_name: 'Kora Logistics Ltd', name: 'Funmi Adeyemi', role: 'Head of supply', email: 'funmi@example.invalid' } } });
+  });
+
   it('assign the PM, confirm the details, register: each body is the contract’s, and each result is told from the re-read', async () => {
     await openStation(4650);
     fireEvent.click(within(screen.getByRole('list', { name: /Engagement stations in order/ })).getByRole('button', { name: /Assign the PM/ }));

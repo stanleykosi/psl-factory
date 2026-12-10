@@ -287,6 +287,31 @@ def reassess(actor,work_id,expected,reason,capture_id=None,*,case_expected=None)
     return work
 
 
+def record_contact(actor,case,person):
+    """The primary client contact entered on the engagement's own details form (10 Dec 2026, finding 40). Its evidence is the
+    engagement's own source (the won bid or signed record); name, client and a valid email are required here."""
+    from django.core.validators import validate_email
+    from apps.core.client_contacts import PROOFS
+    from apps.core.models import ClientContactRevision
+    values={k:(person.get(k) or '').strip() for k in ('client_name','name','role','email')}
+    if not values['client_name']:raise ValidationError('Add the client’s name.')
+    if not values['name']:raise ValidationError('Add the contact’s name.')
+    if not values['email']:raise ValidationError('Add the contact’s email. Registering the project needs it.')
+    try:validate_email(values['email'])
+    except ValidationError:raise ValidationError('Enter a valid email address for the contact.') from None
+    if any(len(values[k])>limit for k,limit in (('client_name',160),('name',160),('role',100),('email',254))):raise ValidationError('Keep the contact’s details within their length limits.')
+    require(actor,case,'engagement.capture')
+    source=engagement.current_capture(case)
+    proof=public_evidence(case.evidence.filter(pk=source.evidence_id,kind__in=PROOFS['project'])).first()
+    if proof is None:raise ValidationError('This engagement has no signed or won record to show the contact from. Add the contact on the client page.')
+    records=ClientContactRevision.objects.filter(case=case,purpose='project',customer='')
+    previous=records.order_by('-number').first()
+    if previous and previous.evidence_id==proof.pk and all(getattr(previous,k)==v for k,v in values.items()):return previous
+    record=records.create(case=case,purpose='project',customer='',evidence=proof,actor=actor,number=previous.number+1 if previous else 1,**values)
+    event(actor,case,'client.contact_recorded',contact=record.pk,purpose='project')
+    return record
+
+
 @transaction.atomic
 def human(actor,work_id,expected,case_revision,operation,data):
     work=Work.objects.select_for_update().select_related('case').get(pk=work_id,definition=DEFINITION)
@@ -298,11 +323,20 @@ def human(actor,work_id,expected,case_revision,operation,data):
     from apps.pmo.engagement_details import save
     from apps.policy.engagement_roles import ensure
     ensure(case)
-    if operation=='details':result=save(actor,case.pk,**data)
+    if operation=='details':
+        data=dict(data);person=data.pop('contact',None)
+        if person:
+            if data.get('contact_id') is not None:raise ValidationError('Pick the existing contact or add a new one, not both.')
+            data['contact_id']=record_contact(actor,case,person).pk
+        result=save(actor,case.pk,**data)
     else:
         data=dict(data);details=data.pop('details',None)
         if operation=='register' and details:
             # One form (8 Dec 2026): the details and the identifier are recorded together; either failing records neither.
+            details=dict(details);person=details.pop('contact',None)
+            if person:
+                if details.get('contact_id') is not None:raise ValidationError('Pick the existing contact or add a new one, not both.')
+                details['contact_id']=record_contact(actor,case,person).pk
             saved=save(actor,case.pk,**{'key':digest([data['key'],'details']),**details})
             data['details_id']=saved.pk
         result=getattr(engagement,operation)(actor,case.pk,**data)

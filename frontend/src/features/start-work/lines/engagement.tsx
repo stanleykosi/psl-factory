@@ -9,7 +9,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 
 import { call, liveApi } from '@/api/client';
 import { Button, Select } from '@/components';
-import { ROUTES, proofLabel, type EngagementIntake } from '@/features/engagement/model';
+import { ROUTES, kindWords, type EngagementIntake } from '@/features/engagement/model';
 
 import type { LineOption } from '../types';
 import { RecordPicker, type OptionSource } from '../RecordPicker';
@@ -17,30 +17,35 @@ import type { FieldValue } from '../intake';
 import type { LineForm, LineFormProps } from './index';
 
 export const ENGAGEMENT_KEY = 'engagement/v1';
-export const NO_SOURCES = 'No source records on this project to start from yet.';
+export const NO_SOURCES = 'Nothing on this project to start from yet.';
 export const NO_WON_BIDS = 'No won bids on this project yet.';
+/** Plain words for the three ways an engagement can begin (no route codes). */
+const HOW: Record<string, string> = { A: 'Converted from a won bid', B: 'Direct engagement, backed by evidence on this project', C: 'Needs Product intake evidence' };
+const sourceLabel = (p: { kind: string; version: number }) => `${kindWords(p.kind)}, version ${p.version}`;
+/** The reason Start is off: this project has nothing signed to start from. */
+export const noSignedSow = (title: string) => `${title} has no signed SOW yet. An engagement starts after the client signs. Open Costing.`;
 const LOAD_FAILED = 'We couldn’t load this project’s engagement records.';
 const ROUTE_CHOICES = ['A', 'B', 'C'];
 
 const optionOf = (value: FieldValue | undefined) => (value && typeof value === 'object' && 'value' in value ? (value as LineOption) : undefined);
 const idOf = (option: LineOption | undefined) => (option ? Number.parseInt(option.value, 10) : null);
-const ROUTE_OPTIONS = ROUTE_CHOICES.map((value) => ({ value, label: ROUTES[value] ?? `Route ${value}` }));
+const ROUTE_OPTIONS = ROUTE_CHOICES.map((value) => ({ value, label: HOW[value] }));
 const WON_LABEL = 'Won bid decision';
 type WonBid = EngagementIntake['won_bids'][number];
 
-/** "Won on 7 Dec 2026 · AMG-RFP-2026-015": a won bid in plain words. */
+/** "Won on 7 Dec 2026 · signed SOW": a won bid in plain words (its own reference when it has no signed record on file). */
 export const wonLabel = (bid: WonBid) => {
   const [year, month, day] = bid.decided_on.split('-').map(Number);
   const date = new Date(year, month - 1, day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-  return `Won on ${date} · ${bid.reference}`;
+  return `Won on ${date} · ${bid.evidence_id === null ? bid.reference : 'signed SOW'}`;
 };
 
 type Read = { status: 'loading' } | { status: 'error' } | { status: 'ready'; data: EngagementIntake };
 
 const capture = (data: EngagementIntake): LineOption | undefined =>
-  data.capture ? ({ value: String(data.capture.id), label: `${ROUTES[data.capture.route] ?? `Route ${data.capture.route}`} · ${data.capture.reference}` } as LineOption) : undefined;
+  data.capture ? ({ value: String(data.capture.id), label: `${HOW[data.capture.route] ?? ROUTES[data.capture.route]} · ${data.capture.reference}` } as LineOption) : undefined;
 
-function Fields({ values, setValue, errors, readOnly, caseId, onRevision }: LineFormProps) {
+function Fields({ values, setValue, errors, readOnly, caseId, onRevision, project }: LineFormProps) {
   const [read, setRead] = useState<Read>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const labelIds = useId();
@@ -57,13 +62,14 @@ function Fields({ values, setValue, errors, readOnly, caseId, onRevision }: Line
         setRead({ status: 'ready', data });
         onRevision(data.revision);
         setValue('capture', capture(data));
-        // One won bid on the project: its route, decision and source record are already chosen.
+        setValue('blocked', !data.capture && data.won_bids.length === 0 && data.sources.length === 0 ? noSignedSow(project?.title ?? 'This project') : undefined);
+        // One won bid on the project: its route, decision and source record are found automatically.
         if (!data.capture && data.won_bids.length === 1) {
           const [bid] = data.won_bids;
           const source = bid.evidence_id === null ? undefined : data.sources.find((p) => p.id === bid.evidence_id);
           setValue('route', 'A');
           setValue('rfp_disposition', { value: String(bid.id), label: wonLabel(bid) } as LineOption);
-          if (source) setValue('source', { value: String(source.id), label: proofLabel(source) } as LineOption);
+          if (source) setValue('source', { value: String(source.id), label: sourceLabel(source) } as LineOption);
         }
       },
       () => current && setRead({ status: 'error' }),
@@ -81,7 +87,7 @@ function Fields({ values, setValue, errors, readOnly, caseId, onRevision }: Line
       // The first page is the one already read; later pages ask for the ones before the last row.
       const page = cursor ? await call(liveApi.GET('/api/v1/projects/{case_id}/engagement-intake', { params: { path: { case_id: caseId! }, query: { before: Number.parseInt(cursor, 10) } } })) : read.data;
       const needle = q.trim().toLowerCase();
-      const items = page.sources.map((p) => ({ value: String(p.id), label: proofLabel(p) }) as LineOption).filter((o) => o.label.toLowerCase().includes(needle));
+      const items = page.sources.map((p) => ({ value: String(p.id), label: sourceLabel(p) }) as LineOption).filter((o) => o.label.toLowerCase().includes(needle));
       return { items, next_cursor: page.next_before === null ? undefined : String(page.next_before) };
     },
     [caseId, read],
@@ -105,6 +111,7 @@ function Fields({ values, setValue, errors, readOnly, caseId, onRevision }: Line
   }
   const captured = optionOf(values.capture);
   const chosenRoute = typeof values.route === 'string' ? values.route : undefined;
+  const blocked = typeof values.blocked === 'string' ? values.blocked : undefined;
   return (
     <>
       {captured ? (
@@ -118,18 +125,56 @@ function Fields({ values, setValue, errors, readOnly, caseId, onRevision }: Line
           <span className="psl-hint">This project already has its engagement recorded; the work starts from it.</span>
           {errors.capture && <span className="psl-error">{errors.capture}</span>}
         </div>
+      ) : read.data.won_bids.length > 0 ? (
+        <div className="psl-field sw-field" data-field="rfp_disposition" id="sw-field-rfp_disposition" tabIndex={-1}>
+          <span className="psl-label" id={`${labelIds}-won`}>
+            Where it came from
+          </span>
+          {read.data.won_bids.length === 1 ? (
+            <span className="psl-input sw-display" aria-labelledby={`${labelIds}-won`}>
+              {optionOf(values.rfp_disposition)?.label}
+            </span>
+          ) : (
+            <RecordPicker
+              lineKey={ENGAGEMENT_KEY}
+              field={{ name: 'rfp_disposition', label: WON_LABEL, type: 'record', required: true } as never}
+              parent={undefined}
+              value={optionOf(values.rfp_disposition)}
+              onChange={(option) => {
+                const bid = option && !Array.isArray(option) && 'value' in option ? read.data.won_bids.find((b) => String(b.id) === option.value) : undefined;
+                const source = bid && bid.evidence_id !== null ? read.data.sources.find((p) => p.id === bid.evidence_id) : undefined;
+                setValue('route', bid ? 'A' : undefined);
+                setValue('rfp_disposition', bid ? ({ value: String(bid.id), label: wonLabel(bid) } as LineOption) : undefined);
+                setValue('source', source ? ({ value: String(source.id), label: sourceLabel(source) } as LineOption) : undefined);
+              }}
+              disabled={readOnly}
+              labelId={`${labelIds}-won`}
+              describedBy={undefined}
+              invalid={errors.rfp_disposition !== undefined}
+              source={won}
+              emptyText={NO_WON_BIDS}
+            />
+          )}
+          <span className="psl-hint">Found automatically from this project’s won bid. Nothing to fill in.</span>
+          {errors.rfp_disposition && <span className="psl-error">{errors.rfp_disposition}</span>}
+          {errors.source && <span className="psl-error">{errors.source}</span>}
+        </div>
+      ) : blocked ? (
+        <p className="psl-error" role="status" data-field="project">
+          {blocked}
+        </p>
       ) : (
         <>
           <div className="psl-field sw-field" data-field="route" id="sw-field-route" tabIndex={-1}>
-            <Select label="Route" options={ROUTE_OPTIONS} value={chosenRoute} placeholder="Choose…" disabled={readOnly} error={errors.route} onChange={(next) => setValue('route', next || undefined)} />
+            <Select label="How it started" options={ROUTE_OPTIONS.filter((o) => o.value !== 'A')} value={chosenRoute} placeholder="Choose…" disabled={readOnly} error={errors.route} onChange={(next) => setValue('route', next || undefined)} />
           </div>
           <div className="psl-field sw-field" data-field="source" id="sw-field-source" tabIndex={-1}>
             <span className="psl-label" id={`${labelIds}-source`}>
-              Source record
+              What it started from
             </span>
             <RecordPicker
               lineKey={ENGAGEMENT_KEY}
-              field={{ name: 'source', label: 'Source record', type: 'record', required: true } as never}
+              field={{ name: 'source', label: 'What it started from', type: 'record', required: true } as never}
               parent={undefined}
               value={optionOf(values.source)}
               onChange={(option) => setValue('source', option && !Array.isArray(option) && 'value' in option ? option : undefined)}
@@ -142,27 +187,6 @@ function Fields({ values, setValue, errors, readOnly, caseId, onRevision }: Line
             />
             {errors.source && <span className="psl-error">{errors.source}</span>}
           </div>
-          {chosenRoute === 'A' && (
-            <div className="psl-field sw-field" data-field="rfp_disposition" id="sw-field-rfp_disposition" tabIndex={-1}>
-              <span className="psl-label" id={`${labelIds}-won`}>
-                {WON_LABEL} (optional)
-              </span>
-              <RecordPicker
-                lineKey={ENGAGEMENT_KEY}
-                field={{ name: 'rfp_disposition', label: WON_LABEL, type: 'record', required: false } as never}
-                parent={undefined}
-                value={optionOf(values.rfp_disposition)}
-                onChange={(option) => setValue('rfp_disposition', option && !Array.isArray(option) && 'value' in option ? option : undefined)}
-                disabled={readOnly}
-                labelId={`${labelIds}-won`}
-                describedBy={undefined}
-                invalid={errors.rfp_disposition !== undefined}
-                source={won}
-                emptyText={NO_WON_BIDS}
-              />
-              {errors.rfp_disposition && <span className="psl-error">{errors.rfp_disposition}</span>}
-            </div>
-          )}
         </>
       )}
     </>
@@ -188,13 +212,16 @@ export const engagement: LineForm = {
   key: ENGAGEMENT_KEY,
   startLabel: 'Start engagement',
   drawerTitle: 'Log an engagement',
-  projectBound: ['capture', 'route', 'source', 'rfp_disposition'],
+  projectBound: ['capture', 'route', 'source', 'rfp_disposition', 'blocked'],
+  blockedReason: (values) => (typeof values.blocked === 'string' ? values.blocked : undefined),
   Form: Fields,
   missing(values) {
     const out = [];
     if (!optionOf(values.capture)) {
-      if (typeof values.route !== 'string') out.push({ name: 'route', label: 'Route' });
-      if (!optionOf(values.source)) out.push({ name: 'source', label: 'Source record' });
+      if (typeof values.route !== 'string') out.push({ name: 'route', label: 'How it started' });
+      if (!optionOf(values.source)) {
+        out.push(values.route === 'A' ? { name: 'rfp_disposition', label: 'Signed SOW', message: 'The signed SOW for this win isn’t on file yet. Open Costing.' } : { name: 'source', label: 'What it started from' });
+      }
     }
     return out;
   },
