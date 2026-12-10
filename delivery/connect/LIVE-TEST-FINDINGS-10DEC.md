@@ -13,3 +13,8 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
 4. **Technical "Why it is stuck" text.** Where: works 10, 11 and 17. What: messages such as "policy_changed: explicit revalidation required; budget is not reset", "BUDGET_EXHAUSTED: aggregate work allowance…" and "Human confirmation of actual decisions, attribution and commitments required". Why it matters: the product rule is plain business language. Fix: map each stop to a plain sentence with the next action; the new station pages replace this panel. Status: open, covered by each line's build.
 5. **Work pages are slow to open.** Where: /work/10, /work/11, /work/17. What: about 15–20 s on "Loading…" before the page shows. Why it matters: every station page will feel broken. Fix: find the slow API call (the network list showed repeated /work and /role-dashboard calls). Status: open.
 6. **A refused database step burned the whole allowance.** Where: works 10 and 11 overnight. What: the publication refusal retried every few minutes until all 40 steps were used. Fix: PR in progress on fix/step-database-errors. The 67 steps lost on works 10 and 11 were given back with `resume_report_publications` at 02:10 (audited; nothing deleted). Status: fixing.
+
+## 7. Live browser lost its sign-in after the restart (05:45)
+- **Why:** the restart cleared the browser pane's session cookie, and sign-in needs a password. I don't enter passwords.
+- **Where:** localhost:3002/sign-in.
+- **What:** live browser tests of L01 and L04 (merged in #311) wait until the design engineer signs in on the pane as Camala, or names another way in. The builder checked both lines at 1440 and 390 on a copy database before merging.
