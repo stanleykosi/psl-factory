@@ -23,3 +23,15 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
 - **Why:** the L05 Plan board is "Tola's plan · change anything". It has drag-to-reorder phases, a weeks stepper, editable phase and milestone names, Add a phase, and Changed/"was" tags in the summary. #312 shows Costing's milestones read-only, because Planning has no write for the plan. The fidelity scores were desktop 54–59 and phone 72.
 - **Where:** /work/<planning>, the Plan station. The Baseline station is also missing the client's title and date agreed, the proof upload and "Asked for changes". The Hand-off station is missing "Team told" and "Release work created".
 - **What:** a fix group to add a plan revision write on the planning record, so the PM's changes to phases, weeks and milestones are stored with who and when; Costing stays as it is. Plus the baseline fields and the hand-off receipts. Whether changing weeks after a signed SOW needs anyone's approval is a business rule, so that is held for the design engineer and PSL.
+
+## 9. Leadership report differs from its boards (08:40, #314)
+- **Why:** some board controls need data or rules the product doesn't have.
+- **Where:** /work/<leadership report>.
+  - **Period station:** each project's RAG status, top risk and money in show "PSL to confirm". There's no Month/Quarter/Pick dates and no "Use these projects".
+  - **Draft station:** "Save changes" with a reason replaces "Send to the CEO", because review is requested automatically.
+  - **Review station:** "What changed from Tola's draft" isn't drawn, because the first draft isn't kept apart from its correction.
+  - **Publish station:** there's no per-recipient Send/Skip, covering note or subject; recipients come from PSL's settings.
+- **What:**
+  - **Held for PSL:** project status and top risk, money in, recipient choice, and the covering note.
+  - **For the design engineer:** the Draft station stays editable after drafting for anyone allowed to correct the report, which bends the "past stations read-only" rule. Keep it?
+  - **Download PDF:** it opens the browser's print window ("Save as PDF"), because there's no PDF renderer for this report.
