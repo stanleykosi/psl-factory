@@ -72,6 +72,12 @@ const STATION_LINES: Record<string, string> = {
   'pmo-issues/v1': 'Issue stations in order',
   'pmo-change/v1': 'Change stations in order',
   'pmo-emergency/v1': 'Emergency stations in order',
+  'delivery-release/v1': 'Release readiness stations in order',
+  'delivery-go-live/v1': 'Go-live acceptance stations in order',
+  'delivery-hypercare/v1': 'Hypercare stations in order',
+  'delivery-handover/v1': 'Support handover stations in order',
+  'delivery-archive/v1': 'Project archive stations in order',
+  'delivery-closure/v1': 'Project closure stations in order',
 };
 const stationLine = (line: string) => Object.hasOwn(STATION_LINES, line);
 const UNAVAILABLE = 'This record is unavailable.';

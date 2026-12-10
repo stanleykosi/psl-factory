@@ -5,7 +5,7 @@ import { call, liveApi } from '@/api/client';
 import { registerLineAdapter, type LineAdapter } from '@/features/workspace/adapter';
 
 import { ReleaseActions } from './ReleaseActions';
-import { releaseCommands, releaseSections, type Readback } from './releaseModel';
+import { releaseCommands, type Readback } from './releaseModel';
 
 async function read(_ref: { key: string; url: string }, ctx?: { workId: number; caseId: string; state?: string }): Promise<Readback> {
   if (!ctx) throw new Error('The release page needs its work item.');
@@ -25,7 +25,8 @@ async function read(_ref: { key: string; url: string }, ctx?: { workId: number; 
 export const releaseAdapter: LineAdapter<Readback> = {
   key: 'release-register',
   read,
-  sections: releaseSections,
+  // 10 Dec 2026 (L13 boards): the release records sit behind the station pages' Reference link (ReleaseActions)
+  sections: () => [],
   commands: releaseCommands,
   Actions: ReleaseActions,
 };
