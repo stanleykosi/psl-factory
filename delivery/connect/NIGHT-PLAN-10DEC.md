@@ -33,3 +33,10 @@ This lane now covers lines 1 to 10:
 2. Live-test L01, L04, L05, L06 and L07 on live, with at most one builder running.
 3. Fix groups from the findings, starting with finding 11 (Issue owner step) and finding 8 (editable plan; the approval rule is held).
 4. Build Minutes (L08), Escalation (L09) and Weekly report (L10) to their boards, then live-test them.
+
+## Change at 09:50 (design engineer): build lines 1–10 end to end first, then live-test
+Build queue, at most 3 builders. Release is for the backend developer and finishes on its own.
+1. Running: Issue owner step (finding 11), Weekly report L10 (also fixes finding 3).
+2. Next: Minutes L08 and Escalation L09 to their boards.
+3. Then: the Change notice, execution and close forms restyled to the boards (finding 10), and Planning's editable plan (finding 8), once the approval rule is answered.
+4. Then live-test lines 1–10 end to end with at most one builder running.
