@@ -55,3 +55,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 18:40 Work 19: Kosisochukwu approved the SOW for the client (no note needed, correct). Client signs is with the PM. A demo signed SOW was made.
 - 18:57 Ibadan Dairies taken from new bid through Costing, signed SOW, Engagement and Planning to the delivery hand-off on live. Findings 34–42 logged; 39 (no delivery milestones after hand-off) stops invoicing.
 - 19:00 Design engineer: fix findings 30–42. Three builders: Planning hand-off (34–39), Engagement (30, 40–42), bid and Costing (31–33).
+- 19:05 Design engineer napping: decide what's needed so nothing stalls. I merge and deploy green round 6 fixes (backup first) and re-test. Business rules, who approves, money and security changes stay held and are listed here.
