@@ -109,6 +109,7 @@ class MeetingVersion(AppendOnly):
     purpose = models.CharField(max_length=240)
     summary = models.TextField()
     participant_ids = models.JSONField()
+    client_attendees = models.JSONField(default=list)
     decisions = models.JSONField()
     evidence = models.ForeignKey('core.Evidence',on_delete=models.PROTECT)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)

@@ -14,7 +14,7 @@ const BODY_409 = { code: 'stale_revision', message: 'Someone changed this since 
 
 // [key, label, role, agent] per line, in order: the line boards' steps (apps/workflows/line_stations.py)
 const LINES = {
-  'pmo-minutes/v1': [['suggest', 'Suggest decisions & actions', 'Tola', true], ['confirm', 'Confirm decisions & actions', 'the person who records meetings'], ['draft', 'Draft the minutes', 'Tola', true], ['review', 'Review for the client', 'the PMO Lead'], ['publish', 'Publish', 'the configured publisher'], ['verify', 'Verify', 'the factory']],
+  'pmo-minutes/v1': [['meeting', 'The meeting', 'Tola', true], ['actions', 'Decisions & actions', 'the person who records meetings'], ['draft', 'Draft minutes', 'Tola', true], ['review', 'PMO Lead review', 'the PMO Lead'], ['send', 'Send', 'the configured publisher']],
   'pmo-change/v1': [['change', 'The change', 'the project’s PM'], ['impact', 'Impact', 'Engineering, QA, Infra and Security (recorded by the PM)'], ['decide', 'Decide', 'the deciders'], ['authorize', 'Authorise', 'the change authoriser'], ['notice', 'Change notice', 'the PMO Lead'], ['execution', 'Execution and evidence', 'the PM with Engineering and QA'], ['close', 'Close with signatures', 'the PM']],
   'pmo-escalation/v1': [['investigate', 'Investigate', 'Tola', true], ['decide', 'Decide whether to escalate', 'the PMO Lead'], ['draft', 'Draft the communication', 'Tola', true], ['review', 'Review the communication', 'the PMO Lead'], ['publish', 'Publish', 'the configured publisher'], ['check', 'Check delivery', 'the factory'], ['verify', 'Verify receipts', 'the factory']],
   'pmo-issues/v1': [['investigate', 'The issue', 'Tola', true], ['owner', 'Owner acknowledges and reports', 'the issue’s owner'], ['close', 'Close', 'the project’s PM']],
@@ -33,11 +33,11 @@ const step = (text, for_you = false, target = null, button = null) => ({ text, f
 const panel = (key, url) => ({ key, url, contract_path: null });
 
 const ITEMS = {
-  4730: { line: 'pmo-minutes/v1', title: 'Minutes: weekly sync, Lagoon Health', reference: 'MIN-0141', current: 'confirm',
+  4730: { line: 'pmo-minutes/v1', title: 'Minutes: weekly sync, Lagoon Health', reference: 'MIN-0141', current: 'actions',
     next: step('Confirm the meeting’s decisions and actions.', true) },
-  4740: { line: 'pmo-minutes/v1', title: 'Minutes: weekly sync, Atlas', reference: 'MTG-001', current: 'confirm', panels: [panel('minutes', '/api/v1/work/4740/minutes')],
+  4740: { line: 'pmo-minutes/v1', title: 'Minutes: weekly sync, Atlas', reference: 'MTG-001', current: 'actions', panels: [panel('minutes', '/api/v1/work/4740/minutes')],
     next: step('Confirm the meeting’s decisions and actions.', true) },
-  4741: { line: 'pmo-minutes/v1', title: 'Minutes: kick-off, Atlas', reference: 'MTG-002', current: 'publish', panels: [panel('minutes', '/api/v1/work/4741/minutes')],
+  4741: { line: 'pmo-minutes/v1', title: 'Minutes: kick-off, Atlas', reference: 'MTG-002', current: 'send', panels: [panel('minutes', '/api/v1/work/4741/minutes')],
     next: step('Record that the minutes were sent to the client.', true) },
   // 10 Dec 2026: the weekly report is on the station boards (weekly-stations-live.mjs); this item's review step is the escalation's
   4731: { line: 'pmo-escalation/v1', title: 'Escalation for Lagoon Health', reference: 'ESC-0212', current: 'review', skipped: ['check'],

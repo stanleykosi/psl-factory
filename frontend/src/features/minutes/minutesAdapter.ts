@@ -3,7 +3,7 @@ import { call, liveApi } from '@/api/client';
 import { registerLineAdapter, type LineAdapter } from '@/features/workspace/adapter';
 
 import { MinutesActions } from './MinutesActions';
-import { minutesCommands, minutesSections, type Readback } from './minutesModel';
+import { minutesCommands, type Readback } from './minutesModel';
 
 async function read(_ref: { key: string; url: string }, ctx?: { workId: number }): Promise<Readback> {
   if (!ctx) throw new Error('The minutes page needs its work item.');
@@ -13,7 +13,8 @@ async function read(_ref: { key: string; url: string }, ctx?: { workId: number }
 export const minutesAdapter: LineAdapter<Readback> = {
   key: 'minutes',
   read,
-  sections: minutesSections,
+  // the minutes' records sit behind the station pages' Reference link (MinutesActions)
+  sections: () => [],
   commands: minutesCommands,
   Actions: MinutesActions,
 };

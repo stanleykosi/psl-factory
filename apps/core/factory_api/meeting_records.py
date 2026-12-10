@@ -3,6 +3,7 @@ from django.contrib.auth import get_user_model
 from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404
 
+from apps.core import client_project_people
 from apps.core.evidence_access import public_evidence
 from apps.core.views import accessible_case
 from apps.identity.services import active_case_grants, require
@@ -84,7 +85,8 @@ def collection(http, case_id):
 
 @endpoint(response=obj({'revision': REVISION, 'participants': array(OPTION, limit=50), 'owners': array(OPTION, limit=50),
                         'proofs': array(OPTION, limit=50), 'more_participants': BOOLEAN, 'more_owners': BOOLEAN,
-                        'more_proofs': BOOLEAN}), query={'page': PAGE},
+                        'more_proofs': BOOLEAN, 'client_contacts': array(obj({'key': TEXT, 'name': TEXT, 'role': {'type': 'string'}}), limit=50)},
+                       optional=('client_contacts',)), query={'page': PAGE},
           summary='Read selectable meeting participants, action owners and public proof')
 def options(http, case_id):
     case = workspace(http.user, case_id)
@@ -98,7 +100,9 @@ def options(http, case_id):
     return {'revision': case.revision, 'participants': choices(participants), 'owners': choices(owners),
             'proofs': [{'id': row.pk, 'label': f'{row.kind.replace("_", " ")} · v{row.version} · {row.source[:120]}'}
                        for row in proof], 'more_participants': participants.has_next(),
-            'more_owners': owners.has_next(), 'more_proofs': proof.has_next()}
+            'more_owners': owners.has_next(), 'more_proofs': proof.has_next(),
+            # 10 Dec 2026: the project's client contacts a client attendee can be marked from (read only by those who may read them)
+            'client_contacts': client_project_people.attendee_options(http.user, case)[:50] if 'meeting.record' in grants else []}
 
 
 @endpoint(method='POST', request=obj({

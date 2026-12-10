@@ -1,4 +1,5 @@
 """Exact meeting confirmation and publication readback for the minutes screen."""
+from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 
@@ -6,6 +7,7 @@ from apps.core.evidence_access import public_evidence
 from apps.core.read_observation import read_observation
 from apps.core.read_budget import limit_queries
 from apps.core.models import Audit
+from apps.agents.models import CaseUpload
 from apps.documents.models import ControlledReview, PublicationJob, Version
 from apps.identity.services import active_case_grants
 from apps.policy.services import decision_authority
@@ -37,6 +39,26 @@ def tola_reading(work, extraction):
         return {'state': 'unavailable', 'message': why, 'summary': None, 'purpose': None, 'held_at': None}
     return {'state': 'reading', 'message': 'Tola is reading the notes. You can type the minutes now if you prefer.', 'summary': None,
             'purpose': None, 'held_at': None}
+
+
+def meeting_facts(meeting, grants):
+    """The meeting as recorded (10 Dec 2026, for the station pages): when, what about, and who was there, PSL staff and the client's people."""
+    if meeting is None or meeting.current is None or 'meeting.read' not in grants:
+        return None
+    v = meeting.current
+    staff = {p.pk: p for p in get_user_model().objects.filter(pk__in=v.participant_ids)}
+    attendees = [{'name': name(staff[pk]), 'side': 'psl', 'role': None} for pk in v.participant_ids if pk in staff]
+    attendees += [{'name': c['name'], 'side': 'client', 'role': c['role'] or None} for c in v.client_attendees]
+    return {'kind': v.kind, 'held_at': v.occurred_at, 'purpose': v.purpose, 'summary': v.summary, 'attendees': attendees,
+            'decisions': [row['text'] for row in v.decisions]}
+
+
+def notes_facts(notes):
+    """Where the minutes came from: an uploaded file (its name) or typed notes, and who added them when."""
+    upload = None
+    if notes.source.startswith(factory_minutes.UPLOADED_NOTES) and notes.source[len(factory_minutes.UPLOADED_NOTES):].isdigit():
+        upload = CaseUpload.objects.filter(case=notes.case, pk=int(notes.source[len(factory_minutes.UPLOADED_NOTES):])).first()
+    return {'source': 'upload' if upload else 'typed', 'filename': upload.name if upload else None, 'added_by': name(notes.created_by), 'added_at': notes.created_at}
 
 
 def context(work, actor, grants, confirmation, data, binding):
@@ -78,10 +100,11 @@ def context(work, actor, grants, confirmation, data, binding):
     if meeting and meeting.current_id and not confirmation and last:
         v = meeting.current
         earlier = {'kind': v.kind, 'occurred_at': v.occurred_at, 'purpose': v.purpose, 'summary': v.summary,
-                   'participant_ids': list(v.participant_ids), 'decisions': [row['text'] for row in v.decisions]}
+                   'participant_ids': list(v.participant_ids), 'client_attendee_keys': [c['key'] for c in v.client_attendees],
+                   'decisions': [row['text'] for row in v.decisions]}
     stage = ('complete' if work.status == 'verified' else 'confirmation' if not confirmation else 'draft' if binding is None else 'publication')
     return {'stage': stage, 'next_step': work.finding, 'reference': work.request['reference'], 'audience': data['audience'],
-            'review': review, 'sending': sending, 'actions': actions, 'earlier': earlier,
+            'review': review, 'sending': sending, 'actions': actions, 'earlier': earlier, 'meeting': meeting_facts(meeting, grants),
             'returned': {'by': name(returned.actor), 'note': returned.data['note'], 'at': returned.created_at} if returned and not confirmation else None}
 
 
@@ -109,7 +132,11 @@ def context(work, actor, grants, confirmation, data, binding):
     'actions': array(obj({'id': ID, 'reference': TEXT, 'description': TEXT, 'owner': nullable(TEXT), 'due_at': nullable(DATETIME),
                           'status': TEXT})),
     'returned': nullable(obj({'by': TEXT, 'note': TEXT, 'at': DATETIME})),
-    'earlier': nullable(obj({'kind': TEXT, 'occurred_at': DATETIME, 'purpose': TEXT, 'summary': TEXT, 'participant_ids': array(ID),
+    'meeting': nullable(obj({'kind': TEXT, 'held_at': DATETIME, 'purpose': TEXT, 'summary': {'type': 'string'}, 'attendees': array(obj({
+        'name': TEXT, 'side': choice('psl', 'client'), 'role': nullable(TEXT)}), limit=100),
+        'decisions': array({'type': 'string'}, limit=50)})),
+    'notes': obj({'source': choice('upload', 'typed'), 'filename': nullable(TEXT), 'added_by': TEXT, 'added_at': DATETIME}),
+    'earlier': nullable(obj({'kind': TEXT, 'occurred_at': DATETIME, 'purpose': TEXT, 'summary': TEXT, 'participant_ids': array(ID), 'client_attendee_keys': array(TEXT),
                              'decisions': array(TEXT)})),
 }), summary='Read current minutes citations, confirmation, exact document and original recipient receipts')
 @read_observation
@@ -134,7 +161,7 @@ def detail(request, work_id):
                                    'proposed_client_owner': row['item'].get('client_owner') or None,
                                    'proposed_due_on': row['item'].get('due_on'),
                                    'evidence_id': notes.pk} for row in suggestion_rows(extraction, notes.pk)],
-                  'tola': tola_reading(work, extraction),
+                  'tola': tola_reading(work, extraction), 'notes': notes_facts(notes),
                   'document': None, 'delivery': None}
         binding = None
         if 'document.read' in grants:

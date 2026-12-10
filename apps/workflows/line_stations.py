@@ -144,6 +144,16 @@ def next_step(work, row, current, panels):
         target = 'escalation' if mine and 'escalation' in panels else None
         return _step('Send the approved note, then record who it went to.' if mine
                      else 'Waiting for the project’s PM to record that the note was sent.', mine, target, 'Go to the record' if target else None)
+    if work.definition == 'pmo-minutes/v1' and current == 'draft' and ((row.get('minutes') or {}).get('native') or {}).get('review_request_needed'):
+        mine = bool(row['minutes'].get('can_request_review'))   # 10 Dec 2026: the draft is ready; the PM sends it to the PMO Lead for review
+        target = 'minutes' if mine and 'minutes' in panels else None
+        return _step('Send the draft minutes to the PMO Lead for review.' if mine
+                     else 'Waiting for the project’s PM to send the minutes for review.', mine, target, 'Go to the draft' if target else None)
+    if work.definition == 'pmo-minutes/v1' and current == 'send' and (row.get('minutes') or {}).get('record_mode'):
+        mine = bool(row['minutes']['can_record_sent'])   # 10 Dec 2026: sending is not set up; the PM records the send
+        target = 'minutes' if mine and 'minutes' in panels else None
+        return _step('Send the approved minutes, then record who they went to.' if mine
+                     else 'Waiting for the project’s PM to record that the minutes were sent.', mine, target, 'Go to the record' if target else None)
     mine = bool(row.get('needs_me'))
     if work.definition == 'engagement/v1':
         mine = current in (row.get('engagement') or {}).get('acts', ())   # 10 Dec 2026: the reader's turn on this very station
@@ -288,8 +298,8 @@ def _leadership(work, row):
             'review': (approved(version) or bool(panel['receipts'])) if monthly else SKIP, 'publish': sending(panel['jobs'], panel['receipts'])['publish']}
 
 
-# Minutes (pmo-minutes/v1). Board: LINE-pmo-minutes (6 steps; the review is for client minutes only, and only published minutes
-# are sent: "client minutes are published").
+# Minutes (pmo-minutes/v1). Board: L08 Minutes (5 stations, 10 Dec 2026): the meeting (Tola reads the notes), decisions and actions (the PM
+# confirms), the draft, the PMO Lead's review (client minutes only) and send (client minutes only; the factory's check is the send's own).
 # Native: factory_minutes.report (confirmation, draft, publication, complete).
 def _minutes_audience(work, version):
     """Who the minutes are for: the draft's audience, else the one chosen at the start (the work's request holds only the meeting
@@ -304,14 +314,13 @@ def _minutes_audience(work, version):
 
 
 @line('pmo-minutes/v1',
-      agent('suggest', 'Suggest decisions & actions', 'Tola', 'suggesting decisions and actions from the notes'),
-      Station('confirm', 'Confirm decisions & actions', PERSON, 'the person who records meetings', 'Confirm the meeting’s decisions and actions.',
-              'confirm the decisions and actions', 'minutes', 'Go to the minutes'),
-      agent('draft', 'Draft the minutes', 'Tola', 'drafting the minutes'),
-      Station('review', 'Review for the client', PERSON, 'the PMO Lead', 'Review the minutes before they go to the client, then approve or return them.',
+      agent('meeting', 'The meeting', 'Tola', 'reading the meeting notes'),
+      Station('actions', 'Decisions & actions', PERSON, 'the person who records meetings', 'Check Tola’s decisions and actions, then confirm them.',
+              'confirm the decisions and actions', 'minutes', 'Go to the decisions and actions'),
+      agent('draft', 'Draft minutes', 'Tola', 'drafting the minutes'),
+      Station('review', 'PMO Lead review', PERSON, 'the PMO Lead', 'Review the minutes before they go to the client, then approve or return them.',
               'review the minutes', 'minutes', 'Go to the review'),
-      auto('publish', 'Publish', 'sending the minutes', 'the configured publisher'),
-      verify())
+      auto('send', 'Send', 'sending the minutes', 'the configured publisher'))
 def _minutes(work, row):
     panel = row['minutes']
     stage = panel['native']['stage']
@@ -319,10 +328,11 @@ def _minutes(work, row):
     version = binding.version if binding else None
     client = _minutes_audience(work, version) == 'client'
     confirmed = stage != 'confirmation' or bool(panel['confirmation'])
-    return {'suggest': bool(panel.get('extraction')) or investigated(work) or confirmed, 'confirm': confirmed, 'draft': stage in ('publication', 'complete'),
+    # internal minutes have no review or send: they are filed, and the factory's check finishes the line, so the draft is done only then
+    return {'meeting': bool(panel.get('extraction')) or investigated(work) or confirmed, 'actions': confirmed,
+            'draft': stage == 'complete' or (stage == 'publication' and not panel['native'].get('review_request_needed')) if client else stage == 'complete',
             'review': (stage == 'complete' or approved(version) or bool(panel['jobs'])) if client else SKIP,
-            'publish': (stage == 'complete' or any(job.status == 'confirmed' for job in panel['jobs']))
-            if client else SKIP}
+            'send': (stage == 'complete' or any(job.status == 'confirmed' for job in panel['jobs'])) if client else SKIP}
 
 
 # Issue follow-up (pmo-issues/v1). Board: L06 Log an issue (3 stations, 10 Dec 2026). The issue is logged before the work starts, so

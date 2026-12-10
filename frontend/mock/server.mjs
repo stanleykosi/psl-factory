@@ -84,6 +84,7 @@ import { SETUP_LIVE_PATH, resetSetupLive, setupLive, setupLiveReplacements } fro
 import { COSTING_RULE_PATH, costingRuleLive, resetCostingRuleLive } from './costing-rule-live.mjs';
 import { LEADERSHIP_PATH, leadershipLive, resetLeadershipLive } from './leadership-live.mjs';
 import { WEEKLY_STATIONS_PATH, weeklyStationsLive, resetWeeklyStationsLive } from './weekly-stations-live.mjs';
+import { MINUTES_PATH, minutesLive, resetMinutesLive } from './minutes-live.mjs';
 import { COSTING_PATH, costingLive, resetCostingLive } from './costing-live.mjs';
 import { PSL_COSTING_PATH, pslCostingLive } from './psl-costing-live.mjs';
 import { LINE_STATIONS_PATH, lineStationsLive } from './line-stations-live.mjs';
@@ -376,6 +377,7 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         resetCostingRuleLive();
         resetLeadershipLive();
         resetWeeklyStationsLive();
+        resetMinutesLive();
         resetCommercialLive();
         resetCostingLive();
         resetIncomeSchedulesLive();
@@ -513,6 +515,13 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
         return send(res, ...weeklyStationsLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes }));
+      }
+      // 10 Dec 2026 (L08 stations): the minutes work page (work ids 5601 to 5608, minutes-live.mjs); every other id falls through.
+      if (MINUTES_PATH.test(url.pathname)) {
+        const cookies = parseCookies(req.headers.cookie);
+        const persona = PERSONAS.includes(cookies.psl_mock_persona) ? cookies.psl_mock_persona : DEFAULT_PERSONA;
+        const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
+        return send(res, ...minutesLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes }));
       }
       // F-121: the escalation page (work ids 7201 to 7212, escalation-live.mjs); every other id falls through.
       if (ESCALATION_PATH.test(url.pathname)) {

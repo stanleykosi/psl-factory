@@ -159,7 +159,7 @@ export function FieldRow({ label, bare = false, why, quote, changed = null, note
 }
 
 /** The one-line text input of a row: edit by clicking into it, keep by leaving it. */
-export function RowInput({ label, value, onChange, readOnly = false, inputMode, maxLength = 160, type }: { label: string; value: string; onChange: (v: string) => void; readOnly?: boolean; inputMode?: 'numeric' | 'decimal' | 'text'; maxLength?: number; type?: 'date' }) {
+export function RowInput({ label, value, onChange, readOnly = false, inputMode, maxLength = 160, type }: { label: string; value: string; onChange: (v: string) => void; readOnly?: boolean; inputMode?: 'numeric' | 'decimal' | 'text'; maxLength?: number; type?: 'date' | 'datetime-local' }) {
   return <input className="psl-input st-input" aria-label={label} type={type} inputMode={inputMode} maxLength={maxLength} value={value} readOnly={readOnly} onChange={(e) => onChange(e.target.value)} />;
 }
 

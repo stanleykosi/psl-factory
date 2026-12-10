@@ -27,13 +27,15 @@ def scoped_person(case,user_id,action):
 
 
 @transaction.atomic
-def record_meeting(actor,case_id,reference,kind,occurred_at,purpose,summary,participant_ids,decisions,evidence_id,expected,meeting_id=None):
+def record_meeting(actor,case_id,reference,kind,occurred_at,purpose,summary,participant_ids,decisions,evidence_id,expected,meeting_id=None,client_attendees=()):
     case=lock_case(actor,case_id,'meeting.record',expected)
     occurred_at=aware(occurred_at,'Meeting time')
     if case.kind!='project' or kind not in MEETING_KINDS or not reference.strip() or len(reference)>160 or not purpose.strip() or len(purpose)>240 or not summary.strip() or len(summary)>16000:
         raise ValidationError('Meeting needs a project, reference, kind, purpose and bounded source-backed summary')
     validate({'type':'array','maxItems':50,'uniqueItems':True,'items':{'type':'integer','minimum':1}},participant_ids)
     for pk in participant_ids:scoped_person(case,pk,'meeting.participate')
+    client_attendees=list(client_attendees)
+    validate({'type':'array','maxItems':50,'items':{'type':'object','properties':{'key':{'type':'string','minLength':1,'maxLength':80},'name':{'type':'string','minLength':1,'maxLength':160},'role':{'type':'string','maxLength':100}},'required':['key','name','role'],'additionalProperties':False}},client_attendees)
     validate({'type':'array','maxItems':50,'items':{'type':'object','properties':{
         'text':{'type':'string','minLength':1,'maxLength':2000},'evidence_id':{'type':'integer','minimum':1},
         'change_evidence_id':{'type':['integer','null'],'minimum':1}},'required':['text','evidence_id'],'additionalProperties':False}},decisions)
@@ -49,7 +51,7 @@ def record_meeting(actor,case_id,reference,kind,occurred_at,purpose,summary,part
         if Meeting.objects.filter(case=case,reference=reference).exists():raise ValidationError('Meeting reference exists; create a new revision')
         meeting=Meeting.objects.create(case=case,reference=reference);number=1
     version=MeetingVersion.objects.create(meeting=meeting,number=number,kind=kind,occurred_at=occurred_at,purpose=purpose,summary=summary,
-        participant_ids=participant_ids,decisions=decisions,evidence=evidence,created_by=actor)
+        participant_ids=participant_ids,client_attendees=client_attendees,decisions=decisions,evidence=evidence,created_by=actor)
     meeting.current=version;meeting.save(update_fields=['current'])
     event(actor,case,'meeting.recorded',meeting=meeting.pk,version=version.pk,scope_changed=False)
     bump(case)
