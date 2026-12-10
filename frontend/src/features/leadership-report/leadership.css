@@ -1,0 +1,42 @@
+/* 10 Dec 2026: the L11 Leadership report station pages. They sit on the PM lines' rows (features/stations/stations.css) and the Costing
+   station layout; these are the long-text rows, the review chain, the recipient lines and the printed report page. */
+
+/* a section of the report: label | the text (a growing box) | Why? | */
+.ldr-area { flex: 1; min-width: 0; box-sizing: border-box; min-height: 64px; padding: 6px 8px; border: 2px solid var(--ink); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; line-height: 1.45; resize: vertical; field-sizing: content; }
+.ldr-area[readonly] { border-color: var(--rule-soft); background: var(--surface-subtle); }
+.ldr-area:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.st-row:has(.ldr-area) { align-items: start; padding-top: 10px; padding-bottom: 10px; }
+.st-row:has(.ldr-area) .st-row__label { padding-top: 6px; }
+.st-row:has(.ldr-area) .psl-btn { margin-top: 2px; }
+.ldr-text { white-space: pre-wrap; }
+
+/* the review chain in the receipt: who did what, in order */
+.ldr-chain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ldr-chain li { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--rule-soft); font-size: 13px; }
+.ldr-chain b { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--steel); font-size: 12px; }
+.ldr-chain li[data-state="done"] b { background: var(--verified-tint); color: var(--verified-ink); }
+.ldr-chain li[data-state="you"] b { background: var(--signal); color: var(--on-strong); }
+.ldr-chain strong { display: block; font-size: 14px; }
+.ldr-chain span { color: var(--ink-muted); }
+.ldr-download { align-self: flex-start; }
+
+/* the printed report: hidden on screen; in print it is the only thing on the page */
+.ldr-doc { display: none; }
+@page { size: A4; margin: 18mm; }
+@media print {
+  body:has(.ldr-doc) * { visibility: hidden !important; }
+  body:has(.ldr-doc) .ldr-doc, body:has(.ldr-doc) .ldr-doc * { visibility: visible !important; }
+  .ldr-doc { display: block; position: absolute; left: 0; top: 0; width: 100%; color: var(--ink); background: var(--surface); font-size: 11pt; line-height: 1.5; }
+  .ldr-doc__logo { height: 14mm; margin-bottom: 8mm; }
+  .ldr-doc__title { margin: 0 0 2mm; font-size: 20pt; }
+  .ldr-doc__meta { margin: 0 0 8mm; color: var(--ink-muted); }
+  .ldr-doc__section { margin: 0 0 6mm; break-inside: avoid; }
+  .ldr-doc__section h2 { margin: 0 0 1.5mm; font-size: 12pt; }
+  .ldr-doc__section p { margin: 0; white-space: pre-wrap; }
+}
+
+@media (max-width: 719.98px) {
+  .st-row:has(.ldr-area) { align-items: start; }
+  .ldr-area { min-height: 88px; font-size: 16px; }
+  .ldr-download { width: 100%; min-height: 44px; justify-content: center; }
+}

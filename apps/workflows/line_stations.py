@@ -274,21 +274,21 @@ def _weekly(work, row):
             **({'publish': panel.get('sent_record') is not None, 'check': SKIP} if panel.get('record_mode') else sending(panel['jobs'], panel['receipts']))}
 
 
-# Leadership report (pmo-leadership-report/v1). Board: LINE-pmo-leadership-report (6 steps; the review is monthly only).
+# Leadership report (pmo-leadership-report/v1). Board: L11 Leadership report (4 stations, 10 Dec 2026): the period, the draft, the review (monthly
+# reports only) and publish. Tola's gathering is the first station; the delivery check and the receipts check are the publish station's
+# own, so a send whose result is unknown shows on Publish. Native: factory_leadership.projection.
 @line('pmo-leadership-report/v1',
-      agent('gather', 'Gather the period’s records', 'Tola', 'gathering the period’s records'),
-      agent('draft', 'Draft the report', 'Tola', 'drafting the report'),
+      agent('period', 'The period', 'Tola', 'gathering the period’s records'),
+      agent('draft', 'Draft', 'Tola', 'drafting the report'),
       Station('review', 'Review', PERSON, 'the leadership reviewer', 'Review the report, then approve, return or refuse it.', 'review the report',
               'leadership-report', 'Go to the review'),
-      auto('publish', 'Publish to recipients', 'sending the report to its recipients', 'the configured publisher'),
-      auto('check', 'Check delivery', 'checking whether the report arrived'),
-      verify('Verify recipient receipts', 'checking the recipients’ receipts'))
+      auto('publish', 'Publish', 'sending the report to its recipients', 'the configured publisher'))
 def _leadership(work, row):
     panel = row['reporting']
     version = panel['document']
     monthly = work.request.get('kind') != 'internal_tuesday'
-    return {'gather': investigated(work) or version is not None, 'draft': version is not None,
-            'review': (approved(version) or bool(panel['receipts'])) if monthly else SKIP, **sending(panel['jobs'], panel['receipts'])}
+    return {'period': investigated(work) or version is not None, 'draft': version is not None,
+            'review': (approved(version) or bool(panel['receipts'])) if monthly else SKIP, 'publish': sending(panel['jobs'], panel['receipts'])['publish']}
 
 
 # Minutes (pmo-minutes/v1). Board: LINE-pmo-minutes (6 steps; the review is for client minutes only, and only published minutes

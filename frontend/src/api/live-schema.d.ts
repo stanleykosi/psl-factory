@@ -26076,6 +26076,23 @@ export interface operations {
                             recorded_at: string | null;
                         }[];
                         next_action: string;
+                        document?: {
+                            sections: {
+                                key: string;
+                                text: string;
+                                coverage: ("supported" | "partial" | "unknown" | "not_applicable") | null;
+                            }[];
+                            /** Format: date-time */
+                            drafted_at: string;
+                            review_role: string | null;
+                            decision: {
+                                /** @enum {string} */
+                                verdict: "approve" | "return" | "reject";
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                            } | null;
+                        } | null;
                     };
                 };
             };

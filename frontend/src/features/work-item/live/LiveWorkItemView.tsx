@@ -63,7 +63,10 @@ const COSTING_LINE = 'commercial/v1';
 const ENGAGEMENT_LINE = 'engagement/v1';
 // 10 Dec 2026: and so does Planning (the L05 boards)
 const PLANNING_LINE = 'planning/v1';
-const stationLine = (line: string) => line === ENGAGEMENT_LINE || line === PLANNING_LINE;
+// and the Leadership report (the L11 boards)
+const LEADERSHIP_LINE = 'pmo-leadership-report/v1';
+const stationLine = (line: string) => line === ENGAGEMENT_LINE || line === PLANNING_LINE || line === LEADERSHIP_LINE;
+const STATION_LABEL: Record<string, string> = { [PLANNING_LINE]: 'Planning stations in order', [LEADERSHIP_LINE]: 'Leadership report stations in order' };
 const UNAVAILABLE = 'This record is unavailable.';
 const PANEL_NOT_YOURS = 'Some details on this work aren’t available to your role.';
 
@@ -479,7 +482,7 @@ function Overview({
     return (
       <div className="work-columns work-columns--lone">
         <div className="work-column">
-          <StationBar page={engage} label={item.line === PLANNING_LINE ? 'Planning stations in order' : 'Engagement stations in order'} viewing={engageViewing} onSelect={setEngageViewing} />
+          <StationBar page={engage} label={STATION_LABEL[item.line] ?? 'Engagement stations in order'} viewing={engageViewing} onSelect={setEngageViewing} />
           {item.blocker && (
             <Callout kind="warning" announce={false} className="work-next">
               <strong>Why it is stuck.</strong> {item.blocker}

@@ -14,7 +14,7 @@ from apps.documents.delivery_readback import recipient_rows
 from apps.documents.models import Template
 from apps.documents.template_access import visible_templates
 from apps.identity.factory_access import project_actions
-from apps.identity.services import require
+from apps.identity.services import can, require
 from apps.pmo import leadership_project_scope as scope_policy, leadership_reporting as native
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import active_component, reference_values
@@ -39,6 +39,11 @@ SOURCE_COUNTS = obj({'scope': choice('selected_records', 'approved_project_scope
     'projects': {'type': 'integer', 'minimum': 1},
     'counts': array(obj({'domain': DOMAIN, 'count': {'type': 'integer', 'minimum': 0}}), limit=len(DOMAINS)),
     'project_register': array(obj({'id': UUID, 'name': TEXT, 'unavailable_domains': array(DOMAIN, limit=len(DOMAINS))}))})
+# 10 Dec 2026 (L11 stations): the report as it will read (its sections, in the order of the document) and who decided it, for the Review and
+# Publish stations. Read from the retained document version; a reader who may not read it gets null.
+DOCUMENT = obj({'sections': array(obj({'key': TEXT, 'text': {'type': 'string'}, 'coverage': nullable(choice('supported', 'partial', 'unknown', 'not_applicable'))}), limit=12),
+                'drafted_at': DATETIME, 'review_role': nullable(TEXT),
+                'decision': nullable(obj({'verdict': choice('approve', 'return', 'reject'), 'by': TEXT, 'at': DATETIME}))})
 PARTICIPANTS = {**array(ID, limit=100), 'uniqueItems': True}
 WINDOW = {'start_at': DATETIME, 'end_at': DATETIME}
 KINDS = choice(*native.THEMES)
@@ -198,7 +203,8 @@ def coverage(data):
 @endpoint(response=obj({**VERSIONS, 'kind': KINDS, 'audience': AUDIENCES, 'selection': workflow.INPUT,
     'coverage': SOURCE_COUNTS,
     'editable_sections': nullable({'oneOf': list(NARRATIVE.values())}), 'document_version_id': nullable(ID),
-    'review_verdicts': array(VERDICT), 'can_correct': BOOLEAN, 'recipients': array(RECIPIENT), 'next_action': TEXT}),
+    'review_verdicts': array(VERDICT), 'can_correct': BOOLEAN, 'recipients': array(RECIPIENT), 'next_action': TEXT,
+    'document': nullable(DOCUMENT)}, optional=('document',)),
     summary='Read the exact leadership review, editable narrative and verified recipient receipts')
 def detail(request, work_id):
     actor = request.user
@@ -222,9 +228,35 @@ def detail(request, work_id):
             'audience': inputs['audience'], 'selection': inputs, 'editable_sections': sections,
             'coverage': coverage(panel['data']),
             'document_version_id': document.pk if document else None, 'review_verdicts': panel['review_verdicts'],
-            'can_correct': panel['can_correct'], 'next_action': panel['next_action'],
+            'can_correct': panel['can_correct'], 'next_action': panel['next_action'], 'document': document_view(actor, work.case, document),
             'recipients': [{'name': row['recipient'], 'status': row['status'], 'recorded_at': row['at'],
                             'receipt_id': row['receipt'].pk if row['receipt'] else None} for row in delivery]}
+
+
+def document_view(actor, case, version):
+    """The retained report as it reads, and its latest decision; None where the reader may not read the document."""
+    if version is None or not (can(actor, case, 'document.read') or can(actor, case, 'document.review_controlled')):
+        return None
+    try:
+        native.binding_access(actor, version)
+    except (ValidationError, PermissionDenied):
+        return None
+    try:
+        role = native.review_context(version)[0]
+    except (ValidationError, PermissionDenied):
+        role = None
+    sections = []
+    for key in ['executive_summary', *(k for k in version.fields if k != 'executive_summary')]:
+        text = str(version.fields.get(key, {}).get('text', ''))
+        coverage = None
+        for name in ('supported', 'partial', 'unknown', 'not_applicable'):
+            if text.startswith(f'[{name}] '):
+                coverage, text = name, text[len(name) + 3:]
+        sections.append({'key': key, 'text': text, 'coverage': coverage})
+    decided = version.reviews.select_related('actor').order_by('-pk').first()
+    return {'sections': sections, 'drafted_at': version.created_at, 'review_role': role,
+            'decision': {'verdict': decided.verdict, 'by': decided.actor.get_full_name() or decided.actor.username, 'at': decided.created_at}
+            if decided and decided.verdict in ('approve', 'return', 'reject') else None}
 
 
 def delivered(actor, work):
@@ -234,7 +266,7 @@ def delivered(actor, work):
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'kind': inputs['kind'],
             'audience': inputs['audience'], 'selection': inputs, 'editable_sections': None,
             'coverage': coverage(data),
-            'document_version_id': document.pk, 'review_verdicts': [], 'can_correct': False,
+            'document_version_id': document.pk, 'review_verdicts': [], 'can_correct': False, 'document': document_view(actor, work.case, document),
             'next_action': 'Inspect the reviewed leadership report and its original delivery receipts.',
             'recipients': [{'name': row['recipient'], 'status': row['status'], 'recorded_at': row['at'],
                             'receipt_id': row['receipt'].pk if row['receipt'] else None} for row in rows]}
