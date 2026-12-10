@@ -8,10 +8,12 @@ stand-in (PR #301). No model call is made.
 import json
 from datetime import timedelta
 from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.utils import DatabaseError
 from django.test import TestCase
 from django.utils import timezone
@@ -19,17 +21,36 @@ from django.utils import timezone
 from apps.agents import weekly_draft_checks
 from apps.core.models import Audit
 from apps.core.services import add_evidence
+from apps.identity.models import Grant
 from apps.documents.controlled import publication_requirements, validate_review
 from apps.documents.models import Publication, PublicationJob, PublicationReceipt
 from apps.pmo.meetings import record_meeting
 from apps.pmo import change_documents, minutes_template, weekly_template
-from apps.policy.services import reference_values
-from apps.workflows import factory, factory_minutes as minutes, factory_reporting as reporting
+from apps.policy.operator_drafts import draft_operator_policy
+from apps.policy.services import reference_values, register_reference, resolve, transition
+from apps.workflows import factory, factory_escalation as escalation, factory_minutes as minutes, factory_reporting as reporting
 from apps.workflows.models import FactoryAttempt, FactoryProgress, FactoryWork
 from tests import test_execution_settings as organisation
-from tests.helpers import rev
+from tests import test_factory_escalation as escalations
+from tests.helpers import activate, rev
 
 REFUSED = 'Exact same-case registered factory publication references required'
+
+
+def project_pm(case):
+    with connection.cursor() as cursor:
+        cursor.execute('SELECT psl_project_pm(%s)', [str(case.pk)])
+        return cursor.fetchone()[0]
+
+
+def publish_as(work, version, user):
+    """Insert the publication the worker would reserve, with `user` as publisher, straight at the database guard."""
+    policies, recipients, retention = publication_requirements(work.case, version)
+    with transaction.atomic():
+        return Publication.objects.create(
+            version=version, review=validate_review(work.case, version), actor=user, policies=policies,
+            recipient_ids=recipients, retention_days=retention, operation_key=f'guard-check:{version.pk}',
+            factory_work=work, factory_policy_id=work.policy_id, factory_source_id=work.source_head_id)
 
 
 class ReportPublicationGuardTests(TestCase):
@@ -140,13 +161,7 @@ class ReportPublicationGuardTests(TestCase):
     # -- the guard --------------------------------------------------------------------------------------------------------
 
     def publish_as(self, work, version, user):
-        """Insert the publication the worker would reserve, with `user` as publisher, straight at the database guard."""
-        policies, recipients, retention = publication_requirements(self.project, version)
-        with transaction.atomic():
-            return Publication.objects.create(
-                version=version, review=validate_review(self.project, version), actor=user, policies=policies,
-                recipient_ids=recipients, retention_days=retention, operation_key=f'guard-check:{version.pk}',
-                factory_work=work, factory_policy_id=work.policy_id, factory_source_id=work.source_head_id)
+        return publish_as(work, version, user)
 
     def assert_published_and_verified(self, work, version):
         work = self.advance(work)
@@ -231,3 +246,44 @@ class ReportPublicationGuardTests(TestCase):
         work.refresh_from_db()
         self.assertEqual(work.plan_revision, steps)
         self.assert_published_and_verified(work, version)
+
+
+class EscalationPublicationGuardTests(TestCase):
+    """The escalation setting stores no person: the guard accepts the project's single PM, and only the PM (D-245)."""
+    setUp = escalations.FactoryEscalationTests.setUp
+    start = escalations.FactoryEscalationTests.start
+    advance = escalations.FactoryEscalationTests.advance
+    decision = escalations.FactoryEscalationTests.decision
+    review = escalations.FactoryEscalationTests.review
+    ready = escalations.FactoryEscalationTests.ready
+
+    def test_with_no_named_publisher_the_projects_pm_is_accepted_and_anyone_else_refused(self):
+        self.ready()
+        version = escalation.document(self.w)
+        # The project's setting now names nobody, as the organisation's settings do; the work adopts it.
+        value = json.loads(Path('fixtures/factory-escalation.json').read_text())
+        value.pop('classification')
+        value.update(preparer_id=None, executor_id=None)
+        config = draft_operator_policy(self.a, self.c.pk, 'OPS.factory_escalation_execution', value, self.owner.pk, timezone.now())
+        transition(self.a, config.pk, 'validated')
+        transition(self.a, config.pk, 'active')
+        self.w.refresh_from_db()
+        factory.adopt_profile(self.a, self.w.pk, self.w.revision, config.pk, 'The setting names nobody; the PM publishes.')
+        self.w.refresh_from_db()
+        other = get_user_model().objects.create_user('not-the-pm')
+        Grant.objects.bulk_create([Grant(case=self.c, user=other, action=g.action) for g in Grant.objects.filter(case=self.c, user=self.a, active=True)])
+        self.assertEqual(self.w.policy_id, config.pk)
+        self.assertIsNone(reference_values(config)[0]['executor_id'])
+        # The fixture's Who does what names this person the project's PM; `other` holds the same permissions but no PM role.
+        self.assertEqual(resolve('D05.role_principal_assignments', self.c).status, 'ACTIVE')
+        with self.assertRaisesMessage(DatabaseError, REFUSED):
+            publish_as(self.w, version, other)
+        self.assertFalse(Publication.objects.filter(factory_work=self.w).exists())
+        self.assertEqual(publish_as(self.w, version, self.a).actor_id, self.a.pk)
+        self.assertEqual(project_pm(self.c), self.a.pk)
+        # A second PM in Who does what: the guard names no single PM, so it would accept nobody.
+        assignment = resolve('D05.role_principal_assignments', self.c).configuration
+        second = register_reference(self.a, self.c.pk, 'escalation:second-pm', 'schema:psl/role-assignment/v1',
+                                    {'role': 'PM', 'user_id': other.pk}, self.owner.pk)
+        activate(self.a, self.c, 'D05.role_principal_assignments', assignment.envelope['value'] + [second.ref], self.owner)
+        self.assertIsNone(project_pm(self.c))

@@ -1,48 +1,65 @@
-"""9 Dec 2026 (live, D-245): the weekly report and client minutes publisher is the project's PM from Who does what.
+"""9-10 Dec 2026 (live, D-245): where the sending setting names nobody, the publisher is the project's PM from Who does what.
 
-Since D-218 the organisation's execution setting names nobody: the application resolves the weekly report's preparer and
-publisher and the minutes publisher as the project's PM from the current `D05.role_principal_assignments`. The PostgreSQL
-guards still compared the publisher with the person named in the stored setting, which is empty, so every reviewed weekly
-report and client minutes publication was refused with "Exact same-case registered factory publication references required".
+Since D-218 the organisation's execution setting names nobody, and the escalation setting stores no person either; the
+application resolves the person by role from the project's current `D05.role_principal_assignments`. The PostgreSQL guards
+still compared the publisher (and preparer) with the person named in the stored setting, which is empty, so every reviewed
+weekly report, client minutes and escalation publication was refused with "Exact same-case registered factory publication
+references required".
 
-This is the change workflows 0124 (D-238) made for the leadership report. A named person is still checked exactly as before.
-Only where the setting names nobody, it is the organisation's own setting (recorded when it was put in force or copied to the
-project) and the case is operational, the person must hold the PM role in the project's current Who does what. Every other
-condition of each guard is unchanged.
+Design engineer decision (10 Dec 2026, "yes to all your questions"): a named person is still checked exactly as before. Only
+where the setting names nobody, the publisher (and the weekly and escalation preparer) must be the project's single active PM
+in the current Who does what (`psl_project_pm`). Nobody else is accepted, not even the PMO Lead, and two PMs accept neither.
+Every other condition of each guard is unchanged. Guards changed:
+- weekly report: `psl_reporting_principals` (publication and verification),
+- client minutes: the `pmo-minutes/v1` branch of `psl_publication_factory_scope` and its verification in `psl_factory_identity`,
+- escalation: `psl_escalation_document` (publication and verification).
 """
 from django.db import migrations
 
+PROJECT_PM = """
+CREATE OR REPLACE FUNCTION psl_project_pm(cid uuid) RETURNS bigint LANGUAGE sql STABLE AS $$
+ SELECT CASE WHEN count(DISTINCT pm.uid)=1 THEN min(pm.uid) END FROM (
+  SELECT (r->>'user_id')::bigint uid FROM policy_configuration pc, LATERAL psl_reporting_refs(pc.id) r
+  WHERE pc.case_id=cid AND pc.component='D05.role_principal_assignments' AND psl_reporting_policy(cid,pc.id)
+   AND r->>'role'='PM' AND psl_reporting_role(cid,(r->>'user_id')::bigint,pc.id,'PM')) pm;
+$$;
+"""
 
-def held_by_pm(setting, field, person, case='w.case_id', policy='p.id'):
-    return (f"({setting}->'{field}'='null'::jsonb AND psl_leadership_org_setting({case},{policy})"
-            f" AND psl_leadership_d05_holder({case},{person},'PM'))")
 
+def named_or_pm(named, person, case):
+    """The named person, or the project's single PM where the setting names nobody."""
+    return f"({named}={person}::text OR ({named} IS NULL AND {person}=psl_project_pm({case})))"
 
-# Weekly report: preparer and publisher (pmo-weekly-report/v1 resolves both from the PM).
-REPORTING_OLD = " AND cfg->>'executor_id'=publisher::text AND cfg->>'preparer_id'=v.created_by_id::text"
-REPORTING_NEW = (" AND (cfg->>'executor_id'=publisher::text OR " + held_by_pm('cfg', 'executor_id', 'publisher') + ")"
-                 " AND (cfg->>'preparer_id'=v.created_by_id::text OR " + held_by_pm('cfg', 'preparer_id', 'v.created_by_id') + ")")
-
-# Client minutes publication (pmo-minutes/v1 resolves the publisher from the PM).
-MINUTES_SCOPE_OLD = "     AND NEW.actor_id=(psl_schedules_values(p.id)->0->>'executor_id')::bigint"
-MINUTES_SCOPE_NEW = ("     AND (NEW.actor_id=(psl_schedules_values(p.id)->0->>'executor_id')::bigint OR "
-                     + held_by_pm('psl_schedules_values(p.id)->0', 'executor_id', 'NEW.actor_id') + ")")
-
-# Client minutes verification by its publication receipts.
-MINUTES_VERIFIED_OLD = "      AND p.actor_id=(psl_schedules_values(NEW.policy_id)->0->>'executor_id')::bigint"
-MINUTES_VERIFIED_NEW = ("      AND (p.actor_id=(psl_schedules_values(NEW.policy_id)->0->>'executor_id')::bigint OR "
-                        + held_by_pm('psl_schedules_values(NEW.policy_id)->0', 'executor_id', 'p.actor_id',
-                                     'NEW.case_id', 'NEW.policy_id') + ")")
 
 SWAPS = [
-    ('psl_reporting_principals(bigint,bigint,bigint)', REPORTING_OLD, REPORTING_NEW),
-    ('psl_publication_factory_scope()', MINUTES_SCOPE_OLD, MINUTES_SCOPE_NEW),
-    ('psl_factory_identity()', MINUTES_VERIFIED_OLD, MINUTES_VERIFIED_NEW),
+    # Weekly report: preparer and publisher.
+    ('psl_reporting_principals(bigint,bigint,bigint)',
+     " AND cfg->>'executor_id'=publisher::text AND cfg->>'preparer_id'=v.created_by_id::text",
+     " AND " + named_or_pm("cfg->>'executor_id'", 'publisher', 'w.case_id')
+     + " AND " + named_or_pm("cfg->>'preparer_id'", 'v.created_by_id', 'w.case_id')),
+    # Client minutes publication.
+    ('psl_publication_factory_scope()',
+     "     AND NEW.actor_id=(psl_schedules_values(p.id)->0->>'executor_id')::bigint",
+     "     AND " + named_or_pm("(psl_schedules_values(p.id)->0->>'executor_id')", 'NEW.actor_id', 'w.case_id')),
+    # Client minutes verification by its publication receipts.
+    ('psl_factory_identity()',
+     "      AND p.actor_id=(psl_schedules_values(NEW.policy_id)->0->>'executor_id')::bigint",
+     "      AND " + named_or_pm("(psl_schedules_values(NEW.policy_id)->0->>'executor_id')", 'p.actor_id', 'NEW.case_id')),
+    # Escalation publisher.
+    ('psl_escalation_document(bigint,bigint,bigint,bigint,bigint,bigint,jsonb,jsonb)',
+     " AND cfg.content->>'executor_id'=publisher_id_arg::text",
+     " AND " + named_or_pm("cfg.content->>'executor_id'", 'publisher_id_arg', 'w.case_id')),
+    # Escalation preparer.
+    ('psl_escalation_document(bigint,bigint,bigint,bigint,bigint,bigint,jsonb,jsonb)',
+     "psl_escalation_grants(w.case_id,(cfg.content->>'preparer_id')::bigint,",
+     "psl_escalation_grants(w.case_id,COALESCE((cfg.content->>'preparer_id')::bigint,psl_project_pm(w.case_id)),"),
 ]
 
 
 def swap(schema_editor, forward):
-    for signature, before, after in SWAPS:
+    if forward:
+        schema_editor.execute(PROJECT_PM, params=None)
+    for signature, before, after in (SWAPS if forward else reversed(SWAPS)):
         with schema_editor.connection.cursor() as cursor:
             cursor.execute('SELECT pg_get_functiondef(%s::regprocedure)', [signature])
             ddl = cursor.fetchone()[0]
@@ -52,6 +69,8 @@ def swap(schema_editor, forward):
         if ddl.count(old) != 1:
             raise RuntimeError(f'{signature} has an unexpected publisher check')
         schema_editor.execute(ddl.replace(old, new), params=None)
+    if not forward:
+        schema_editor.execute('DROP FUNCTION psl_project_pm(uuid)', params=None)
 
 
 class Migration(migrations.Migration):
