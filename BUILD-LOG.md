@@ -1,5 +1,7 @@
 # Build progress log
 
+10 December 2026. Station pages for L05 Planning (API `1.98.0`, no migration). Branch `feat/stations-planning`. Planning line is 3 stations (Plan, Baseline agreed, Hand off to delivery); new read-only `schedule` on the project's planning read; the work page draws the shared station bar and one station at a time for `planning/v1` as it does for `engagement/v1`.
+
 10 December 2026. Station pages for Log a received bid and Engagement (API `1.97.0`, no migration). Shared station rows/bar/reference drawer in `frontend/src/features/stations/`; Costing unchanged and its tests pass. Engagement line is 3 stations; new read fields on `GET /work/{id}/engagement`. Branch `feat/stations-bid-engagement`.
 
 9 December 2026 (evening). Weekly report and client minutes publish again (D-245, `workflows.0128`, no API change). The database guards compared the publisher with the empty D-218 execution setting; they now accept the project's PM from Who does what where the organisation's setting names nobody, and still refuse anyone else. `resume_report_publications` records the refused tries as failed, gives back the steps they used and wakes the background request. Dry run on a copy of live: Lendora works 10 (MTG-001) and 11 (weekly report) published to the PM's inbox and verified.

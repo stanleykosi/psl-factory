@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 10 December 2026 · Station pages for L05 Planning (API 1.98.0, no migration)
+
+Planning (3 stations: Plan, Baseline agreed, Hand off to delivery) now looks and works like its boards, desktop and phone, on the shared station page in `frontend/src/features/stations/`. The tracking read's planning line is now those 3 stations with a per-station "your turn" (the PM confirms the plan, the PM agrees the baseline; the factory hands off). `GET /projects/{case}/planning` gained a read-only `schedule` (Costing's milestones by week, its billing split, the planned start, who confirmed the plan, agreed the baseline and when, and when the hand-off was recorded). The plan itself is Costing's, so its rows are plain words: phases, weeks and dates cannot be edited in Planning (no server write exists; held). Not drawn because the product cannot do them: the client's title and date, a proof upload, "Asked for changes", "Team told", "Release work created", Tola's per-row reasons. Authorization unchanged.
+
 ## 10 December 2026 · Station pages for Log a received bid and Engagement (API 1.97.0, no migration)
 
 Log a received bid (2 stations) and Engagement (3 stations: Project details, Assign the PM, Registered) now look and work like their boards, desktop and phone, using Costing's station pattern lifted into `frontend/src/features/stations/`. The Engagement read gained plain read fields (project name, contact, contract total, billing stages, PM, step times); the tracking read's engagement line is now 3 stations with a per-station "your turn". The queue's Unassigned rows open `/received-bids/<case>`. Authorization unchanged. The Confirm step on L01 saves nothing (the bid is recorded when logged).
