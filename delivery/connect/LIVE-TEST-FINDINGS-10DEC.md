@@ -118,3 +118,16 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
   - Client signs shows "Price: Unknown" on a signed SOW.
   - My work shows work 5 as "FIX · Prior commercial submission needs review" while the work is Verified and all 9 stations are done.
 - **Planning receipt:** it shows the technical id "planning-packet-188".
+
+### 18. Escalation and Minutes: the header and the decider show Kosisochukwu Alimba as PM, not Camala (work 18, work 17)
+- **Why:** Camala is Lendora's PM and raised the escalation. Your 10 Dec decision was "the PM or a PMO Lead decides", but the Decide station names only Kosisochukwu Alimba, and Camala gets no Decide button.
+- **Where:** /work/18 (escalation raised by Camala on ISS-001, To the client) → Decide to escalate. Also /work/17 after Send for review.
+- **What:**
+  - The header says "LENDORA-2026-12-09 · PM Kosisochukwu Alimba". "Who decides" is Kosisochukwu Alimba, and the panel says "Waiting for the project's PM or a PMO Lead".
+  - Either the header shows the person the work is waiting on and labels them "PM", or the work's PM is set wrongly. Check "Who does what" for Lendora, and that the PM gets the decision.
+  - Starting the escalation works well: Tola pre-wrote the reason from the issue record, and the Problem station was done in about 30 s.
+
+### 19. Change: "PSL to confirm" wraps one letter per line in the price table (work 9)
+- **Where:** /work/9 → Authorise → The price → Extra fee, at the 800 px pane width.
+- **What:** the value column is too narrow, so "PSL to confirm" stacks one letter per line.
+- **Behaviour:** the change is correctly held at Authorise until PSL's re-pricing rule exists. The button is disabled with a plain reason. Because of that hold, the Change notice, execution and close screens can't be reached on live.
