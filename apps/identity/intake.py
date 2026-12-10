@@ -130,6 +130,9 @@ def create_case(actor,tenant,reference,title,kind):
     # 4 Dec 2026: and with Who does what (D05) filled in from the organisation's staff roles (apps/policy/role_sync.py).
     from apps.policy.role_sync import sync_safely
     sync_safely(c)
+    # 10 Dec 2026: and with the organisation's client signature rule (D11.client_signature_contract) on operational projects.
+    from apps.policy.client_signature import put_in_force_safely
+    put_in_force_safely(c)
     # Copying the rules (and the role sync) move the project's version on; the caller continues from the current one.
     c.refresh_from_db(fields=['revision'])
     return c

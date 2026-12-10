@@ -69,6 +69,20 @@ def put_in_force(case):
     return True
 
 
+def put_in_force_safely(case):
+    """Put the company-wide client signature rule in force when a new operational project is created; never blocks creation."""
+    if case.synthetic or case.kind != 'project':
+        return False
+    rule_set = organisation_rules.current_set(case.tenant, False)
+    if rule_set is None or case.pk == rule_set.home_id:
+        return False
+    try:
+        with transaction.atomic():
+            return put_in_force(case)
+    except (ValidationError, PermissionDenied):
+        return False
+
+
 def plan(tenant):
     """[(project, 'set' | 'kept')]"""
     projects = Case.objects.filter(tenant=tenant, synthetic=False, kind='project').order_by('created_at', 'pk')
