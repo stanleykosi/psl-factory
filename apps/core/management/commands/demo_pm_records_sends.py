@@ -5,14 +5,20 @@ so minutes, weekly reports, escalations and SOW sends were "delivered" inside PS
 recipient grants without the client-audience rows (internal rows stay), through the policy service: the old version is superseded
 and kept, with the actor, the reason and the audit event. Where no valid version is left, the component is retired for the project.
 Repeatable: a project with no client-audience recipient is left alone. Development or demo environments only.
+
+--project names one project outside the synthetic demo tenant (e.g. Lendora on the local live copy, whose values are demo
+values entered by the team). It needs --reason, and the actor is the user who set up the current recipient version unless
+--actor names one. Approved by the design engineer for Lendora on 10 Dec 2026.
 """
 import os
 from datetime import timedelta
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
+from apps.core.models import Case
 from apps.core.services import add_evidence
 from apps.policy.models import RegisteredReference
 from apps.policy.services import resolve, save_draft, transition
@@ -38,18 +44,30 @@ class Command(BaseCommand):
         group = parser.add_mutually_exclusive_group(required=True)
         group.add_argument('--case', help='one demo project, by id')
         group.add_argument('--all-demo', action='store_true', help='every demo project')
+        group.add_argument('--project', help='one project outside the demo tenant, by id (needs --reason)')
+        parser.add_argument('--reason', help='why, recorded on the policy decision (required with --project)')
+        parser.add_argument('--actor', help='username recorded as the actor (with --project; default: who set up the current version)')
 
-    def handle(self, *args, case=None, all_demo=False, **options):
+    def handle(self, *args, case=None, all_demo=False, project=None, reason=None, actor=None, **options):
         environment = os.getenv('PSL_ENV', 'development')
         if environment not in ('development', 'demo'):
             raise CommandError(f'Refusing to run: PSL_ENV is {environment!r}; this is for development or demo only.')
+        if project:
+            if not (reason or '').strip():
+                raise CommandError('--project needs --reason.')
+            target = Case.objects.filter(pk=project, kind='project').first()
+            if target is None:
+                raise CommandError('No project has that id.')
+            user = get_user_model().objects.get(username=actor) if actor else None
+            self.stdout.write(f'{target.title}: {self.fix(target, actor=user, reason=reason.strip(), source="design-engineer:demo-value")}')
+            return
         cases = demo_projects() if all_demo else demo_projects().filter(pk=case)
         if not all_demo and not cases:
             raise CommandError('No demo project has that id.')
         for project in cases:
             self.stdout.write(f'{project.title}: {self.fix(project)}')
 
-    def fix(self, case):
+    def fix(self, case, actor=None, reason=REASON, source='synthetic:psl-demo'):
         current = resolve(COMPONENT, case)
         if current.status != 'ACTIVE':
             return f'unchanged (recipient grants are {current.status.lower()})'
@@ -60,8 +78,8 @@ class Command(BaseCommand):
             (dropped if content.get('audience') == 'client' else kept).append((ref, version, content))
         if not dropped:
             return 'unchanged (no client-audience recipient)'
-        actor = admin()
-        decision = add_evidence(actor, case.pk, 'policy_decision', REASON, 'synthetic:psl-demo')
+        actor = actor or (old.created_by if source != 'synthetic:psl-demo' else admin())
+        decision = add_evidence(actor, case.pk, 'policy_decision', reason, source)
         envelope = dict(old.envelope, human_decision_ref=f'evidence:{decision.pk}',
                         evidence_refs=[f'evidence:{decision.pk}'],
                         effective_from=(timezone.now() - timedelta(minutes=1)).isoformat(),

@@ -97,3 +97,19 @@ class DemoPmRecordsSendsTests(TestCase):
         self.assertTrue(sow_sent.sending_set_up(self.case))
         self.run_command('--all-demo', env='demo')
         self.assertFalse(sow_sent.sending_set_up(self.case))
+
+    def test_one_named_project_needs_a_reason_and_keeps_history(self):
+        self.old_demo()
+        with self.assertRaises(CommandError):
+            self.run_command('--project', str(self.case.pk))
+        before = self.states()
+        output = self.run_command('--project', str(self.case.pk), '--reason', 'Design engineer: the PM records client sends.')
+        self.assertIn('removed 1 client-audience recipient', output)
+        self.assertFalse(sow_sent.sending_set_up(self.case))
+        self.assertEqual(self.states()[len(before) - 1], (before[-1][0], 'superseded'))
+        decision = Evidence.objects.filter(case=self.case, kind='policy_decision').order_by('-pk').first()
+        self.assertIn('the PM records client sends', decision.body)
+
+    def test_a_named_project_that_does_not_exist_is_refused(self):
+        with self.assertRaises(CommandError):
+            self.run_command('--project', '00000000-0000-0000-0000-000000000000', '--reason', 'x')
