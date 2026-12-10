@@ -60,7 +60,7 @@ export function setWhen(label: string, value: string, scope: Scope = screen) {
 /** The work page's engine controls (Resume, Cancel, Pause and Continue background work) sit in its More menu. These open it and
  *  return the item named `name`; a held item answers `disabled` from its aria-disabled, as a button would. */
 export function queryControl(name: string): HTMLButtonElement | null {
-  const more = screen.queryByRole('button', { name: 'More' });
+  const more = screen.queryByRole('button', { name: /^More( actions)?$/ });
   if (!more) return null;
   if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
   const item = screen.queryByRole('menuitem', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) });
@@ -72,7 +72,7 @@ export function control(name: string): HTMLButtonElement {
   return item;
 }
 export async function findControl(name: string): Promise<HTMLButtonElement> {
-  const more = await screen.findByRole('button', { name: 'More' });
+  const more = await screen.findByRole('button', { name: /^More( actions)?$/ });
   if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
   const item = await screen.findByRole('menuitem', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) });
   return Object.defineProperty(item, 'disabled', { configurable: true, get: () => item.getAttribute('aria-disabled') === 'true' }) as HTMLButtonElement;

@@ -189,6 +189,18 @@ export function HypercareActions({ readback, ctx, commands, reload, onAccessLost
                 )}
                 {openIssuesBlock}
                 {next && <SectionView section={next} level={2} />}
+                {viewed === null && criteriaCmd && (
+                  <>
+                    {problem(CRITERIA_ID)}
+                    <CriteriaForm readback={readback} send={send} command={criteriaCmd} onStart={start(CRITERIA_ID)} onDrafted={() => void afterDraft()} />
+                  </>
+                )}
+                {viewed === null && readback.can_draft_criteria && (
+                  <>
+                    {problem(REVIEW_ID)}
+                    <CriteriaReview caseId={ctx.caseId} workId={ctx.workId} policy={policy.state} refresh={policy.refresh} drafted={drafted} send={send} onStart={start(REVIEW_ID)} onOutcome={setOutcome} />
+                  </>
+                )}
                 <p className="st-foot">Engineering and Infrastructure record their readings here. Tola compares them with the hypercare criteria on the Evaluate station.</p>
               </>
             }
