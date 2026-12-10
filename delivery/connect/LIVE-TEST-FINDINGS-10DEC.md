@@ -176,3 +176,12 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
   - Ojowa, the client contact, is listed but shows no delivery.
   - Find out whether the factory sent a delivery to the PM's own address (the minutes' "publisher"), and make Send show who it really went to.
   - If sending to the client isn't set up, ask the PM to record the send, as the Weekly report does.
+
+### 25. Escalation: after approval, Send shows technical or stale text, and no one can see the recipients (work 18)
+- **Where:** /work/18 → Review (approved by Kosisochukwu with no note, which worked) → Send and confirm.
+- **What:**
+  - Right after approving, the Send station said "Tola is reading the issue and who needs to decide.", text left over from station 1.
+  - A minute later it said "Reserve the reviewed communication for configured recipients", which is technical wording.
+  - "Recipients not available to you" is shown to the PMO Lead and the PM alike, so nobody can check who the client note goes to.
+  - "The factory sends the approved note by itself", but after about a minute it still showed "Not sent yet".
+  - Compare minutes work 17, which finished as delivered to Camala (finding 24). Check where the factory actually sends client notes in this setup.
