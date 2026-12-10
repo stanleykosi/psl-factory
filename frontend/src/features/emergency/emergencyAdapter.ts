@@ -6,7 +6,7 @@ import { ApiError } from '@/api/errors';
 import { registerLineAdapter, type LineAdapter } from '@/features/workspace/adapter';
 
 import { EmergencyActions } from './EmergencyActions';
-import { emergencyCommands, emergencySections, type FollowupRead, type Readback } from './emergencyModel';
+import { emergencyCommands, type FollowupRead, type Readback } from './emergencyModel';
 
 const LISTED = new Set(['retrospective', 'report', 'complete']);
 
@@ -38,7 +38,8 @@ async function read(_ref: { key: string; url: string }, ctx?: { workId: number; 
 export const emergencyAdapter: LineAdapter<Readback> = {
   key: 'emergency',
   read,
-  sections: emergencySections,
+  // the records sit behind the station page's Reference link (EmergencyActions)
+  sections: () => [],
   commands: emergencyCommands,
   Actions: EmergencyActions,
 };
