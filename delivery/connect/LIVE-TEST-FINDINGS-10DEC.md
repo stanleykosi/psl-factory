@@ -236,3 +236,15 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
     - Only a "Fixed" or "resolved" report moves it to station 3, "Close", where the PM checks it.
     - The line is Done only when the PM records Resolved and closes it.
     - The "Is it resolved?" Resolved / Not resolved control is right for station 3, but should appear only after the owner reports it fixed.
+
+## Bid and Engagement (L01, L04), 10 Dec 17:40, as Camala
+- **L01 Log a received bid:** not offered to Camala. By rule (1 Dec, D-217), only the PMO Lead or the CEO logs a received bid. Testing needs Kosisochukwu signed in.
+- **L04 Engagement:** needs a signed SOW on the project. Lendora's engagement is already done, and Anchoria and AMG have no signed SOW. So L01 → Costing → signed SOW → L04 → L05 Planning is one chain, tested in one run on a new bid.
+
+### 30. Engagement start form shows technical choices and a dead end (Start → Log an engagement)
+- **Why:** the PM is asked to choose "Route A · converted from a won bid / Route B · direct engagement, backed by evidence on the same case / Route C · needs Product intake evidence" and a "Source record". On Anchoria it says "No source records on this project to start from yet", but the Start engagement button stays enabled.
+- **Where:** Start → Log an engagement → project Anchoria.
+- **What:**
+  - Per board L04-1, Tola fills the details from the signed SOW, and the PM only confirms. The start should need only the project.
+  - If the project has no signed SOW, say plainly: "Anchoria has no signed SOW yet. An engagement starts after the client signs. Open Costing." Disable Start until then.
+  - Hide the route codes. Pick the route from what exists: a won bid gives A; otherwise ask in plain words.
