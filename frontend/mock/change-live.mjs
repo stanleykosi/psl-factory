@@ -16,7 +16,7 @@
 import { idOf } from './projects.mjs';
 import { workLive } from './work-live.mjs';
 
-export const CHANGE_PATH = /^\/api\/v1\/(?:work\/(49(?:0[1-9]|1[0-3]|99)|77\d\d|142\d\d)(\/change|\/staff-records)?|projects\/([^/]+)\/ordinary-changes)$/;
+export const CHANGE_PATH = /^\/api\/v1\/(?:work\/(49(?:0[1-9]|1[0-3]|99)|77\d\d|142\d\d)(\/change|\/staff-records|\/tracking)?|projects\/([^/]+)\/ordinary-changes)$/;
 
 const NOW = '2026-11-26T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -42,7 +42,7 @@ const SCENARIO = {
 };
 
 const EVIDENCE = [{ id: 7901, version: 1, kind: 'security_assessment' }, { id: 7902, version: 2, kind: 'meeting_minutes' }];
-const row = (team, recorded, summary = null, effort = null, id = null) => ({ team, status: recorded ? 'Recorded' : 'Missing', assessment_id: recorded ? id : null, summary, effort });
+const row = (team, recorded, summary = null, effort = null, id = null) => ({ team, status: recorded ? 'Recorded' : 'Missing', assessment_id: recorded ? id : null, summary, effort, cost_impact: recorded ? team === 'Engineering' : null, timeline_impact: recorded ? false : null, client_facing: recorded ? null : null, recorded_by: recorded ? 'Ada Okafor' : null, recorded_at: recorded ? NOW : null });
 const IMPACT_3 = [row('Engineering', true, '4 person-days · no impact on go-live', '4', 801), row('QA', true, '1 day of regression testing', '1', 802), row('Infra', true, 'Not needed for this change', null, 803), row('Security', false)];
 const IMPACT_4 = IMPACT_3.map((r) => (r.team === 'Security' ? row('Security', true, 'Uses the existing SMS provider.', '0.5', 804) : r));
 const decider = (role, status, verdicts = []) => ({ role, status, verdicts });
@@ -154,7 +154,7 @@ const item = (id) => {
     status_label: 'Action needed',
     reference: 'CHG-0031',
     output_url: null,
-    tracking_url: null,
+    tracking_url: `/api/v1/work/${id}/tracking`,
     agent: null,
     verified_at: null,
     updated_at: NOW,
@@ -165,6 +165,31 @@ const item = (id) => {
     panels: [{ key: 'change', url: `/api/v1/work/${id}/change`, contract_path: '/api/v1/work/{work_id}/change' }],
   };
 };
+
+/** The tracking read's stations, from the change as the server walks it (apps/workflows/line_stations.py): seven stations, the logged change always done. */
+const ORDER = ['impact', 'authorization', 'notice', 'execution', 'go_live', 'signatures', 'complete'];
+function tracking(id) {
+  const c = current(id);
+  const [, template] = workLive({ method: 'get', url: new URL('http://mock/api/v1/work/4102/tracking'), scenario: undefined, csrfOk: true, persona: 'finance_lead' });
+  const at = ORDER.indexOf(c.stage);
+  const decided = at > 1 || (at === 1 && c.decisions.length > 0 && c.decisions.every((d) => /^approve/i.test(d.status)));
+  const done = { change: true, impact: at > 0, decide: decided, authorize: at > 1, notice: at > 2, execution: at > 4, close: false };
+  let current_station = null;
+  const stations = [['change', 'The change', 'the project’s PM'], ['impact', 'Impact', 'Engineering, QA, Infra and Security (recorded by the PM)'], ['decide', 'Decide', 'the deciders'], ['authorize', 'Authorise', 'the change authoriser'], ['notice', 'Change notice', 'the PMO Lead'], ['execution', 'Execution and evidence', 'the PM with Engineering and QA'], ['close', 'Close with signatures', 'the PM']].map(([key, label, role]) => {
+    let status;
+    if (current_station === null && done[key] !== true) {
+      current_station = key;
+      status = 'current';
+    } else status = current_station === null ? 'done' : 'todo';
+    return { key, label, role, agent: false, status };
+  });
+  if (c.closure_id !== null) {
+    current_station = null;
+    for (const st of stations) st.status = 'done';
+  }
+  const next = current_station === null ? { text: 'Done. Nothing more is needed on this line.', for_you: false, target: null, button: null } : { text: c.next_action, for_you: true, target: null, button: null };
+  return { ...template, work_id: id, line: { stations, current_station, closed: false, next_step: next } };
+}
 
 const int = (v) => Number.isInteger(v) && v >= 1;
 const text = (v, max) => typeof v === 'string' && v.trim() !== '' && v.length <= max;
@@ -441,5 +466,6 @@ export function changeLive({ method, url, scenario, csrfOk, persona, rawBytes })
   if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (!found[2]) return [200, item(id)];
   if (found[2] === '/staff-records') return [200, staffRead(id)];
+  if (found[2] === '/tracking') return [200, tracking(id)];
   return [200, strip(current(id))];
 }

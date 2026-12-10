@@ -1,20 +1,20 @@
 'use client';
 
 // F-111B: the issue page's own controls (the adapter's `Actions` slot): post an owner update, record the owner's reply, set an owner
-// and message the owner. Which one is drawn is the follow-up read's flags (controls() in issueFollowupCommands.ts); the page has no
+// and message the owner. 10 Dec 2026 (L06 boards): they are drawn by the station pages (IssueStations), one station at a time; this
+// keeps the sending, the locks and the re-read. Which one is drawn is the follow-up read's flags (controls() in issueFollowupCommands.ts); the page has no
 // rule about who may act, and a control the read does not offer is absent. Sending, the press lock and the error words are
 // useWorkCommand's. What a press did is told from the re-read (confirmation()), as a toast, never from the 200/201 and never as a
 // lasting success box. A message send whose answer was lost locks the message controls until a re-read shows something new.
 import { useState } from 'react';
 
-import { Callout, useToastWhen } from '@/components';
+import { useToastWhen } from '@/components';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useScopedWriteLock } from '@/features/workspace/useWriteLock';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
-import { OwnerFormView, UpdateFormView } from './IssueForms';
+import { IssueStations } from './IssueStations';
 import { assignCommand, confirmation, controls, IDS, UNCERTAIN_IDS, type Done } from './issueFollowupCommands';
-import { MessagePanel } from './MessagePanel';
 import { messageStateKey } from './messageSteps';
 import type { Readback } from './model';
 import type { Panel } from './Press';
@@ -28,7 +28,6 @@ export function IssueFollowupActions({ readback, ctx, commands, reload, onAccess
   const [ownerOpen, setOwnerOpen] = useState(false);
 
   const show = controls(readback);
-  const f = readback.followup;
   const messages = 'error' in readback.messages ? null : readback.messages;
   const messageKey = messages ? `issue-message:${messageStateKey(messages)}` : null;
   const uncertain = messageKey !== null && store.locked.has(messageKey);
@@ -58,20 +57,30 @@ export function IssueFollowupActions({ readback, ctx, commands, reload, onAccess
   const respond = cmd(IDS.respond);
   const reply = cmd(IDS.reply);
   const failure = send.notice?.kind === 'error' ? send.notice : null;
-  if (!show.update && !show.reply && !show.assign && !show.message) return null;
+  const problem = failure ? (
+    <>
+      {failure.text}
+      {failure.detail && <> {failure.detail}</>}
+    </>
+  ) : null;
 
   return (
-    <div className="wr-actions">
-      {show.update && respond && <UpdateFormView mode="update" team={f.team.mode === 'team'} nextAction={f.next_action} panel={panel} command={respond} proofs={proofs} />}
-      {show.reply && reply && <UpdateFormView mode="reply" team nextAction={f.next_action} panel={panel} command={reply} proofs={proofs} />}
-      {show.assign && assign && <OwnerFormView panel={panel} command={assign} owners={register.data?.owners ?? []} proofs={proofs} open={ownerOpen} onOpen={() => setOwnerOpen(true)} assignment={f.assignment} />}
-      {show.message && messages && <MessagePanel messages={messages} commands={commands} panel={panel} uncertain={uncertain} />}
-      {failure && (
-        <Callout kind="problem">
-          {failure.text}
-          {failure.detail && <> {failure.detail}</>}
-        </Callout>
-      )}
-    </div>
+    <IssueStations
+      readback={readback}
+      panel={panel}
+      show={show}
+      respond={respond}
+      reply={reply}
+      assign={assign}
+      proofs={proofs}
+      owners={register.data?.owners ?? []}
+      ownerOpen={ownerOpen}
+      onOwnerOpen={() => setOwnerOpen(true)}
+      uncertain={uncertain}
+      commands={commands}
+      problem={problem}
+      verified={ctx.state === 'verified'}
+      caseId={ctx.caseId}
+    />
   );
 }

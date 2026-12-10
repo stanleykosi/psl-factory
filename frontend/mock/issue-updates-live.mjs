@@ -8,7 +8,9 @@
 // (every flag false); 7910 team owner with a response task (update form with the reply fields).
 // Scenarios (cookie psl_mock_scenario or header x-mock-scenario): a status number answers every route here with it; w403, w403csrf,
 // w409, w422, w429, w503, w500 answer only the writes; wdrop (the write ran, the answer is lost) and wdrop0 (nothing ran).
-export const ISSUE_UPDATES_PATH = /^\/api\/v1\/(?:work\/(79(?:0[1-9]|1[01]))(\/issue-followup)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(79(?:0[1-9]|1[01]))\/issues(?:\/(\d+)(?:\/(messages|team-replies|assignment))?)?)$/;
+import { workLive } from './work-live.mjs';
+
+export const ISSUE_UPDATES_PATH = /^\/api\/v1\/(?:work\/(79(?:0[1-9]|1[01]))(\/issue-followup|\/tracking)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(79(?:0[1-9]|1[01]))\/issues(?:\/(\d+)(?:\/(messages|team-replies|assignment))?)?)$/;
 
 const NOW = '2026-11-27T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -86,13 +88,31 @@ const bump = (s) => {
 };
 
 const work = (id, s) => ({
-  id, case_id: caseOf(id), title: s.issue.title, line: 'pmo_issues', state: 'waiting', status_label: 'Waiting', owner: s.team.assignment_id === null ? null : s.team.label, sample: false,
+  id, case_id: caseOf(id), title: s.issue.title, line: 'pmo-issues/v1', state: 'waiting', status_label: 'Waiting', owner: s.team.assignment_id === null ? null : s.team.label, sample: false,
   updated_at: `${NOW.slice(0, 17)}${String(s.revision).padStart(2, '0')}Z`, django_url: `/work/${id}/`, api_url: `/api/v1/work/${id}`, reference: null, started_at: '2026-11-20T09:00:00Z', verified_at: null,
   queue_output_url: null, exception_code: null, exception_next_step: null, exception_started_at: null, action_kind: null, station: null, agent: null,
-  tracking_url: null, proofs_url: null, revision: s.revision, case_revision: s.caseRevision, next_step: s.next, blocker: '', tasks: [], screens: [], actions: [],
+  tracking_url: `/api/v1/work/${id}/tracking`, proofs_url: null, revision: s.revision, case_revision: s.caseRevision, next_step: s.next, blocker: '', tasks: [], screens: [], actions: [],
   progress: null, aggregate: null, panels: [{ key: 'issue-followup', url: `/api/v1/work/${id}/issue-followup`, contract_path: null }], output_url: null,
   information: [], available_control: [],
 });
+
+/** The tracking read's stations, from the issue as the server walks it (apps/workflows/line_stations.py): The issue, Owner acknowledges and reports, Close. */
+function tracking(id, s) {
+  const [, template] = workLive({ method: 'get', url: new URL('http://mock/api/v1/work/4102/tracking'), scenario: undefined, csrfOk: true, persona: 'finance_lead' });
+  const acknowledged = s.issue.acknowledged_at !== null;
+  const stations = [['investigate', 'The issue', 'Tola', true, true], ['owner', 'Owner acknowledges and reports', 'the issue’s owner', false, acknowledged], ['close', 'Close', 'the project’s PM', false, false]];
+  let current = null;
+  const rows = stations.map(([key, label, role, agent, done]) => {
+    let status;
+    if (current === null && !done) {
+      current = key;
+      status = 'current';
+    } else status = current === null ? 'done' : 'todo';
+    return { key, label, role, agent, status };
+  });
+  const next = { text: s.next, for_you: s.can || s.task !== null, target: null, button: null };
+  return { ...template, work_id: id, line: { stations: rows, current_station: current, closed: false, next_step: next } };
+}
 
 const followup = (id, s) => ({
   expected_revision: s.revision, case_revision: s.caseRevision, issue: s.issue, team: s.team, source_id: 700 + s.issue.id, can_request_update: s.can,
@@ -297,7 +317,7 @@ export function issueUpdatesLive({ method, url, scenario, csrfOk, persona, rawBy
     return [405, { code: 'method_not_allowed', message: 'Read only.' }];
   }
   if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
-  if (found[1]) return [200, found[2] ? followup(id, s) : work(id, s)];
+  if (found[1]) return [200, found[2] === '/tracking' ? tracking(id, s) : found[2] ? followup(id, s) : work(id, s)];
   if (issueId === null) return [200, { case_revision: s.caseRevision, issues: [s.issue], next_before: null, owners: OWNERS, proofs: PROOFS }];
   if (part === 'messages') return [200, messages(s)];
   if (part) return [405, { code: 'method_not_allowed', message: 'Read only.' }];

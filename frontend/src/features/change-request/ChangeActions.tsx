@@ -4,24 +4,23 @@
 // authorisation. Which of them is drawn is the read's answer (`assessors`, each row's `verdicts`, `can_authorize`); the page has no rule
 // about who may act. Sending, locking and error words are useWorkCommand's. Every press is one request, nothing is sent again by itself, and
 // no word of "recorded", "approved" or "authorised" is drawn here: the sections say what the re-read shows. After an accepted write the
-// controls stay off until a new read lands, so the next write never uses the old revisions.
+// controls stay off until a new read lands, so the next write never uses the old revisions. 10 Dec 2026 (L07 boards): the controls are
+// drawn by the station pages (ChangeStations); this keeps the sending, the locks, the drafts and the confirmations.
 import { useState } from 'react';
 
-import { Button, Callout, Dialog, Select, TextArea, type SelectOption } from '@/components';
+import { Button, Dialog } from '@/components';
 import { StaffRecordForm } from '@/features/staff-records/StaffRecordForm';
 import { StaffRecordsBlock } from '@/features/staff-records/StaffRecordsBlock';
 import { RECORD_ID } from '@/features/staff-records/staffRecords';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
+import { ReceiptProblem } from '@/features/work-item/live/StationLayout';
 
-import { AssessForm } from './AssessForm';
-import { FollowActions } from './FollowActions';
+import { ChangeStations } from './ChangeStations';
 import { FOLLOW_IDS } from './followSections';
-import { authorizeHeld, authorizeInputs, authorizeOffered, decideHeld, decideInputs, IDS, NOTE_LIMIT, proofLabel, TEXT, type Change, type Decider, type Readback, type Verdict } from './changeModel';
+import { authorizeInputs, decideHeld, decideInputs, IDS, proofLabel, TEXT, type Change, type Decider, type Readback, type Verdict } from './changeModel';
 
 const VERDICT_WORDS: Record<Verdict, string> = { approve: 'Approve', return: 'Return', reject: 'Reject' };
-/** Return and reject ask for one more confirmation before they are sent. */
-const CONFIRMED: Verdict[] = ['return', 'reject'];
 type Draft = { note: string; evidence: string | undefined };
 const NO_DRAFT: Draft = { note: '', evidence: undefined };
 
@@ -47,15 +46,9 @@ export function ChangeActions({ readback, ctx, commands, reload, onAccessLost }:
     return outcome === 'sent';
   };
 
-  const assess = byId('change.assess');
-  const decide = byId('change.decide');
-  const authorize = byId('change.authorize');
   const draftOf = (role: string) => drafts[role] ?? NO_DRAFT;
   const setDraft = (role: string, patch: Partial<Draft>) => setDrafts((d) => ({ ...d, [role]: { ...(d[role] ?? NO_DRAFT), ...patch } }));
-  const proofs: SelectOption[] = c.evidence.map((p) => ({ value: String(p.id), label: proofLabel(p) }));
-
-  // a row with no verdicts is drawn only when a note typed for it is still unsent (a decision recorded by someone else meanwhile)
-  const rows = c.decisions.filter((d) => d.verdicts.length > 0 || draftOf(d.role).note.trim() !== '');
+  const proofs: { value: string; label: string }[] = c.evidence.map((p) => ({ value: String(p.id), label: proofLabel(p) }));
 
   const sendDecision = (role: Decider['role'], verdict: Verdict) => {
     const d = draftOf(role);
@@ -66,108 +59,48 @@ export function ChangeActions({ readback, ctx, commands, reload, onAccessLost }:
     });
   };
   const pendingDecision = confirm?.kind === 'decide' ? confirm : null;
-  const choices: SelectOption[] = c.authorization_choices.map((id) => ({ value: String(id), label: `Commercial item #${id}` }));
   const notice = send.notice;
 
+  const staff = (
+    <StaffRecordsBlock
+      staff={readback.staff}
+      form={(step) => <StaffRecordForm step={step} command={byId(RECORD_ID) ?? null} send={send} proofs={c.evidence.map((p) => ({ id: p.id, label: proofLabel(p) }))} blocked={blocked(RECORD_ID)} />}
+    />
+  );
+  const problem = notice?.kind === 'error' ? (
+    <>
+      {notice.text}
+      {notice.detail && <> {notice.detail}</>}
+    </>
+  ) : null;
+
   return (
-    <div className="wr-actions">
-      {c.logged_by && <p className="wr-line">{c.logged_by}</p>}
-      {c.assessors.map((team) => (
-        <AssessForm
-          key={team}
-          team={team}
-          change={c}
-          command={assess}
-          blocked={assess ? blocked(assess.id) : null}
-          busy={send.busy}
-          pending={send.pending === 'change.assess'}
-          send={(inputs) => run('change.assess', inputs)}
-        />
-      ))}
-
-      {rows.length > 0 && decide && (
-        <section className="wr-block" aria-label="Record a decision">
-          <h3 className="wr-head">Record a decision</h3>
-          <p className="wr-line">The project’s PM or a PMO Lead decides. One decision covers every role listed.</p>
-          {rows.map((row) => {
-            const d = draftOf(row.role);
-            return (
-              <div key={row.role} className="wr-block" role="group" aria-label={`${row.role} decision`}>
-                <h4 className="wr-sub">{row.role}</h4>
-                {row.verdicts.length === 0 ? (
-                  <>
-                    <p className="wr-line">This decision is no longer open to you. Your note was not sent:</p>
-                    <p className="wr-text">{d.note}</p>
-                  </>
-                ) : (
-                  <>
-                    {proofs.length === 0 ? <p className="wr-line">{TEXT.noProof}</p> : <Select label={`${row.role} proof`} placeholder="Choose the proof" options={proofs} value={d.evidence} onChange={(evidence) => setDraft(row.role, { evidence })} />}
-                    <TextArea label={`${row.role} note`} limit={NOTE_LIMIT} value={d.note} onChange={(e) => setDraft(row.role, { note: e.target.value })} />
-                    <div className="wr-buttons">
-                      {row.verdicts.map((verdict) => {
-                        const reason = decide.disabledReason ?? blocked(decide.id) ?? decideHeld(c, { role: row.role, verdict, note: d.note, evidence: d.evidence });
-                        return (
-                          <Button
-                            key={verdict}
-                            kind={verdict === 'approve' ? 'primary' : verdict === 'reject' ? 'reject' : 'secondary'}
-                            disabled={send.busy || reason !== null}
-                            busy={send.pending === decide.id}
-                            busyLabel="Working…"
-                            reason={reason}
-                            aria-label={`${VERDICT_WORDS[verdict]} for ${row.role}`}
-                            onClick={() => (CONFIRMED.includes(verdict) ? setConfirm({ kind: 'decide', role: row.role, verdict }) : sendDecision(row.role, verdict))}
-                          >
-                            {VERDICT_WORDS[verdict]}
-                          </Button>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
-              </div>
-            );
-          })}
-        </section>
-      )}
-
-      <StaffRecordsBlock
-        staff={readback.staff}
-        form={(step) => <StaffRecordForm step={step} command={byId(RECORD_ID) ?? null} send={send} proofs={c.evidence.map((p) => ({ id: p.id, label: proofLabel(p) }))} blocked={blocked(RECORD_ID)} />}
+    <ReceiptProblem.Provider value={problem}>
+      <ChangeStations
+        ctl={{
+          rb: readback,
+          commands,
+          blocked,
+          busy: send.busy,
+          pending: send.pending,
+          run,
+          proofs,
+          draftOf,
+          setDraft,
+          sendDecision,
+          askDecision: (role, verdict) => setConfirm({ kind: 'decide', role, verdict }),
+          commercial,
+          setCommercial,
+          askAuthorize: () => setConfirm({ kind: 'authorize' }),
+          staff,
+        }}
       />
-
-      {authorize && authorizeOffered(c) && (
-        <section className="wr-block" aria-label="Record the authorisation">
-          <h3 className="wr-head">Record the authorisation</h3>
-          {c.repricing_note && <Callout kind="warning">{c.repricing_note}</Callout>}
-          {choices.length > 0 && <Select label="Linked commercial item" optional placeholder="None" options={choices} value={commercial} onChange={setCommercial} />}
-          <div className="wr-buttons">
-            {(() => {
-              const reason = authorize.disabledReason ?? blocked(authorize.id) ?? authorizeHeld(c, commercial);
-              return (
-                <Button disabled={send.busy || reason !== null} busy={send.pending === authorize.id} busyLabel="Working…" reason={reason} onClick={() => setConfirm({ kind: 'authorize' })}>
-                  Record authorisation
-                </Button>
-              );
-            })()}
-          </div>
-        </section>
-      )}
-
-      <FollowActions change={c} commands={commands} blocked={blocked} busy={send.busy} pending={send.pending} run={run} />
-
       {locked && (
         <div className="wr-buttons">
           <Button kind="secondary" onClick={() => void reload()}>
             Check again
           </Button>
         </div>
-      )}
-
-      {notice?.kind === 'error' && (
-        <Callout kind="problem">
-          {notice.text}
-          {notice.detail && <> {notice.detail}</>}
-        </Callout>
       )}
 
       {pendingDecision && (
@@ -199,6 +132,6 @@ export function ChangeActions({ readback, ctx, commands, reload, onAccessLost }:
           <p>{commercial !== undefined && c.authorization_choices.some((id) => String(id) === commercial) ? `Linked commercial item: #${commercial}.` : 'No commercial item is linked.'}</p>
         </Dialog>
       )}
-    </div>
+    </ReceiptProblem.Provider>
   );
 }

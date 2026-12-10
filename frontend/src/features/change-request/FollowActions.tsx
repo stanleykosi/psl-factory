@@ -57,6 +57,8 @@ type Props = {
   pending: string | null;
   /** Sends once; resolves true when the write was accepted. */
   run: (id: string, inputs: Record<string, unknown>) => Promise<boolean>;
+  /** 10 Dec 2026 (L07 boards): the station page draws one part at a time (the notice, the execution and go-live note, the closure). */
+  only?: 'notice' | 'execution' | 'close';
 };
 
 const docTitle = (purpose: 'notice' | 'go_live') => (purpose === 'go_live' ? 'Go-live note' : 'Change notice');
@@ -75,12 +77,12 @@ function SignatureBlock({ who, draft, proofs, set }: { who: string; draft: Signa
   );
 }
 
-export function FollowActions({ change: c, commands, blocked, busy, pending, run }: Props) {
+export function FollowActions({ change: c, commands, blocked, busy, pending, run, only }: Props) {
   const byId = (id: string) => commands.find((x) => x.id === id);
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [reasons, setReasons] = useState<Record<number, string>>({});
   const [exec, setExec] = useState<{ kind: string | undefined; evidence: string | undefined; note: string; scope: string }>({ kind: undefined, evidence: undefined, note: '', scope: '' });
-  const [closing, setClosing] = useState(false);
+  const [closing, setClosing] = useState(only === 'close');
   const [close, setClose] = useState<CloseChoice>(BLANK_CLOSE);
   const [restartReason, setRestartReason] = useState('');
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -93,7 +95,7 @@ export function FollowActions({ change: c, commands, blocked, busy, pending, run
   const closeCmd = byId('change.close');
 
   // ---- document review ----
-  const reviewing = c.documents.filter((d) => d.verdicts.length > 0);
+  const reviewing = c.documents.filter((d) => d.verdicts.length > 0 && (only === undefined || (only === 'notice' && d.purpose === 'notice') || (only === 'execution' && d.purpose === 'go_live')));
   const sendReview = (versionId: number, verdict: Verdict) => {
     const choice = { versionId, verdict, note: notes[versionId] ?? '' };
     if (reviewHeld(c, choice) !== null) return;
@@ -165,7 +167,7 @@ export function FollowActions({ change: c, commands, blocked, busy, pending, run
         );
       })}
 
-      {c.stage === 'execution' && execCmd && (
+      {(only === undefined || only === 'execution') && c.stage === 'execution' && execCmd && (
         <section className="wr-block" aria-label="Record execution evidence">
           <h3 className="wr-head">Record execution evidence</h3>
           {recorded.length > 0 && <p className="wr-line">Sent from this page: {recorded.join(', ')}. The step above updates when the page reads the change again.</p>}
@@ -203,7 +205,7 @@ export function FollowActions({ change: c, commands, blocked, busy, pending, run
         </section>
       )}
 
-      {c.jobs.some((j) => j.can_retry || cancelOffered(j)) && jobCmd && (
+      {only !== 'close' && c.jobs.some((j) => j.can_retry || cancelOffered(j)) && jobCmd && (
         <section className="wr-block" aria-label="Delivery jobs">
           <h3 className="wr-head">Delivery jobs</h3>
           {c.jobs
@@ -241,7 +243,7 @@ export function FollowActions({ change: c, commands, blocked, busy, pending, run
         </section>
       )}
 
-      {c.can_close && c.closure_id === null && closeCmd && (
+      {(only === undefined || only === 'close') && c.can_close && c.closure_id === null && closeCmd && (
         <section className="wr-block" aria-label="Record signatures">
           <h3 className="wr-head">Record signatures</h3>
           {!closing ? (
@@ -293,14 +295,14 @@ export function FollowActions({ change: c, commands, blocked, busy, pending, run
         </section>
       )}
 
-      {c.closure_id !== null && closedWith && (
+      {(only === undefined || only === 'close') && c.closure_id !== null && closedWith && (
         <p className="wr-line">
           Signed from this page: {MODE_WORDS[closedWith.mode]}. PM signature proof no. {closedWith.pm}
           {closedWith.client ? `, client signature proof no. ${closedWith.client}` : ''}.
         </p>
       )}
 
-      {c.can_restart && restartCmd && (
+      {(only === undefined || only === 'close') && c.can_restart && restartCmd && (
         <section className="wr-block" aria-label="Restart the change">
           <h3 className="wr-head">Restart the change</h3>
           <TextArea label="Why restart" limit={RESTART_LIMIT} value={restartReason} onChange={(e) => setRestartReason(e.target.value)} />

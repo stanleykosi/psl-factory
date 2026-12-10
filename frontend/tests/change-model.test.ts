@@ -186,8 +186,8 @@ describe('the descriptors', () => {
   it('no request code for notice, execution, the go-live note, closure, retry, cancel or restart exists in the feature', () => {
     const dir = join(__dirname, '../src/features/change-request');
     const all = readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), 'utf8')] as const);
-    // F-112B's own files (follow-through writes) are the only ones that may name these actions
-    const source = all.filter(([f]) => !/^(FollowActions|changeBodies|followSections)\./.test(f)).map(([, text]) => text).join('\n');
+    // F-112B's own files (follow-through writes) are the only ones that may name these actions; ChangeStations names only station keys
+    const source = all.filter(([f]) => !/^(FollowActions|changeBodies|followSections|ChangeStations)\./.test(f)).map(([, text]) => text).join('\n');
     expect(source).not.toMatch(/document_review|operate_delivery|['"]close['"]|['"]restart['"]|['"]execution['"]|change-milestone-link|change-versions/);
     expect(all.map(([, text]) => text).join('\n')).not.toMatch(/setTimeout|setInterval/);
   });
