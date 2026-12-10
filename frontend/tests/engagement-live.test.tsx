@@ -285,8 +285,11 @@ describe('the phone page', () => {
 });
 
 describe('planning reads (SCR-42)', () => {
+  // 10 Dec 2026 (L05): the plan's records sit behind the station page's Reference link
+  const records = async () => fireEvent.click(await screen.findByRole('button', { name: 'The plan’s records' }));
   it('each department with its status and estimate; unknown effort is not zero, not applicable is not unknown', async () => {
     await open(4655);
+    await records();
     const row = (name: string) => screen.getByRole('cell', { name }).closest('tr')!;
     expect(row('Engineering').textContent).toContain('Changed from costing');
     expect(row('Engineering').textContent).toContain('42.5 person-days');
@@ -300,6 +303,7 @@ describe('planning reads (SCR-42)', () => {
 
   it('what is holding it, who receives each request, the department’s waiting request, readiness and the review', async () => {
     await open(4655);
+    await records();
     expect(screen.getByText(/Where the client data must be stored is not yet settled\./)).toBeTruthy();
     expect(screen.getByText(/The scope source names a different product than the PRD\./)).toBeTruthy();
     expect(screen.getByText(/Nobody is set to receive the Product request\./)).toBeTruthy();
@@ -309,14 +313,14 @@ describe('planning reads (SCR-42)', () => {
     expect(screen.getByText('Kora delivery dossier, version 1')).toBeTruthy();
     expect(screen.getByText('Not reviewed yet')).toBeTruthy();
     expect(screen.getByText('new costing')).toBeTruthy();
-    // 9 Dec (D-243): the only actions here are the PM's — confirm Tola's plan and agree the baseline; nothing records for a department.
-    const names = screen.queryAllByRole('button').map((b) => b.textContent?.trim());
-    for (const name of names) expect(['Confirm Tola’s plan', 'Agree the baseline']).toContain(name);
+    // 9 Dec (D-243): the only write on the plan station is the PM's Confirm plan; nothing records for a department.
+    const station = document.getElementById('station-plan') as HTMLElement;
+    for (const button of within(station).getAllByRole('button')) expect(button.textContent?.trim()).toMatch(/^(Confirm plan|Why\?|The plan’s records|Close)$/);
   });
 
   it('a packet the person cannot read says so; the department’s own requests still draw', async () => {
     await open(4656, /isn’t available to you here/);
-    expect(screen.getByText('The planning packet isn’t available to you here.')).toBeTruthy();
+    expect(screen.getAllByText('The planning packet isn’t available to you here.').length).toBeGreaterThan(0);
     expect(within(document.body).queryByText('Departments')).toBeTruthy();
   });
 

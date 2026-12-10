@@ -8,7 +8,7 @@
 // A scenario that is a status answers every route here with it; 'w409' and 'w422' answer only the engagement write.
 import { workLive } from './work-live.mjs';
 
-export const ENGAGEMENT_PATH = /^\/api\/v1\/(?:work\/(465[0-8])(\/engagement|\/planning-owner-requests|\/tracking)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(465[0-8])\/(engagement-intake|planning|planning\/source-clarifications))$/;
+export const ENGAGEMENT_PATH = /^\/api\/v1\/(?:work\/(465[0-9])(\/engagement|\/planning-owner-requests|\/tracking)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(465[0-9])\/(engagement-intake|planning|planning\/source-clarifications))$/;
 
 const NOW = '2026-11-25T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -90,6 +90,7 @@ const WORKS = {
   4655: ['planning/v1', 'Planning and delivery handoff', 'action_needed', 'Action needed'],
   4656: ['planning/v1', 'Planning and delivery handoff', 'action_needed', 'Action needed'],
   4657: ['planning/v1', 'Planning and delivery handoff', 'waiting', 'Waiting'],
+  4659: ['planning/v1', 'Planning and delivery handoff', 'verified', 'Verified'],
   4658: ['engagement/v1', 'Engagement for Kora Logistics', 'action_needed', 'Action needed'],
 };
 
@@ -122,6 +123,25 @@ const PLANNING = {
     readiness: { evidence_id: 65, delivery_dossiers: [{ id: 7, label: 'Kora delivery dossier, version 1' }], source_ids: [22, 23] },
     // 9 Dec 2026 (Line 5): Tola's baseline proposal from Costing's own records; the PM confirms where each document was signed.
     plan_confirmation: { confirmed: false, can_confirm: true },
+    // 10 Dec 2026 (API 1.98.0): the plan the L05 boards draw, from Costing's milestones by week and billing split
+    schedule: {
+      planned_start: '2027-01-11',
+      weeks: 12,
+      milestones: [
+        { name: 'Designs approved', start_week: 1, end_week: 2 },
+        { name: 'App and dashboard working', start_week: 3, end_week: 8 },
+        { name: 'Pilot live', start_week: 9, end_week: 9 },
+        { name: 'Rollout complete', start_week: 10, end_week: 12 },
+      ],
+      billing_stages: [
+        { name: 'Contract signed', percent: '30', trigger: 'Contract signed' },
+        { name: 'Pilot live', percent: '40', trigger: 'Pilot live' },
+        { name: 'Full rollout', percent: '30', trigger: 'Rollout complete' },
+      ],
+      confirmed: null,
+      agreed: null,
+      handed_at: null,
+    },
     baseline: {
       state: 'ready', revision: 3, held: '', can_agree: true, methods: ['email', 'signed_pdf'], signer: 'Dominion Obafemi', signer_named: false,
       steps: [
@@ -135,6 +155,16 @@ const PLANNING = {
   },
   4657: { revision: 89, packet_id: 55, packet: null, finding: '', can_record_input: false, review_roles: [], effort_reviewed: false, departments: [], readiness: null },
 };
+// 4659: the plan confirmed, the baseline agreed and the hand-off recorded (every station past; read only)
+PLANNING[4659] = {
+  ...PLANNING[4655],
+  can_record_input: false,
+  plan_confirmation: { confirmed: true, can_confirm: false },
+  baseline: { state: 'adopted', revision: 3, held: '', can_agree: false, methods: [], signer: null, signer_named: true, steps: [], sources: [] },
+  schedule: { ...PLANNING[4655].schedule, confirmed: { at: '2026-12-09T15:40:00Z', by: 'Camala Chelsea' }, agreed: { at: '2026-12-09T16:02:00Z', by: 'Camala Chelsea', version: 3 }, handed_at: '2026-12-09T16:03:00Z' },
+};
+let livePlan = {};
+const planOf = (id) => livePlan[id] ?? PLANNING[id];
 const SOURCES = {
   4655: {
     revision: 89,
@@ -148,17 +178,20 @@ const SOURCES = {
     can_assign: false,
   },
   4657: { revision: 89, packet_id: 55, findings: [], clarifications: [], reviewed_costing: null, can_assign: false },
+  4659: { revision: 89, packet_id: 55, findings: [], clarifications: [], reviewed_costing: null, can_assign: false },
 };
 const REQUESTS = {
   4655: { expected_revision: 9, requests: [{ request_id: 77, receipt_id: 501, role: 'Product', reference: 'REQ-0077', kind: 'scope_breakdown', requested_at: '2026-11-23T08:00:00Z', source_received_at: '2026-11-22T15:00:00Z', proofs: [] }] },
   4656: { expected_revision: 9, requests: [] },
   4657: { expected_revision: 9, requests: [] },
+  4659: { expected_revision: 9, requests: [] },
 };
 
 // what the writes changed: id -> engagement; reset with the mock
 let live = {};
 export const resetEngagementLive = () => {
   live = {};
+  livePlan = {};
 };
 const current = (id) => live[id] ?? START[id];
 
@@ -176,7 +209,7 @@ const item = (id, e) => {
     status_label: settled[1],
     reference: 'PSL-DEMO-KORA',
     output_url: null,
-    tracking_url: line === 'engagement/v1' ? `/api/v1/work/${id}/tracking` : null,
+    tracking_url: `/api/v1/work/${id}/tracking`,
     agent: null,
     verified_at: null,
     updated_at: NOW,
@@ -208,6 +241,51 @@ function tracking(id, e) {
   const mine = current !== null && acts[current];
   const next = current === null ? { text: 'Done. Nothing more is needed on this line.', for_you: false, target: null, button: null } : mine ? { text: 'Check Tola’s project details, then confirm them.', for_you: true, target: 'engagement', button: 'Go to the project details' } : { text: 'Waiting for the project’s PM to confirm the project details.', for_you: false, target: null, button: null };
   return { ...template, work_id: id, line: { stations, current_station: current, closed: false, next_step: next } };
+}
+
+/** The planning line's stations as the server walks them (apps/workflows/line_stations.py): plan, baseline, handoff. */
+function planningTracking(id) {
+  const [, template] = workLive({ method: 'get', url: new URL('http://mock/api/v1/work/4102/tracking'), scenario: undefined, csrfOk: true, persona: 'finance_lead' });
+  const p = planOf(id) ?? {};
+  const handed = Boolean(p.schedule?.handed_at);
+  const adopted = p.baseline?.state === 'adopted';
+  const done = { plan: p.plan_confirmation?.confirmed === true || handed, baseline: adopted || handed, handoff: handed && adopted };
+  let current = null;
+  const stations = [['plan', 'Plan', 'the project’s PM'], ['baseline', 'Baseline agreed', 'the project’s PM'], ['handoff', 'Hand off to delivery', 'the factory']].map(([key, label, role]) => {
+    let status;
+    if (current === null && done[key] !== true) {
+      current = key;
+      status = 'current';
+    } else status = current === null ? 'done' : 'todo';
+    return { key, label, role, agent: false, status };
+  });
+  const acts = { plan: p.plan_confirmation?.can_confirm === true, baseline: p.baseline?.can_agree === true };
+  const mine = current !== null && acts[current];
+  const next = current === null ? { text: 'Done. Nothing more is needed on this line.', for_you: false, target: null, button: null } : mine ? { text: current === 'plan' ? 'Check Tola’s plan, then confirm it.' : 'Record how the client agreed the baseline.', for_you: true, target: 'planning-owner-requests', button: current === 'plan' ? 'Go to the plan' : 'Go to the baseline' } : { text: 'Waiting for the project’s PM.', for_you: false, target: null, button: null };
+  return { ...template, work_id: id, line: { stations, current_station: current, closed: false, next_step: next } };
+}
+
+/** The planning writes the L05 stations send (confirm the plan, agree the baseline). The revision must match, as the server's does. */
+function planningWrite(id, csrfOk, rawBytes) {
+  const p = planOf(id);
+  if (!p) return [404, BODIES[404]];
+  if (!csrfOk) return [403, CSRF_FAILED];
+  let body;
+  try {
+    body = JSON.parse(Buffer.from(rawBytes ?? []).toString('utf8') || '{}');
+  } catch {
+    return [400, BODIES[400]];
+  }
+  if (body.revision !== p.revision) return [409, BODIES[409]];
+  if (body.action === 'confirm_plan' && p.plan_confirmation?.can_confirm && body.packet_id === p.packet_id) {
+    livePlan[id] = { ...p, revision: p.revision + 1, plan_confirmation: { confirmed: true, can_confirm: false }, schedule: p.schedule && { ...p.schedule, confirmed: { at: '2026-12-10T09:30:00Z', by: 'Camala Chelsea' } } };
+    return [200, { revision: p.revision + 1, record_id: p.packet_id }];
+  }
+  if (body.action === 'agree_baseline' && p.baseline?.can_agree && p.baseline.methods.includes(body.method) && body.sow_locator && body.prd_locator && body.sow_locator !== body.prd_locator) {
+    livePlan[id] = { ...p, revision: p.revision + 1, baseline: { ...p.baseline, state: 'adopted', can_agree: false, steps: [] }, schedule: p.schedule && { ...p.schedule, agreed: { at: '2026-12-10T09:40:00Z', by: 'Camala Chelsea', version: 3 } } };
+    return [200, { revision: p.revision + 1, record_id: 99 }];
+  }
+  return [422, BODIES[422]];
 }
 
 const BODY_KEYS = {
@@ -288,14 +366,14 @@ export function engagementLive({ method, url, scenario, csrfOk, persona, rawByte
   const id = Number(found[1] ?? found[3]);
   if (persona === 'none') return [404, BODIES[404]];
   const part = found[2] ?? (found[4] ? `/${found[4]}` : '');
-  if (method === 'post') return part === '/engagement' ? write(id, scenario, csrfOk, rawBytes) : [405, { code: 'method_not_allowed', message: 'Read only.' }];
+  if (method === 'post') return part === '/engagement' ? write(id, scenario, csrfOk, rawBytes) : part === '/planning' ? planningWrite(id, csrfOk, rawBytes) : [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (part === '') return [200, item(id, current(id))];
-  if (part === '/tracking') return current(id) ? [200, tracking(id, current(id))] : [404, BODIES[404]];
+  if (part === '/tracking') return WORKS[id][0] === 'planning/v1' ? [200, planningTracking(id)] : current(id) ? [200, tracking(id, current(id))] : [404, BODIES[404]];
   if (part === '/engagement') return current(id) ? [200, current(id)] : [404, BODIES[404]];
   if (part === '/engagement-intake') return [200, { revision: 89, capture: START[4650].capture, sources: PROOFS, won_dispositions: [1], won_bids: [{ id: 1, reference: 'AMG-RFP-2026-015', decided_on: '2026-12-07', evidence_id: null }], next_before: null }];
   if (part === '/planning-owner-requests') return REQUESTS[id] ? [200, REQUESTS[id]] : [404, BODIES[404]];
   if (id === 4656) return [404, BODIES[404]];
-  if (part === '/planning') return PLANNING[id] ? [200, PLANNING[id]] : [404, BODIES[404]];
+  if (part === '/planning') return planOf(id) ? [200, planOf(id)] : [404, BODIES[404]];
   return SOURCES[id] ? [200, SOURCES[id]] : [404, BODIES[404]];
 }

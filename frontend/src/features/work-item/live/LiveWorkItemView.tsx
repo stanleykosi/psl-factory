@@ -61,6 +61,9 @@ import '../work-item.css';
 const COSTING_LINE = 'commercial/v1';
 // 10 Dec 2026: the Engagement line draws the same station page as Costing (the L04 boards), from the tracking read's stations
 const ENGAGEMENT_LINE = 'engagement/v1';
+// 10 Dec 2026: and so does Planning (the L05 boards)
+const PLANNING_LINE = 'planning/v1';
+const stationLine = (line: string) => line === ENGAGEMENT_LINE || line === PLANNING_LINE;
 const UNAVAILABLE = 'This record is unavailable.';
 const PANEL_NOT_YOURS = 'Some details on this work aren’t available to your role.';
 
@@ -466,7 +469,7 @@ function Overview({
   const pending = inHeader && reads.sow === undefined && !sowFailed && item.panels.some((p) => p.key === 'sow');
   const sowBid = (reads.sow as { bid_document?: BidDocument | null } | undefined)?.bid_document ?? null;
   const page = costing ?? linePageOf(tracking);
-  const engage = item.line === ENGAGEMENT_LINE ? page : null;
+  const engage = stationLine(item.line) ? page : null;
   const [engageViewing, setEngageViewing] = useViewing(engage);
   const first = costing ? panelFor(costing, picked) : (page?.next.target ?? null);
   const panels = first ? [...item.panels.filter((p) => p.key === first), ...item.panels.filter((p) => p.key !== first)] : item.panels;
@@ -476,7 +479,7 @@ function Overview({
     return (
       <div className="work-columns work-columns--lone">
         <div className="work-column">
-          <StationBar page={engage} label="Engagement stations in order" viewing={engageViewing} onSelect={setEngageViewing} />
+          <StationBar page={engage} label={item.line === PLANNING_LINE ? 'Planning stations in order' : 'Engagement stations in order'} viewing={engageViewing} onSelect={setEngageViewing} />
           {item.blocker && (
             <Callout kind="warning" announce={false} className="work-next">
               <strong>Why it is stuck.</strong> {item.blocker}
@@ -684,7 +687,7 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
   const tracking = useLiveTracking(workId, readItem !== null && readItem.tracking_url !== null, state.status === 'ready' ? state.loadedAt : null, lose);
   const [reads, setReads] = useState<Record<string, unknown>>({});
   const onRead = useCallback((key: string, readback: unknown) => setReads((all) => (all[key] === readback ? all : { ...all, [key]: readback })), []);
-  const pslPage = pslPageOf(reads.sow) ?? (readItem?.line === ENGAGEMENT_LINE ? linePageOf(tracking.tracking) : null);
+  const pslPage = pslPageOf(reads.sow) ?? (readItem && stationLine(readItem.line) ? linePageOf(tracking.tracking) : null);
   const turn = pslPage?.next.for_you ?? null;
   // the Costing station runs by itself: the header says so (STATION-f-costing: "AUTOMATIC · DONE"), never a bare WAITING
   // a finished Costing says DONE (or CLOSED when it was closed), never "Waiting" or "No action required"
@@ -705,7 +708,7 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
             tracking={tracking.tracking}
             base={base}
             tab={tab}
-            controls={state.item.line === COSTING_LINE || state.item.line === ENGAGEMENT_LINE ? <ItemControls item={state.item} reload={reload} onAccessLost={lose} iconMore /> : undefined}
+            controls={state.item.line === COSTING_LINE || stationLine(state.item.line) ? <ItemControls item={state.item} reload={reload} onAccessLost={lose} iconMore /> : undefined}
             turn={turn}
             automatic={automatic}
           />

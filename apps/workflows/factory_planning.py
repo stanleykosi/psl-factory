@@ -220,6 +220,22 @@ def act(work,choice,value,latest,missing,tasks,jobs):
         result=adapter.verify(work,ready,source);work.status='verified';return result
     raise ValidationError('FORBIDDEN: unregistered planning command')
 
+def plan_state(actor,work):
+    """10 Dec 2026 (L05 stations): whether the PM has confirmed Tola's plan, whether the baseline is agreed, and which of those stations this reader acts on."""
+    from apps.pmo import planning_baseline,planning_costing
+    acts=[];confirmed=backed=False
+    try:
+        packet,value=planning.packet(work.case,work.source_head_id)
+        backed=bool(value['payload'].get('costing_backed'))
+        confirmed=backed and planning_costing.confirmation(work.case,packet) is not None
+        if backed and not confirmed and planning_costing.may_confirm(actor,work.case):acts.append('plan')
+    except (ValidationError,PermissionDenied):pass
+    try:
+        view=planning_baseline.read(actor,work.case)
+        if view and view['can_agree']:acts.append('baseline')
+    except (ValidationError,PermissionDenied):pass
+    return {'costing_backed':backed,'confirmed':confirmed,'baseline':Baseline.objects.filter(case=work.case,signed__isnull=False).exists(),'acts':acts}
+
 def operator_projection(actor,work):
     """Actual department ownership; no agent-produced nominations or decision task copies."""
     from django.contrib.auth import get_user_model
@@ -244,7 +260,7 @@ def operator_projection(actor,work):
             owners.append(owner.get_full_name() or owner.username);department_wait=True
             needs_me=needs_me or actor.pk==owner.pk
         except (ValidationError,PermissionDenied,get_user_model().DoesNotExist):continue
-    result={'department_wait':department_wait,'department_requests':requests,'jobs':jobs}
+    result={'department_wait':department_wait,'department_requests':requests,'jobs':jobs,'plan':plan_state(actor,work)}
     if work.status=='verified':
         try:verified_output(work)
         except (ValidationError,PermissionDenied):

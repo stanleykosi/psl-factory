@@ -147,6 +147,8 @@ def next_step(work, row, current, panels):
     mine = bool(row.get('needs_me'))
     if work.definition == 'engagement/v1':
         mine = current in (row.get('engagement') or {}).get('acts', ())   # 10 Dec 2026: the reader's turn on this very station
+    if work.definition == 'planning/v1':
+        mine = current in (row.get('plan') or {}).get('acts', ())   # 10 Dec 2026: the PM's turn on this very station
     if not mine:
         if station.kind == AGENT:
             return _step(f'{station.role} is {station.wait}. Nothing is needed from you now.')
@@ -434,23 +436,23 @@ def _escalation(work, row):
 
 # --- Delivery lines ----------------------------------------------------------------------------------------------------------
 
-# Planning (planning/v1). Board: LINE-planning (6 steps). Native: factory_planning.eligible.
+# Planning (planning/v1). Board: L05 Planning (3 stations, 10 Dec 2026). Tola's reading, the department requests and the readiness record
+# are the first station's "Tola is working" state. The PM confirms Tola's plan from Costing (or, without Costing, the departments record
+# their input), the PM agrees the baseline from the client-signed SOW, and the factory hands the plan to delivery. Native: factory_planning.eligible.
 @line('planning/v1',
-      agent('investigate', 'Investigate the packet', 'Tola', 'reading the planning packet'),
-      auto('ask', 'Ask the departments', 'asking each department for its scope and estimates'),
-      Station('record', 'Departments record input', PERSON, 'the department owners', 'Record your department’s input with its proof.',
-              'record their input', 'planning-owner-requests', 'Go to your request'),
-      agent('readiness', 'Prepare readiness', 'Tola', 'preparing the readiness record'),
-      auto('handoff', 'Hand off to delivery', 'handing the plan to delivery'),
-      verify())
+      Station('plan', 'Plan', PERSON, 'the project’s PM', 'Check Tola’s plan, then confirm it.', 'confirm the plan',
+              'planning-owner-requests', 'Go to the plan'),
+      Station('baseline', 'Baseline agreed', PERSON, 'the project’s PM', 'Record how the client agreed the baseline.', 'agree the baseline',
+              'planning-owner-requests', 'Go to the baseline'),
+      auto('handoff', 'Hand off to delivery', 'handing the plan to delivery'))
 def _planning(work, row):
     from apps.pmo.models import DeliverySource
     requests = row.get('department_requests') or []
+    plan = row.get('plan') or {}
     handed = DeliverySource.objects.filter(dossier__case=work.case, kind='scope_baseline', evidence__kind='planning_readiness',
                                            evidence__created_at__gte=work.created_at).exists()
-    return {'investigate': investigated(work) or bool(requests), 'ask': bool(requests),
-            'record': bool(requests) and all(r['status'] == 'referenced_accepted' for r in requests),
-            'readiness': handed, 'handoff': handed}
+    asked = bool(requests) and all(r['status'] == 'referenced_accepted' for r in requests)
+    return {'plan': bool(plan.get('confirmed')) or asked or handed, 'baseline': bool(plan.get('baseline')) or handed, 'handoff': handed}
 
 
 # Release gates (delivery-release/v1). Board: LINE-delivery-release (5 steps). Native: factory_delivery.checks and prepared.

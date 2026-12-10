@@ -78,6 +78,29 @@ class PlanningBaselineTests(CommercialClientFixture, TestCase):
         self.assertEqual(again.status_code, 422)
         self.assertIn('already agreed', again.json()['message'])
 
+    def test_the_planning_read_carries_the_plan_the_station_boards_draw(self):
+        # 10 Dec 2026 (L05 stations): Costing's milestones by week and billing split, and who agreed the baseline, as plain read fields.
+        from uuid import uuid4
+        from apps.core.factory_api.planning import schedule
+        from apps.pmo.sow_models import BillingSplit, ProjectEstimates, ProjectScope
+        self.assertIsNone(schedule(self.actor, self.case, None, None))
+        evidence = Evidence.objects.get(pk=self.proposal.sources['plan'])
+        made = lambda **more: dict(sha256='0' * 64, operation_key=uuid4(), actor=self.actor, **more)
+        scope = ProjectScope.objects.create(case=self.case, evidence=evidence, payload={}, **made())
+        ProjectEstimates.objects.create(case=self.case, scope=scope, evidence=evidence, inputs=evidence, **made(payload={'milestones': [
+            {'name': 'Designs approved', 'start_week': 1, 'end_week': 2}, {'name': 'Pilot live', 'start_week': 3, 'end_week': 6}]}))
+        BillingSplit.objects.create(revision=self.proposal, **made(payload={'billing_stages': [
+            {'name': 'Contract signed', 'percent': '30', 'trigger': 'Contract signed'}, {'name': 'Pilot live', 'percent': '70', 'trigger': 'Pilot live'}]}))
+        plan = schedule(self.actor, self.case, None, None)
+        self.assertEqual((plan['weeks'], [m['name'] for m in plan['milestones']], [b['percent'] for b in plan['billing_stages']]), (6, ['Designs approved', 'Pilot live'], ['30', '70']))
+        self.assertEqual((plan['confirmed'], plan['agreed'], plan['handed_at']), (None, None, None))
+        self.configure()
+        self.record(party_ref='synthetic-client')
+        self.assertEqual(self.agree().status_code, 200)
+        agreed = schedule(self.actor, self.case, None, None)['agreed']
+        self.assertEqual(agreed['version'], self.proposal.number)
+        self.assertTrue(agreed['by'])
+
     def test_planning_drafts_its_sources_from_the_costing_proposal_and_the_correlations_are_complete(self):
         capture = SimpleNamespace(pk=7, data={'route': 'A', 'rfp_disposition': 3})
         with patch('apps.pmo.engagement_won.engagement.current_capture', return_value=capture):

@@ -11,6 +11,7 @@ type Get<P extends keyof paths> = paths[P] extends { get: { responses: { 200: { 
 export type OwnerRequests = Get<'/api/v1/work/{work_id}/planning-owner-requests'>;
 export type Planning = Get<'/api/v1/projects/{case_id}/planning'>;
 export type Sources = Get<'/api/v1/projects/{case_id}/planning/source-clarifications'>;
+export type Schedule = NonNullable<Planning['schedule']>;
 export type ReadFailed = { error: ApiError };
 export type PlanningReadback = { requests: OwnerRequests; planning: Planning | ReadFailed; sources: Sources | ReadFailed; staff?: StaffRecords | null };
 
@@ -172,3 +173,59 @@ export function planningSections({ requests: r, planning, sources }: PlanningRea
   else out.push(...clarifications(sources));
   return out;
 }
+
+
+// --- the plan the station boards draw (10 Dec 2026, L05) -----------------------------------------------------------------------
+
+const DAY = 86_400_000;
+/** A plain date moved by whole days, as a plain date (a week is Monday to Friday, so a milestone is due on the Friday of its last week). */
+function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d) + days * DAY).toISOString().slice(0, 10);
+}
+/** "11 Jan" or "11 Jan 2027" from a plain date. */
+export function dayWords(date: string | null | undefined, year = false): string {
+  if (!date) return NOT_RECORDED;
+  const d = new Date(`${date}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? date : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' });
+}
+
+export type PlanRow = {
+  key: string;
+  /** The milestone's name, or the billing stage's trigger when no milestone carries it (an invoice stage with no dates). */
+  name: string;
+  invoiceOnly: boolean;
+  weeks: number | null;
+  startWeek: number | null;
+  endWeek: number | null;
+  /** Plain dates; null while the planned start is not set. */
+  starts: string | null;
+  due: string | null;
+  stage: { name: string; percent: string } | null;
+};
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Costing's milestones in order, each with the billing stage it triggers; stages no milestone carries come first, as invoice stages. */
+export function planRows(s: Schedule): PlanRow[] {
+  const stageOf = (name: string) => s.billing_stages.find((b) => same(b.trigger, name)) ?? null;
+  const loose = s.billing_stages.filter((b) => !s.milestones.some((m) => same(m.name, b.trigger)));
+  const invoice = loose.map((b, i): PlanRow => ({ key: `stage-${i}`, name: b.trigger, invoiceOnly: true, weeks: null, startWeek: null, endWeek: null, starts: null, due: null, stage: { name: b.name, percent: b.percent } }));
+  const rows = s.milestones.map((m, i): PlanRow => {
+    const stage = stageOf(m.name);
+    return {
+      key: `milestone-${i}`,
+      name: m.name,
+      invoiceOnly: false,
+      weeks: m.end_week - m.start_week + 1,
+      startWeek: m.start_week,
+      endWeek: m.end_week,
+      starts: s.planned_start ? addDays(s.planned_start, (m.start_week - 1) * 7) : null,
+      due: s.planned_start ? addDays(s.planned_start, m.end_week * 7 - 3) : null,
+      stage: stage ? { name: stage.name, percent: stage.percent } : null,
+    };
+  });
+  return [...invoice, ...rows];
+}
+
+export const percentWords = (percent: string) => `${Number(percent)}%`;

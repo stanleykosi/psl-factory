@@ -1,5 +1,7 @@
 # Build progress log
 
+10 December 2026. Station pages for L05 Planning (API `1.98.0`, no migration). Branch `feat/stations-planning`. Planning line is 3 stations (Plan, Baseline agreed, Hand off to delivery); new read-only `schedule` on the project's planning read; the work page draws the shared station bar and one station at a time for `planning/v1` as it does for `engagement/v1`.
+
 10 December 2026. Station pages for Log a received bid and Engagement (API `1.97.0`, no migration). Shared station rows/bar/reference drawer in `frontend/src/features/stations/`; Costing unchanged and its tests pass. Engagement line is 3 stations; new read fields on `GET /work/{id}/engagement`. Branch `feat/stations-bid-engagement`.
 
 9 December 2026. Line 9 Escalation (D-251, API `1.98.0`, `pmo.0110_escalation_sent_record`, `workflows.0129_escalation_verified_by_recorded_send`): one-step Start work form, Tola's suggested reason, PMO Lead review and return/rewrite, PM records the send. Dry run on a copy of live (Lendora, PM Camala Chelsea, PMO Lead Kosisochukwu): decision, draft, return, rewrite, approve, recorded send, verified. Publication through the stand-in inbox is covered by the D-245 guard fix (#308). Tests: tests/test_escalation_line.py, frontend tests/start-work-escalation.test.ts.
