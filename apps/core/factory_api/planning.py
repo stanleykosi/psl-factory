@@ -57,7 +57,7 @@ SCHEDULE = obj({'planned_start': nullable(DATE), 'weeks': nullable(WEEK),
     'tola_phases': array(PHASE, limit=14),
     'planned_milestones': array(obj({'name': TEXT, 'phase': TEXT, 'weeks': WEEK, 'start_week': WEEK, 'end_week': WEEK,
                                      'billing_stage': nullable(obj({'name': TEXT, 'percent': TEXT, 'trigger': TEXT}))}), limit=14),
-    'confirmed': nullable(STEP), 'agreed': nullable(obj({'at': DATETIME, 'by': TEXT, 'version': REVISION})), 'handed_at': nullable(DATETIME),
+    'confirmed': nullable(STEP), 'agreed': nullable(obj({'at': DATETIME, 'by': TEXT, 'version': REVISION, 'signer': nullable(TEXT), 'client': nullable(TEXT)}, optional=('signer', 'client'))), 'handed_at': nullable(DATETIME),
     'revision': nullable(obj({'number': REVISION, 'at': DATETIME, 'by': TEXT, 'phases': array(PHASE, limit=14)}))}, optional=('revision',))
 
 
@@ -89,11 +89,30 @@ def schedule(actor, case, head, ready):
     planned = planning_revision.milestones(case, head) if done else []
     return {'planned_start': start, 'weeks': max((row['end_week'] for row in milestones), default=None), 'milestones': milestones, 'billing_stages': stages,
             'confirmed': {'at': done.created_at, 'by': name_of(done.actor)} if done else None,
-            'agreed': {'at': adoption.created_at, 'by': name_of(adoption.actor), 'version': adoption.revision.number} if adoption else None,
+            'agreed': {'at': adoption.created_at, 'by': name_of(adoption.actor), 'version': adoption.revision.number,
+                       **agreed_by(actor, case, adoption)} if adoption else None,
             'handed_at': handed.created_at if handed else None,
             'revision': {'number': revised.number, 'at': revised.created_at, 'by': name_of(revised.actor), 'phases': planning_revision.readable(revised.phases)} if revised else None,
             'sow_total': sow_total, 'initial_stage': first, 'tola_phases': planning_revision.readable(planning_revision.baseline(case, head)),
             'planned_milestones': [{'name': m.name, 'phase': m.phase, 'weeks': m.weeks, 'start_week': m.start_week, 'end_week': m.end_week, 'billing_stage': m.billing_stage} for m in planned]}
+
+
+def agreed_by(actor, case, adoption):
+    """Who agreed for the client and which client, when the recorded response and contact can be read (the PM only recorded it)."""
+    from apps.core.models import ClientContactRevision
+    from apps.identity.services import can
+    from apps.pmo import commercial_client_response as responses
+
+    signer = client = None
+    try:
+        metadata = responses.current_for_signature(actor, case, adoption.response.evidence, adoption.revision_id)
+        signer = responses.read(actor, case, metadata)[0]['client_name'] if metadata is not None else None
+    except (ValidationError, PermissionDenied, TypeError, AttributeError, KeyError):
+        pass
+    if can(actor, case, 'engagement.read'):
+        contact = ClientContactRevision.objects.filter(case=case, purpose='project').order_by('-number').first()
+        client = contact.client_name if contact else None
+    return {'signer': signer, 'client': client}
 
 
 def handoff_label(reference, made):
@@ -196,7 +215,7 @@ COMMAND = {'oneOf': [
     obj({'action': {'const': 'confirm_plan'}, 'revision': REVISION, 'packet_id': ID}),
     obj({'action': {'const': 'save_plan'}, 'revision': REVISION, 'packet_id': ID, 'phases': array(PHASE, limit=14)}),
     obj({'action': {'const': 'agree_baseline'}, 'revision': REVISION, 'method': {**TEXT, 'maxLength': 200},
-         'sow_locator': {**TEXT, 'maxLength': 500}, 'prd_locator': {**TEXT, 'maxLength': 500},
+         'sow_locator': {**EMPTY_TEXT, 'maxLength': 500}, 'prd_locator': {**EMPTY_TEXT, 'maxLength': 500},
          'signer_name': {**TEXT, 'maxLength': 160}}, optional=('signer_name',)),
     obj({'action': {'const': 'prepare_readiness'}, 'revision': REVISION, 'packet_id': ID}),
     obj({'action': {'const': 'handoff'}, 'revision': REVISION, 'readiness_id': ID, 'dossier_id': ID}),

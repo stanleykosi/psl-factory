@@ -156,15 +156,18 @@ describe('Plan, then Baseline agreed, then Hand off to delivery', () => {
     // Tola’s proposal and what it rests on are shown; the signer is filled from Costing
     expect(screen.getAllByText('Costing and SOW approved').length).toBeGreaterThan(0);
     expect((screen.getByLabelText('Who agreed') as HTMLInputElement).value).toBe('Dominion Obafemi');
-    fireEvent.click(screen.getByRole('radio', { name: 'Agreed by email' }));
+    // a signed copy asks where in the document; agreed by email asks for nothing more (the signed SOW in Costing is the place)
+    fireEvent.click(screen.getByRole('radio', { name: 'Signed copy (PDF)' }));
     fireEvent.change(screen.getByLabelText('SOW signed at'), { target: { value: 'SOW, page 9' } });
     expect((screen.getByRole('button', { name: 'Record baseline agreed' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('PRD signed at'), { target: { value: 'PRD, page 14' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Agreed by email' }));
+    expect(screen.queryByLabelText('SOW signed at')).toBeNull();
+    expect(screen.queryByLabelText('PRD signed at')).toBeNull();
     await waitFor(() => expect((screen.getByRole('button', { name: 'Record baseline agreed' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Record baseline agreed' }));
     await screen.findByText(/Baseline agreed · delivery has the plan|Hand off to delivery · when/);
     const writes = await sent();
-    expect(writes[1].body).toEqual({ action: 'agree_baseline', revision: 90, method: 'email', sow_locator: 'SOW, page 9', prd_locator: 'PRD, page 14', signer_name: 'Dominion Obafemi' });
+    expect(writes[1].body).toEqual({ action: 'agree_baseline', revision: 90, method: 'email', sow_locator: '', prd_locator: '', signer_name: 'Dominion Obafemi' });
     expect(within(bar()).getAllByText('Done')).toHaveLength(2);
     // what the product cannot do yet is not drawn: no proof upload, title, date or "asked for changes" here
     expect(screen.queryByRole('radio', { name: /Asked for changes/ })).toBeNull();
@@ -176,13 +179,13 @@ describe('Plan, then Baseline agreed, then Hand off to delivery', () => {
     // the hand-off receipt
     expect(screen.getByText('Baseline locked')).toBeTruthy();
     expect(screen.getByText('Delivery record created')).toBeTruthy();
-    expect(screen.getByText(/Version 3 · agreed by Camala Chelsea/)).toBeTruthy();
+    expect(screen.getByText(/Version 3 · Agreed by Funmi Adeyemi \(Ibadan Dairies\), recorded by Camala Chelsea/)).toBeTruthy();
     fireEvent.click(within(bar()).getByRole('button', { name: /^01.*Plan/ }));
     expect(screen.getByText('CONFIRMED')).toBeTruthy();
     expect(screen.getByText(/Confirmed by Camala Chelsea/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Confirm plan' })).toBeNull();
     fireEvent.click(within(bar()).getByRole('button', { name: /^02.*Baseline agreed/ }));
-    expect(screen.getByText(/Agreed by Camala Chelsea/)).toBeTruthy();
+    expect(screen.getByText(/Agreed by Funmi Adeyemi \(Ibadan Dairies\), recorded by Camala Chelsea/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Record baseline agreed' })).toBeNull();
     expect(screen.queryByLabelText('Who agreed')).toBeNull();
     expect((await sent()).length).toBe(0);

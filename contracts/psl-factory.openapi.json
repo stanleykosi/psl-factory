@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.107.0",
+    "version": "1.108.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -77718,13 +77718,17 @@
                             "client_name": {
                               "type": "string",
                               "minLength": 1
+                            },
+                            "email": {
+                              "type": "string"
                             }
                           },
                           "required": [
                             "id",
                             "name",
                             "role",
-                            "client_name"
+                            "client_name",
+                            "email"
                           ],
                           "additionalProperties": false
                         },
@@ -78223,6 +78227,37 @@
                       "brief": {
                         "type": "string",
                         "maxLength": 2000
+                      },
+                      "contact": {
+                        "type": "object",
+                        "properties": {
+                          "client_name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                          },
+                          "role": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "email": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 254
+                          }
+                        },
+                        "required": [
+                          "client_name",
+                          "name",
+                          "role",
+                          "email"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -78369,6 +78404,37 @@
                           "brief": {
                             "type": "string",
                             "maxLength": 2000
+                          },
+                          "contact": {
+                            "type": "object",
+                            "properties": {
+                              "client_name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              },
+                              "role": {
+                                "type": "string",
+                                "maxLength": 100
+                              },
+                              "email": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 254
+                              }
+                            },
+                            "required": [
+                              "client_name",
+                              "name",
+                              "role",
+                              "email"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -85290,6 +85356,36 @@
                                 "type": "integer",
                                 "minimum": 1,
                                 "maximum": 9223372036854775807
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "billing_stage": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "percent": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "trigger": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "percent",
+                                  "trigger"
+                                ],
+                                "additionalProperties": false
                               },
                               {
                                 "type": "null"
@@ -105802,6 +105898,28 @@
                                       "type": "integer",
                                       "minimum": 1,
                                       "maximum": 2147483647
+                                    },
+                                    "signer": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "client": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     }
                                   },
                                   "required": [
@@ -106601,12 +106719,10 @@
                       },
                       "sow_locator": {
                         "type": "string",
-                        "minLength": 1,
                         "maxLength": 500
                       },
                       "prd_locator": {
                         "type": "string",
-                        "minLength": 1,
                         "maxLength": 500
                       },
                       "signer_name": {

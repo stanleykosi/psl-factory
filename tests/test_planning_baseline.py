@@ -129,3 +129,54 @@ class PlanningBaselineTests(CommercialClientFixture, TestCase):
         baseline = Baseline.objects.get(case=self.case)
         self.assertIsNotNone(baseline.signed_id)
         self.assertEqual(planning_baseline.read(self.actor, self.case)['state'], 'adopted')
+
+    def company_rule(self):
+        # The company rule: one signer slot that stands for whoever the PM records, by email or signed PDF.
+        identity = add_evidence(self.actor, self.case.pk, 'client_identity', 'Synthetic signer slot', 'synthetic:slot')
+        artifact(self.actor, self.case, client_signature.COMPONENT, 'schema:psl/client-signature-contract/v1',
+                 {**client_signature.value(identity.pk), 'allow_synthetic': True}, self.e['policy_decision'])
+        self.record()
+
+    def test_agreed_by_email_needs_no_page_references_and_a_signed_copy_still_does(self):
+        # 10 Dec live test: by email there is no document page; the signed SOW Costing recorded and the PRD recorded with it are the places.
+        self.company_rule()
+        refused = self.agree(method='signed_pdf', sow_locator='', prd_locator='')
+        self.assertEqual(refused.status_code, 422, refused.content)
+        self.assertIn('where in the signed document', refused.json()['message'])
+        same = self.agree(method='signed_pdf', sow_locator='Page 9', prd_locator='Page 9')
+        self.assertEqual(same.status_code, 422, same.content)    # one signature cannot stand for both documents: the rule stays
+        self.assertFalse(Baseline.objects.filter(case=self.case, signed__isnull=False).exists())
+        agreed = self.agree(method='email', sow_locator='', prd_locator='')
+        self.assertEqual(agreed.status_code, 200, agreed.content)
+        self.assertIsNotNone(Baseline.objects.get(case=self.case).signed_id)
+
+    def test_the_receipt_names_the_client_signer_and_the_pm_who_recorded_it(self):
+        from apps.core.factory_api.planning import schedule
+        self.company_rule()
+        self.assertEqual(self.agree(method='email', sow_locator='', prd_locator='').status_code, 200)
+        agreed = schedule(self.actor, self.case, None, None)['agreed']
+        self.assertEqual(agreed['signer'], 'Synthetic client representative')
+        self.assertEqual(agreed['by'], self.actor.get_full_name() or self.actor.username)
+
+    def test_after_the_plan_is_confirmed_and_the_baseline_agreed_the_project_has_the_planned_milestones_with_their_billing_stages(self):
+        # 10 Dec live test (finding 39): the hand-off receipt said 4 milestones but the project's Milestones tab and header read none.
+        from apps.core.project_journey import finance_facts
+        from apps.pmo import planning_revision
+        stages = [{'name': 'Contract signed', 'percent': '30', 'trigger': 'SOW signed'}, {'name': 'UAT passed', 'percent': '30', 'trigger': 'UAT passed'},
+                  {'name': 'Pilot live', 'percent': '20', 'trigger': 'Pilot live'}, {'name': 'Full rollout', 'percent': '20', 'trigger': 'Go-live'}]
+        rows = [('Design and setup', 'Designs approved', 1, None), ('Core build', 'Core build complete', 3, None), ('UAT', 'UAT passed', 1, 1), ('Rollout', 'Full rollout', 1, 3)]
+        phases = [{'origin': i, 'phase': p, 'milestone': m, 'weeks': w, 'stage': s, 'why': ''} for i, (p, m, w, s) in enumerate(rows)]
+        packet = Evidence.objects.get(pk=self.proposal.sources['plan'])
+        self.company_rule()
+        self.assertEqual(self.agree(method='email', sow_locator='', prd_locator='').status_code, 200)
+        with patch.object(planning_revision, 'costing_stages', lambda case: stages), patch.object(planning_revision, 'standing', lambda case, p: phases):
+            planning_revision.record_milestones(self.case, packet)
+        response = self.client.get(f'/api/v1/projects/{self.case.pk}/money')
+        self.assertEqual(response.status_code, 200, response.content)
+        items = [row for row in response.json()['items'] if row['contract_stage']]
+        self.assertEqual([r['label'] for r in items], ['Designs approved', 'Core build complete', 'UAT passed', 'Full rollout'])
+        self.assertEqual([(r['billing_stage'] or {}).get('name') for r in items], [None, None, 'UAT passed', 'Full rollout'])
+        self.assertEqual([r['stage_position'] for r in items], [1, 2, 3, 4])
+        self.assertTrue(all(r['amount'] is None and r['completed_at'] is None and r['missing_reason'] for r in items))    # unknown stays unknown
+        facts = finance_facts(self.actor, self.case)
+        self.assertEqual((facts['stages'], facts['next']), (2, 'Designs approved'))

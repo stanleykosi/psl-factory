@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from apps.agents.assistant_models import AssistantTurn
 from apps.core.design_views import discoverable_work
-from apps.core.presentation import workspace_name
+from apps.core.presentation import handoff_work_name, workspace_name
 from apps.core.workbench import granted
 from apps.identity.services import active_case_grants
 from apps.pmo import rfp_assignment_queue as bid_assignment_queue
@@ -139,12 +139,18 @@ def titled(work):
     """10 Dec 2026: a weekly report is named for its project ('Weekly report · Lendora'); other lines keep their line title."""
     if work.definition == 'pmo-weekly-report/v1':
         return f'Weekly report · {workspace_name(work.case)}'
+    # 10 Dec 2026 (finding 42): the delivery work Planning's hand-off starts is named for its project
+    named = handoff_work_name(work.definition, work.request.get('reference'), work.case)
+    if named:
+        return named
     return DEFINITIONS[work.definition]['title']
 
 
 def summary(row):
     work = row['work']
     reference = work.request.get('reference') if work.definition not in RESTRICTED_LINES else None
+    if handoff_work_name(work.definition, reference, work.case):
+        reference = None
     return {
         'id': work.pk, 'case_id': work.case_id, 'title': row.get('title') or titled(work),
         'line': work.definition, 'state': state(work, row), 'status_label': row['state'], 'owner': row.get('owner') or None,

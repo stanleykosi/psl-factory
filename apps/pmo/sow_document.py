@@ -347,6 +347,31 @@ def load_template(actor, case, evidence=None):
     return register_template(actor, case.pk, TEMPLATE_NAME, DEFINITION, evidence.pk, case.revision)
 
 
+def signed_price(actor, case):
+    """The price of the proposal behind the current signed baseline, for the people who may read the project's money; or None.
+
+    The signed SOW's total is the approved proposal's price after any client discount. This reads the proposal itself, so it holds
+    before a SOW document was kept as a separate record. `stages` is the number of billing stages in its split (None when unknown).
+    Read only; an unknown price is None, never zero."""
+    from .commercial_models import BaselineAdoption
+    from .models import Baseline
+
+    require(actor, case, 'finance.read')
+    baseline = Baseline.objects.filter(case=case).first()
+    if baseline is None or baseline.signed_id is None:
+        return None
+    adoption = (BaselineAdoption.objects.filter(revision__dossier__case=case, response__evidence_id=baseline.signed_id)
+                .select_related('revision').order_by('-pk').first())
+    if adoption is None:
+        return None
+    known = price(adoption.revision)
+    if known is None:
+        return None
+    split = records(adoption.revision)['split']
+    rows = split.payload.get('billing_stages') if split else None
+    return {'currency': known[0], 'total': format(known[1], 'f'), 'stages': len(rows) if rows else None}
+
+
 # Finance reads the signed SOW's stages.
 
 def signed_billing_stages(actor, case):

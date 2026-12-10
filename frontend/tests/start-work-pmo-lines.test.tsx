@@ -130,10 +130,10 @@ describe('engagement', () => {
   it('a project with no engagement yet and no won bid: route and source record, no reference asked, and the body is the route branch', async () => {
     const dialog = await openLine('Log an engagement', 'Log an engagement');
     await choose(dialog, 'Project', 'Project 05');
-    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: /^Source record/ })).toBeTruthy());
-    fireEvent.click(within(dialog).getByRole('combobox', { name: /^Route/ }));
-    await option(/Route B/);
-    await choose(dialog, 'Source record', /Engagement source, version 2/);
+    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: /^What it started from/ })).toBeTruthy());
+    fireEvent.click(within(dialog).getByRole('combobox', { name: /^How it started/ }));
+    await option(/Direct engagement/);
+    await choose(dialog, 'What it started from', /Engagement source, version 2/);
     expect(within(dialog).queryByRole('combobox', { name: /^Won bid decision/ })).toBeNull();
     expect(within(dialog).queryByLabelText('Reference')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start engagement' }));
@@ -144,10 +144,9 @@ describe('engagement', () => {
   it('a project with exactly one won bid has it chosen: Route A, the decision in plain words and its source record, started with no typing', async () => {
     const dialog = await openLine('Log an engagement', 'Log an engagement');
     await choose(dialog, 'Project', 'Project 01');
-    const won = await within(dialog).findByRole('combobox', { name: /^Won bid decision/ });
-    expect(won.textContent).toContain('Won on 7 Dec 2026 · AMG-RFP-2026-015');
-    expect(within(dialog).getByRole('combobox', { name: /^Route/ }).textContent).toContain('Route A');
-    expect(within(dialog).getByRole('combobox', { name: /^Source record/ }).textContent).toContain('RFP outcome');
+    expect(await within(dialog).findByText('Won on 7 Dec 2026 · signed SOW')).toBeTruthy();
+    expect(within(dialog).queryByRole('combobox', { name: /^Route/ })).toBeNull();
+    expect(within(dialog).queryByRole('combobox', { name: /^Source record/ })).toBeNull();
     expect(within(dialog).queryByLabelText('Reference')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start engagement' }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/13901'));
@@ -168,20 +167,21 @@ describe('engagement', () => {
   it('with nothing chosen names the route and the source record', async () => {
     const dialog = await openLine('Log an engagement', 'Log an engagement');
     await choose(dialog, 'Project', 'Project 05');
-    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: /^Source record/ })).toBeTruthy());
+    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: /^What it started from/ })).toBeTruthy());
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start engagement' }));
     const summary = await screen.findByRole('alert');
-    for (const text of ['Route is required.', 'Source record is required.']) expect(within(summary).getByText(text)).toBeTruthy();
+    for (const text of ['How it started is required.', 'What it started from is required.']) expect(within(summary).getByText(text)).toBeTruthy();
     expect(within(summary).queryByText('Reference is required.')).toBeNull();
     expect(await bodies()).toEqual([]);
   });
 
-  it('an empty source list says there is nothing to start from yet', async () => {
+  it('a project with no signed SOW says so and Start is off', async () => {
     override = (_r, url) => (url.pathname.endsWith('/engagement-intake') ? json(200, { revision: 4, capture: null, sources: [], won_dispositions: [], won_bids: [], next_before: null }) : undefined);
     const dialog = await openLine('Log an engagement', 'Log an engagement');
     await choose(dialog, 'Project', 'Project 01');
-    fireEvent.click(await within(dialog).findByRole('combobox', { name: /^Source record/ }));
-    expect(await screen.findByText('No source records on this project to start from yet.')).toBeTruthy();
+    expect((await within(dialog).findAllByText(/has no signed SOW yet\. An engagement starts after the client signs/)).length).toBeGreaterThan(0);
+    expect((within(dialog).getByRole('button', { name: 'Start engagement' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(await bodies()).toEqual([]);
   });
 });
 

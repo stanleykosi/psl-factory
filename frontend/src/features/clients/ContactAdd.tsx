@@ -32,13 +32,16 @@ export function ContactAdd({ caseId, clientName, onSaved }: { caseId: string; cl
   const problems = {
     client_name: entries.client_name.trim() ? undefined : 'Add the client’s name.',
     name: entries.name.trim() ? undefined : 'Add the contact’s name.',
-    proof: entries.proof ? undefined : 'Choose the record that shows this person is the client’s contact.',
+    // Registering the project needs the primary contact's email, so it is asked for here too.
+    email: !entries.email.trim() ? 'Add the contact’s email. Registering the project needs it.' : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entries.email.trim()) ? undefined : 'Enter a valid email address.',
+    proof: entries.proof ? undefined : 'Choose the won bid, signed SOW or decision that shows this person is the client’s contact.',
   };
   const server: Record<string, string> = save.status === 'refused' ? Object.fromEntries(save.error.fields.map((f) => [f.name, f.message])) : {};
   const shown = (key: keyof typeof problems, serverKey: string) => (attempt > 0 ? problems[key] : undefined) ?? server[serverKey];
   const summary: FieldProblem[] = attempt > 0 ? [
     ...(problems.client_name ? [{ fieldId: 'contact-client_name', message: problems.client_name }] : []),
     ...(problems.name ? [{ fieldId: 'contact-name', message: problems.name }] : []),
+    ...(problems.email ? [{ fieldId: 'contact-email', message: problems.email }] : []),
     ...(problems.proof ? [{ fieldId: 'contact-proof', message: problems.proof }] : []),
   ] : [];
 
@@ -69,11 +72,11 @@ export function ContactAdd({ caseId, clientName, onSaved }: { caseId: string; cl
       <ValidationSummary problems={summary} attempt={attempt} />
       <TextField id="contact-client_name" label="Client" value={entries.client_name} maxLength={160} onChange={(e) => set('client_name')(e.target.value)} error={shown('client_name', 'client_name')} />
       <TextField id="contact-name" label="Contact name" value={entries.name} maxLength={160} onChange={(e) => set('name')(e.target.value)} error={shown('name', 'name')} />
-      <TextField id="contact-email" label="Email" optional type="email" value={entries.email} maxLength={254} onChange={(e) => set('email')(e.target.value)} error={server.email} />
+      <TextField id="contact-email" label="Email" type="email" value={entries.email} maxLength={254} onChange={(e) => set('email')(e.target.value)} error={shown('email', 'email')} />
       <TextField id="contact-role" label="Role or title" optional value={entries.role} maxLength={100} onChange={(e) => set('role')(e.target.value)} error={server.role} />
       <Select
         id="contact-proof"
-        label="Record that shows this contact"
+        label="Won bid, signed SOW or decision that shows this contact"
         placeholder={proofs.length === 0 ? 'No records to choose from yet' : 'Choose a record'}
         options={proofs}
         value={entries.proof || undefined}

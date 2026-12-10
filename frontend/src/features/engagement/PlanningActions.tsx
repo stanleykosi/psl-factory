@@ -8,14 +8,12 @@
 import { useState, type ReactNode } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
-import { AgentAvatar, Button, Callout, formatDayTime, Tag, useIsPhone } from '@/components';
+import { AgentAvatar, Callout, formatDayTime, Tag, useIsPhone } from '@/components';
 import { ChoiceGroup, ColHead, FieldRow, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
 import { StaffRecordsSteps } from '@/features/staff-records/StaffRecordsSteps';
 import type { LineActionsProps } from '@/features/workspace/adapter';
-import { EvidencePicker } from '@/features/workspace/EvidencePicker';
-import type { UploadedFile } from '@/features/workspace/evidence';
 import { SectionView } from '@/features/workspace/Sections';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type ReceiptLine } from '@/features/work-item/live/StationLayout';
@@ -28,6 +26,13 @@ import './planning.css';
 
 type Station = 'plan' | 'baseline' | 'handoff';
 const METHOD: Record<string, string> = { email: 'Agreed by email', signed_pdf: 'Signed copy (PDF)' };
+/** "Agreed by Funmi Adeyemi (Ibadan Dairies), recorded by Camala Chelsea": the client signer agreed; the PM recorded it. */
+type Agreed = { by: string; signer?: string | null; client?: string | null };
+const agreedWho = (done: Agreed | null) => (!done ? 'Recorded' : done.signer ? `${done.signer}${done.client ? ` (${done.client})` : ''}` : done.by);
+function agreedBy(done: Agreed | null): string {
+  if (!done) return 'Recorded';
+  return done.signer ? `Agreed by ${agreedWho(done)}, recorded by ${done.by}` : `Recorded by ${done.by}`;
+}
 const methodWords = (m: string) => METHOD[m] ?? m.replaceAll('_', ' ');
 
 /** The station to show when the work page does not say (its tracking read is not in): the first step that is not done. */
@@ -202,28 +207,12 @@ function PlanStation({ model, reference }: { model: Model; reference: ReactNode 
 
 // --- the department steps that are not on the boards ----------------------------------------------------------------------------
 
-/** What the boards do not draw but the product still does: an agreed plan file, and the steps staff record for people with no login. */
+/** What the boards do not draw but the product still does:  the steps staff record for people with no login. */
 function DepartmentSteps({ model, commands, send, staff }: { model: Model; commands: LineActionsProps<PlanningReadback>['commands']; send: ReturnType<typeof useWorkCommand>; staff: PlanningReadback['staff'] }) {
-  const { plan, caseId: id } = model;
-  const [file, setFile] = useState<UploadedFile | null>(null);
-  const attach = () => {
-    if (!plan.packet_id || !file) return;
-    void model.run(async () => {
-      await call(liveApi.POST('/api/v1/projects/{case_id}/planning', { params: { path: { case_id: id }, ...csrfHeader }, body: { action: 'attach_agreed_plan', packet_id: plan.packet_id!, revision: plan.revision, upload_id: file.upload_id } }));
-      setFile(null);
-    }, 'Check the current plan.');
-  };
+  const { plan } = model;
   return (
     <>
       {plan.agreed_plan_id && <p>Agreed project plan recorded · reference {plan.agreed_plan_id}</p>}
-      {plan.can_attach_plan && (
-        <section className="wr-block">
-          <EvidencePicker caseId={id} value={file} onChange={setFile} label="Agreed project plan" accept={['.xlsx', '.pdf', '.docx']} />
-          <Button kind="secondary" disabled={!file || model.busy} onClick={attach}>
-            Confirm this is the agreed plan
-          </Button>
-        </section>
-      )}
       <StaffRecordsSteps staff={staff} commands={commands} send={send} />
     </>
   );
@@ -243,7 +232,9 @@ function BaselineStation({ model, reference }: { model: Model; reference: ReactN
   const editable = baseline?.can_agree === true && !agreed;
   const how = method || (baseline?.methods.length === 1 ? baseline.methods[0] : '');
   const name = (signer ?? baseline?.signer ?? '').trim();
-  const held = (!how && 'Choose how the client agreed.') || (!name && 'Name who signed for the client.') || (!sowAt.trim() && 'Say where the SOW was signed.') || (!prdAt.trim() && 'Say where the PRD was signed.') || null;
+  // agreed by email there is no document page: the server uses the signed SOW Costing recorded and the PRD recorded with it; only a signed copy asks for pages
+  const copy = how === 'signed_pdf';
+  const held = (!how && 'Choose how the client agreed.') || (!name && 'Name who signed for the client.') || (copy && !sowAt.trim() && 'Say where the SOW was signed.') || (copy && !prdAt.trim() && 'Say where the PRD was signed.') || (copy && sowAt.trim() === prdAt.trim() && 'The SOW and the PRD must each have their own place.') || null;
   const action: PrimaryAction | undefined = editable
     ? {
         label: 'Record baseline agreed',
@@ -252,10 +243,11 @@ function BaselineStation({ model, reference }: { model: Model; reference: ReactN
         busyLabel: 'Working…',
         disabled: model.busy,
         onClick: () =>
-          void model.run(
-            () => call(liveApi.POST('/api/v1/projects/{case_id}/planning', { params: { path: { case_id: model.caseId }, ...csrfHeader }, body: { action: 'agree_baseline', revision: plan.revision, method: how, sow_locator: sowAt.trim(), prd_locator: prdAt.trim(), signer_name: name || undefined } })),
-            'Check the baseline details.',
-          ),
+          void model.run(async () => {
+            // the factory's own work moves the record's version after the plan is confirmed, so the version is read again just before this press
+            const now = await call(liveApi.GET('/api/v1/projects/{case_id}/planning', { params: { path: { case_id: model.caseId } } }));
+            await call(liveApi.POST('/api/v1/projects/{case_id}/planning', { params: { path: { case_id: model.caseId }, ...csrfHeader }, body: { action: 'agree_baseline', revision: now.revision, method: how, sow_locator: copy ? sowAt.trim() : '', prd_locator: copy ? prdAt.trim() : '', signer_name: name || undefined } }));
+          }, 'Check the baseline details.'),
       }
     : undefined;
   const done = schedule?.agreed ?? null;
@@ -267,7 +259,7 @@ function BaselineStation({ model, reference }: { model: Model; reference: ReactN
     ...(facts?.pilot ? [{ key: 'pilot', label: 'Pilot go-live', value: dayWords(facts.pilot, true) }] : []),
     ...(facts?.rollout ? [{ key: 'rollout', label: 'Full rollout', value: dayWords(facts.rollout, true) }] : []),
     { key: 'method', label: 'Agreed', value: agreed ? 'Yes' : how ? methodWords(how) : 'Not yet' },
-    { key: 'by', label: 'Agreed by', value: agreed ? (done?.by ?? 'Recorded') : name ? name.split(' ')[0] : NOT_RECORDED },
+    { key: 'by', label: 'Agreed by', value: agreed ? agreedWho(done) : name ? name : NOT_RECORDED },
   ];
   return (
     <StationLayout
@@ -331,12 +323,20 @@ function BaselineStation({ model, reference }: { model: Model; reference: ReactN
               <FieldRow label="Date agreed" why="Taken from the date the client’s response was recorded in Costing; it is not changed here.">
                 <RowText label="Date agreed">{baseline.agreed_on ? dayWords(baseline.agreed_on, true) : <span className="st-note">PSL to confirm</span>}</RowText>
               </FieldRow>
-              <FieldRow label="SOW signed at"why="For example: SOW, page 9. The two places must differ.">
-                <RowInput label="SOW signed at" maxLength={500} value={sowAt} onChange={setSowAt} />
-              </FieldRow>
-              <FieldRow label="PRD signed at" why="For example: PRD, page 14.">
-                <RowInput label="PRD signed at" maxLength={500} value={prdAt} onChange={setPrdAt} />
-              </FieldRow>
+              {copy ? (
+                <>
+                  <FieldRow label="SOW signed at" why="For example: SOW, page 9. The two places must differ.">
+                    <RowInput label="SOW signed at" maxLength={500} value={sowAt} onChange={setSowAt} />
+                  </FieldRow>
+                  <FieldRow label="PRD signed at" why="For example: PRD, page 14.">
+                    <RowInput label="PRD signed at" maxLength={500} value={prdAt} onChange={setPrdAt} />
+                  </FieldRow>
+                </>
+              ) : (
+                <FieldRow label="Where it was signed" why="Taken from the signed SOW recorded in Costing and the PRD recorded with it; nothing to enter when the client agreed by email.">
+                  <RowText label="Where it was signed">The signed SOW in Costing</RowText>
+                </FieldRow>
+              )}
             </>
           )}
           <p className="st-foot">{agreed ? 'The baseline is locked. A later change goes through Request a change.' : editable ? 'Costing’s approvals stand; nothing is approved a second time here.' : 'Waiting for the project’s PM to record how the client agreed.'}</p>
@@ -351,7 +351,7 @@ function BaselineStation({ model, reference }: { model: Model; reference: ReactN
           note={
             agreed ? (
               done ? (
-                <>Agreed by {done.by}, {formatDayTime(done.at)}. Version {done.version}.</>
+                <>{agreedBy(done)}, {formatDayTime(done.at)}. Version {done.version}.</>
               ) : (
                 'The baseline is agreed.'
               )
@@ -407,7 +407,7 @@ function HandoffStation({ model, reference }: { model: Model; reference: ReactNo
       work={
         <>
           <ColHead title={handed ? 'Hand-off receipt' : 'What the hand-off does'} note={schedule?.handed_at ? formatDayTime(schedule.handed_at) : undefined} />
-          {line('baseline', agreed, 'Baseline locked', agreed ? (schedule?.agreed ? `Version ${schedule.agreed.version} · agreed by ${schedule.agreed.by}` : 'The signed SOW is the project’s baseline') : 'Locked when the PM records the client’s agreement', schedule?.agreed ? formatDayTime(schedule.agreed.at) : undefined)}
+          {line('baseline', agreed, 'Baseline locked', agreed ? (schedule?.agreed ? `Version ${schedule.agreed.version} · ${agreedBy(schedule.agreed)}` : 'The signed SOW is the project’s baseline') : 'Locked when the PM records the client’s agreement', schedule?.agreed ? formatDayTime(schedule.agreed.at) : undefined)}
           {line('delivery', handed, 'Delivery record created', handed ? dossiers.map((d) => d.label).join(', ') : 'Created when the baseline is agreed', schedule?.handed_at ? formatDayTime(schedule.handed_at) : undefined)}
           {line('milestones', milestones > 0, 'Milestones in the plan', milestones > 0 ? `${milestones} ${milestones === 1 ? 'milestone' : 'milestones'}; PMO marks each one complete` : 'No milestones are recorded')}
           {line('stages', stages > 0, 'Billing stages in the SOW', stages > 0 ? `${stagesWords(stages)}; Finance raises an invoice when PMO marks a milestone complete` : 'No billing stages are recorded')}

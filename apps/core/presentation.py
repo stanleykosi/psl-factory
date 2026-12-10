@@ -1,4 +1,6 @@
 """Display aliases for generated examples; no mutation of source records."""
+import re
+
 HR_FIELD_LABELS = {
     'employee_id': 'Staff reference', 'bu': 'Business unit',
     'effective_from': 'Membership start date', 'effective_until': 'Membership end date',
@@ -24,3 +26,14 @@ def workspace_name(value):
         if any(term in lower for term in terms):return label
     return 'Customer support' if kind=='support' else 'Project workspace'
 
+
+
+HANDOFF_REFERENCE = re.compile(r'planning-packet-\d+')
+
+
+def handoff_work_name(definition, reference, case):
+    """The delivery work Planning's hand-off starts is named for its project ('Delivery · Ibadan Dairies · supplier ordering app'),
+    not by its stored hand-off reference ('planning-packet-295'). None for any other work. `case` is a case or its title row."""
+    if definition == 'delivery-release/v1' and isinstance(reference, str) and HANDOFF_REFERENCE.fullmatch(reference):
+        return f'Delivery · {workspace_name(case)}'
+    return None

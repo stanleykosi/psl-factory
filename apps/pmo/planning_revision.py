@@ -191,3 +191,9 @@ def stage_of(case, name):
     """The billing stage the confirmed plan puts on the milestone of this name, for Finance to invoice when PMO completes it; or None."""
     row = PlannedMilestone.objects.filter(case=case, name=name).order_by('-pk').first()
     return row.billing_stage if row else None
+
+
+def confirmed_milestones(case):
+    """The milestones of the plan the PM last confirmed, in order (empty before confirmation). Delivery, PMO and the project page read these."""
+    last = PlannedMilestone.objects.filter(case=case).order_by('-packet_id').first()
+    return milestones(case, last.packet) if last else []

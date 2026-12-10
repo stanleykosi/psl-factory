@@ -65,6 +65,8 @@ export type LineForm = {
   Form: ComponentType<LineFormProps>;
   /** The required controls left empty, in the order drawn (the project is checked by the shell). */
   missing(values: Values, line?: Line): Missing[];
+  /** Why Start is off for the values now read (a project with nothing to start from); undefined when it may be pressed. */
+  blockedReason?(values: Values): string | undefined;
   /** The body, exactly the line's schema branch. */
   buildBody(values: Values, ctx: StartContext, line?: Line): Prepared;
   /** F-92: replaces the default `POST /work` (minutes goes to its own route). It sends what `buildBody` made. */

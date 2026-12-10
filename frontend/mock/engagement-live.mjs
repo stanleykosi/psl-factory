@@ -8,7 +8,7 @@
 // A scenario that is a status answers every route here with it; 'w409' and 'w422' answer only the engagement write.
 import { workLive } from './work-live.mjs';
 
-export const ENGAGEMENT_PATH = /^\/api\/v1\/(?:work\/(465[0-9])(\/engagement|\/planning-owner-requests|\/tracking)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(465[0-9])\/(engagement-intake|planning|planning\/source-clarifications))$/;
+export const ENGAGEMENT_PATH = /^\/api\/v1\/(?:work\/(46[56][0-9])(\/engagement|\/planning-owner-requests|\/tracking)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(46[56][0-9])\/(engagement-intake|planning|planning\/source-clarifications))$/;
 
 const NOW = '2026-11-25T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -62,7 +62,7 @@ const engagement = (id, patch) => ({
   registration_needs: { planned_start: true, brief: true, client_contact: true },
   // 10 Dec 2026 (API 1.97.0): what the L04 station boards show
   project_name: 'Kora Logistics · fleet tracker',
-  contact: { id: 12, name: 'Adaora Nwosu', role: 'Operations Director', client_name: 'Kora Logistics Ltd' },
+  contact: { id: 12, name: 'Adaora Nwosu', role: 'Operations Director', client_name: 'Kora Logistics Ltd', email: 'adaora@example.invalid' },
   contract_total: '28600000.00',
   contract_currency: 'NGN',
   billing_stage_count: 3,
@@ -78,6 +78,7 @@ const START = {
   4651: engagement(4651, { assignment_id: 2, pm: PM, steps: { details: null, assignment: BY, registration: null }, actions: ['details', 'reassess'] }),
   4652: engagement(4652, { assignment_id: 2, pm: PM, details: DETAILS, steps: { details: BY, assignment: BY, registration: null }, actions: ['register'] }),
   4658: engagement(4658, { assignment_id: 2, assignment_automatic: true, pm: PM, steps: { details: null, assignment: BY, registration: null }, request_source_id: 50, registration_roles: ['PM'], actions: ['details', 'register', 'reassess'] }),
+  4660: engagement(4660, { assignment_id: 2, assignment_automatic: true, pm: PM, project_contact_id: null, contact: null, steps: { details: null, assignment: BY, registration: null }, request_source_id: 50, registration_roles: ['PM'], actions: ['details', 'register', 'reassess'] }),
   4653: engagement(4653, { assignment_id: 2, pm: PM, steps: { details: BY, assignment: BY, registration: { at: '2026-12-09T16:41:00Z', by: 'Camala Chelsea' } }, details: DETAILS, registration_id: 3, planning_work_id: 4655, planning_receipt_id: 495, planning_packet_id: 55, project_contact_id: 12 }),
   4654: engagement(4654, { assignment_id: 2, finding: 'The prior identity or planning handoff needs current-source review', managers: [], source_proofs: [], assignment_roles: [], registration_roles: [], planning_work_id: 4655, planning_receipt_id: 495, planning_packet_id: 55 }),
 };
@@ -92,6 +93,7 @@ const WORKS = {
   4657: ['planning/v1', 'Planning and delivery handoff', 'waiting', 'Waiting'],
   4659: ['planning/v1', 'Planning and delivery handoff', 'verified', 'Verified'],
   4658: ['engagement/v1', 'Engagement for Kora Logistics', 'action_needed', 'Action needed'],
+  4660: ['engagement/v1', 'Engagement for Kora Logistics', 'action_needed', 'Action needed'],
 };
 
 const input = (id, version, party, summary, effort_state, person_days, changed_effort = false) => ({ id, version, source_id: 20 + id, source_party: party, received_at: '2026-11-24T10:30:00Z', summary, effort_state, person_days, changed_effort });
@@ -171,7 +173,7 @@ PLANNING[4659] = {
   can_record_input: false,
   plan_confirmation: { confirmed: true, can_confirm: false },
   baseline: { state: 'adopted', revision: 3, held: '', can_agree: false, methods: [], signer: null, signer_named: true, steps: [], sources: [] },
-  schedule: { ...PLANNING[4655].schedule, confirmed: { at: '2026-12-09T15:40:00Z', by: 'Camala Chelsea' }, agreed: { at: '2026-12-09T16:02:00Z', by: 'Camala Chelsea', version: 3 }, handed_at: '2026-12-09T16:03:00Z' },
+  schedule: { ...PLANNING[4655].schedule, confirmed: { at: '2026-12-09T15:40:00Z', by: 'Camala Chelsea' }, agreed: { at: '2026-12-09T16:02:00Z', by: 'Camala Chelsea', version: 3, signer: 'Funmi Adeyemi', client: 'Ibadan Dairies' }, handed_at: '2026-12-09T16:03:00Z' },
 };
 let livePlan = {};
 const planOf = (id) => livePlan[id] ?? PLANNING[id];
@@ -296,7 +298,7 @@ function planningWrite(id, csrfOk, rawBytes) {
     livePlan[id] = { ...p, revision: p.revision + 1, schedule: p.schedule && { ...p.schedule, revision: { number, at: '2026-12-10T09:20:00Z', by: 'Camala Chelsea', phases: body.phases } } };
     return [200, { revision: p.revision + 1, record_id: number }];
   }
-  if (body.action === 'agree_baseline' && p.baseline?.can_agree && p.baseline.methods.includes(body.method) && body.sow_locator && body.prd_locator && body.sow_locator !== body.prd_locator) {
+  if (body.action === 'agree_baseline' && p.baseline?.can_agree && p.baseline.methods.includes(body.method) && (body.method === 'email' || (body.sow_locator && body.prd_locator && body.sow_locator !== body.prd_locator))) {
     livePlan[id] = { ...p, revision: p.revision + 1, baseline: { ...p.baseline, state: 'adopted', can_agree: false, steps: [] }, schedule: p.schedule && { ...p.schedule, agreed: { at: '2026-12-10T09:40:00Z', by: 'Camala Chelsea', version: 3 } } };
     return [200, { revision: p.revision + 1, record_id: 99 }];
   }
@@ -316,7 +318,7 @@ function problem(body) {
   const keys = BODY_KEYS[body.action];
   if (!keys) return 'action';
   const names = Object.keys(body);
-  const odd = names.find((k) => !keys.includes(k) && !(body.action === 'details' && k === 'brief')) ?? keys.find((k) => !(k in body) && !(body.action === 'register' && k === 'details'));
+  const odd = names.find((k) => !keys.includes(k) && !(body.action === 'details' && (k === 'brief' || k === 'contact'))) ?? keys.find((k) => !(k in body) && !(body.action === 'register' && k === 'details'));
   if (odd) return odd;
   if (!int(body.expected_revision)) return 'expected_revision';
   if (!int(body.case_revision)) return 'case_revision';
@@ -332,12 +334,14 @@ function problem(body) {
     if (body.checked !== true) return 'checked';
     if (body.planned_start !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(body.planned_start))) return 'planned_start';
     if (body.contact_id !== null && !int(body.contact_id)) return 'contact_id';
+    if ('contact' in body && !(body.contact_id === null && typeof body.contact?.email === 'string' && body.contact.email !== '' && typeof body.contact.name === 'string' && typeof body.contact.client_name === 'string')) return 'contact';
   }
   if (body.action === 'register') {
     if (typeof body.value !== 'string' || body.value.trim() === '' || body.value.length > 120) return 'value';
     if (!int(body.plan_id)) return 'plan_id';
     if (body.details_id !== null && !int(body.details_id)) return 'details_id';
     if ('details' in body && (typeof body.details !== 'object' || body.details === null || body.details.checked !== true || !int(body.details.capture_id))) return 'details';
+    if (body.details && 'contact' in body.details && !(body.details.contact_id === null && typeof body.details.contact?.email === 'string' && body.details.contact.email !== '')) return 'details';
   }
   if (body.action === 'reassess') {
     if (body.capture_id !== null && !int(body.capture_id)) return 'capture_id';

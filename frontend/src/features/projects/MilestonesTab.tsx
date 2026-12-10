@@ -109,9 +109,22 @@ function ChangesCell({ item }: { item: MoneyItem }) {
   );
 }
 
+/** "Billing stage: UAT passed · 30%" for a planned milestone that carries one (from the plan the PM confirmed); undefined otherwise. */
+const billingText = (item: MoneyItem) => (item.billing_stage ? `Billing stage: ${item.billing_stage.name} · ${Number(item.billing_stage.percent)}%` : undefined);
+
+function NameCell({ item }: { item: MoneyItem }) {
+  const billing = billingText(item);
+  return (
+    <>
+      {stageLabel(item)}
+      {billing && <span className="ptabs__block ptabs__hint">{billing}</span>}
+    </>
+  );
+}
+
 function columns(items: MoneyItem[], rows: CompletionRow[], proofs: Proofs): Column<MoneyItem>[] {
   const base: Column<MoneyItem>[] = [
-    { key: 'name', header: 'MILESTONE', cell: (item) => stageLabel(item) },
+    { key: 'name', header: 'MILESTONE', cell: (item) => <NameCell item={item} /> },
     { key: 'amount', header: 'CONTRACT AMOUNT', cell: (item) => <AmountCell item={item} /> },
     { key: 'completion', header: 'COMPLETION', cell: (item) => <CompletionCell item={item} rows={rows} proofs={proofs} /> },
     { key: 'invoice', header: 'INVOICE', cell: (item) => <InvoiceCell item={item} /> },
@@ -127,6 +140,7 @@ function MilestoneCards({ items, rows, proofs }: { items: MoneyItem[]; rows: Com
       {items.map((item) => (
         <div key={item.key} role="listitem" className="ptabs__card">
           <strong>{stageLabel(item)}</strong>
+          {billingText(item) && <span className="ptabs__cardnote">{billingText(item)}</span>}
           <span className="ptabs__cardmain">
             <AmountCell item={item} />
           </span>
