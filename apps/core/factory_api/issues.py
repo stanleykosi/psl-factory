@@ -46,7 +46,8 @@ ROLE = choice(*ROLES)
 DATE = {'type': 'string', 'format': 'date'}
 JIRA_LINK = obj({'key': TEXT, 'url': nullable(TEXT)})
 FOLLOW_UP = obj({'state': choice('none', 'investigating', 'waiting_owner', 'not_followed', 'held'), 'label': TEXT,
-                 'work_id': nullable(ID), 'removed_from_workbook': BOOLEAN})
+                 'work_id': nullable(ID), 'removed_from_workbook': BOOLEAN, 'from_workbook': BOOLEAN},
+                 optional=('from_workbook',))   # 10 Dec 2026 (L06 boards): whether the issue was read from the project's workbook
 STATE = obj({'id': ID, 'state_id': ID, 'reference': TEXT, 'title': TEXT, 'kind': TEXT,
              'module': {'type': 'string'}, 'description': {'type': 'string'},
              'assigned_engineer': {'type': 'string'},

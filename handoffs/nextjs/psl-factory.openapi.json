@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.99.0",
+    "version": "1.100.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -53030,6 +53030,58 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "cost_impact": {
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "timeline_impact": {
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "client_facing": {
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "recorded_by": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "recorded_at": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -55190,6 +55242,9 @@
                               },
                               "removed_from_workbook": {
                                 "type": "boolean"
+                              },
+                              "from_workbook": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -55416,6 +55471,9 @@
                           ]
                         },
                         "removed_from_workbook": {
+                          "type": "boolean"
+                        },
+                        "from_workbook": {
                           "type": "boolean"
                         }
                       },
@@ -56778,6 +56836,9 @@
                               ]
                             },
                             "removed_from_workbook": {
+                              "type": "boolean"
+                            },
+                            "from_workbook": {
                               "type": "boolean"
                             }
                           },
@@ -59637,6 +59698,9 @@
                               ]
                             },
                             "removed_from_workbook": {
+                              "type": "boolean"
+                            },
+                            "from_workbook": {
                               "type": "boolean"
                             }
                           },

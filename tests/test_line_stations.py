@@ -191,9 +191,18 @@ class PmoLines(TestCase):
         self.assertEqual(walk(work('pmo-change/v1'), row('authorization'))[0], 'decide')   # the decisions cannot be read here: not done
         self.assertEqual(walk(work('pmo-change/v1'), row('execution'))[0], 'execution')
         self.assertEqual(walk(work('pmo-change/v1'), row('signatures'))[0], 'close')
-        self.assertEqual(walk(work('pmo-change/v1'), row('complete'))[0], 'verify')
+        self.assertEqual(walk(work('pmo-change/v1'), row('complete'))[0], 'close')   # the factory's own check is Close's finish
         self.assertIsNone(walk(work('pmo-change/v1', status='verified'), row('complete'))[0])
         self.assertEqual(walk(work('pmo-change/v1'), row('source'))[0], 'impact')
+        # 10 Dec 2026 (L07 boards): the logged change is station 1, always done; the go-live note is part of Execution and evidence
+        current, rows = walk(work('pmo-change/v1'), row('go_live'))
+        self.assertEqual((current, rows['change'], rows['notice']), ('execution', 'done', 'done'))
+        self.assertEqual([r['key'] for r in ls.progress(work('pmo-change/v1'), row('impact'))[0]],
+                         ['change', 'impact', 'decide', 'authorize', 'notice', 'execution', 'close'])
+
+    def test_issue_followup_has_the_boards_three_stations(self):
+        rows, current = ls.progress(work('pmo-issues/v1'), {'issues': {'investigation': None, 'native': {}}})
+        self.assertEqual(([r['label'] for r in rows], current), (['The issue', 'Owner acknowledges and reports', 'Close'], 'investigate'))
 
     def test_emergency_change(self):
         def row(stage, document=None):

@@ -20612,6 +20612,11 @@ export interface operations {
                             assessment_id: number | null;
                             summary: string | null;
                             effort: string | null;
+                            cost_impact?: boolean | null;
+                            timeline_impact?: boolean | null;
+                            client_facing?: boolean | null;
+                            recorded_by?: string | null;
+                            recorded_at?: string | null;
                         }[];
                         assessors: ("Engineering" | "QA" | "Infra" | "Security")[];
                         decisions: {
@@ -21146,6 +21151,7 @@ export interface operations {
                                 label: string;
                                 work_id: number | null;
                                 removed_from_workbook: boolean;
+                                from_workbook?: boolean;
                             };
                         }[];
                         next_before: number | null;
@@ -21236,6 +21242,7 @@ export interface operations {
                             label: string;
                             work_id: number | null;
                             removed_from_workbook: boolean;
+                            from_workbook?: boolean;
                         };
                     };
                 };
@@ -21662,6 +21669,7 @@ export interface operations {
                                 label: string;
                                 work_id: number | null;
                                 removed_from_workbook: boolean;
+                                from_workbook?: boolean;
                             };
                         };
                         team: {
@@ -22386,6 +22394,7 @@ export interface operations {
                                 label: string;
                                 work_id: number | null;
                                 removed_from_workbook: boolean;
+                                from_workbook?: boolean;
                             };
                         };
                         team: {
