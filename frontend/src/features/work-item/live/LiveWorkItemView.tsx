@@ -512,8 +512,8 @@ function Overview({
       <div className="work-columns work-columns--lone">
         <div className="work-column">
           <StationBar page={engage} label={STATION_LINES[item.line]} viewing={engageViewing} onSelect={setEngageViewing} />
-          {/* the weekly report says "sources changed" itself, with its button, on the station; its other holds read plainly */}
-          {item.blocker && !(item.line === WEEKLY_LINE && (reads['weekly-report'] as { sources_changed?: boolean } | undefined)?.sources_changed) && (
+          {/* on the person's own turn the station is the instruction, so no "stuck" banner (except the PM's own "No owner yet"); the weekly report says "sources changed" itself, with its button, on the station; its other holds read plainly */}
+          {item.blocker && !(engage.next.for_you && !item.blocker.startsWith('No owner yet')) && !(item.line === WEEKLY_LINE && (reads['weekly-report'] as { sources_changed?: boolean } | undefined)?.sources_changed) && (
             <Callout kind="warning" announce={false} className="work-next">
               {item.line === WEEKLY_LINE ? <strong>On hold.</strong> : <strong>Why it is stuck.</strong>} {plainBlocker(item.blocker)}
             </Callout>

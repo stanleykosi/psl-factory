@@ -1,6 +1,8 @@
 // Words for the rows of the live work list. Presentation only.
 import { STATE_TAGS, type FactoryState } from '@/components';
 
+import { plainLineTitle } from '@/features/start-work/labels';
+
 import type { LineKey, WorkLine, WorkState } from './types';
 
 /** The state tag per live state; a state added to the contract fails the typecheck here. */
@@ -20,9 +22,10 @@ export const ROW_TAGS: Record<WorkState, FactoryState> = {
 
 export const stateTag = (state: WorkState) => STATE_TAGS[ROW_TAGS[state]];
 
-/** The line's title from the latest response's `lines[]`; a key the response does not list shows as received. */
+/** The line's title (the Start menu's plain name when it has one) from the latest response's `lines[]`; a key the response does not list shows as received. */
 export function lineTitle(lines: WorkLine[], key: string): string {
-  return lines.find((line) => line.key === key)?.title ?? key;
+  const title = lines.find((line) => line.key === key)?.title;
+  return title === undefined ? key : plainLineTitle({ key, title });
 }
 
 export const asLineKey = (key: string) => key as LineKey;

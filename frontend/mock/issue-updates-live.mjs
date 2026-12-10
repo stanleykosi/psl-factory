@@ -45,7 +45,7 @@ const draft = (patch) => ({ draft_id: 70, version: 1, kind: 'request', body: 'Pl
 const RECEIPT = { id: 9, delivered: true, delivered_at: '2026-11-26T09:01:00Z', recorded_at: '2026-11-26T09:02:00Z', source_evidence_id: null, reference: 'R-9' };
 
 const START = {
-  7901: { title: 'Login fails on older Android phones', team: { mode: 'internal', status: 'acknowledged', assignment_id: 7, label: 'Ada Okafor', can_record: true }, task: { id: 88, revision: 3 }, can: true, messages: [] },
+  7901: { title: 'Login fails on older Android phones', team: { mode: 'internal', status: 'acknowledged', assignment_id: 7, label: 'Ada Okafor', can_record: false }, task: { id: 88, revision: 3 }, can: true, messages: [] },
   7902: { title: 'Slow reports on the finance dashboard', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: true }, task: null, can: true, messages: [] },
   7903: { title: 'Export fails for large projects', team: { mode: 'team', status: 'unassigned', assignment_id: null, label: 'No owner', can_record: false, finding: 'This issue has no owner.' }, task: null, can: true, status: 'Open', next: 'Choose an owner for this issue.', messages: [] },
   7904: { title: 'Duplicate invoices on retry', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: false }, task: null, can: true, messages: [] },

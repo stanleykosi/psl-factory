@@ -258,7 +258,8 @@ def decision_inbox_row(row):
 
 def exception_inbox_row(row, status):
     if status == 'verified':
-        return bool(row.get('readiness_changed') or row.get('correction_required'))
+        # 10 Dec 2026: a verified line stays verified when related records change later (see settled); only a correction is a fix
+        return bool(row.get('correction_required'))
     if status in ('ready', 'waiting'):
         holds = ('correction_required', 'review_needs_update', 'adoption', 'coordination_needed',
                  'execution_owner_needed', 'source_instruction_needed', 'source_followup_needed',
@@ -268,6 +269,18 @@ def exception_inbox_row(row, status):
     return status in ('blocked', 'owner_needed', 'configuration_needed', 'waiting_effect', 'followup_needed') or any(
         d.uncertain_job(job) for job in row['jobs']
     )
+
+CHANGED_AFTER_VERIFIED = {'pmo-minutes/v1': 'Actions changed after these minutes. Start new minutes if needed.'}
+CHANGED_AFTER_VERIFIED_DEFAULT = 'Related records changed after this was verified. Start it again if a new version is needed.'
+
+def settled(row):
+    """10 Dec 2026: for lists and counts, a line whose work is verified stays verified when records related to it change later.
+
+    The change is a plain note on the row, not a fix: the verified output is not counted as broken and nobody is asked to redo it.
+    The work page keeps the changed-source finding."""
+    work=row.get('work')
+    if work is None or work.status!='verified' or not row.get('readiness_changed'):return row
+    return {**row,'readiness_changed':False,'needs_me':False,'can_reassess':False,'state':CHANGED_AFTER_VERIFIED.get(work.definition,CHANGED_AFTER_VERIFIED_DEFAULT)}
 
 def permitted(actor,work,action):
     try:d.access(actor,work.case,action,work.definition);return True
@@ -304,7 +317,7 @@ def listed_presentation(actor,work):
         cache.set(key,row,LIST_ROW_SECONDS)
     # The remembered row carries the work as it was first read; callers rely on their own instance (queue
     # annotations such as assistant_agent, has_attempt and last_verification_at), so hand back this one.
-    return {**row,'work':work} if 'work' in row else row
+    return settled({**row,'work':work} if 'work' in row else row)
 
 def _presentation(actor,work,*,focus=None,include_progress=False):
     if work.definition=='pmo-issues/v1':
