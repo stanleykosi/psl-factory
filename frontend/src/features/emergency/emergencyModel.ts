@@ -78,6 +78,37 @@ const STEP_OF: Record<string, number> = {
   complete: 4,
 };
 
+/** 10 Dec 2026 (L12 boards): the line's five stations, as the tracking read names them. */
+export type StationKey = 'happened' | 'preauth' | 'outcome' | 'retro' | 'report';
+export const STATION_KEYS: StationKey[] = ['happened', 'preauth', 'outcome', 'retro', 'report'];
+export const isStation = (key: string | null): key is StationKey => key !== null && (STATION_KEYS as string[]).includes(key);
+/** The station to show when the work page does not say (its tracking read is not in): the one the read's stage and actions point at. */
+export function stationOf(e: Emergency): StationKey {
+  if (e.stage === 'complete' || e.stage === 'report') return 'report';
+  if (e.stage === 'retrospective') return e.actions.includes('record_review') ? 'outcome' : 'retro';
+  if (e.stage === 'implementation') return 'outcome';
+  return 'preauth';
+}
+/** Whether the line has got as far as a station: before that its page says what it waits for, and draws nothing to do. */
+export function reached(e: Emergency, key: StationKey): boolean {
+  if (key === 'happened' || key === 'preauth') return true;
+  if (key === 'outcome') return ['implementation', 'retrospective', 'report', 'complete'].includes(e.stage) || e.outcome_id !== null || e.actions.includes('capture_outcome');
+  if (key === 'retro') return ['retrospective', 'report', 'complete'].includes(e.stage);
+  return e.stage === 'report' || e.stage === 'complete';
+}
+export const WAITS_FOR: Record<StationKey, string> = {
+  happened: '',
+  preauth: '',
+  outcome: 'This starts once the change is preauthorised and authorised.',
+  retro: 'This starts once the outcome is recorded and confirmed.',
+  report: 'This starts once the retrospective decision is recorded.',
+};
+/** A report section's name in plain words: "executive_summary" reads "Executive summary". */
+export const headingWords = (heading: string) => {
+  const words = heading.replaceAll('_', ' ').trim();
+  return words === '' ? words : words[0].toUpperCase() + words.slice(1);
+};
+
 const PROOF_WORDS: Record<string, string> = {
   change_implementation: 'Implementation proof',
   post_implementation_review: 'Review proof',
@@ -197,7 +228,7 @@ export function emergencySections(r: Readback): Section[] {
   if (e.stage === 'report' || e.stage === 'complete') {
     const items: Item[] = [
       text('drafted', e.document_version_id === null ? 'The report isn’t drafted yet.' : `Report drafted (version ${e.document_version_id})`),
-      text('verdicts', e.review_verdicts.length === 0 ? 'Not reviewed yet' : e.review_verdicts.map(verdictWord).join(', ')),
+      text('verdicts', e.review_verdicts.length === 0 ? (e.stage === 'complete' || e.receipt_ids.length > 0 ? 'Approved' : 'Not reviewed yet') : e.review_verdicts.map(verdictWord).join(', ')),
       text('receipts', e.receipt_ids.length === 0 ? 'No receipt yet' : `${e.receipt_ids.length} delivery ${e.receipt_ids.length === 1 ? 'receipt' : 'receipts'} recorded`),
     ];
     if (e.stage === 'complete') items.push(text('closed', 'The emergency is closed'));

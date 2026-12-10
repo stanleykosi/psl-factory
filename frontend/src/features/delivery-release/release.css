@@ -1,0 +1,13 @@
+/* 10 Dec 2026: the release station pages of the L13 boards. They sit on the PM lines' rows (features/stations/stations.css): a check is its name, what
+   Tola found, Ready or Missing (as wide as its words), the owner and Why?. On a phone the owner drops under the check. */
+.st-owner { flex: none; font-family: var(--font-mono); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-muted); white-space: nowrap; }
+.st-line--held { background: var(--waiting-tint); color: var(--waiting-ink); font-size: 13px; }
+.st-owed { margin-top: var(--space-3); }
+.st-owed ul { margin: var(--space-2) 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+
+@media (max-width: 719.98px) {
+  .st-row__field:has(.st-owner) { flex-wrap: wrap; }
+  .st-owner { flex: 1 0 100%; white-space: normal; }
+}
+/* the decision reason and evidence, and the release proof, sit inside the work frame like its rows */
+.sl-work .wr-block { padding: 8px 14px 12px; }

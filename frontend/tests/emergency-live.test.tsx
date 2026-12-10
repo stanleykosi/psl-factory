@@ -2,7 +2,7 @@
 // F-69: the emergency change page on the live work item against the live-shaped mock (mock/emergency-live.mjs): what each board reads
 // from the served stage and actions, and the safety rules of the writes: a control only for a listed action, one request per press,
 // nothing sent from an invalid form, blank impact is null (never 0 or ""), the result from the re-read, a 409 keeps the typed text.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
@@ -111,11 +111,6 @@ const open = async (id: number, wait: RegExp | string) => {
   await screen.findAllByText(wait);
 };
 const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
-const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-const choose = (label: string | RegExp, option: RegExp) => {
-  fireEvent.click(screen.getByRole('combobox', { name: label }));
-  fireEvent.click(screen.getByRole('option', { name: option }));
-};
 const pageText = () => document.body.textContent ?? '';
 const flat = (r: Readback) =>
   emergencySections(r)
@@ -221,43 +216,53 @@ describe('the model', () => {
   });
 });
 
-describe('the boards', () => {
-  it('8001 refused: the words, no write control', async () => {
+
+// 10 Dec 2026 (L12 boards): the page is one station at a time; these tests open each served stage on its station.
+const bar = () => screen.getByRole('list', { name: /Emergency stations in order/ });
+const field = (label: string, selector: string) => screen.getByLabelText(label, { selector }) as HTMLInputElement & HTMLTextAreaElement & HTMLSelectElement;
+const pick = (label: string, value: string) => fireEvent.change(field(label, 'select'), { target: { value } });
+const writeNote = (label: string, value: string) => fireEvent.change(field(label, 'textarea'), { target: { value } });
+const receipt = () => screen.getByLabelText('Receipt');
+// the receipt's buttons, but for the link that opens the records
+const pressable = () => within(receipt()).queryAllByRole('button').map((b) => b.textContent).filter((t) => t !== 'The records so far');
+
+describe('the stations', () => {
+  it('8001 refused: Preauthorise says who refused, shows the refused tag and offers nothing to press', async () => {
     await open(8001, 'CTO refused the preauthorisation.');
-    expect(pageText()).toContain('Preauthorisation refused');
-    expect(
-      screen.queryByRole('button', {
-        name: /Authorise|Record|Confirm|Accept|Check the result/,
-      }),
-    ).toBeNull();
+    expect(pageText()).toContain('REFUSED');
+    expect(pressable()).toEqual([]);
   });
-  it('8002 record: Authorised by from the newest row and only implementation proof is offered', async () => {
-    await open(8002, 'Record what happened');
-    expect(pageText()).toMatch(/Authorised by Segun Okoro · 13 Nov \d\d:\d\d/);
-    fireEvent.click(screen.getByRole('combobox', { name: /^Proof/ }));
-    const options = screen.getAllByRole('option').map((o) => o.textContent);
-    expect(options).toEqual(['Implementation proof · version 1']);
+  it('8002 outcome: the form takes the fix, its time and the impact; only implementation proof is offered', async () => {
+    await open(8002, 'What happened to the fix');
+    expect(within(bar()).getAllByRole('listitem')).toHaveLength(5);
+    const options = [...(field('Proof', 'select') as HTMLSelectElement).options].map((o) => o.textContent);
+    expect(options).toEqual(['Choose a proof record', 'Implementation proof · version 1']);
+    // a station that is done reads the record: who authorised and when, from the newest row
+    fireEvent.click(within(bar()).getByRole('button', { name: /^02.*Preauthorise/ }));
+    expect(pageText()).toMatch(/Authorised by Segun Okoro, 13 Nov \d\d:\d\d/);
+    expect(screen.queryByRole('button', { name: /Authorise the change|Record the outcome/ })).toBeNull();
   });
-  it('8003 review: one decision button, Confirm outcome, no return', async () => {
-    await open(8003, 'Review the outcome');
+  it('8003 confirm: one decision button, Confirm outcome, no return; the recorded outcome is read above it', async () => {
+    await open(8003, 'Confirm the outcome');
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toContain('Confirm outcome');
     expect(screen.queryByRole('button', { name: /return/i })).toBeNull();
     expect(pageText()).toMatch(/Customers affected\s*Unknown/);
+    expect(pageText()).toContain('Rolled back 1.4.2 and restarted the positions service once.');
   });
   it('8004 retro: the follow-up form shows; 8008 (list 403) hides it and says so; 8005 (cannot manage) has none', async () => {
-    await open(8004, 'Retrospective decision');
-    expect(screen.getByLabelText('Reference')).toBeTruthy();
+    await open(8004, 'Add a follow-up change');
+    expect(field('Reference', 'input')).toBeTruthy();
     expect(pageText()).toContain('No follow-up work recorded.');
     cleanup();
-    await open(8008, 'Retrospective decision');
+    await open(8008, 'What was allowed against what was done');
     await screen.findByText('You can’t see the follow-up list.');
-    expect(screen.queryByLabelText('Reference')).toBeNull();
+    expect(screen.queryByLabelText('Reference', { selector: 'input' })).toBeNull();
     cleanup();
-    await open(8005, 'Review the report');
-    expect(screen.queryByLabelText('Reference')).toBeNull();
+    await open(8005, 'The report · your turn');
+    expect(screen.queryByLabelText('Reference', { selector: 'input' })).toBeNull();
   });
   it('8007 asks before authorising and sends one authorize', async () => {
-    await open(8007, 'Not authorised yet');
+    await open(8007, 'Authorise the change');
     fireEvent.click(button('Authorise the change'));
     expect(writes()).toHaveLength(0);
     expect(pageText()).toContain('Authorise this emergency change?');
@@ -266,163 +271,136 @@ describe('the boards', () => {
     fireEvent.click(button('Authorise the change'));
     fireEvent.click(button('Yes, authorise'));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect((await sent())[0].body).toEqual({
-      action: 'authorize',
-      expected_revision: 8,
-      case_revision: 41,
-      profile_id: 31,
-    });
+    expect((await sent())[0].body).toEqual({ action: 'authorize', expected_revision: 8, case_revision: 41, profile_id: 31 });
     await screen.findByText(/Authorised by Segun Okoro/);
+  });
+  it('the limits on what an emergency may change are PSL’s to confirm, not invented here', async () => {
+    await open(8007, 'Authorise the change');
+    expect(pageText()).toContain('The limits on what an emergency may change: PSL to confirm.');
   });
 });
 
 describe('the writes', () => {
-  it('record outcome: an empty form sends nothing and shows messages; blank impact then sends null for both', async () => {
-    await open(8002, 'Record what happened');
-    fireEvent.click(button('Record outcome'));
+  it('record outcome: the button says what is missing, then sends one capture with null impact for a blank field', async () => {
+    await open(8002, 'What happened to the fix');
+    const record = button('Record the outcome');
+    expect(record.disabled).toBe(true);
+    expect(within(receipt()).getByText('Add a note')).toBeTruthy();
+    fireEvent.click(record);
     expect(writes()).toHaveLength(0);
-    await screen.findByText('Say when it was implemented');
-    type('What was done', 'Rolled back the release');
-    fireEvent.click(screen.getByRole('button', { name: /Implemented at/ }));
-    // the date-time field is a dropdown; the value is set through its own "Use now"
-    fireEvent.click(screen.getByRole('button', { name: 'Use now' }));
-    choose(/^Proof/, /Implementation proof/);
-    fireEvent.click(button('Record outcome'));
+    writeNote('What was done', 'Rolled back the release');
+    expect(within(receipt()).getByText('Say when it was implemented')).toBeTruthy();
+    fireEvent.change(field('Fixed at', 'input'), { target: { value: '2026-11-13T07:40' } });
+    pick('Proof', '51');
+    await waitFor(() => expect(button('Record the outcome').disabled).toBe(false));
+    fireEvent.click(button('Record the outcome'));
     await waitFor(() => expect(writes()).toHaveLength(1));
     const [{ body, path }] = await sent();
     expect(path).toBe('/api/v1/work/8002/emergency');
-    expect(body).toMatchObject({
-      action: 'record_outcome'.replace('record', 'capture'),
-      evidence_id: 51,
-      note: 'Rolled back the release',
-      customers_affected: null,
-      side_effects: null,
-      expected_revision: 8,
-      case_revision: 41,
-      profile_id: 31,
-    });
-    expect(body.customers_affected).toBeNull();
-    expect(typeof body.implemented_at).toBe('string');
-    await screen.findByText(/Recorded by Tunde Bello/);
+    expect(body).toMatchObject({ action: 'capture_outcome', evidence_id: 51, note: 'Rolled back the release', customers_affected: null, side_effects: null, expected_revision: 8, case_revision: 41, profile_id: 31 });
+    expect(new Date(body.implemented_at as string).getTime()).toBe(new Date('2026-11-13T07:40').getTime());
+    await screen.findByText('Confirm the outcome');
+    expect(pageText()).toMatch(/By Tunde Bello, 13 Nov \d\d:\d\d/);
+  });
+  it('customers affected is a stepper: blank is unknown, a step from blank starts at 1, and 0 is kept as 0', async () => {
+    await open(8002, 'What happened to the fix');
+    writeNote('What was done', 'Done');
+    fireEvent.change(field('Fixed at', 'input'), { target: { value: '2026-11-13T07:40' } });
+    expect(field('Customers affected', 'input').value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'More customers affected' }));
+    expect(field('Customers affected', 'input').value).toBe('1');
+    fireEvent.click(screen.getByRole('button', { name: 'Fewer customers affected' }));
+    expect(field('Customers affected', 'input').value).toBe('0');
+    fireEvent.click(button('Record the outcome'));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect((await sent())[0].body).toMatchObject({ customers_affected: 0, side_effects: null });
   });
   it('Confirm outcome sends record_review with the review proof and the note', async () => {
-    await open(8003, 'Review the outcome');
-    fireEvent.click(button('Confirm outcome'));
-    expect(writes()).toHaveLength(0);
-    type('Note', 'Checked the logs');
-    choose(/^Proof/, /Review proof/);
+    await open(8003, 'Confirm the outcome');
+    expect(button('Confirm outcome').disabled).toBe(true);
+    writeNote('Note', 'Checked the logs');
+    pick('Proof', '61');
     fireEvent.click(button('Confirm outcome'));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect((await sent())[0].body).toMatchObject({
-      action: 'record_review',
-      evidence_id: 61,
-      note: 'Checked the logs',
-      profile_id: 31,
-    });
-    await screen.findByText('Retrospective decision');
+    expect((await sent())[0].body).toMatchObject({ action: 'record_review', evidence_id: 61, note: 'Checked the logs', profile_id: 31 });
+    await screen.findByText('What was allowed against what was done');
   });
-  it('retrospective: Accept as handled sends approve, Needs follow-up work sends return; only two roles are offered', async () => {
-    await open(8004, 'Retrospective decision');
-    fireEvent.click(button('Accept as handled'));
-    expect(writes()).toHaveLength(0);
-    expect(screen.getAllByRole('radio').map((r) => (r as HTMLInputElement).value)).toEqual(expect.arrayContaining(['Product', 'Engineering Lead']));
-    fireEvent.click(screen.getByLabelText('Product'));
-    type('Note', 'Handled');
-    choose(/^Proof/, /Decision proof/);
-    fireEvent.click(button('Needs follow-up work'));
+  it('retrospective: Accept sends approve, Return sends return; only two roles are offered and one must be chosen', async () => {
+    await open(8004, 'What was allowed against what was done');
+    expect(button('Accept the emergency').disabled).toBe(true);
+    expect(within(receipt()).getByText('Choose the role you are deciding as.')).toBeTruthy();
+    expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual(expect.arrayContaining(['Product', 'Engineering Lead']));
+    fireEvent.click(screen.getByRole('radio', { name: 'Product' }));
+    writeNote('Note', 'Handled');
+    pick('Proof', '71');
+    fireEvent.click(button('Return'));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect((await sent())[0].body).toMatchObject({
-      action: 'retrospective_decision',
-      role: 'Product',
-      verdict: 'return',
-      evidence_id: 71,
-      note: 'Handled',
-    });
+    expect((await sent())[0].body).toMatchObject({ action: 'retrospective_decision', role: 'Product', verdict: 'return', evidence_id: 71, note: 'Handled' });
   });
   it('follow-up change: one create with the list revision and a category', async () => {
     await open(8004, 'Add a follow-up change');
-    type('Reference', 'CHG-1');
-    fireEvent.click(screen.getByLabelText('Standard'));
-    type('Module', 'Billing');
-    type('Description', 'Add a guard');
-    type('Follow-up note', 'From the review');
-    choose('Follow-up proof', /Decision proof/);
+    fireEvent.change(field('Reference', 'input'), { target: { value: 'CHG-1' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Standard' }));
+    fireEvent.change(field('Module', 'input'), { target: { value: 'Billing' } });
+    writeNote('Description', 'Add a guard');
+    writeNote('Follow-up note', 'From the review');
+    pick('Follow-up proof', '81');
     fireEvent.click(button('Add follow-up change'));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect((await sent())[0]).toEqual({
       path: '/api/v1/projects/00000000-0000-4000-8000-000000008004/emergency-outcomes/9/followups',
-      body: {
-        action: 'create',
-        revision: 3,
-        reference: 'CHG-1',
-        category: 'Standard',
-        module: 'Billing',
-        description: 'Add a guard',
-        note: 'From the review',
-        evidence_id: 81,
-      },
+      body: { action: 'create', revision: 3, reference: 'CHG-1', category: 'Standard', module: 'Billing', description: 'Add a guard', note: 'From the review', evidence_id: 81 },
     });
-    await screen.findByText(/Follow-up change 601 · Open/);
+    await screen.findByText(/Follow-up change 601/);
   });
   it('report review: return and refuse need a note; the body carries the document version and the tokens', async () => {
-    await open(8005, 'Review the report');
-    expect((button('Return report') as HTMLButtonElement).disabled).toBe(true);
-    expect((button('Refuse report') as HTMLButtonElement).disabled).toBe(true);
+    await open(8005, 'The report · your turn');
+    expect(button('Return report').disabled).toBe(true);
+    expect(button('Refuse report').disabled).toBe(true);
     fireEvent.click(button('Approve report'));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect((await sent())[0]).toEqual({
-      path: '/api/v1/work/8005/reviews',
-      body: {
-        kind: 'document',
-        version_id: 77,
-        verdict: 'approve',
-        note: '',
-        expected_revision: 8,
-        case_revision: 41,
-      },
-    });
-    await screen.findByText('The emergency is closed');
+    expect((await sent())[0]).toEqual({ path: '/api/v1/work/8005/reviews', body: { kind: 'document', version_id: 77, verdict: 'approve', note: '', expected_revision: 8, case_revision: 41 } });
+    await screen.findAllByText('The emergency is closed.');
   });
   it('a 403 on the report review says so without the server reason', async () => {
     scenario = 'w403';
-    await open(8005, 'Review the report');
+    await open(8005, 'The report · your turn');
     fireEvent.click(button('Approve report'));
     await screen.findByText('You can’t review this report.');
     expect(pageText()).not.toContain('Only the CTO');
   });
   it('a 409 keeps the typed text, says what happened and does not resend', async () => {
-    await open(8009, 'Record what happened');
-    type('What was done', 'Typed before');
-    fireEvent.click(screen.getByRole('button', { name: /Implemented at/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Use now' }));
-    choose(/^Proof/, /Implementation proof/);
-    fireEvent.click(button('Record outcome'));
+    await open(8009, 'What happened to the fix');
+    writeNote('What was done', 'Typed before');
+    fireEvent.change(field('Fixed at', 'input'), { target: { value: '2026-11-13T07:40' } });
+    pick('Proof', '51');
+    fireEvent.click(button('Record the outcome'));
     await screen.findByText('This changed while you were working. Check it and press again.');
     expect(writes()).toHaveLength(1);
-    expect((screen.getByLabelText('What was done') as HTMLTextAreaElement).value).toBe('Typed before');
+    expect(field('What was done', 'textarea').value).toBe('Typed before');
   });
   it('a double press sends once', async () => {
     let release: () => void = () => undefined;
     gate = new Promise((r) => (release = r));
-    await open(8005, 'Review the report');
+    await open(8005, 'The report · your turn');
     const approve = button('Approve report');
     fireEvent.click(approve);
     fireEvent.click(approve);
     release();
     await waitFor(() => expect(writes()).toHaveLength(1));
-    await screen.findByText('The emergency is closed');
+    await screen.findAllByText('The emergency is closed.');
     expect(writes()).toHaveLength(1);
   });
   it('a lost answer locks with the uncertain words and sends nothing more', async () => {
     scenario = 'wdrop';
-    await open(8005, 'Review the report');
+    await open(8005, 'The report · your turn');
     fireEvent.click(button('Approve report'));
     await screen.findByText(/We couldn’t confirm that this happened/);
     expect(writes()).toHaveLength(1);
   });
   it('a 201 whose re-read shows no change is not called saved', async () => {
     unchanged = true;
-    await open(8005, 'Review the report');
+    await open(8005, 'The report · your turn');
     fireEvent.click(button('Approve report'));
     await screen.findByText('We couldn’t confirm that this change was recorded.');
     expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();

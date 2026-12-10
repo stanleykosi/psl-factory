@@ -3038,6 +3038,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/emergency/report.pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the drafted Emergency report as a PDF, rendered from the report's template sections */
+        get: operations["emergency_report_pdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/weekly-report": {
         parameters: {
             query?: never;
@@ -25289,6 +25306,19 @@ export interface operations {
                             customers_affected: number | null;
                             side_effects: string | null;
                         } | null;
+                        module: string;
+                        plan: string;
+                        incident: string | null;
+                        implemented_at: string | null;
+                        outcome_note: string | null;
+                        report: {
+                            title: string;
+                            sections: {
+                                heading: string;
+                                text: string;
+                            }[];
+                            pdf_url: string;
+                        } | null;
                         authorization_history: {
                             id: number;
                             by: string;
@@ -25432,6 +25462,46 @@ export interface operations {
             415: components["responses"]["Http415"];
             422: components["responses"]["Http422"];
             429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    emergency_report_pdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */
@@ -25623,6 +25693,68 @@ export interface operations {
                                 recorded_at: string;
                             }[];
                         };
+                        sources_changed?: boolean;
+                        week?: {
+                            meetings: {
+                                count: number;
+                                items: {
+                                    id: number;
+                                    label: string;
+                                    at: string | null;
+                                    evidence_id: number | null;
+                                }[];
+                            };
+                            actions: {
+                                count: number;
+                                items: {
+                                    id: number;
+                                    label: string;
+                                    at: string | null;
+                                    evidence_id: number | null;
+                                }[];
+                            };
+                            milestones: {
+                                count: number;
+                                items: {
+                                    id: number;
+                                    label: string;
+                                    at: string | null;
+                                    evidence_id: number | null;
+                                }[];
+                            };
+                            issues: {
+                                count: number;
+                                items: {
+                                    id: number;
+                                    label: string;
+                                    at: string | null;
+                                    evidence_id: number | null;
+                                }[];
+                            };
+                            changes: {
+                                count: number;
+                                items: {
+                                    id: number;
+                                    label: string;
+                                    at: string | null;
+                                    evidence_id: number | null;
+                                }[];
+                            };
+                        } | null;
+                        /** Format: date-time */
+                        collected_at?: string;
+                        changes?: {
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            reason: string;
+                            items: {
+                                /** @enum {string} */
+                                section: "status" | "risks" | "timeline" | "next_steps";
+                                was: string;
+                                now: string;
+                            }[];
+                        } | null;
                     };
                 };
             };
@@ -26355,6 +26487,7 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                             note: string | null;
+                            by?: string;
                         }[];
                         communication: {
                             title: string;
@@ -26408,6 +26541,31 @@ export interface operations {
                         } | null;
                         deciders: string[];
                         next_action: string;
+                        problem?: {
+                            reference: string;
+                            title: string;
+                            severity: string | null;
+                            status: string;
+                            owner: string;
+                            days_open: number;
+                            next_action: string | null;
+                            milestone: string | null;
+                            reason: string | null;
+                            raised_by: string;
+                            /** Format: date-time */
+                            raised_at: string;
+                        } | null;
+                        trail?: {
+                            /** Format: date-time */
+                            drafted_at: string;
+                            decision: {
+                                /** @enum {string} */
+                                verdict: "approve" | "return" | "reject";
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                            } | null;
+                        } | null;
                     };
                 };
             };

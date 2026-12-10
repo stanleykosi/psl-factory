@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -11,9 +11,10 @@ from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.core.services import add_evidence, lock_case
 from apps.core.views import accessible_case
+from apps.documents import design_review
 from apps.documents.models import Template
-from apps.identity.factory_access import project_actions
-from apps.identity.services import require
+from apps.identity.factory_access import project_actions, readable_cases
+from apps.identity.services import can, require
 from apps.pmo.models import ChangeClosure, ChangeRequest, DeliveryCandidate, EmergencyAuthorization, EmergencyFollowup
 from apps.pmo.models import EmergencyFollowupCompletion, EmergencyOutcome, EmergencyProfile
 from apps.pmo import changes, emergencies, emergency_followups
@@ -189,12 +190,55 @@ def start_one_step(request, case_id, *, body):
     return progress_result(actor, work, body.get('background', True))
 
 
+def report_version(actor, work, version):
+    """The drafted report when this reader may read documents and every source it cites is still readable; otherwise None."""
+    if version is None or not can(actor, work.case, 'document.read'):
+        return None
+    try:
+        design_review.sources_for(work.case, version)
+    except Http404:
+        return None
+    return version
+
+
+def report_read(actor, work, version):
+    version = report_version(actor, work, version)
+    if version is None:
+        return None
+    return {'title': version.document.title, 'pdf_url': f'/api/v1/work/{work.pk}/emergency/report.pdf',
+            'sections': [{'heading': section['heading'], 'text': section['text']} for section in version.payload['sections']][:40]}
+
+
+@endpoint(response={'type': 'string', 'format': 'binary'}, media_type='application/pdf',
+          summary="Download the drafted Emergency report as a PDF, rendered from the report's template sections")
+def report_pdf(request, work_id):
+    from adapters import rfp_pdf
+
+    actor = request.user
+    work = require_line(actor, work_id, workflow.DEFINITION)
+    require(actor, work.case, 'emergency.read')
+    require(actor, work.case, 'document.read')
+    version = report_version(actor, work, workflow.document(work))
+    if version is None:
+        raise Http404
+    response = HttpResponse(rfp_pdf.render({'title': version.document.title, 'sections': version.payload['sections']}),
+                            content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="emergency-report-v{version.number}.pdf"'
+    return response
+
+
 @endpoint(response=obj({**VERSIONS, 'profile_id': ID, 'change_version_id': ID, 'incident_id': ID,
     'critical_production': nullable(BOOLEAN), 'p1': nullable(BOOLEAN), 'stage': TEXT, 'finding': {'type': 'string'},
     'actions': array(choice(*HUMAN_ACTIONS)), 'options': array(OPTION), 'decisions': array(RECORD),
     'authorization_id': nullable(ID), 'recorded_authorizations': array(ID, limit=20),
     'outcome_id': nullable(ID), 'recorded_outcomes': array(ID, limit=20),
     'outcome_impact': nullable(obj(IMPACT)),
+    # 10 Dec 2026 (L12 boards): the words the station pages show, read only. The change's module and plan, the incident as logged, what
+    # was recorded as done and when, and the drafted report's sections (with the PDF of them) for a reader who may read documents.
+    'module': {'type': 'string'}, 'plan': {'type': 'string'}, 'incident': nullable({'type': 'string'}),
+    'implemented_at': nullable(DATETIME), 'outcome_note': nullable({'type': 'string'}),
+    'report': nullable(obj({'title': TEXT, 'sections': array(obj({'heading': TEXT, 'text': {'type': 'string'}}), limit=40),
+                            'pdf_url': TEXT})),
     'authorization_history': array(obj({'id': ID, 'by': TEXT, 'at': DATETIME}), limit=20),
     'outcome_history': array(obj({'id': ID, 'by': TEXT, 'at': DATETIME}), limit=20),
     'document_version_id': nullable(ID), 'review_verdicts': array(VERDICT),
@@ -223,11 +267,17 @@ def detail(request, work_id):
             return [{'id': row.pk, 'by': row.actor.get_full_name() or row.actor.get_username(),
                      'at': row.created_at} for row in rows]
         outcome_id = panel['data']['inputs']['outcome_id']
-        impact = EmergencyOutcome.objects.filter(profile=profile, pk=outcome_id).values(*IMPACT).first() if outcome_id else None
+        recorded_outcome = EmergencyOutcome.objects.filter(profile=profile, pk=outcome_id).values(*IMPACT, 'implemented_at', 'note').first() if outcome_id else None
+        impact = {key: recorded_outcome[key] for key in IMPACT} if recorded_outcome else None
+        can_read = can(actor, work.case, 'emergency.read')
+        incident = public_evidence(work.case.evidence.filter(pk=profile.version.incident_id)).values_list('body', flat=True).first() if can_read else None
         if work.cancel_requested or work.lease_until and work.lease_until > timezone.now():
             allowed = []
         return {'expected_revision': work.revision, 'case_revision': work.case.revision,
                 'profile_id': profile.pk, 'change_version_id': profile.version_id, 'incident_id': profile.version.incident_id,
+                'module': profile.version.module if can_read else '', 'plan': profile.version.description if can_read else '',
+                'incident': incident, 'implemented_at': recorded_outcome['implemented_at'] if recorded_outcome and can_read else None,
+                'outcome_note': recorded_outcome['note'] if recorded_outcome and can_read else None, 'report': report_read(actor, work, panel['document']),
                 'critical_production': profile.critical_production, 'p1': profile.p1, 'stage': status['stage'],
                 'finding': status.get('finding', ''), 'actions': actions, 'options': allowed,
                 'decisions': [{'id': row.pk, 'role': row.role, 'authority_role': row.authority_role,
@@ -280,7 +330,7 @@ FOLLOWUP_FIELDS = {
 
 
 def followup_scope(actor, case_id, outcome_id):
-    case = accessible_case(actor, case_id)
+    case = get_object_or_404(readable_cases(actor), pk=case_id)
     require(actor, case, 'emergency.read')
     outcome = get_object_or_404(EmergencyOutcome, profile__version__change__case=case, pk=outcome_id)
     return case, outcome

@@ -8,7 +8,7 @@ import { readStaffRecords } from '@/features/staff-records/staffRecords';
 import { registerLineAdapter, type LineAdapter } from '@/features/workspace/adapter';
 
 import { GoLiveActions } from './GoLiveActions';
-import { goLiveCommands, goLiveSections, type Access, type Readback } from './goLiveModel';
+import { goLiveCommands, type Access, type Readback } from './goLiveModel';
 
 const settled = async <T,>(read: Promise<T>): Promise<{ value: T | null; error: ApiError | null }> => {
   try {
@@ -37,7 +37,8 @@ async function read(_ref: { key: string; url: string }, ctx?: { workId: number }
 export const goLiveAdapter: LineAdapter<Readback> = {
   key: 'go-live-signoff',
   read,
-  sections: goLiveSections,
+  // 10 Dec 2026 (L14 boards): the go-live records sit behind the station pages' Reference link (GoLiveActions)
+  sections: () => [],
   commands: goLiveCommands,
   Actions: GoLiveActions,
 };

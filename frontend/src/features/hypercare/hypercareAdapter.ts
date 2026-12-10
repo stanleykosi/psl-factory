@@ -3,14 +3,15 @@
 // F-115B describes the observation and criteria writes (hypercareForms.ts); pause and continue are the work item's own controls.
 import { readPanel, registerLineAdapter, type LineAdapter } from '@/features/workspace/adapter';
 
-import { eventsSections, stabilitySections, type Stability, type StabilityEvents } from './hypercareModel';
+import { eventsSections, type Stability, type StabilityEvents } from './hypercareModel';
 import { HypercareActions } from './HypercareActions';
 import { hypercareCommands } from './hypercareForms';
 
 export const stabilityAdapter: LineAdapter<Stability> = {
   key: 'stability',
   read: (ref) => readPanel<Stability>(ref),
-  sections: (s) => stabilitySections(s),
+  // 10 Dec 2026 (L15 boards): the stability records sit inside the station pages and their Reference drawer (HypercareActions)
+  sections: () => [],
   commands: (s, ctx) => hypercareCommands(s, ctx),
   Actions: HypercareActions,
 };

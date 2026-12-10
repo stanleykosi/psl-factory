@@ -76,6 +76,13 @@ const STATION_LINES: Record<string, string> = {
   'pmo-change/v1': 'Change stations in order',
   'pmo-minutes/v1': 'Minutes stations in order',
   'pmo-escalation/v1': 'Escalation stations in order',
+  'pmo-emergency/v1': 'Emergency stations in order',
+  'delivery-release/v1': 'Release readiness stations in order',
+  'delivery-go-live/v1': 'Go-live acceptance stations in order',
+  'delivery-hypercare/v1': 'Hypercare stations in order',
+  'delivery-handover/v1': 'Support handover stations in order',
+  'delivery-archive/v1': 'Project archive stations in order',
+  'delivery-closure/v1': 'Project closure stations in order',
 };
 const stationLine = (line: string) => Object.hasOwn(STATION_LINES, line);
 const UNAVAILABLE = 'This record is unavailable.';
@@ -552,7 +559,7 @@ function Overview({
         {page && !(costing?.next.for_you) && <LineNextStep page={costing ? { ...costing, next: { ...costing.next, target: null, button: null } } : page} more={inHeader ? undefined : controls} />}
         {costing && sowBid && <ReplaceBidDocument doc={sowBid} reload={reload} />}
         <AgentCard item={item} tracking={tracking} />
-        {!page && !inHeader && controls}
+        {!page && !inHeader && !stationLine(item.line) && controls}
         <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />
         {item.blocker && (
           <Callout kind="warning" announce={false} className="work-next">
@@ -703,7 +710,7 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
   const tracking = useLiveTracking(workId, readItem !== null && readItem.tracking_url !== null, state.status === 'ready' ? state.loadedAt : null, lose);
   const [reads, setReads] = useState<Record<string, unknown>>({});
   const onRead = useCallback((key: string, readback: unknown) => setReads((all) => (all[key] === readback ? all : { ...all, [key]: readback })), []);
-  const pslPage = pslPageOf(reads.sow) ?? (readItem && stationLine(readItem.line) ? linePageOf(tracking.tracking) : null);
+  const pslPage = pslPageOf(reads.sow) ?? (readItem && (stationLine(readItem.line)) ? linePageOf(tracking.tracking) : null);
   const turn = pslPage?.next.for_you ?? null;
   // the Costing station runs by itself: the header says so (STATION-f-costing: "AUTOMATIC · DONE"), never a bare WAITING
   // a finished Costing says DONE (or CLOSED when it was closed), never "Waiting" or "No action required"
