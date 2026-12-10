@@ -34529,6 +34529,8 @@ export interface operations {
                             methods: string[];
                             signer: string | null;
                             signer_named?: boolean;
+                            signer_title?: string | null;
+                            agreed_on?: string | null;
                         } | null;
                         plan_confirmation?: {
                             confirmed: boolean;
@@ -34559,6 +34561,18 @@ export interface operations {
                                 version: number;
                             } | null;
                             handed_at: string | null;
+                            revision?: {
+                                number: number;
+                                /** Format: date-time */
+                                at: string;
+                                by: string;
+                                phases: {
+                                    origin: number | null;
+                                    phase: string;
+                                    milestone: string;
+                                    weeks: number;
+                                }[];
+                            } | null;
                         } | null;
                     };
                 };
@@ -34656,6 +34670,17 @@ export interface operations {
                     action: "confirm_plan";
                     revision: number;
                     packet_id: number;
+                } | {
+                    /** @constant */
+                    action: "save_plan";
+                    revision: number;
+                    packet_id: number;
+                    phases: {
+                        origin: number | null;
+                        phase: string;
+                        milestone: string;
+                        weeks: number;
+                    }[];
                 } | {
                     /** @constant */
                     action: "agree_baseline";

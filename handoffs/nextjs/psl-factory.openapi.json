@@ -104883,6 +104883,28 @@
                             },
                             "signer_named": {
                               "type": "boolean"
+                            },
+                            "signer_title": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "agreed_on": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -105070,6 +105092,81 @@
                                 {
                                   "type": "string",
                                   "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "revision": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "number": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 2147483647
+                                    },
+                                    "at": {
+                                      "type": "string",
+                                      "format": "date-time"
+                                    },
+                                    "by": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "phases": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "origin": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 13
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "phase": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 160
+                                          },
+                                          "milestone": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 160
+                                          },
+                                          "weeks": {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 52
+                                          }
+                                        },
+                                        "required": [
+                                          "origin",
+                                          "phase",
+                                          "milestone",
+                                          "weeks"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      "maxItems": 14
+                                    }
+                                  },
+                                  "required": [
+                                    "number",
+                                    "at",
+                                    "by",
+                                    "phases"
+                                  ],
+                                  "additionalProperties": false
                                 },
                                 {
                                   "type": "null"
@@ -105646,6 +105743,74 @@
                       "action",
                       "revision",
                       "packet_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "save_plan"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "packet_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      "phases": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "origin": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 13
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "phase": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160
+                            },
+                            "milestone": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160
+                            },
+                            "weeks": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 52
+                            }
+                          },
+                          "required": [
+                            "origin",
+                            "phase",
+                            "milestone",
+                            "weeks"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 14
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "revision",
+                      "packet_id",
+                      "phases"
                     ],
                     "additionalProperties": false
                   },

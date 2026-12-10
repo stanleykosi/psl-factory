@@ -229,3 +229,82 @@ export function planRows(s: Schedule): PlanRow[] {
 }
 
 export const percentWords = (percent: string) => `${Number(percent)}%`;
+
+// --- the PM's changes to Tola's plan (10 Dec 2026, L05 board 1) -------------------------------------------------------------------
+
+/** A phase of the plan: the Costing milestone it came from (null for one the PM added), its name, its milestone and its weeks. */
+export type Phase = { origin: number | null; phase: string; milestone: string; weeks: number };
+
+/** Tola's own plan: Costing's milestones in order, each a phase of the same name. This is what every "was" compares with. */
+export const basePhases = (s: Schedule): Phase[] => s.milestones.map((m, i) => ({ origin: i, phase: m.name, milestone: m.name, weeks: m.end_week - m.start_week + 1 }));
+
+/** The plan as it stands: the PM's latest saved version, or Tola's. */
+export const currentPhases = (s: Schedule): Phase[] => (s.revision ? s.revision.phases.map((p) => ({ ...p })) : basePhases(s));
+
+/** The phases laid end to end from the planned start: a phase starts on the Monday after the one before it and is due on the Friday of its last week. */
+export function phaseRows(s: Schedule, phases: Phase[]): PlanRow[] {
+  const stageOf = (origin: number | null) => {
+    const name = origin === null ? undefined : s.milestones[origin]?.name;
+    const stage = name === undefined ? undefined : s.billing_stages.find((b) => same(b.trigger, name));
+    return stage ? { name: stage.name, percent: stage.percent } : null;
+  };
+  let week = 1;
+  return phases.map((p, i): PlanRow => {
+    const startWeek = week;
+    const endWeek = week + p.weeks - 1;
+    week = endWeek + 1;
+    return {
+      key: `phase-${i}`,
+      name: p.milestone,
+      invoiceOnly: false,
+      weeks: p.weeks,
+      startWeek,
+      endWeek,
+      starts: s.planned_start ? addDays(s.planned_start, (startWeek - 1) * 7) : null,
+      due: s.planned_start ? addDays(s.planned_start, endWeek * 7 - 3) : null,
+      stage: stageOf(p.origin),
+    };
+  });
+}
+
+/** Costing's invoice stages that no milestone carries, drawn first and not changed here. */
+export const invoiceRows = (s: Schedule): PlanRow[] => planRows(s).filter((r) => r.invoiceOnly);
+
+/** The milestone rows of the plan as it stands (the PM's version when there is one). */
+export const standingRows = (s: Schedule): PlanRow[] => phaseRows(s, currentPhases(s));
+
+const pilotAt = (s: Schedule, phases: Phase[]): number => phases.findIndex((p) => p.origin !== null && /pilot live/i.test(s.milestones[p.origin]?.name ?? ''));
+
+/** The three dates the summary tracks, for a set of phases: how long the build is, when the pilot is live and when the rollout completes. */
+export function milestoneFacts(s: Schedule, phases: Phase[]) {
+  const rows = phaseRows(s, phases);
+  const pilot = pilotAt(s, phases);
+  return { weeks: phases.reduce((n, p) => n + p.weeks, 0), pilot: pilot >= 0 ? rows[pilot].due : null, rollout: rows.at(-1)?.due ?? null };
+}
+
+const wasOf = (p: Phase, base: Phase[]) => (p.origin === null ? undefined : base[p.origin]);
+
+/** What differs from Tola's phase: each field's old words, only for the fields the PM changed. null when nothing differs. */
+export function phaseWas(p: Phase, base: Phase[]): { weeks?: number; phase?: string; milestone?: string } | null {
+  const was = wasOf(p, base);
+  if (!was) return null;
+  const out = { ...(was.weeks !== p.weeks && { weeks: was.weeks }), ...(was.phase !== p.phase && { phase: was.phase }), ...(was.milestone !== p.milestone && { milestone: was.milestone }) };
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/** The plain-words list of what the PM changed from Tola's plan, for the summary. */
+export function changesFromTola(phases: Phase[], base: Phase[]): string[] {
+  const out: string[] = [];
+  for (const p of phases) {
+    const was = phaseWas(p, base);
+    if (p.origin === null) out.push(`Added ${p.phase.trim() || 'a phase'}, ${p.weeks} ${p.weeks === 1 ? 'week' : 'weeks'}.`);
+    else if (was) {
+      const bits = [was.weeks !== undefined && `${p.phase} is ${p.weeks} ${p.weeks === 1 ? 'week' : 'weeks'}; Tola had ${was.weeks}`, was.phase !== undefined && `renamed from ${was.phase}`, was.milestone !== undefined && `milestone was ${was.milestone}`].filter(Boolean);
+      out.push(`${bits.join(', ')}.`);
+    }
+  }
+  for (const b of base) if (!phases.some((p) => p.origin === base.indexOf(b))) out.push(`Removed ${b.phase}.`);
+  const kept = phases.filter((p) => p.origin !== null).map((p) => p.origin as number);
+  if (kept.some((o, i) => i > 0 && o < kept[i - 1])) out.push('The order is changed.');
+  return out;
+}

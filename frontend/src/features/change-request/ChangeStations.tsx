@@ -44,7 +44,7 @@ import {
   type Team,
   type Verdict,
 } from './changeModel';
-import { FollowActions } from './FollowActions';
+import { useFollow } from './FollowActions';
 import { followSections } from './followSections';
 
 import './change-stations.css';
@@ -534,8 +534,9 @@ function documentLines(c: Change, purpose: 'notice' | 'go_live'): { lines: Recei
   return { doc, lines: [{ key: `delivery-${purpose}`, label: purpose === 'notice' ? 'Change notice' : 'Go-live note', value: doc ? deliveryWords(doc) : FOLLOW_TEXT.notDrafted }] };
 }
 
-function FollowPart({ ctl, only }: { ctl: Ctl; only: 'notice' | 'execution' | 'close' }) {
-  return <FollowActions change={ctl.rb.change} commands={ctl.commands} blocked={ctl.blocked} busy={ctl.busy} pending={ctl.pending} run={ctl.run} only={only} />;
+/** The follow-through controls of a station: its rows, its buttons for the confirm bar and its confirmation dialogs. */
+function useStationFollow(ctl: Ctl, only: 'notice' | 'execution' | 'close') {
+  return useFollow({ change: ctl.rb.change, commands: ctl.commands, blocked: ctl.blocked, busy: ctl.busy, pending: ctl.pending, run: ctl.run, only });
 }
 
 function NoticeStation({ ctl, phone, reference }: StationProps) {
@@ -543,6 +544,14 @@ function NoticeStation({ ctl, phone, reference }: StationProps) {
   const w = wordsOf(ctl.rb);
   const { doc, lines } = documentLines(c, 'notice');
   const reviewing = doc !== null && doc.verdicts.length > 0;
+  const follow = useStationFollow(ctl, 'notice');
+  const names = [w.reference, w.module].filter(Boolean).join(' · ');
+  const checks: ReceiptLine[] = [
+    { key: 'names', label: 'Names the change and the module', value: names ? '✓' : '!', sub: names || TEXT.notRecorded },
+    { key: 'authorised', label: 'Authorised', value: c.authorization_id !== null ? '✓' : '!', sub: c.authorization_id !== null ? `Authorisation record ${c.authorization_id}` : 'Not yet' },
+    { key: 'price', label: 'Price line', value: c.commercial_required ? '!' : '✓', sub: c.commercial_required ? 'Amount follows PSL’s re-pricing rule: PSL to confirm' : 'No extra fee recorded' },
+    { key: 'pdf', label: 'Download PDF', value: 'PSL to confirm' },
+  ];
   return (
     <StationLayout
       id="station-notice"
@@ -552,17 +561,21 @@ function NoticeStation({ ctl, phone, reference }: StationProps) {
       work={
         <>
           <ColHead title="The notice" note={doc ? deliveryWords(doc) : FOLLOW_TEXT.notDrafted} />
-          <Line ok title="Names the change and the module" text={[w.reference, w.module].filter(Boolean).join(' · ') || TEXT.notRecorded} />
-          <Line ok={c.authorization_id !== null} title="Authorised" text={c.authorization_id !== null ? `Authorisation record ${c.authorization_id}` : 'Not yet'} />
-          <Line ok={!c.commercial_required} title="Price line" text={c.commercial_required ? 'The amount follows PSL’s re-pricing rule: PSL to confirm' : 'No extra fee recorded'} />
-          <div className="st-add">
-            <FollowPart ctl={ctl} only="notice" />
-          </div>
-          <p className="st-foot">{doc ? 'The notice is the document Tola drafted from the change and the teams’ impact. Its words are reviewed from the document; they are not shown on this page yet.' : 'Tola drafts the notice once the change is authorised.'}</p>
+          <FieldRow label="Wording" why="Tola drafts the notice from the change and the teams’ impact. Its words are reviewed from the document; they are not shown on this page yet.">
+            <RowText label="Wording">
+              <span className="st-note">PSL to confirm</span>
+            </RowText>
+          </FieldRow>
+          <FieldRow label="Price and next step" why="The extra fee follows PSL’s re-pricing rule. PSL has not set it, so no amount is shown or sent.">
+            <RowText label="Price and next step">{c.commercial_required ? <span className="st-note">PSL to confirm the amount</span> : 'No extra fee recorded'}</RowText>
+          </FieldRow>
+          {follow.work}
+          <p className="st-foot">{doc ? 'Return goes back to Tola with your note.' : 'Tola drafts the notice once the change is authorised.'}</p>
+          {follow.dialogs}
         </>
       }
       receipt={
-        <Receipt title="Notice · review before sending" lines={lines} card={phone} summary={{ label: 'Notice', value: doc ? deliveryWords(doc) : FOLLOW_TEXT.notDrafted }} note="Records you, the time and the exact copy sent. Return goes back to Tola with your note." reference={reference}>
+        <Receipt title="Notice · review before sending" lines={[...lines, ...checks]} card={phone} action={follow.action} more={follow.more} summary={{ label: 'Notice', value: doc ? deliveryWords(doc) : FOLLOW_TEXT.notDrafted }} note="Records you, the time and the exact copy sent. Return goes back to Tola with your note." reference={reference}>
           <p className="sl-receipt__note">{doc && doc.receipt_ids.length > 0 ? `${doc.receipt_ids.length === 1 ? '1 receipt' : `${doc.receipt_ids.length} receipts`} recorded. The sent copy is kept with the project.` : 'The sent copy is kept with the project once it is delivered.'}</p>
         </Receipt>
       }
@@ -577,6 +590,7 @@ function ExecutionStation({ ctl, phone, reference }: StationProps) {
   const note = documentLines(c, 'notice').lines[0];
   const golive = documentLines(c, 'go_live');
   const at = c.stage === 'execution';
+  const follow = useStationFollow(ctl, 'execution');
   return (
     <StationLayout
       id="station-execution"
@@ -593,14 +607,13 @@ function ExecutionStation({ ctl, phone, reference }: StationProps) {
           ))}
           <ColHead title="Go-live" note={golive.doc ? deliveryWords(golive.doc) : FOLLOW_TEXT.notDrafted} />
           <Line ok={golive.doc !== null && golive.doc.receipt_ids.length > 0} title="Go-live note" text={golive.doc ? deliveryWords(golive.doc) : FOLLOW_TEXT.notDrafted} />
-          <div className="st-add">
-            <FollowPart ctl={ctl} only="execution" />
-          </div>
-          <p className="st-foot">Evidence recorded here is not yet accepted. Closing the change needs the signatures in the next station.</p>
+          {follow.work}
+          <p className="st-foot">Evidence recorded here is not yet accepted. Closing the change needs the signatures in the next station. What Tola finds in the project records for each step is PSL to confirm.</p>
+          {follow.dialogs}
         </>
       }
       receipt={
-        <Receipt title="Evidence · updates as you change" lines={[note, ...golive.lines, { key: 'proofs', label: 'Proofs on file', value: c.evidence.length }]} card={phone} summary={{ label: 'Go-live note', value: golive.doc ? deliveryWords(golive.doc) : FOLLOW_TEXT.notDrafted }} note="Records you and the time with each step. The proof is kept with the change." reference={reference}>
+        <Receipt title="Evidence · updates as you change" lines={[note, ...golive.lines, { key: 'proofs', label: 'Proofs on file', value: c.evidence.length }]} card={phone} action={follow.action} more={follow.more} summary={{ label: 'Go-live note', value: golive.doc ? deliveryWords(golive.doc) : FOLLOW_TEXT.notDrafted }} note="Records you and the time with each step. The proof is kept with the change." reference={reference}>
           <p className="sl-receipt__note">{c.next_action}</p>
         </Receipt>
       }
@@ -617,6 +630,7 @@ function CloseStation({ ctl, phone, reference }: StationProps) {
   const closed = c.closure_id !== null;
   const notice = documentOf(c, 'notice');
   const golive = documentOf(c, 'go_live');
+  const follow = useStationFollow(ctl, 'close');
   return (
     <StationLayout
       id="station-close"
@@ -630,10 +644,9 @@ function CloseStation({ ctl, phone, reference }: StationProps) {
           <Line ok={golive !== null && golive.receipt_ids.length > 0} title="Go-live note" text={golive ? deliveryWords(golive) : FOLLOW_TEXT.notDrafted} />
           <Line ok={sum.known} title="Effort" text={sum.text} />
           <Line ok={!c.commercial_required} title="Price" text={c.commercial_required ? 'PSL to confirm: follows the re-pricing rule' : 'No extra fee recorded'} />
-          <div className="st-add">
-            <FollowPart ctl={ctl} only="close" />
-          </div>
+          {follow.work}
           <p className="st-foot">{closed ? 'Everything is done. The change is kept in the project history.' : 'The PM’s and the client’s signatures close the change. The client does not sign in: the signed copy is recorded as proof.'}</p>
+          {follow.dialogs}
         </>
       }
       receipt={
@@ -645,6 +658,8 @@ function CloseStation({ ctl, phone, reference }: StationProps) {
             { key: 'closure', label: 'Closure', value: closed ? 'Closed' : 'Not yet' },
           ]}
           card={phone}
+          action={follow.action}
+          more={follow.more}
           summary={{ label: 'Closure', value: closed ? 'Closed' : 'Not yet' }}
           note="The change is kept in the project history and shown in the next weekly report."
           reference={reference}
