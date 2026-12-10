@@ -3,6 +3,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 
 from apps.core.evidence_access import public_evidence
+from apps.core.read_observation import read_observation
 from apps.core.read_budget import limit_queries
 from apps.core.models import Audit
 from apps.documents.models import ControlledReview, PublicationJob, Version
@@ -111,6 +112,7 @@ def context(work, actor, grants, confirmation, data, binding):
     'earlier': nullable(obj({'kind': TEXT, 'occurred_at': DATETIME, 'purpose': TEXT, 'summary': TEXT, 'participant_ids': array(ID),
                              'decisions': array(TEXT)})),
 }), summary='Read current minutes citations, confirmation, exact document and original recipient receipts')
+@read_observation
 def detail(request, work_id):
     actor = request.user
     work = require_line(actor, work_id, factory_minutes.DEFINITION)

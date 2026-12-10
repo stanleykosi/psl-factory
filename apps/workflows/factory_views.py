@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils.dateparse import parse_datetime
 from apps.identity.models import Grant
 from apps.core.models import Evidence,Case,Audit
-from apps.core.read_observation import read_observation
+from apps.core.read_observation import observed_value, read_observation
 from apps.core.evidence_access import public_evidence
 from apps.core.templatetags.studio_ui import readable
 from apps.core.presentation import workspace_name
@@ -290,8 +290,10 @@ def listed_presentation(actor,work):
     import hashlib
     from django.core.cache import cache
     from apps.identity.models import Grant, StaffMembership
-    access=[list(Grant.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk',flat=True)),
-            list(StaffMembership.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk','mode','role'))]
+    # The reader's access is the same for every row of one read, so a list or count asks for it once.
+    access=observed_value(('listed-access',actor.pk),lambda:[
+        list(Grant.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk',flat=True)),
+        list(StaffMembership.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk','mode','role'))])
     # A weekly report can need review as soon as a project record changes, even if the work itself was untouched.
     source_revision = str(work.case.revision) if work.definition == 'pmo-weekly-report/v1' else ''
     key='work-row:'+hashlib.sha256('|'.join([str(actor.pk),str(work.pk),str(work.revision),source_revision,

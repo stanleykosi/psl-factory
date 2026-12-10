@@ -7,6 +7,7 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 
 from apps.core.evidence_access import forecast_private_query
+from apps.core.read_observation import read_observation
 from apps.core.read_budget import ReadBudget, limit_queries
 from apps.agents import weekly_draft_checks, weekly_writer
 from apps.core.services import add_evidence
@@ -252,6 +253,7 @@ def review_context(actor, work, panel, return_id):
                                'checked_at':nullable(DATETIME), 'generation':nullable(TEXT)})),
     'template_options': array(TEMPLATE), 'deck_url': nullable(TEXT), 'sending': SENDING}, optional=('activity_sources','citations','template_options','deck_url','writing','source_checks','final_checks','sending')),
     summary='Read sources, returned drafts, review and exact weekly report receipts')
+@read_observation
 def detail(request, work_id):
     actor = request.user
     work = require_line(actor, work_id, reporting.DEFINITION)
