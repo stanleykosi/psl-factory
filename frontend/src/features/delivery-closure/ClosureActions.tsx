@@ -70,7 +70,7 @@ export function ClosureActions({ readback, ctx, commands, reload, onAccessLost }
   };
   const tracked = (id: string): typeof send => ({ ...send, run: submit(id) });
 
-  const allSections = closureSections(readback);
+  const allSections = closureSections(readback, ctx);
   const byKey = new Map(allSections.map((s) => [s.key, s]));
   const visibleKeys =
     station === 'report'

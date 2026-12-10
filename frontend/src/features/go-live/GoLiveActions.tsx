@@ -150,7 +150,7 @@ export function GoLiveActions({ readback, ctx, commands, reload, onAccessLost }:
       label: 'Go-live records',
       body: (
         <>
-          {goLiveSections(readback, ctx).map((section) => (
+          {goLiveSections(readback).map((section) => (
             <SectionView key={section.key} section={section} level={3} />
           ))}
         </>

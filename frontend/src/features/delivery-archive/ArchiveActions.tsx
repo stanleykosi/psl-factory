@@ -117,7 +117,7 @@ export function ArchiveActions({ readback: a, ctx, commands, reload, onAccessLos
   );
 
   const toCheck = filesToCheck(a).length;
-  const archivedCount = a.files.filter((f) => stateOf(f) === 'archived').length;
+  const archivedCount = a.files.filter((f) => stateOf(f) === 'confirmed').length;
   const notice = send.notice;
 
   const inventoryLines: ReceiptLine[] = [
