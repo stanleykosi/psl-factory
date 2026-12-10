@@ -179,7 +179,8 @@ class PmoLines(TestCase):
         self.assertEqual(walk(work('pmo-leadership-report/v1', kind='monthly_executive'), row)[0], 'review')
         current, rows = walk(work('pmo-leadership-report/v1', kind='internal_tuesday'), row)
         self.assertEqual((current, rows['review']), ('publish', 'skipped'))
-        self.assertEqual(walk(work('pmo-leadership-report/v1', kind='monthly_executive'), {'reporting': self.report()})[0], 'gather')
+        self.assertEqual(list(walk(work('pmo-leadership-report/v1'), row)[1]), ['period', 'draft', 'review', 'publish'])   # L11: four stations
+        self.assertEqual(walk(work('pmo-leadership-report/v1', kind='monthly_executive'), {'reporting': self.report()})[0], 'period')
 
     def test_change_request(self):
         def row(stage):
