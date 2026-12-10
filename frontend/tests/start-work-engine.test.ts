@@ -27,13 +27,11 @@ const pick = (id: number) => ({ value: String(id), label: `Row ${id}` });
 const servedLines = (startLive({ method: 'get', url: new URL('http://m/api/v1/lines'), persona: 'pm' })[1] as { items: Line[] }).items;
 const served = (key: string) => servedLines.find((l) => l.key === key) as Line;
 
-const FORMS = { 'pmo-escalation/v1': pmoEscalation, 'pmo-change/v1': pmoChange };
+const FORMS = { 'pmo-change/v1': pmoChange };
 const VALUES: Record<string, Values> = {
-  'pmo-escalation/v1': { request_id: pick(23) },
   'pmo-change/v1': { mode: 'change', module_id: pick(3), name: ' Single sign-on ', reason: 'Security asked', requested_by: 'Internal' },
 };
 const EXPECTED: Record<string, unknown> = {
-  'pmo-escalation/v1': { request_id: 23, template_id: null },
   'pmo-change/v1': { mode: 'change', module_id: 3, name: 'Single sign-on', reason: 'Security asked', requested_by: 'Internal' },
 };
 
@@ -43,10 +41,9 @@ describe('fieldsOf: the served schema to controls (AC1)', () => {
     return plan === 'unsupported' ? plan : plan.fields.map((f) => [f.name, f.kind, f.required]);
   };
 
-  it('escalation: request required, template optional (null), no reference (the server derives it)', () => {
+  it('escalation: one-step custom form asks for the issue, where it goes and why; nothing else (see start-work-escalation.test.ts)', () => {
     expect(isStartable(served('pmo-escalation/v1'))).toBe(true);
-    const form = pmoEscalation;
-    expect(form.missing({}, served('pmo-escalation/v1'))).toEqual([{ name: 'request_id', label: 'Escalation request' }]);
+    expect(pmoEscalation.missing({}, served('pmo-escalation/v1')).map((m) => m.name)).toEqual(['issue_id', 'to', 'reason']);
   });
 
   it('emergency: one-step custom form requires module, plan and classification without typed reference', () => {
@@ -117,12 +114,6 @@ describe('buildBody: exactly the schema keys, valid against the served schema (A
       expect(ajv.compile(line.request_schema as object)(body)).toBe(false);
     });
   }
-
-  it('sends the integer ids, not the labels, and never a reference', () => {
-    const body = pmoEscalation.buildBody(VALUES['pmo-escalation/v1'], CTX, served('pmo-escalation/v1')) as { reference?: string; intake: { request_id: unknown } };
-    expect(body.reference).toBeUndefined();
-    expect(body.intake.request_id).toBe(23);
-  });
 
   it('a body is never built for a schema the engine cannot draw', () => {
     expect(() => pmoChange.buildBody({}, CTX, served('pmo-leadership-report/v1'))).toThrow();
