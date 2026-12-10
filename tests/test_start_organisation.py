@@ -128,6 +128,28 @@ class OrganisationRulesTests(TestCase):
         with self.assertRaises(PermissionDenied):
             save_draft(self.ada, project.pk, envelope(project, 'D04.iana_timezone', 'UTC', proof))
 
+    def test_a_new_operational_project_starts_with_the_client_signature_rule(self):
+        from apps.policy import client_signature
+        from apps.policy.services import reference_values
+
+        self.assertFalse(client_signature.in_force(self.home))
+        project = intake.create_case(self.ada, 'acme', 'ACME-SIG', 'Lagoon Bank · portal', 'project')
+        result = resolve(client_signature.COMPONENT, project)
+        self.assertEqual(result.status, 'ACTIVE')
+        rule = reference_values(result.configuration)[0]
+        self.assertEqual(rule['methods'], client_signature.METHODS)
+        self.assertEqual(rule['parties'][0]['party_ref'], client_signature.SIGNER_REF)
+        self.assertEqual(client_signature.plan('acme'), [(project, 'kept')])
+        self.assertFalse(client_signature.put_in_force_safely(project))
+        # Synthetic organisations keep explicit test signature setup.
+        syn_out = run('--tenant', 'acmesyn', '--admin-username', 'syn@acme.example', '--admin-name', 'Syn Admin',
+                      '--admin-email', 'syn@acme.example', '--synthetic')
+        staff.accept(re.search(r'/staff/join#(\S+)', syn_out).group(1), 'a-throwaway-test-passphrase-91')
+        run('--tenant', 'acmesyn', '--confirm-admin', 'syn@acme.example', '--synthetic')
+        syn_admin = get_user_model().objects.get(username='syn@acme.example')
+        syn_project = intake.create_case(syn_admin, 'acmesyn', 'ACMESYN-P1', 'Synthetic project', 'project')
+        self.assertFalse(client_signature.in_force(syn_project))
+
 
 class PmoLeadLogsBidsTests(TestCase):
     """4 Dec 2026: a joined PMO Lead is allowed to log received bids, and logs one through the live API."""
