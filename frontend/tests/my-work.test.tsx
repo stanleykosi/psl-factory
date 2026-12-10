@@ -480,8 +480,9 @@ describe('Unassigned (F-88)', () => {
     expect(calls.filter((c) => c.searchParams.get('queue') === 'unassigned')).toEqual([]);
     expect(screen.queryByRole('searchbox')).toBeNull();
     const href = screen.getAllByRole('link', { name: 'Assign PM' })[0].getAttribute('href')!;
-    expect(href).toMatch(/^\/my-work\?queue=unassigned&assign=[0-9a-f-]{36}$/);
-    nav.set(new URL(href, 'http://localhost').search);
+    // L01 (10 Dec 2026): the row opens the bid's station page; the old ?assign= address still opens the drawer
+    expect(href).toMatch(/^\/received-bids\/[0-9a-f-]{36}$/);
+    nav.set(`?queue=unassigned&assign=${href.split('/').pop()}`);
     await until(() => expect(bidCalls.some((u) => /\/assignment$/.test(u.pathname))).toBe(true));
   });
 
@@ -489,7 +490,7 @@ describe('Unassigned (F-88)', () => {
     await open('?queue=unassigned');
     await until(() => expect(screen.getAllByRole('link', { name: 'Assign PM' }).length).toBeGreaterThan(0));
     const href = screen.getAllByRole('link', { name: 'Assign PM' })[0].getAttribute('href')!;
-    act(() => nav.set(new URL(href, 'http://localhost').search));
+    act(() => nav.set(`?queue=unassigned&assign=${href.split('/').pop()}`));
     const drawer = await screen.findByRole('dialog');
     fireEvent.click(within(drawer).getAllByRole('button', { name: 'Close' })[0]);
     await until(() => expect(window.location.search).toBe('?queue=unassigned'));

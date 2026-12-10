@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 10 December 2026 · Station pages for Log a received bid and Engagement (API 1.97.0, no migration)
+
+Log a received bid (2 stations) and Engagement (3 stations: Project details, Assign the PM, Registered) now look and work like their boards, desktop and phone, using Costing's station pattern lifted into `frontend/src/features/stations/`. The Engagement read gained plain read fields (project name, contact, contract total, billing stages, PM, step times); the tracking read's engagement line is now 3 stations with a per-station "your turn". The queue's Unassigned rows open `/received-bids/<case>`. Authorization unchanged. The Confirm step on L01 saves nothing (the bid is recorded when logged).
+
 ## 9 December 2026 · Minutes from a transcript: Tola suggests, the PM confirms (D-250, API 1.96.0, pmo 0109)
 - **Works (tests ran, see BUILD-TESTS.md):** the PM uploads a transcript or notes (PDF, Word, Excel, text) at Start work; the line's background step reads them through Tola (OpenRouter, like the SOW drafts) and keeps a summary, the purpose, the date held, the decisions and the actions, each with the words it comes from, a suggested PSL or client owner and a due date only when the notes state one. The confirm form opens filled in; each row can be kept, edited or removed, and the PM adds more or types everything (the client sent the actions). Nothing is recorded until the PM confirms. Client attendees can own an action (`client_owner`). Provider failure, no model, notes too long or the setting off: plain words and typing.
 - **PSL permission:** the minutes setting's `extraction_provider` `tola_notes_v1`, put in force by `manage.py apply_minutes_reading --tenant psl [--apply]` (list by default; records the decision citing "PSL approval relayed by the design engineer, 9 Dec 2026").

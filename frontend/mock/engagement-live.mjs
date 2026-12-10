@@ -8,7 +8,7 @@
 // A scenario that is a status answers every route here with it; 'w409' and 'w422' answer only the engagement write.
 import { workLive } from './work-live.mjs';
 
-export const ENGAGEMENT_PATH = /^\/api\/v1\/(?:work\/(465[0-8])(\/engagement|\/planning-owner-requests)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(465[0-8])\/(engagement-intake|planning|planning\/source-clarifications))$/;
+export const ENGAGEMENT_PATH = /^\/api\/v1\/(?:work\/(465[0-8])(\/engagement|\/planning-owner-requests|\/tracking)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(465[0-8])\/(engagement-intake|planning|planning\/source-clarifications))$/;
 
 const NOW = '2026-11-25T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -60,15 +60,25 @@ const engagement = (id, patch) => ({
   details: null,
   project_contact_id: 12,
   registration_needs: { planned_start: true, brief: true, client_contact: true },
+  // 10 Dec 2026 (API 1.97.0): what the L04 station boards show
+  project_name: 'Kora Logistics · fleet tracker',
+  contact: { id: 12, name: 'Adaora Nwosu', role: 'Operations Director', client_name: 'Kora Logistics Ltd' },
+  contract_total: '28600000.00',
+  contract_currency: 'NGN',
+  billing_stage_count: 3,
+  pm: null,
+  steps: { details: null, assignment: null, registration: null },
   ...patch,
 });
+const BY = { at: '2026-12-09T16:20:00Z', by: 'Camala Chelsea' };
+const PM = { name: 'Camala Chelsea', role: 'PM' };
 const DETAILS = { id: 9, reference: 'PSL-DEMO-KORA', brief: 'Fleet tracking', plan_id: 44, evidence_id: 50, planned_start: '2026-12-01', contact_id: 12 };
 const START = {
   4650: engagement(4650, { actions: ['assign'] }),
-  4651: engagement(4651, { assignment_id: 2, actions: ['details', 'reassess'] }),
-  4652: engagement(4652, { assignment_id: 2, details: DETAILS, actions: ['register'] }),
-  4658: engagement(4658, { assignment_id: 2, assignment_automatic: true, request_source_id: 50, registration_roles: ['PM'], actions: ['details', 'register', 'reassess'] }),
-  4653: engagement(4653, { assignment_id: 2, details: DETAILS, registration_id: 3, planning_work_id: 4655, planning_receipt_id: 495, planning_packet_id: 55, project_contact_id: 12 }),
+  4651: engagement(4651, { assignment_id: 2, pm: PM, steps: { details: null, assignment: BY, registration: null }, actions: ['details', 'reassess'] }),
+  4652: engagement(4652, { assignment_id: 2, pm: PM, details: DETAILS, steps: { details: BY, assignment: BY, registration: null }, actions: ['register'] }),
+  4658: engagement(4658, { assignment_id: 2, assignment_automatic: true, pm: PM, steps: { details: null, assignment: BY, registration: null }, request_source_id: 50, registration_roles: ['PM'], actions: ['details', 'register', 'reassess'] }),
+  4653: engagement(4653, { assignment_id: 2, pm: PM, steps: { details: BY, assignment: BY, registration: { at: '2026-12-09T16:41:00Z', by: 'Camala Chelsea' } }, details: DETAILS, registration_id: 3, planning_work_id: 4655, planning_receipt_id: 495, planning_packet_id: 55, project_contact_id: 12 }),
   4654: engagement(4654, { assignment_id: 2, finding: 'The prior identity or planning handoff needs current-source review', managers: [], source_proofs: [], assignment_roles: [], registration_roles: [], planning_work_id: 4655, planning_receipt_id: 495, planning_packet_id: 55 }),
 };
 const WORKS = {
@@ -166,7 +176,7 @@ const item = (id, e) => {
     status_label: settled[1],
     reference: 'PSL-DEMO-KORA',
     output_url: null,
-    tracking_url: null,
+    tracking_url: line === 'engagement/v1' ? `/api/v1/work/${id}/tracking` : null,
     agent: null,
     verified_at: null,
     updated_at: NOW,
@@ -177,6 +187,28 @@ const item = (id, e) => {
     panels: line === 'engagement/v1' ? [{ key: 'engagement', url: `/api/v1/work/${id}/engagement`, contract_path: null }] : [{ key: 'planning-owner-requests', url: `/api/v1/work/${id}/planning-owner-requests`, contract_path: null }],
   };
 };
+
+/** The tracking read's stations, from the engagement as the server walks it (apps/workflows/line_stations.py): details, assign (skipped when the PM is already named), registered. */
+function tracking(id, e) {
+  const [, template] = workLive({ method: 'get', url: new URL('http://mock/api/v1/work/4102/tracking'), scenario: undefined, csrfOk: true, persona: 'finance_lead' });
+  const registered = e.registration_id !== null;
+  const done = { details: e.details !== null || registered, assign: e.assignment_automatic ? 'skipped' : e.assignment_id !== null, registered: registered && id === 4653 };
+  if (id !== 4653 && registered) done.registered = true;
+  let current = null;
+  const stations = [['details', 'Project details', 'the project’s PM'], ['assign', 'Assign the PM', 'the engagement assigner'], ['registered', 'Registered', 'the engagement registrar']].map(([key, label, role]) => {
+    let status;
+    if (done[key] === 'skipped') status = 'skipped';
+    else if (current === null && done[key] !== true) {
+      current = key;
+      status = 'current';
+    } else status = current === null ? 'done' : 'todo';
+    return { key, label, role, agent: false, status };
+  });
+  const acts = { details: e.actions.includes('details'), assign: e.actions.includes('assign'), registered: e.actions.includes('register') };
+  const mine = current !== null && acts[current];
+  const next = current === null ? { text: 'Done. Nothing more is needed on this line.', for_you: false, target: null, button: null } : mine ? { text: 'Check Tola’s project details, then confirm them.', for_you: true, target: 'engagement', button: 'Go to the project details' } : { text: 'Waiting for the project’s PM to confirm the project details.', for_you: false, target: null, button: null };
+  return { ...template, work_id: id, line: { stations, current_station: current, closed: false, next_step: next } };
+}
 
 const BODY_KEYS = {
   assign: ['action', 'expected_revision', 'case_revision', 'key', 'evidence_id', 'role', 'pm_id'],
@@ -239,10 +271,10 @@ function write(id, scenario, csrfOk, rawBytes) {
     return [409, BODIES[409]];
   }
   const next = { ...e, expected_revision: e.expected_revision + 1, case_revision: e.case_revision + 1 };
-  if (body.action === 'assign') Object.assign(next, { assignment_id: 2, actions: ['details', 'reassess'] });
-  if (body.action === 'details') Object.assign(next, { details: { ...DETAILS, reference: body.reference, brief: body.brief ?? '', plan_id: body.plan_id, evidence_id: body.evidence_id, planned_start: body.planned_start, contact_id: body.contact_id }, actions: ['register', 'reassess'] });
+  if (body.action === 'assign') Object.assign(next, { assignment_id: 2, pm: PM, steps: { ...e.steps, assignment: BY }, actions: ['details', 'reassess'] });
+  if (body.action === 'details') Object.assign(next, { details: { ...DETAILS, reference: body.reference, brief: body.brief ?? '', plan_id: body.plan_id, evidence_id: body.evidence_id, planned_start: body.planned_start, contact_id: body.contact_id }, steps: { ...e.steps, details: BY }, actions: ['register', 'reassess'] });
   if (body.action === 'register' && body.details) Object.assign(next, { details: { ...DETAILS, reference: body.details.reference, brief: body.details.brief ?? '', plan_id: body.details.plan_id, evidence_id: body.details.evidence_id, planned_start: body.details.planned_start, contact_id: body.details.contact_id } });
-  if (body.action === 'register') Object.assign(next, { registration_id: 3, planning_work_id: 4655, planning_receipt_id: 495, planning_packet_id: 55, actions: [] });
+  if (body.action === 'register') Object.assign(next, { registration_id: 3, steps: { ...e.steps, details: e.steps.details ?? BY, registration: BY }, planning_work_id: 4655, planning_receipt_id: 495, planning_packet_id: 55, actions: [] });
   if (body.action === 'reassess') Object.assign(next, { finding: 'Checked again; nothing changed.' });
   live[id] = next;
   return [201, { work_id: id, state: next.registration_id !== null ? 'verified' : 'action_needed', revision: next.expected_revision, record_id: 100 + next.expected_revision }];
@@ -259,6 +291,7 @@ export function engagementLive({ method, url, scenario, csrfOk, persona, rawByte
   if (method === 'post') return part === '/engagement' ? write(id, scenario, csrfOk, rawBytes) : [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (part === '') return [200, item(id, current(id))];
+  if (part === '/tracking') return current(id) ? [200, tracking(id, current(id))] : [404, BODIES[404]];
   if (part === '/engagement') return current(id) ? [200, current(id)] : [404, BODIES[404]];
   if (part === '/engagement-intake') return [200, { revision: 89, capture: START[4650].capture, sources: PROOFS, won_dispositions: [1], won_bids: [{ id: 1, reference: 'AMG-RFP-2026-015', decided_on: '2026-12-07', evidence_id: null }], next_before: null }];
   if (part === '/planning-owner-requests') return REQUESTS[id] ? [200, REQUESTS[id]] : [404, BODIES[404]];

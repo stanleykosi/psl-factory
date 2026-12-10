@@ -4,10 +4,10 @@
 // (Scope, Estimates, Costing, Price & billing split, Approvals, Bid outcome, SOW, Client signs) and the real next step for this
 // reader, drawn by the shared line top (work-item/live/LineStations) that every line uses; the SOW read says more about the next
 // step than the tracking read, so a Costing line in PSL's layout reads it from here. Nothing here decides who may act.
-import { createContext, useContext } from 'react';
-
 import { LineNextStep, stationFormId, type LinePage } from '@/features/work-item/live/LineStations';
 import { StationBlocks } from '@/features/work-item/live/StationBlocks';
+
+import { StationViewContext, useViewedStation } from '../stations/viewing';
 
 import type { SowRead } from './sow';
 
@@ -27,8 +27,7 @@ export function pslPageOf(read: unknown): PslPage | null {
 
 // 7 Dec 2026 (CON-SP-F): the station page being looked at (the current one until the reader picks another in the block bar); each panel's
 // form draws only when it holds that station.
-export const StationViewContext = createContext<string | null>(null);
-export const useViewedStation = () => useContext(StationViewContext);
+export { StationViewContext, useViewedStation };
 
 // the panel that holds each station's page: the approvals and the SOW review are the decisions panel's; every other station is the SOW panel's
 const PANELS: Record<string, string> = { approvals: 'commercial-decisions', review: 'commercial-decisions' };

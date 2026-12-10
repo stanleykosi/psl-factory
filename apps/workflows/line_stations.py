@@ -145,6 +145,8 @@ def next_step(work, row, current, panels):
         return _step('Send the approved note, then record who it went to.' if mine
                      else 'Waiting for the project’s PM to record that the note was sent.', mine, target, 'Go to the record' if target else None)
     mine = bool(row.get('needs_me'))
+    if work.definition == 'engagement/v1':
+        mine = current in (row.get('engagement') or {}).get('acts', ())   # 10 Dec 2026: the reader's turn on this very station
     if not mine:
         if station.kind == AGENT:
             return _step(f'{station.role} is {station.wait}. Nothing is needed from you now.')
@@ -227,22 +229,24 @@ def _rfp(work, row):
             'outcome': outcome is not None and outcome.result in ('won', 'lost')}
 
 
-# Engagement (engagement/v1). Board: LINE-engagement (6 steps). Native: factory_engagement.native.
+# Engagement (engagement/v1). Board: L04 Engagement (3 stations, 10 Dec 2026). Tola's reading and the planning packet are the first
+# station's "Tola is working" state. The PM's details come first; the PMO Lead's PM step is skipped when the PM is already named (the
+# project's one appointment); registering starts Planning. Native: factory_engagement.native.
 @line('engagement/v1',
-      agent('investigate', 'Investigate', 'Tola', 'reading the engagement and its sources'),
-      agent('packet', 'Planning packet', 'Tola', 'building the planning packet (unknowns are kept)'),
+      Station('details', 'Project details', PERSON, 'the project’s PM', 'Check Tola’s project details, then confirm them.', 'confirm the project details',
+              'engagement', 'Go to the project details'),
       Station('assign', 'Assign the PM', PERSON, 'the engagement assigner', 'Record the project’s accountable PM.', 'assign the PM',
-              'engagement', 'Go to the engagement'),
-      auto('planning', 'Start planning', 'starting the planning line'),
-      Station('register', 'Register', PERSON, 'the engagement registrar', 'Register the engagement with its plan evidence.', 'register the engagement',
-              'engagement', 'Go to the registration'),
-      verify())
+              'engagement', 'Go to the PM'),
+      Station('registered', 'Registered', PERSON, 'the engagement registrar', 'Register the project, then Planning starts.', 'register the project',
+              'engagement', 'Go to the registration'))
 def _engagement(work, row):
     state = row['engagement']
     if state.get('changed'):
         return {}
-    return {'investigate': investigated(work) or bool(state['planning_packet']), 'packet': bool(state['planning_packet']),
-            'assign': bool(state['assignment']), 'planning': bool(state['planning_work']), 'register': bool(state['registration'])}
+    registered = bool(state['registration'])
+    return {'details': bool(state.get('details')) or registered,
+            'assign': SKIP if state.get('assignment_automatic') else bool(state['assignment']),
+            'registered': registered and bool(state['planning_work'])}
 
 
 # --- PMO lines ---------------------------------------------------------------------------------------------------------------
