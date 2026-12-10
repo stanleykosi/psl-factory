@@ -18,3 +18,8 @@ Each finding says where it was seen, what happened, why it matters, and the fix.
 - **Why:** the restart cleared the browser pane's session cookie, and sign-in needs a password. I don't enter passwords.
 - **Where:** localhost:3002/sign-in.
 - **What:** live browser tests of L01 and L04 (merged in #311) wait until the design engineer signs in on the pane as Camala, or names another way in. The builder checked both lines at 1440 and 390 on a copy database before merging.
+
+## 8. Planning's plan can't be edited, but the board draws it editable (06:45)
+- **Why:** the L05 Plan board is "Tola's plan · change anything". It has drag-to-reorder phases, a weeks stepper, editable phase and milestone names, Add a phase, and Changed/"was" tags in the summary. #312 shows Costing's milestones read-only, because Planning has no write for the plan. The fidelity scores were desktop 54–59 and phone 72.
+- **Where:** /work/<planning>, the Plan station. The Baseline station is also missing the client's title and date agreed, the proof upload and "Asked for changes". The Hand-off station is missing "Team told" and "Release work created".
+- **What:** a fix group to add a plan revision write on the planning record, so the PM's changes to phases, weeks and milestones are stored with who and when; Costing stays as it is. Plus the baseline fields and the hand-off receipts. Whether changing weeks after a signed SOW needs anyone's approval is a business rule, so that is held for the design engineer and PSL.
