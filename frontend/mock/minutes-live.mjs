@@ -136,7 +136,6 @@ function item(id) {
     agent: null,
     verified_at: c.state === 'verified' ? '2026-12-10T08:30:00Z' : null,
     updated_at: `${NOW.slice(0, 17)}${String(c.revision).padStart(2, '0')}Z`,
-    django_url: `/work/${id}/`,
     api_url: `/api/v1/work/${id}`,
     revision: c.revision,
     case_revision: c.caseRevision,

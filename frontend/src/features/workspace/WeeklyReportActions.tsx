@@ -293,12 +293,19 @@ type Common = { report: Readback; phone: boolean; reference: ReactNode; sources:
 
 const periodOf = (report: Readback) => periodWords(report.selection);
 
+/** A count of records or words, never an amount. */
+function countAll(counts: number[]) {
+  let sum = 0;
+  for (const n of counts) sum += n;
+  return sum;
+}
+
 // --- station 1: the week -----------------------------------------------------------------------------------------------------
 
 function WeekStation({ report, phone, reference, sources }: Common) {
   const week = report.week ?? null;
   const gathered = report.document_version_id !== null || week !== null;
-  const total = week ? GROUPS.reduce((sum, [key]) => sum + week[key].count, 0) : null;
+  const total = week ? countAll(GROUPS.map(([key]) => week[key].count)) : null;
   const lines: ReceiptLine[] = [
     { key: 'kept', label: 'Records kept', value: total ?? NOT_RECORDED },
     ...GROUPS.map(([key, label]): ReceiptLine => ({ key, label: `${label}s`, value: week ? week[key].count : NOT_RECORDED })),
@@ -346,7 +353,7 @@ function UpdateStation({ report, phone, reference, sources, rows, text, onText, 
   const writing = report.writing;
   const lines: ReceiptLine[] = [
     { key: 'sections', label: 'Sections', value: rows.length },
-    { key: 'words', label: 'Words', value: rows.reduce((sum, r) => sum + words(text(r)), 0) },
+    { key: 'words', label: 'Words', value: countAll(rows.map((r) => words(text(r)))) },
     { key: 'changed', label: 'Changed by you', value: changed },
     { key: 'overall', label: 'Overall colour', value: PSL_TO_CONFIRM },
     { key: 'goes', label: 'Goes to', value: 'The PMO Lead' },
