@@ -2,7 +2,7 @@
 from datetime import timedelta,date
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied,ValidationError
-from django.db import transaction
+from django.db import DatabaseError,transaction
 from django.db.models import Q,Max
 from django.utils import timezone
 from apps.core.models import Audit,Evidence
@@ -842,6 +842,17 @@ def run_once(work_id,provider=None,adapter=None):
         try:record_failure(work_id,token,exc,planning_attempt_id)
         except LeaseLost:pass
         return False
+    except DatabaseError as exc:
+        # A database guard refused the step; its own writes are already rolled back. Stop with a reason, never retry the identical step.
+        try:record_failure(work_id,token,ValidationError(database_reason(exc)),planning_attempt_id)
+        except LeaseLost:pass
+        return False
+
+def database_reason(exc):
+    """The guard's own plain message, without the SQL context lines."""
+    diag=getattr(exc.__cause__,'diag',None)
+    message=(getattr(diag,'message_primary',None) or str(exc)).strip().splitlines()[0]
+    return f'Stopped: the record check refused this step ({message.rstrip(".")}). Fix the record it names, then continue the work.'[:300]
 
 def run_until_wait(work_id,provider=None,adapter=None):
     # Each call reserves from the same persisted budget. No new allowance per retry.
