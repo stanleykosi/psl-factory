@@ -115,9 +115,46 @@ def _assert_current_source(work, reader, data, action):
     for grant in ['case.read','report.read','evidence.add','factory.start' if action=='factory.reporting_intake' else 'factory.manage']:
         require(work.source_head.created_by,work.case,grant)
     current_inventory = inventory(reader, work.case, data['inputs'])
-    if current_inventory['manifest'] != data['manifest']:
+    if not manifest_current(data['manifest'], current_inventory['manifest'], data['captured_at']):
         raise ValidationError(SOURCES_CHANGED)
     return current_inventory
+
+
+def changed_records(case, old, new):
+    """Plain words for the records that differ between two manifests (10 Dec 2026), for the page that asks the PM to refresh."""
+    from apps.pmo.models import ActionItem, Meeting
+    from apps.pmo.issue_models import Issue
+    from apps.pmo.change_models import ChangeRequest
+    kinds = {'meetings': (Meeting, 'Meeting'), 'actions': (ActionItem, 'Action'), 'issues': (Issue, 'Issue'), 'changes': (ChangeRequest, 'Change request')}
+    out = []
+    for key, (model, label) in kinds.items():
+        before, after = {pk: vid for pk, vid in old.get(key, [])}, {pk: vid for pk, vid in new.get(key, [])}
+        pks = [pk for pk in sorted(set(before) | set(after)) if before.get(pk) != after.get(pk)][:6]
+        names = dict(model.objects.filter(case=case, pk__in=pks).values_list('pk', 'reference'))
+        out += [f'{label} {names.get(pk, "")}'.strip() for pk in pks]
+    if set(old.get('milestones', [])) != set(new.get('milestones', [])):
+        out.append('Milestones completed in the week')
+    return out
+
+
+def manifest_current(old, new, captured_at):
+    """The report is a snapshot of one week (10 Dec 2026). Meetings and milestones in the week must be as drafted; actions, issues
+    and changes count only as they stood when the snapshot was taken, so work done on the project afterwards never blocks the review."""
+    if old == new:
+        return True
+    later = {'actions': ('apps.pmo.models', 'ActionState'), 'issues': ('apps.pmo.issue_models', 'IssueState'), 'changes': ('apps.pmo.change_models', 'ChangeVersion')}
+    if any(old.get(k) != new.get(k) for k in set(old) | set(new) if k not in later):
+        return False
+    import importlib
+    taken = aware(captured_at, 'Snapshot time')
+    for key, (module, name) in later.items():
+        before, after = {pk: vid for pk, vid in old.get(key, [])}, {pk: vid for pk, vid in new.get(key, [])}
+        if set(before) - set(after):
+            return False
+        moved = [vid for pk, vid in after.items() if before.get(pk) != vid]
+        if moved and getattr(importlib.import_module(module), name).objects.filter(pk__in=moved, created_at__lte=taken).exists():
+            return False
+    return True
 
 
 def source(work,actor=None,current=True):
@@ -203,7 +240,7 @@ def investigate(work,actor):
     try:
         content,sections=client_content(work.case,s,data['inputs']['content_id']);narrative={'status':'cited','content_id':content.pk,'source_sha256':content.sha256,'themes':{k:{'text':v['text'],'evidence_ids':v['evidence_ids']} for k,v in sections.items()},'meaning_and_safety_review_required':True}
     except ValidationError as exc:narrative['finding']=finding(exc)
-    return {'narrative':narrative,'capability':'A06/A07/A08 weekly client source coverage and unsupported-claim investigation','source_head':work.source_head_id,'manifest':s['manifest'],'selected_inventory_current':s['manifest']==data['manifest'],
+    return {'narrative':narrative,'capability':'A06/A07/A08 weekly client source coverage and unsupported-claim investigation','source_head':work.source_head_id,'manifest':s['manifest'],'selected_inventory_current':manifest_current(data['manifest'],s['manifest'],data['captured_at']),
         'counts':{'meetings_in_period':len(s['meetings']),'milestones_in_period':len(s['milestones']),'current_commitments':len(actions),'current_issues':len(s['issues'])},
         'commitment_gaps':[{'action_id':a.pk,'state_id':a.current_id,'evidence_id':a.current.evidence_id,'owner_missing':a.current.owner_id is None,'deadline_missing':a.current.due_at is None} for a in actions if a.current.owner_id is None or a.current.due_at is None],
         'coverage':'Only selected local meeting/action/milestone/issue/change facts. Delivery/RFP/escalation histories, change-approval timelines, external systems, overall progress, complete risk coverage and future dates are not established.',
@@ -505,11 +542,14 @@ def projection(actor,work,*,include_progress=False,execution_profile=None):
     selected_job=next((job for job in jobs if v and job.publication.version_id==v.pk),None)
     delivery=recipient_rows(selected_job,v,receipts)
     idle=not (work.lease_until and work.lease_until>timezone.now());live=idle and not work.cancel_requested;verdicts=[]
-    if live and current and v and HumanTask.objects.filter(version=v,status='open').exists():
+    lead_turn=False
+    if live and v and HumanTask.objects.filter(version=v,status='open').exists():
         try:
             current_version(work.case,v.pk);require(actor,work.case,'document.review_controlled')
             verdicts=assigned_decision_options(actor,work.case,'PMO Lead',('approve','return','reject'))
+            lead_turn=bool(verdicts)
         except (ValidationError,PermissionDenied):pass
+        if not current:verdicts=[]
     try:
         _,value=execution_profile or profile(work)
         state,*args=_snapshot(work,value,data,current_inventory,issue,v,jobs);options,next_action=eligible(work,value,state,*args)
@@ -529,6 +569,11 @@ def projection(actor,work,*,include_progress=False,execution_profile=None):
                     'counts': [(name, len(current_inventory[name])) for name in ('meetings', 'actions', 'milestones', 'issues', 'changes')],
                 }
     except (ValidationError,PermissionDenied) as exc:next_action=finding(exc)
+    if current_inventory is None and issue==SOURCES_CHANGED:
+        try:
+            names=changed_records(work.case,data['manifest'],inventory(actor,work.case,data['inputs'])['manifest'])
+            next_action='Changed since Tola drafted: '+(', '.join(names) if names else 'records outside the report')+'. Refresh the report; it goes back to the PMO Lead.'
+        except (ValidationError,PermissionDenied):pass
     if template_required and not options:
         next_action = template_required
     changed=False
@@ -550,5 +595,5 @@ def projection(actor,work,*,include_progress=False,execution_profile=None):
         except PermissionDenied:pass
     from . import factory_reporting_sent as sent
     record_mode=bool(v and sent.uses_record(work))
-    return {'data':data,'document':v,'receipts':receipts,'jobs':jobs,'finding':issue,'readiness_changed':changed,'next_options':options,'next_action':next_action,'sources_changed':current_inventory is None and issue==SOURCES_CHANGED,'can_correct':can_correct,'can_restart':can_restart,'review_verdicts':verdicts, 'template_required':template_required,
+    return {'data':data,'document':v,'receipts':receipts,'jobs':jobs,'finding':issue,'readiness_changed':changed,'next_options':options,'next_action':next_action,'sources_changed':current_inventory is None and issue==SOURCES_CHANGED,'can_correct':can_correct,'can_restart':can_restart,'review_verdicts':verdicts,'lead_turn':lead_turn, 'template_required':template_required,
             'return_review':review if review and review.verdict in ['return','reject'] else None,'delivery':delivery,'progress':progress,'record_mode':record_mode,'sent_record':sent.sent_record(work,v) if v else None,'can_record_sent':bool(record_mode and v and not sent.why_not_record(actor,work,v))}

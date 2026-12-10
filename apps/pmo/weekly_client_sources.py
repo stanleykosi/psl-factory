@@ -29,6 +29,20 @@ def signed_scope(case):
     return None
 
 
+def brief(text, limit=300):
+    """10 Dec 2026: a weekly update gives one or two lines of the signed scope, not the whole of it."""
+    import re
+    text = ' '.join(text.split())
+    if len(text) <= limit:
+        return text
+    out = ''
+    for sentence in re.split(r'(?<=[.!?])\s+', text)[:2]:
+        if len(out) + len(sentence) > limit:
+            break
+        out = f'{out} {sentence}'.strip()
+    return out or text[:limit].rsplit(' ', 1)[0] + '…'
+
+
 def facts(actor, case, inputs, snapshot, objective='', dependencies=''):
     from apps.workflows.factory_reporting import input_rows
     from .reporting import client_safe_values
@@ -60,7 +74,7 @@ def facts(actor, case, inputs, snapshot, objective='', dependencies=''):
     signed = signed_scope(case)
     if signed:
         pins['signed_version'] = signed.pk
-        scope = signed.fields.get('scope', {}).get('text', '').strip()
+        scope = brief(signed.fields.get('scope', {}).get('text', ''))
         if scope:
             values['scope'] = scope
     packet = planning.latest(case, 'packet')

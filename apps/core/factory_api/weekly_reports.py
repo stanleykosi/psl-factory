@@ -245,7 +245,7 @@ def review_context(actor, work, panel, return_id):
         return None, None, []
     require(actor, work.case, 'document.read')
     returned = panel['return_review']
-    can_inspect = (actor.pk == version.created_by_id or panel['can_correct'] or panel['review_verdicts']
+    can_inspect = (actor.pk == version.created_by_id or panel['can_correct'] or panel['review_verdicts'] or panel['lead_turn']
                    or returned is not None and actor.pk == returned.actor_id or version.reviews.filter(actor=actor).exists())
     if not can_inspect:
         return None, None, []

@@ -134,11 +134,18 @@ def line_station(work, row):
     return {'index': at + 1, 'count': len(rows), 'name': rows[at]['label']}
 
 
+def titled(work):
+    """10 Dec 2026: a weekly report is named for its project ('Weekly report · Lendora'); other lines keep their line title."""
+    if work.definition == 'pmo-weekly-report/v1':
+        return f'Weekly report · {workspace_name(work.case)}'
+    return DEFINITIONS[work.definition]['title']
+
+
 def summary(row):
     work = row['work']
     reference = work.request.get('reference') if work.definition not in RESTRICTED_LINES else None
     return {
-        'id': work.pk, 'case_id': work.case_id, 'title': row.get('title') or DEFINITIONS[work.definition]['title'],
+        'id': work.pk, 'case_id': work.case_id, 'title': row.get('title') or titled(work),
         'line': work.definition, 'state': state(work, row), 'status_label': row['state'], 'owner': row.get('owner') or None,
         'reference': reference if isinstance(reference, str) and reference else None,
         'sample': work.case.synthetic, 'updated_at': work.updated_at, 'started_at': work.created_at,

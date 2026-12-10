@@ -133,15 +133,17 @@ describe('sources changed since Tola drafted', () => {
   it('says so in plain words with one button on the station, and no technical text', async () => {
     await open(6302, 'Sources changed since Tola drafted.');
     const box = screen.getByRole('group', { name: 'The records changed' });
-    expect(within(box).getByRole('button', { name: 'Review the changed sources' })).toBeTruthy();
+    expect(within(box).getByRole('button', { name: 'Refresh the report' })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/Why it is stuck|inventory changed|source snapshot/);
+    expect(within(box).getByText('Changed since Tola drafted: Issue ISS-001, Action ACT-3.')).toBeTruthy();
+    expect(within(box).getByText(/it goes back to the PMO Lead for a new review/)).toBeTruthy();
     // the page offers no decision while the sources are not reviewed
     expect(screen.queryByRole('button', { name: /^(Approve|Return|Refuse)$/ })).toBeNull();
   });
 
   it('pressing it sends the existing correction with the words as they are, and the box goes only when the re-read shows it', async () => {
     await open(6302, 'Sources changed since Tola drafted.');
-    fireEvent.click(screen.getByRole('button', { name: 'Review the changed sources' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh the report' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     const [call] = await sent();
     expect(call.path).toBe('/api/v1/work/6302/weekly-report');
@@ -154,7 +156,7 @@ describe('sources changed since Tola drafted', () => {
 
   it('a reader who cannot correct sees the words and no button', async () => {
     await open(6301, 'What the client will see');
-    expect(screen.queryByRole('button', { name: 'Review the changed sources' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Refresh the report' })).toBeNull();
   });
 });
 

@@ -224,11 +224,12 @@ export function WeeklyReportActions({ readback: report, ctx, commands, reload, o
     <div className="wk-sources" role="group" aria-label="The records changed">
       <p>
         <strong>Sources changed since Tola drafted.</strong>{' '}
-        {correct && parts ? 'Review the records as they are now and the report goes on.' : 'The project’s PM reviews them, then the report goes on.'}
+        {correct && parts ? 'Refresh the report: Tola redrafts it from the records as they are now, and it goes back to the PMO Lead for a new review.' : 'The project’s PM refreshes the report, then it goes back to the PMO Lead.'}
       </p>
+      {report.next_action.startsWith('Changed since') && <p>{report.next_action.replace(/ Refresh the report; it goes back to the PMO Lead\.$/, '')}</p>}
       {correct && parts && (
         <Button kind="primary" disabled={send.busy || correctHeld !== null} reason={correctHeld} busy={send.pending === correct.id && last === IDS[0]} busyLabel="Working…" onClick={reviewSources}>
-          Review the changed sources
+          Refresh the report
         </Button>
       )}
     </div>
@@ -668,7 +669,7 @@ function SendStation({ report, phone, reference, sources, printed, record, answe
           {printed}
         </>
       }
-      receipt={<Receipt title="Send · updates as you change" lines={lines} card={phone} action={action} note={sent ? 'The record is kept with the report.' : record ? 'Records you, the time and who it went to. Nothing to upload.' : report.recipients.length > 0 ? 'The factory sends the approved report by itself. Nothing is needed from you now.' : (report.sending?.record_reason ?? 'Nothing is needed from you now.')} reference={reference} />}
+      receipt={<Receipt title="Send · updates as you change" lines={lines} card={phone} action={action} note={sent ? 'The record is kept with the report.' : record ? 'Records you, the time and who it went to. Nothing to upload.' : report.recipients.length > 0 ? 'The factory sends the approved report by itself. Nothing is needed from you now.' : (report.sending?.record_reason ?? 'The send is recorded here once the PMO Lead has approved the report.')} reference={reference} />}
     />
   );
 }
