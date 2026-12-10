@@ -447,14 +447,14 @@ def command(request, case_id, issue_id, *, body):
 
 
 @endpoint(method='POST', request=obj({'case_revision': REVISION, 'state_id': ID, 'mode': choice('team', 'internal'),
-    'team_key': {'type': 'string', 'maxLength': 100}, 'recorder_id': ID, 'recorder_role': choice(*ROLES, ''), 'evidence_id': ID,
-    'reason': REASON, 'work_id': nullable(ID), 'source_id': nullable(ID)}, optional=('work_id', 'source_id')),
+    'team_key': {'type': 'string', 'maxLength': 100}, 'recorder_id': ID, 'recorder_role': choice(*ROLES, ''), 'evidence_id': nullable(ID),
+    'reason': REASON, 'work_id': nullable(ID), 'source_id': nullable(ID)}, optional=('evidence_id', 'work_id', 'source_id')),
     response=obj({'id': ID, 'case_revision': REVISION}), status=201,
     summary='Assign the issue to an internal owner or external team with its exact active recorder')
 def assign(request, case_id, issue_id, *, body):
     case = project(request.user, case_id)
     row = issue_teams.assign(request.user, case.pk, issue_id, body['state_id'], body['mode'], body['team_key'],
-                             body['recorder_id'], body['recorder_role'], body['evidence_id'], body['reason'],
+                             body['recorder_id'], body['recorder_role'], body.get('evidence_id'), body['reason'],
                              body['case_revision'], work_id=body.get('work_id'), source_id=body.get('source_id'))
     case.refresh_from_db(fields=['revision'])
     return {'id': row.pk, 'case_revision': case.revision}

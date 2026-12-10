@@ -206,6 +206,9 @@ export const replyInputs = (form: UpdateForm): Record<string, unknown> => ({ ...
  *  in the factory or an external team, and for a team chooses the team and the role the coordinator records as. Nothing is preselected. */
 export type OwnerForm = { owner: string; reason: string; proof: string; kind: string; team: string; role: string };
 export const emptyOwner = (): OwnerForm => ({ owner: '', reason: '', proof: '', kind: '', team: '', role: '' });
+/** What the server keeps with an owner set from the issue's own record (no upload): who set it and when are recorded with it. */
+export const OWNER_REASON = 'Owner set on the issue page.';
+/** A person needs no proof or reason (the issue's own record is the source); an external team does. */
 export function ownerHeld(form: OwnerForm, owners: number, proofs: number, assignment: Followup['assignment'] = null): string | null {
   if (assignment) {
     if (form.kind !== 'person' && form.kind !== 'team') return 'Choose who owns it.';
@@ -214,19 +217,23 @@ export function ownerHeld(form: OwnerForm, owners: number, proofs: number, assig
   }
   if (owners === 0) return NO_OWNERS;
   if (!form.owner) return 'Choose the follow-up coordinator.';
+  if (form.kind !== 'team') return null;
   if (blank(form.reason)) return 'Say why.';
   if (form.reason.length > LIMITS.reason) return `The reason is over ${LIMITS.reason} characters.`;
   if (proofs === 0) return NO_PROOF;
   return form.proof ? null : 'Choose a proof.';
 }
-export const ownerInputs = (form: OwnerForm): Record<string, unknown> => ({
-  mode: form.kind === 'team' ? 'team' : 'internal',
-  team_key: form.kind === 'team' ? form.team : '',
-  recorder_role: form.kind === 'team' ? form.role : '',
-  recorder_id: Number(form.owner),
-  reason: form.reason.trim(),
-  evidence_id: Number(form.proof),
-});
+export const ownerInputs = (form: OwnerForm): Record<string, unknown> => {
+  const team = form.kind === 'team';
+  return {
+    mode: team ? 'team' : 'internal',
+    team_key: team ? form.team : '',
+    recorder_role: team ? form.role : '',
+    recorder_id: Number(form.owner),
+    reason: team ? form.reason.trim() : OWNER_REASON,
+    ...(team ? { evidence_id: Number(form.proof) } : {}),
+  };
+};
 
 const reasonHeld = (reason: string) => (blank(reason) ? 'Say why.' : reason.length > LIMITS.reason ? `The reason is over ${LIMITS.reason} characters.` : null);
 const roleHeld = (role: string) => ((ROLES as readonly string[]).includes(role) ? null : 'Choose who you are acting as.');

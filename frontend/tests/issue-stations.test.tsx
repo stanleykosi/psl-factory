@@ -89,3 +89,43 @@ describe('the issue line’s stations', () => {
     expect(document.querySelector('.st-source, .sl-chip')).toBeNull();
   });
 });
+
+describe('an issue with no owner yet (7903)', () => {
+  beforeEach(() => {
+    // the phone test above leaves its media query in place: this one is on a desktop
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined, onchange: null, dispatchEvent: () => false })) as never;
+  });
+  const posts = () => fetchStub.mock.calls.filter(([r]) => r.method === 'POST' && /\/assignment$/.test(new URL(r.url).pathname));
+  const chooseAda = async () => {
+    fireEvent.click(await screen.findByRole('combobox', { name: /^Owner/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /Ada Okafor/ }));
+  };
+  it('the banner says "No owner yet" and the right panel’s button is "Set the owner", not "Nothing to record"', async () => {
+    await open(7903);
+    expect(screen.getByText(/Why it is stuck/).parentElement!.textContent).toMatch(/No owner yet/);
+    expect(screen.getByRole('button', { name: 'Set the owner' })).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Nothing to record on this station from you/);
+  });
+  it('the owner is chosen from a plain list of people, with no proof asked for, and one request is sent without an evidence id', async () => {
+    await open(7903);
+    await chooseAda();
+    expect(screen.queryByText(/Policy decision|Prd|Proof/)).toBeNull();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Set the owner' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Set the owner' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const body = JSON.parse(await posts()[0][0].clone().text());
+    expect(body).toMatchObject({ mode: 'internal', recorder_id: 4, team_key: '', recorder_role: '' });
+    expect(body).not.toHaveProperty('evidence_id');
+  });
+  it('the button is held until a person is chosen', async () => {
+    await open(7903);
+    expect((screen.getByRole('button', { name: 'Set the owner' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(posts()).toHaveLength(0);
+  });
+  it('the board’s first station holds the same picker', async () => {
+    await open(7903);
+    fireEvent.click(bar().getByRole('button', { name: /The issue/ }));
+    expect(await screen.findByRole('combobox', { name: /^Owner/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Set the owner' })).toBeTruthy();
+  });
+});

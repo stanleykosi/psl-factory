@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM module without type declarations
 import { issueUpdatesLive } from '../mock/issue-updates-live.mjs';
 import {
-  assignCommand, attestHeld, confirmation, controls, editHeld, emptyAttest, emptyOwner, emptyUpdate, IDS, issueFollowupCommands, ownerHeld, ownerInputs, releaseHeld, replyCommand, replyInputs, respondCommand, reviewHeld, updateHeld, updateInputs, NO_VERSION,
+  assignCommand, attestHeld, OWNER_REASON, confirmation, controls, editHeld, emptyAttest, emptyOwner, emptyUpdate, IDS, issueFollowupCommands, ownerHeld, ownerInputs, releaseHeld, replyCommand, replyInputs, respondCommand, reviewHeld, updateHeld, updateInputs, NO_VERSION,
 } from '@/features/issue-followup/issueFollowupCommands';
 import { messageSteps } from '@/features/issue-followup/messageSteps';
 import type { Readback } from '@/features/issue-followup/model';
@@ -91,8 +91,9 @@ describe('set an owner', () => {
     const r = readback(7903);
     const reg = get(`/api/v1/projects/${get('/api/v1/work/7903').case_id}/issues`);
     const c = assignCommand(r, ctx(7903), reg)!;
-    expect(c.body(ownerInputs({ ...emptyOwner(), owner: '4', reason: 'r', proof: '41' }))).toEqual({
-      recorder_id: 4, reason: 'r', evidence_id: 41, case_revision: 57, state_id: r.followup.issue.state_id, mode: 'internal', team_key: '', recorder_role: '', work_id: 7903, source_id: r.followup.source_id,
+    // no proof and no typed reason: the issue's own record is the source (API 1.102.0)
+    expect(c.body(ownerInputs({ ...emptyOwner(), owner: '4' }))).toEqual({
+      recorder_id: 4, reason: OWNER_REASON, case_revision: 57, state_id: r.followup.issue.state_id, mode: 'internal', team_key: '', recorder_role: '', work_id: 7903, source_id: r.followup.source_id,
     });
     expect(c.disabledReason).toBeUndefined();
   });
@@ -108,11 +109,18 @@ describe('set an owner', () => {
     expect(ownerInputs({ ...base, kind: 'team', team: 'engineering', role: 'PM' })).toMatchObject({ mode: 'team', team_key: 'engineering', recorder_role: 'PM', recorder_id: 4 });
     expect(ownerInputs({ ...base, kind: 'person', team: 'engineering', role: 'PM' })).toMatchObject({ mode: 'internal', team_key: '', recorder_role: '' });
   });
-  it('is held with no owner or no proof to choose', () => {
+  it('a person needs no proof and no reason; an external team still does', () => {
     expect(ownerHeld({ ...emptyOwner(), reason: 'r', proof: '41' }, 0, 3)).toBe('No one can be chosen.');
-    expect(ownerHeld({ ...emptyOwner(), owner: '4', reason: 'r' }, 2, 3)).toBe('Choose a proof.');
-    expect(ownerHeld({ ...emptyOwner(), owner: '4', reason: 'r' }, 2, 0)).toBe('No proof is available to attach.');
-    expect(ownerHeld({ ...emptyOwner(), owner: '4', reason: 'r', proof: '41' }, 2, 3)).toBeNull();
+    expect(ownerHeld({ ...emptyOwner() }, 2, 0)).toBe('Choose the follow-up coordinator.');
+    expect(ownerHeld({ ...emptyOwner(), owner: '4' }, 2, 0)).toBeNull();
+    expect(ownerInputs({ ...emptyOwner(), owner: '4', proof: '41', reason: 'typed' })).not.toHaveProperty('evidence_id');
+    const team = { ...emptyOwner(), owner: '4', kind: 'team', team: 'engineering', role: 'PM' };
+    const lists = { teams: [{ key: 'engineering', label: 'Engineering' }], recorder_roles: ['PM' as const] };
+    expect(ownerHeld({ ...team, reason: 'r' }, 2, 3, lists)).toBe('Choose a proof.');
+    expect(ownerHeld({ ...team, reason: 'r' }, 2, 0, lists)).toBe('No proof is available to attach.');
+    expect(ownerHeld({ ...team, proof: '41' }, 2, 3, lists)).toBe('Say why.');
+    expect(ownerHeld({ ...team, reason: 'r', proof: '41' }, 2, 3, lists)).toBeNull();
+    expect(ownerInputs({ ...team, reason: 'r', proof: '41' })).toMatchObject({ evidence_id: 41, reason: 'r' });
   });
 });
 

@@ -66,7 +66,8 @@ def current(assignment, issue):
 @transaction.atomic
 def assign(actor, case_id, issue_id, state_id, mode, team_key, recorder_id, recorder_role,
            evidence_id, reason, expected, *, work_id=None, source_id=None):
-    if any(type(value) is not int or value < 1 for value in [issue_id, state_id, recorder_id, evidence_id, expected]):
+    if any(type(value) is not int or value < 1 for value in [issue_id, state_id, recorder_id, expected]) or (
+            evidence_id is not None and (type(evidence_id) is not int or evidence_id < 1)):
         raise ValidationError('Use exact current issue, evidence and coordinator references.')
     work = None
     if work_id is not None:
@@ -91,9 +92,15 @@ def assign(actor, case_id, issue_id, state_id, mode, team_key, recorder_id, reco
     issues.note_required(reason)
     if len(reason) > 2000:
         raise ValidationError('Keep the assignment reason within two thousand characters.')
-    proof = issue_subject(case, evidence_id)
-    require(proof.created_by, case, 'case.read')
-    require(proof.created_by, case, 'evidence.add')
+    if evidence_id is None:
+        # An internal owner is set from the issue's own record: no upload is asked for. The assignment keeps who set it and when.
+        if mode != 'internal':
+            raise ValidationError('An external team assignment needs its source proof.')
+        proof = issue.current.evidence
+    else:
+        proof = issue_subject(case, evidence_id)
+        require(proof.created_by, case, 'case.read')
+        require(proof.created_by, case, 'evidence.add')
     recorder = issues.owned(case, recorder_id)
     if work is not None:
         if (work.request.get('issue_id') != issue.pk or work.source_head_id != source_id or

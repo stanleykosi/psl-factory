@@ -71,7 +71,8 @@ describe('the bodies the page builds are valid and accepted, and the re-read sho
     resetIssueUpdates();
     const reg = call('get', `/api/v1/projects/${caseOf(7903)}/issues`)[1] as { case_revision: number };
     const c = assignCommand(readback(7903), ctx(7903), reg)!;
-    const body = c.body(ownerInputs({ ...emptyOwner(), owner: '4', reason: 'r', proof: '41' }));
+    const body = c.body(ownerInputs({ ...emptyOwner(), owner: '4' }));
+    expect(body).not.toHaveProperty('evidence_id');
     expect(call('post', c.url, body)[0]).toBe(201);
     expect(readback(7903).followup.team.label).toBe('Ada Okafor');
   });

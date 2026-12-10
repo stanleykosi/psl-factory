@@ -199,6 +199,51 @@ class IssueTeamTests(TestCase):
         factory.run_until_wait(self.work.pk)
         self.assertTrue(factory_issues.tasks(self.work).filter(status='open').exists())
 
+    def test_internal_owner_needs_no_proof_upload_and_keeps_who_set_it_and_when(self):
+        logged_with = self.issue.current.evidence_id
+        assignment = self.assign(mode='internal', team_key='', recorder_role='', evidence_id=None)
+        self.assertEqual(assignment.evidence_id, logged_with)
+        self.assertEqual((assignment.actor_id, assignment.recorder_id, assignment.mode), (self.a.pk, self.a.pk, 'internal'))
+        self.assertIsNotNone(assignment.created_at)
+        self.issue.refresh_from_db()
+        self.assertEqual(self.issue.current.owner_id, self.a.pk)
+        self.assertEqual(self.issue.current.actor_id, self.a.pk)
+
+    def test_an_external_team_still_needs_its_source_proof_and_a_bad_proof_is_refused(self):
+        with self.assertRaisesMessage(ValidationError, 'needs its source proof'):
+            self.assign(evidence_id=None)
+        for bad in (0, -1, '5', True):
+            with self.assertRaises(ValidationError):
+                self.assign(mode='internal', team_key='', recorder_role='', evidence_id=bad)
+        self.assertFalse(IssueTeamAssignment.objects.filter(issue=self.issue).exists())
+
+    def test_the_owner_still_has_to_be_someone_the_issue_rules_allow_when_no_proof_is_sent(self):
+        outsider = get_user_model().objects.create_user('outsider-owner', password='x')
+        with self.assertRaises(ValidationError):
+            self.assign(mode='internal', team_key='', recorder_role='', evidence_id=None, recorder_id=outsider.pk)
+        self.assertFalse(IssueTeamAssignment.objects.filter(issue=self.issue).exists())
+
+    def test_the_work_banner_says_no_owner_yet_until_an_owner_is_set(self):
+        from apps.workflows.factory_issue_views import presentation
+        before = presentation(self.a, self.work)
+        self.assertIn('No owner yet', before['blocker'])
+        self.assign(mode='internal', team_key='', recorder_role='', evidence_id=None)
+        self.work.refresh_from_db()
+        self.assertNotIn('No owner yet', presentation(self.a, self.work)['blocker'])
+
+    def test_api_internal_assignment_without_a_proof_and_a_team_without_one_is_refused(self):
+        self.client.force_login(self.a)
+        root = f'/api/v1/projects/{self.c.pk}/issues'
+        listing = self.client.get(root).json()
+        command = {'case_revision': listing['case_revision'], 'state_id': listing['issues'][0]['state_id'], 'mode': 'internal',
+                   'team_key': '', 'recorder_id': self.a.pk, 'recorder_role': '', 'reason': 'Owner set on the issue page.'}
+        url = f'{root}/{self.issue.pk}/assignment'
+        refused = self.client.post(url, {**command, 'mode': 'team', 'team_key': 'sample-engineering', 'recorder_role': 'PM'}, content_type='application/json')
+        self.assertEqual(refused.status_code, 422, refused.content)
+        assigned = self.client.post(url, command, content_type='application/json')
+        self.assertEqual(assigned.status_code, 201, assigned.content)
+        self.assertEqual(IssueTeamAssignment.objects.get(pk=assigned.json()['id']).actor_id, self.a.pk)
+
     def test_api_internal_assignment_accepts_an_empty_recorder_role_and_team_mode_still_checks_it(self):
         self.client.force_login(self.a)
         root = f'/api/v1/projects/{self.c.pk}/issues'

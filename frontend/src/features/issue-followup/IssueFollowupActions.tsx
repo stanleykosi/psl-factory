@@ -32,8 +32,8 @@ export function IssueFollowupActions({ readback, ctx, commands, reload, onAccess
   const messageKey = messages ? `issue-message:${messageStateKey(messages)}` : null;
   const uncertain = messageKey !== null && store.locked.has(messageKey);
 
-  // The register is read when a form that needs it is on the page; Set an owner reads it only once it is opened.
-  const register = useRegister(ctx.caseId, show.update || show.reply || (show.assign && ownerOpen), readback);
+  // The register is read when a form that needs it is on the page; Set an owner reads it once it is opened, or at once while the issue has no owner (the picker is on the page).
+  const register = useRegister(ctx.caseId, show.update || show.reply || (show.assign && (ownerOpen || readback.followup.team.assignment_id === null)), readback);
   const proofs = { proofs: register.data?.proofs ?? [], loading: register.loading && register.data === null, failed: register.failed };
   const cmd = (id: string) => commands.find((c) => c.id === id);
   const assign = show.assign ? assignCommand(readback, ctx, register.fresh ? register.data : null) : null;
