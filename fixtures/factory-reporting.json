@@ -2,7 +2,7 @@
   "classification": "SYNTHETIC P41 execution only; no recipient, approver, cadence or source completeness authority",
   "definition": "pmo-weekly-report/v1",
   "max_steps": 40,
-  "max_tokens": 20000,
+  "max_tokens": 1000000,
   "tokens_per_call": 100,
   "max_children": 100,
   "max_depth": 1,
