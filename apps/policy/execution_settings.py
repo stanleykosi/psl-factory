@@ -325,37 +325,10 @@ def people(work, config, value, *, recovery=False):
         if resolved.get(field) is None:
             try:
                 resolved[field] = holder(work.case, role)
-            except RoleMissing as missing:
-                if (role == PM and field == 'information_resolver_id' and 'names no ' in missing.messages[0]
-                        and _rfp_intake_review(work)):
-                    # 11 Dec 2026 (finding 51): no PM exists until the PMO Lead assigns the bid, and that assignment waits for
-                    # this review. Until then the review's questions go to the bid's assigner (who may assign: unchanged).
-                    try:
-                        resolved[field] = _bid_assigner(work.case)
-                        continue
-                    except RoleMissing:
-                        pass
+            except RoleMissing:
                 if not recovery:
                     raise
     return resolved
-
-
-def _rfp_intake_review(work):
-    """The department review of a logged RFP (P45)."""
-    station = getattr(work, 'native_station', None)
-    return work.definition == 'process-handoff/v1' and station is not None and station.process == 'P45'
-
-
-def _bid_assigner(case):
-    """The one person Who does what names in the role pre-sale decisions give the bid assignment (the PMO Lead)."""
-    from .services import active_component, reference_values
-
-    matrix = reference_values(active_component('D05.decision_action_matrix', case))[0]
-    roles = matrix.get('rfp', {}).get('assignment_roles', [])
-    if not roles:
-        raise RoleMissing('owner_needed: Waiting for the bid assigner: Pre-sale decisions name no role that assigns bids. '
-                          'Set it in Setup, Pre-sale; the work carries on the next time it runs.')
-    return holder(case, roles[0])
 
 
 def planner(work, policy, value):

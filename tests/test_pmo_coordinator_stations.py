@@ -6,6 +6,8 @@ from pathlib import Path
 from django.contrib.auth import get_user_model
 from django.test import TransactionTestCase
 from django.utils import timezone
+from unittest.mock import patch
+from apps.workflows import native_stations
 
 from apps.core.services import add_evidence
 from apps.documents import controlled
@@ -185,6 +187,7 @@ class PMONativeStations(TransactionTestCase):
         begin_invoice_preparation(a,c.pk,handoff.pk,rev(c))
         finish_station(self,work,handoff)
 
+    @patch.object(native_stations, "NO_HANDOFF", frozenset())   # bid intake no longer hands off (11 Dec 2026); the mechanics are process-independent
     def test_bid_intake_assigned_to_project_manager(self):
         from tests.test_rfp import fixture
         a,c,e,_,_ = fixture(record_intake=False)

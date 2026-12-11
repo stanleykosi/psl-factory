@@ -18,7 +18,7 @@ BID = obj({
 })
 ASSIGNMENT = obj({'id': ID, 'person_id': ID, 'role': TEXT, 'intake_id': ID})
 ASSIGNMENT_SCREEN = obj({
-    'bid': BID, 'setup_required': BOOLEAN, 'assignment': nullable(ASSIGNMENT), 'review_reached': BOOLEAN,
+    'bid': BID, 'setup_required': BOOLEAN, 'assignment': nullable(ASSIGNMENT),
     'roles': array(TEXT), 'nominees': array(CANDIDATE),
     'next_steps': array(obj({'key': TEXT, 'label': TEXT, 'api_url': nullable(TEXT)})),
 })
@@ -64,7 +64,7 @@ def detail(http, case_id):
         steps = [{'key': 'assign_pm', 'label': 'Choose the responsible project manager and record the assignment.', 'api_url': None}]
     open_projects = queue.open_projects(case, people)
     return {'bid': bid_payload(bid, access_required), 'setup_required': False,
-            'next_steps': steps, 'review_reached': True if current else queue.review_reached(actor, case, bid),
+            'next_steps': steps,
             'assignment': assignment_payload(current) if current else None, 'roles': roles if not current else [],
             'nominees': [{'id': person.pk, 'label': person.get_full_name() or person.username,
                           'open_projects': open_projects[person.pk]} for person in people]}

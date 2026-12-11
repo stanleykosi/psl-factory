@@ -22,6 +22,8 @@ from .native_station_models import NativeStation, NativeStationAdvice, NativeSta
 # A recipient's independent acknowledgement and a customer's incoming response
 # can arrive before any internal command consumes advice. Never hold those facts.
 INCOMING_RECEIPTS = frozenset({"P05", "P19"})
+# 11 Dec 2026: a logged RFP goes straight to the PMO Lead to assign the PM. No specialist handoff is made, waited for or consumed.
+NO_HANDOFF = frozenset({"P45"})
 
 @lru_cache(maxsize=1)
 def by_model():
@@ -37,7 +39,7 @@ def capture(sender, instance, raw=False, using="default", **kwargs):
     label = sender._meta.label_lower
     entries = [
         NativeStation(process=route.process, subject_model=label, subject_pk=str(instance.pk))
-        for route in by_model().get(label, ()) if route.matches(instance)
+        for route in by_model().get(label, ()) if route.process not in NO_HANDOFF and route.matches(instance)
     ]
     if entries:
         NativeStation.objects.using(using).bulk_create(entries, ignore_conflicts=True)
@@ -107,6 +109,8 @@ def enabled_for(case, process):
     from apps.policy.services import resolve
     from apps.agents.specialist_memory import COMPONENT as SOURCE_POLICY
 
+    if process in NO_HANDOFF:
+        return False
     execution = resolve(COMPONENT, case)
     if execution.status != "ACTIVE" or not reference_values(execution.configuration)[0]["enabled"]:
         return False
@@ -154,7 +158,7 @@ def enroll(station_id):
 def enroll_next():
     station = NativeStation.objects.select_for_update(skip_locked=True).filter(
         work__isnull=True, available_at__lte=timezone.now()
-    ).order_by("available_at", "pk").first()
+    ).exclude(process__in=NO_HANDOFF).order_by("available_at", "pk").first()
     if station is None:
         return False
     try:
@@ -190,6 +194,8 @@ def receive_advice(process, subject, actor, *, case=None):
     """Recheck an exact internal handoff in the transaction that consumes it."""
     from apps.agents import specialist_packets
 
+    if process in NO_HANDOFF:
+        return None
     route = registry()[process]
     if subject._meta.label_lower != route.model.lower():
         raise ValidationError("The receiving command selected a different source type.")
