@@ -193,9 +193,9 @@ class ExecutionSettingsTests(TestCase):
         self.assertEqual(self.client.post(path, {}, content_type='application/json').status_code, 405)
 
 
-class RfpReviewBeforeProjectManagerTests(TestCase):
-    """11 Dec 2026 (finding 51): a new bid's department review waited for a PM that only its own result lets the PMO Lead
-    assign. Production-like: a real bid, the specialist-source policy in force with P45, the review's work enrolled."""
+class RfpHasNoReviewBeforeProjectManagerTests(TestCase):
+    """11 Dec 2026 (design engineer: "remove the review"): a logged RFP goes straight to the PMO Lead to assign the PM.
+    Production-like: a real bid and the real specialist-source policy in force with P45 in it."""
 
     setUp_organisation = bid.BidAssignmentWorkTests.setUp_organisation
     url = bid.BidAssignmentWorkTests.url
@@ -210,69 +210,82 @@ class RfpReviewBeforeProjectManagerTests(TestCase):
     post = bid.BidAssignmentWorkTests.post
     command = ExecutionSettingsTests.command
 
-    def enrolled(self):
+    def policy(self):
         from apps.agents import specialist_memory
-        from apps.workflows import native_stations
-        from apps.workflows.models import NativeStation
 
         self.command('--apply')
         self.assertFalse(self.project.synthetic)
-        # As on production: the organisation's specialist-source policy (every process, P45 included) reaches the project.
         call_command('activate_specialist_reading', tenant='acme', model='test-model', apply=True, stdout=StringIO())
-        self.assertEqual(resolve(specialist_memory.COMPONENT, self.project).status, 'ACTIVE')
-        station = NativeStation.objects.get(process='P45', subject_pk=str(self.bid.pk))
-        return native_stations.enroll(station.pk)
+        value = resolve(specialist_memory.COMPONENT, self.project)
+        self.assertEqual(value.status, 'ACTIVE')
+        self.assertIn('P45', value.configuration.envelope['value']['processes'])
 
-    def test_the_review_of_a_new_bid_goes_to_the_pmo_lead_who_assigns_bids_not_to_a_pm_it_cannot_have_yet(self):
-        work = self.enrolled()
-        _, value = factory.profile(work)
-        self.assertEqual(value['information_resolver_id'], self.pat.pk)
-        factory.run_once(work.pk)
-        work.refresh_from_db()
-        self.assertNotIn('project manager', work.finding)
-        self.assertNotEqual(work.status, 'waiting')
+    def test_logging_an_rfp_makes_no_department_handoff_and_the_pmo_lead_assigns_at_once(self):
+        from apps.workflows import native_stations
+        from apps.workflows.models import NativeStation
 
-    def test_once_a_pm_is_named_the_review_goes_to_the_pm_again(self):
-        work = self.enrolled()
-        role_sync.name_pm(self.pat, self.project, self.camala, {'intake': self.bid.pk, 'assignment_evidence': None})
-        _, value = factory.profile(FactoryWork.objects.get(pk=work.pk))
-        self.assertEqual(value['information_resolver_id'], self.camala.pk)
+        self.policy()
+        self.assertFalse(NativeStation.objects.filter(process='P45').exists())
+        self.assertFalse(native_stations.enabled_for(self.project, 'P45'))
+        self.assertFalse(FactoryWork.objects.filter(case=self.project, definition='process-handoff/v1').exists())
+        self.assertNotIn('review_reached', self.screen())
+        self.post(self.camala)
+        self.assertEqual(FactoryWork.objects.filter(case=self.project, definition=COMMERCIAL).count(), 1)
 
-    def test_the_fallback_is_only_for_the_rfp_review_and_changes_nobody_s_authority(self):
-        from types import SimpleNamespace
+    def test_assignment_does_not_consult_a_p45_station_even_if_one_was_enrolled_before(self):
+        from apps.workflows import native_stations
+        from apps.workflows.models import NativeStation
 
-        work = self.enrolled()
-        config = resolve(DEFINITIONS['process-handoff/v1']['component'], self.project).configuration
-        value = {'information_resolver_id': None}
-        other = SimpleNamespace(definition='process-handoff/v1', case=self.project, native_station=SimpleNamespace(process='P46'))
-        with self.assertRaisesMessage(settings_.RoleMissing, 'names no project manager'):
-            settings_.people(other, config, value)          # another process still waits for its PM
-        self.assertEqual(settings_.people(work, config, value)['information_resolver_id'], self.pat.pk)
-        # Camala is not the bid assigner: she still cannot assign, and nobody gained the right to.
-        self.post(self.pat, user=self.camala, status=404)
+        self.policy()
+        old = NativeStation.objects.create(process='P45', subject_model='pmo.rfpintake', subject_pk=str(self.bid.pk))
+        native_stations.enroll_next()
+        old.refresh_from_db()
+        self.assertIsNone(old.work_id)                      # the worker never enrols a P45 handoff
+        self.assertIsNone(native_stations.receive_advice('P45', self.bid, self.pat, case=self.project))
+        self.post(self.camala)
 
-    def test_a_review_that_waited_for_a_pm_resumes_after_the_fix_with_no_manual_change(self):
-        from apps.workflows import factory_progress
-        from apps.workflows.models import FactoryProgress
-
-        work = self.enrolled()
-        old = ('owner_needed: Waiting for a project manager: Who does what names no project manager for this project. '
-               'Name one in Setup, Who does what; the work carries on the next time it runs.')
-        FactoryWork.objects.filter(pk=work.pk).update(status='waiting', finding=old)
-        FactoryProgress.objects.filter(work=work).update(status='held')
+    def test_the_migration_stops_a_waiting_or_blocked_p45_handoff_and_assignment_then_works(self):
         from importlib import import_module
         from django.apps import apps as django_apps
-        import_module('apps.workflows.migrations.0131_wake_rfp_review_waiting_for_pm').wake(django_apps, None)
-        job = FactoryProgress.objects.get(work=work)
-        self.assertEqual(job.status, 'waiting')
-        factory_progress.run_once(work_id=work.pk)
-        work.refresh_from_db()
-        self.assertNotIn('project manager', work.finding)
-        self.assertNotEqual(FactoryProgress.objects.get(work=work).status, 'held')
+        from apps.workflows.models import FactoryProgress, NativeStation
 
-    def test_the_assignment_read_says_whether_the_review_has_reached_the_department(self):
-        self.assertTrue(self.screen()['review_reached'])      # no specialist review in force for this bid: nothing to wait for
-        self.enrolled()
-        self.assertFalse(self.screen()['review_reached'])
-        self.post(self.camala, status=422)                   # the same check the assignment itself makes
-        self.assertTrue(self.screen()['review_reached'] is False)
+        self.policy()
+        from apps.core.models import Evidence
+
+        source = Evidence.objects.filter(case=self.project).first()
+
+        def handoff(process, status, tag):
+            station = NativeStation.objects.create(process=process, subject_model='pmo.rfpintake', subject_pk=str(self.bid.pk) + tag)
+            work = FactoryWork.objects.create(
+                definition='process-handoff/v1', actor=self.pat, case=self.project, key='k-' + tag, business_key='b-' + tag,
+                request={'process': process, 'station': station.pk}, request_hash='h', source_head=source, status=status,
+                finding='The specialist findings have not reached this department yet.')
+            station.work = work
+            station.save(update_fields=['work'])
+            FactoryProgress.objects.create(work=work, requested_by=self.pat, status='held', available_at=timezone.now())
+            return work
+
+        stopped = [handoff('P45', 'waiting', 'w'), handoff('P45', 'blocked', 'b')]
+        done = handoff('P45', 'followup_needed', 'v')
+        other = handoff('P51', 'waiting', 'o')
+
+        import_module('apps.workflows.migrations.0132_stop_rfp_review_handoffs').stop(django_apps, None)
+
+        for work in stopped:
+            work.refresh_from_db()
+            self.assertEqual((work.status, work.cancel_requested), ('cancelled', True))
+            self.assertIn('Not needed: bid review removed (11 Dec 2026)', work.finding)
+            self.assertEqual(FactoryProgress.objects.get(work=work).status, 'paused')
+        other.refresh_from_db()
+        self.assertEqual((other.status, other.cancel_requested), ('waiting', False))   # another process's handoff is untouched
+        done.refresh_from_db()
+        self.assertEqual(done.status, 'followup_needed')
+        self.post(self.camala)
+
+    def test_another_process_s_handoff_still_runs_as_before(self):
+        from apps.workflows import native_stations
+
+        self.policy()
+        self.assertNotIn('P51', native_stations.NO_HANDOFF)
+        self.assertEqual(native_stations.NO_HANDOFF, {'P45'})
+        self.assertTrue(native_stations.enabled_for(self.project, 'P51'))

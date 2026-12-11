@@ -56,21 +56,6 @@ def assignment_state(bid):
     return assignment, False
 
 
-def review_reached(actor, case, bid):
-    """Whether the department's review of this bid has reached the department, so that assigning it will be accepted.
-
-    The check the assignment itself makes (`rfp.assign`), tried and undone; a bid with no review in force is ready.
-    """
-    from apps.workflows.native_stations import receive_advice
-    try:
-        with transaction.atomic():
-            receive_advice('P45', bid.current_intake, actor, case=case)
-            transaction.set_rollback(True)
-    except (ValidationError, PermissionDenied):
-        return False
-    return True
-
-
 def bids():
     return RFPCase.objects.filter(current_intake__isnull=False, rfpdisposition__isnull=True).select_related(
         'case', 'current_intake').defer('current_intake__note')

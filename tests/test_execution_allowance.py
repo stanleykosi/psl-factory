@@ -12,6 +12,7 @@ from django.test import TestCase
 
 from apps.core.models import Evidence
 from apps.policy import execution_settings as settings_
+from apps.policy import role_sync
 from apps.policy.models import Configuration
 from apps.policy.services import reference_values, resolve
 from apps.workflows import factory
@@ -133,8 +134,13 @@ class RaiseExecutionAllowanceTests(TestCase):
 
         # As on production: the organisation's specialist-source policy (every process, P45 included) reaches the project.
         call_command('activate_specialist_reading', tenant='acme', model='test-model', apply=True, stdout=StringIO())
-        station = NativeStation.objects.get(process='P45', subject_pk=str(self.bid.pk))
-        return native_stations.enroll(station.pk)
+        # Bid intake itself no longer hands off (11 Dec 2026); the allowance applies to any handoff, so use P45's route as the vehicle.
+        with mock.patch.object(native_stations, 'NO_HANDOFF', frozenset()):
+            station = NativeStation.objects.create(process='P45', subject_model='pmo.rfpintake', subject_pk=str(self.bid.pk))
+            work = native_stations.enroll(station.pk)
+        # The review's questions go to the PM, so one is named (the bid itself is assigned without this handoff).
+        role_sync.name_pm(self.pat, self.project, self.camala, {'intake': self.bid.pk, 'assignment_evidence': None})
+        return work
 
     def test_work_started_before_keeps_the_allowance_it_started_with(self):
         self.old_settings()

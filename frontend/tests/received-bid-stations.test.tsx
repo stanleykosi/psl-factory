@@ -158,31 +158,17 @@ describe('the phone page', () => {
   });
 });
 
-// 11 Dec 2026 (findings 51 to 53): the review wait, the receipt's own values, and "Deadline passed".
+// 11 Dec 2026 (findings 51 to 53): the receipt's own values, and "Deadline passed".
 
-describe('Waiting for the department review (finding 51)', () => {
-  const toStart = async () => {
+describe('No review before Start Costing (11 Dec 2026)', () => {
+  it('offers Start Costing at once: the PMO Lead assigns the PM straight after the RFP is logged', async () => {
     await open();
     fireEvent.click(within(bar()).getByRole('button', { name: /Confirm and start Costing/ }));
-  };
-
-  it('says Tola is still reviewing and holds Start Costing, with no owner to choose and nothing sent', async () => {
-    scenario = 'rb_review_pending';
-    await toStart();
-    await screen.findByText('Tola is still reviewing the RFP');
-    expect(screen.queryByText('Ready to start Costing · check and go')).toBeNull();
-    expect(screen.getAllByText('Tola is still reviewing the RFP. Start Costing unlocks when it’s done.').length).toBeGreaterThan(0);
-    const start = screen.getByRole('button', { name: 'Start Costing' }) as HTMLButtonElement;
-    expect(start.disabled || start.getAttribute('aria-disabled') === 'true').toBe(true);
-    fireEvent.click(start);
-    expect(screen.queryByRole('radiogroup', { name: 'Costing owner' })).toBeNull();
-    expect(posts()).toHaveLength(0);
-  });
-
-  it('once the review has reached the department the station is ready as before', async () => {
-    await toStart();
     await screen.findByText('Ready to start Costing · check and go');
     expect(screen.queryByText(/Tola is still reviewing/)).toBeNull();
+    expect(screen.getByRole('radiogroup', { name: 'Costing owner' })).toBeTruthy();
+    const start = screen.getByRole('button', { name: 'Start Costing' }) as HTMLButtonElement;
+    expect(start.disabled).toBe(false);
   });
 });
 

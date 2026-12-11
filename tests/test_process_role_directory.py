@@ -1,10 +1,13 @@
 from html.parser import HTMLParser
 
+from unittest.mock import patch
+
 from django.test import Client, TestCase, TransactionTestCase
 from django.urls import reverse
 
 from apps.core.services import add_evidence
 from apps.core.models import Case
+from apps.workflows import native_stations
 from apps.workflows.models import FactoryWork
 from tests.helpers import rev, setup_case
 from tests.process_role_helpers import role_accounts
@@ -84,6 +87,7 @@ class ProcessRoleDirectoryTests(TestCase):
 
 
 class VerifiedDepartmentReadingTests(TransactionTestCase):
+    @patch.object(native_stations, "NO_HANDOFF", frozenset())   # bid intake no longer hands off (11 Dec 2026); the mechanics are process-independent
     def test_verified_bid_reading_and_assistant_outcome_follow_the_receipt_reader(self):
         from django.utils import timezone
         from apps.agents.specialist_memory import outcome_sources, sources_for
