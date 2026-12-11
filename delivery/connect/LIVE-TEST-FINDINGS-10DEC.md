@@ -365,3 +365,10 @@ Fixed on live (Ibadan Dairies): 43 (UAT passed NGN 1,531,200 and Full rollout NG
   - Why: during the 05:00–05:30 re-test the load average reached 113–161 with swap 4 of 5 GB. The money read took 15–50 s, and the project page twice showed "Couldn't load · unexpected_response". One worker step (`work_factory_progress`) ran for 7 minutes.
   - Where: live stack on this laptop.
   - What: find why the worker step runs so long and what fills memory; until then keep at most one builder running during live testing.
+
+## Finishing lines 1–10 live, 11 Dec 05:55
+
+- **49 · Issue: after acknowledging, the owner can't report progress or "fixed".**
+  - Why: on Lendora's bank-feed issue (work 8) Camala is the owner and has acknowledged. Station 2 says "Waiting", but the panel says "Nothing to record on this station from you" and offers only "Set an owner" (twice) and "Message the owner". There is no way to post a progress update or report it fixed, so the line can never reach Close.
+  - Where: work 8, station 2 "Owner acknowledges and reports".
+  - What: once acknowledged, the owner gets the same update form again with Progress and Fixed; "Fixed" moves the issue to Close for the PM to confirm. Show "Set an owner" once.
