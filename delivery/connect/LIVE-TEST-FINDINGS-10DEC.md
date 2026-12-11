@@ -392,3 +392,8 @@ Fixed on live (Ibadan Dairies): 43 (UAT passed NGN 1,531,200 and Full rollout NG
   - Checked: the saved receipt does hold them (prospect_name Ogun Fresh Farms Ltd, submission email to tunde.bakare@ogunfresh.test), so nothing was lost; the page reads them from the wrong place after a reload.
   - What: show the logged client and submission details from the receipt on reload.
 - **53 · "Passed left".** The deadline check reads "16 Nov 2026 · 17:00 WAT · Passed left". Say "Deadline passed".
+- ✅ 51 fixed on production (#347 deployed 15:35, migration 0131 woke the held review). The review now goes past "waiting for a PM".
+- **54 · The RFP review stops: "The work allowance cannot cover its complete source review."**
+  - Why: after #347 the Ogun review (work 5) restarted and went to `blocked` at 14:36 UTC. The review's allowance is 16,000 tokens (production line setting "native station execution", version 103: max 16,000 tokens, 650 per call, 35 tasks). Reviewing the RFP with production's specialist-source setting needs at least 22 readings plus 2 coordinator calls, about 15,600 tokens or more, so it refuses before starting. The PM still can't be assigned.
+  - Where: Setup → line settings (OPS.factory_native_station_execution); `apps/agents/specialist_packets.py` line 84.
+  - What: raise the allowance in Setup (a versioned setting change by an Admin), or narrow which sources the RFP review reads. The bid page should also say the review is stuck and who can fix it, not just wait.
