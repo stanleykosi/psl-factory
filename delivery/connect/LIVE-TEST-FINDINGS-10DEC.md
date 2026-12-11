@@ -397,3 +397,8 @@ Fixed on live (Ibadan Dairies): 43 (UAT passed NGN 1,531,200 and Full rollout NG
   - Why: after #347 the Ogun review (work 5) restarted and went to `blocked` at 14:36 UTC. The review's allowance is 16,000 tokens (production line setting "native station execution", version 103: max 16,000 tokens, 650 per call, 35 tasks). Reviewing the RFP with production's specialist-source setting needs at least 22 readings plus 2 coordinator calls, about 15,600 tokens or more, so it refuses before starting. The PM still can't be assigned.
   - Where: Setup → line settings (OPS.factory_native_station_execution); `apps/agents/specialist_packets.py` line 84.
   - What: raise the allowance in Setup (a versioned setting change by an Admin), or narrow which sources the RFP review reads. The bid page should also say the review is stuck and who can fix it, not just wait.
+- ✅ 54 fixed on production (#348; raise_execution_allowance applied 19:50, 26 settings at 1,000,000). The fresh bid's review (work 6) runs with a 1,000,000 allowance and had used 20,650 tokens at 19:58, more than the old 16,000 limit.
+- **55 · Re-logging the same RFP is refused and the second try says "Not confirmed".**
+  - Why: logging the Ogun RFP again was refused with "RFP reference already logged for this tenant", although the first bid is stuck for good. With reference OFF-RFP-2026-11-B the server logged it (POST /api/v1/received-bids 200 at 19:55:46), but the dialog said "Not confirmed. Check before trying again." and showed no link. The bid was in Unassigned.
+  - Where: Start work → Log a received RFP.
+  - What: show the logged bid when the server says it was logged; when a reference is a duplicate, link to the existing bid.
