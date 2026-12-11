@@ -1,0 +1,255 @@
+"""PSL's organisation-scoped QuickBooks grant. Tokens never enter workflow evidence or the browser."""
+import base64
+from datetime import timedelta
+import hashlib
+import json
+import os
+import secrets
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
+from django.conf import settings
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.utils import timezone
+from django.utils.crypto import salted_hmac
+
+from adapters import intuit_oauth as provider
+from adapters.quickbooks_online import ID
+from apps.core.services import event
+from apps.identity import primary_roles, teams
+from apps.policy.organisation_rules import current_set
+from .intuit_models import IntuitConnection
+
+CALLBACK = '/api/v1/integrations/quickbooks/callback'
+SETUP = '/setup/accounting-connection'
+
+
+def options():
+    environment = os.getenv('PSL_QBO_ENVIRONMENT', '')
+    return {
+        'environment': environment,
+        'tenant': os.getenv('PSL_QBO_TENANT', 'psl'),
+        'synthetic': os.getenv('PSL_QBO_SYNTHETIC', '0') == '1',
+        'client': os.getenv('PSL_QBO_CLIENT_ID', ''),
+        'secret': os.getenv('PSL_QBO_CLIENT_SECRET', ''),
+        'realm': os.getenv('PSL_QBO_REALM_ID', ''),
+        'redirect': os.getenv('PSL_QBO_REDIRECT_URI', ''),
+    }
+
+
+def ready(cfg):
+    try:
+        url = urlsplit(cfg['redirect'])
+        origin = f'{url.scheme}://{url.netloc}'
+        return bool(cfg['client'] and cfg['secret'] and ID.fullmatch(cfg['realm']) and
+                    cfg['environment'] in ('production', 'sandbox') and
+                    not (cfg['environment'] == 'production' and cfg['synthetic']) and
+                    url.scheme == 'https' and origin in settings.CSRF_TRUSTED_ORIGINS and
+                    cfg['redirect'] == origin + CALLBACK)
+    except ValueError:
+        return False
+
+
+def fingerprint(cfg):
+    keys = ('environment', 'tenant', 'synthetic', 'client', 'realm', 'redirect')
+    return hashlib.sha256(json.dumps([cfg[key] for key in keys]).encode()).hexdigest()
+
+
+def home_for(cfg):
+    organisation = current_set(cfg['tenant'], cfg['synthetic'])
+    if not organisation:
+        raise PermissionDenied
+    return organisation.home
+
+
+def administrator(actor, cfg):
+    home = home_for(cfg)
+    if not actor.is_authenticated or not actor.is_active or not teams.memberships(actor).filter(
+            case=home, role='admin', mode='lead').exists() or not primary_roles.is_admin(actor, home):
+        raise PermissionDenied
+    return home
+
+
+def vault(row):
+    # Domain-separated keys bind the encrypted bundle to its original home and grant.
+    context = f'{row.home_id}:{row.generation}'
+    keys = (settings.SECRET_KEY, *settings.SECRET_KEY_FALLBACKS)
+    return MultiFernet([Fernet(base64.urlsafe_b64encode(salted_hmac(
+        'psl.intuit.token-vault.v1', context, secret=key, algorithm='sha256').digest())) for key in keys])
+
+
+def unseal(row):
+    try:
+        return json.loads(vault(row).decrypt(row.sealed_tokens.encode()))
+    except (InvalidToken, ValueError):
+        raise ValidationError('The stored connection needs its original encryption key.') from None
+
+
+def store_tokens(row, issued):
+    access, refresh, access_life, refresh_life = issued
+    row.sealed_tokens = vault(row).encrypt(json.dumps([access, refresh]).encode()).decode()
+    now = timezone.now()
+    row.access_until, row.refresh_until = now + access_life, now + refresh_life
+
+
+def live_status(row, cfg):
+    if row and row.status == 'connected' and (
+            row.configuration != fingerprint(cfg) or row.refresh_until <= timezone.now()):
+        return 'reconnect_required'
+    return row.status if row else 'disconnected'
+
+
+def describe(actor):
+    cfg = options()
+    home = administrator(actor, cfg)
+    row = IntuitConnection.objects.filter(home=home).first()
+    fields = {'environment': 'PSL_QBO_ENVIRONMENT', 'redirect': 'PSL_QBO_REDIRECT_URI',
+              'client': 'PSL_QBO_CLIENT_ID', 'secret': 'PSL_QBO_CLIENT_SECRET', 'realm': 'PSL_QBO_REALM_ID'}
+    missing = [name for key, name in fields.items() if not cfg[key]]
+    return {'configured': ready(cfg), 'status': live_status(row, cfg),
+            'organisation': home.tenant, 'environment': cfg['environment'] or None,
+            'company_ending': cfg['realm'][-4:] if ID.fullmatch(cfg['realm']) else None,
+            'redirect_uri': cfg['redirect'] if cfg['redirect'].startswith('https://') else None,
+            'missing': missing, 'invoice_read_binding': 'psl-oauth'}
+
+
+def clear_pending(row):
+    row.state_hash = row.session_hash = row.pending_configuration = ''
+    row.pending_actor = row.pending_until = None
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+@transaction.atomic
+def start(request):
+    cfg = options()
+    home = administrator(request.user, cfg)
+    if not ready(cfg) or not request.session.session_key:
+        raise ValidationError('Set the Intuit connection details in Railway before connecting.')
+    row, _ = IntuitConnection.objects.select_for_update().get_or_create(home=home)
+    if live_status(row, cfg) not in ('disconnected', 'reconnect_required') or (
+            row.sealed_tokens and row.configuration != fingerprint(cfg)):
+        raise ValidationError('Disconnect the existing company using its original settings first.')
+    state = secrets.token_urlsafe(32)
+    row.state_hash = digest(state)
+    row.session_hash = digest(request.session.session_key)
+    row.pending_actor = request.user
+    row.pending_until = timezone.now() + timedelta(minutes=10)
+    row.pending_configuration = fingerprint(cfg)
+    row.save()
+    event(request.user, home, 'finance.intuit_consent_started')
+    return provider.authorize(cfg['client'], cfg['redirect'], state)
+
+
+@transaction.atomic
+def complete(request):
+    cfg = options()
+    home = administrator(request.user, cfg)
+    row = IntuitConnection.objects.select_for_update().filter(home=home).first()
+    values = request.GET
+    state = values.get('state', '')
+    session = request.session.session_key
+    if (not ready(cfg) or not session or not row or len(state) != 43 or len(values.getlist('state')) != 1 or
+            row.pending_actor_id != request.user.pk or row.pending_configuration != fingerprint(cfg) or
+            not row.pending_until or row.pending_until <= timezone.now() or
+            not secrets.compare_digest(digest(state), row.state_hash) or
+            not secrets.compare_digest(digest(session), row.session_hash)):
+        return 'invalid'
+    clear_pending(row)
+    row.save()
+    if values.get('error') == 'access_denied':
+        return 'cancelled'
+    code = values.get('code', '')
+    if ('error' in values or len(values.getlist('code')) != 1 or not 0 < len(code) <= 4096 or
+            values.getlist('realmId') != [cfg['realm']]):
+        return 'invalid'
+    try:
+        issued = provider.tokens(cfg['client'], cfg['secret'], {
+            'grant_type': 'authorization_code', 'code': code, 'redirect_uri': cfg['redirect']})
+    except provider.ProviderError:
+        event(request.user, home, 'finance.intuit_exchange_failed')
+        return 'failed'
+    row.generation = uuid4()
+    row.configuration = fingerprint(cfg)
+    store_tokens(row, issued)
+    try:
+        provider.verify_company(cfg['environment'], cfg['realm'], issued[0])
+    except provider.ProviderError:
+        row.status = 'revocation_pending'
+        row.save()
+        event(request.user, home, 'finance.intuit_company_unverified')
+        return 'failed'
+    row.status = 'connected'
+    row.save()
+    event(request.user, home, 'finance.intuit_connected', generation=str(row.generation))
+    return 'connected'
+
+
+def disconnect(actor):
+    cfg = options()
+    home = administrator(actor, cfg)
+    # Disable reads and invalidate pending consent before contacting Intuit.
+    with transaction.atomic():
+        row = IntuitConnection.objects.select_for_update().filter(home=home).first()
+        if not row:
+            return
+        clear_pending(row)
+        if row.sealed_tokens:
+            row.status = 'revocation_pending'
+        row.save()
+        if not row.sealed_tokens:
+            return
+        generation = row.generation
+    with transaction.atomic():
+        row = IntuitConnection.objects.select_for_update().get(home=home)
+        if row.generation != generation or row.status != 'revocation_pending':
+            return
+        if not ready(cfg) or row.configuration != fingerprint(cfg):
+            raise ValidationError('Restore the original Intuit settings to finish disconnecting.')
+        try:
+            provider.revoke(cfg['client'], cfg['secret'], unseal(row)[1])
+        except provider.ProviderError:
+            raise ValidationError('Reads are paused. Retry disconnect to confirm revocation with Intuit.') from None
+        row.sealed_tokens = row.configuration = ''
+        row.access_until = row.refresh_until = None
+        row.status = 'disconnected'
+        row.save()
+        event(actor, home, 'finance.intuit_disconnected', generation=str(generation))
+
+
+def managed_row(case, binding, *, lock=False):
+    cfg = options()
+    if (not ready(cfg) or (case.tenant, case.synthetic) != (cfg['tenant'], cfg['synthetic']) or
+            (binding['environment'], binding['realm']) != (cfg['environment'], cfg['realm'])):
+        raise ValidationError('The company does not match the current accounting connection.')
+    rows = IntuitConnection.objects.select_for_update() if lock else IntuitConnection.objects
+    row = rows.filter(home=home_for(cfg)).first()
+    if live_status(row, cfg) != 'connected':
+        raise ValidationError('Connect the company in Setup before reading an invoice.')
+    return cfg, row
+
+
+def access_token(case, binding, generation):
+    with transaction.atomic():
+        cfg, row = managed_row(case, binding, lock=True)
+        if str(row.generation) != generation:
+            raise ValidationError('Connection changed. Reserve a new read.')
+        access, refresh = unseal(row)
+        if row.access_until > timezone.now() + timedelta(seconds=60):
+            return access
+        try:
+            issued = provider.tokens(cfg['client'], cfg['secret'], {'grant_type': 'refresh_token', 'refresh_token': refresh})
+        except provider.ProviderError as exc:
+            if exc.code != 'invalid_grant':
+                raise ValidationError('Intuit is unavailable. Check the read before trying again.') from None
+            row.status = 'reconnect_required'
+            row.save(update_fields=['status'])
+        else:
+            store_tokens(row, issued)
+            row.save(update_fields=['sealed_tokens', 'access_until', 'refresh_until'])
+            return issued[0]
+    raise ValidationError('Reconnect the company in Setup.')

@@ -14,10 +14,10 @@ export default function QuickBooksConnectPage() {
       eyebrow="PSL FACTORY · QUICKBOOKS ONLINE"
       title="Connect or reconnect QuickBooks Online"
       updated="11 December 2026"
-      badge="Restricted to PSL Administration and Finance Lead"
+      badge="PSL Admin access required"
       actions={[
-        { href: '/setup', label: 'Open PSL Factory Setup' },
-        { href: '/sign-in?next=%2Fsetup', label: 'Sign in as Administrator', secondary: true },
+        { href: '/setup/accounting-connection', label: 'Open accounting connection' },
+        { href: '/sign-in?next=%2Fsetup%2Faccounting-connection', label: 'Sign in as Administrator', secondary: true },
       ]}
     >
       <section className="pub-section">
@@ -31,15 +31,9 @@ export default function QuickBooksConnectPage() {
       <section className="pub-section">
         <h2>How to connect or reconnect</h2>
         <ul>
-          <li>Sign in to PSL Factory with an authorised PSL Administrator or Finance Lead account.</li>
-          <li>
-            Confirm that the Intuit QuickBooks Online OAuth credentials and target company realm are configured in
-            PSL&rsquo;s protected production environment.
-          </li>
-          <li>
-            Verify the connection status and accounting bindings under <strong>Setup</strong> before enabling live
-            reconciliation reads.
-          </li>
+          <li>Sign in to PSL Factory as an Admin and open Accounting connection in Setup.</li>
+          <li>Choose Connect or Reconnect. Sign in to Intuit as a QuickBooks company administrator and approve access to PSL’s company.</li>
+          <li>Return to Setup. Connected means the factory checked access to the configured company. Finance can then use its invoice read binding.</li>
         </ul>
       </section>
 

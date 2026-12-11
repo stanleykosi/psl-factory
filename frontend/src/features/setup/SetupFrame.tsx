@@ -14,10 +14,11 @@ import { NotOpenState } from '@/shell/FrameStates';
 
 import './setup.css';
 
-export type SetupTab = 'roles' | 'rules' | 'costing-rule' | 'pre-sale' | 'delegation' | 'who-does-what' | 'payroll-visibility' | 'staff' | 'templates' | 'execution-settings' | 'your-team';
+export type SetupTab = 'roles' | 'rules' | 'costing-rule' | 'pre-sale' | 'delegation' | 'who-does-what' | 'payroll-visibility' | 'staff' | 'templates' | 'execution-settings' | 'your-team' | 'accounting-connection';
 
 export const SETUP_TABS: readonly { key: SetupTab; label: string; href: string }[] = [
   { key: 'roles', label: 'Roles', href: '/setup/roles' },
+  { key: 'accounting-connection', label: 'Accounting connection', href: '/setup/accounting-connection' },
   { key: 'rules', label: 'Rules', href: '/setup/rules' },
   { key: 'costing-rule', label: 'Costing rule', href: '/setup/costing-rule' },
   // 4 Dec 2026: who assigns received bids and who records bid outcomes, set once for the organisation.
@@ -40,7 +41,7 @@ const LEAD_TABS: readonly SetupTab[] = ['your-team', 'rules', 'who-does-what', '
 export function tabsFor(me: Pick<Me, 'positions'>): readonly (typeof SETUP_TABS)[number][] {
   const admin = me.positions.some((p) => p.role === 'admin');
   const lead = me.positions.some((p) => p.mode === 'lead');
-  if (admin || !lead) return SETUP_TABS.filter((t) => t.key !== 'your-team');
+  if (admin || !lead) return SETUP_TABS.filter((t) => t.key !== 'your-team' && (admin || t.key !== 'accounting-connection'));
   return SETUP_TABS.filter((t) => LEAD_TABS.includes(t.key));
 }
 
@@ -72,7 +73,7 @@ type SetupRead = { status: 'loading' | 'ready' | 'error'; counts?: { rolesMissin
 const SetupReadContext = createContext<(read: SetupRead) => void>(() => {});
 
 /** Tabs without a screen yet draw the frame on a phone too, as their page does; the other tabs draw it on desktop only. */
-const PHONE_FRAME: SetupTab[] = ['roles', 'costing-rule', 'pre-sale', 'payroll-visibility', 'staff', 'your-team'];
+const PHONE_FRAME: SetupTab[] = ['roles', 'costing-rule', 'pre-sale', 'payroll-visibility', 'staff', 'your-team', 'accounting-connection'];
 
 /**
  * The layout of the Setup tabs: the frame stays across a tab change and only the tab's body loads. The frame shows only

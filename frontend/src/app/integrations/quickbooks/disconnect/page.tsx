@@ -14,18 +14,17 @@ export default function QuickBooksDisconnectPage() {
       eyebrow="PSL FACTORY · QUICKBOOKS ONLINE"
       title="Disconnect QuickBooks Online"
       updated="11 December 2026"
-      badge="Immediate token revocation · Existing audit history preserved"
+      badge="PSL Admin access required"
       actions={[
-        { href: '/integrations/quickbooks/connect', label: 'Reconnect instructions' },
-        { href: '/sign-in', label: 'Sign in to PSL Factory', secondary: true },
+        { href: '/setup/accounting-connection', label: 'Manage connection in Setup' },
+        { href: '/integrations/quickbooks/connect', label: 'Reconnect instructions', secondary: true },
       ]}
     >
       <section className="pub-section">
         <h2>Disconnecting PSL Factory from QuickBooks Online</h2>
         <p>
-          Disconnecting PSL Factory in QuickBooks Online (under <strong>My Apps</strong> → <strong>PSL Factory</strong>{' '}
-          → <strong>Disconnect</strong>) immediately revokes the Intuit OAuth token and stops all further QuickBooks
-          API requests from PSL Factory.
+          Open Accounting connection in Admin Setup and choose Disconnect. The factory pauses invoice reads and asks
+          Intuit to revoke the connection. Setup shows Disconnected once Intuit confirms.
         </p>
       </section>
 
@@ -38,8 +37,7 @@ export default function QuickBooksDisconnectPage() {
             remain intact for PSL&rsquo;s statutory accounting audit trail.
           </li>
           <li>
-            To remove stored server-side credentials completely or disable the binding in PSL Factory, PSL
-            Administration removes the configured QuickBooks credential binding from the production environment.
+            If Intuit is unavailable, Setup keeps reads paused and offers Retry disconnect.
           </li>
         </ul>
       </section>
@@ -47,7 +45,7 @@ export default function QuickBooksDisconnectPage() {
       <section className="pub-section">
         <h2>Reconnecting later</h2>
         <p>
-          An authorised PSL Administrator or Finance Lead can re-establish the connection at any time via the{' '}
+          A PSL Admin can start a new consent request via the{' '}
           <Link href="/integrations/quickbooks/connect">Connect or Reconnect</Link> page.
         </p>
       </section>
