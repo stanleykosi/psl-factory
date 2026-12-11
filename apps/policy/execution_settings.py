@@ -45,8 +45,12 @@ FIELD_LABELS = {'information_resolver_id': 'Information resolver', 'executor_id'
                 'preparer_id': 'Preparer'}
 ROLE_LABELS = {PM: 'project manager', FINANCE: 'Finance lead', PMO_LEAD: 'PMO lead'}
 
+# 11 Dec 2026: every line's AI work allowance is the highest value the settings allow (the schemas and the Setup form cap it
+# here); the cap stays as a runaway guard. An engineering default, not PSL business policy.
+MAX_TOKENS = 1000000
+
 # The platform's engineering defaults for a line with no fixture of its own (the values its tests run on).
-LIMITS = {'max_steps': 40, 'max_tokens': 20000, 'tokens_per_call': 100, 'max_children': 100, 'max_depth': 1,
+LIMITS = {'max_steps': 40, 'max_tokens': MAX_TOKENS, 'tokens_per_call': 100, 'max_children': 100, 'max_depth': 1,
           'lease_seconds': 120, 'max_age_seconds': 86400}
 
 # line -> (fixture or None, the people resolved by role: {field: D05 role}). Only fields a line uses are resolved.
@@ -190,6 +194,60 @@ def put_in_force(tenant):
     event(applier, home, 'policy.execution_settings_registered', components=[name for name, _, _ in missing],
           evidence=decision.pk)
     return [name for name, _, _ in missing]
+
+
+@transaction.atomic
+def raise_allowance(tenant):
+    """Raise every line's organisation setting to the platform maximum allowance; returns the components raised.
+
+    Drafts, validates and activates a new version (the home's own, where it is the organisation's, and the organisation's
+    source) of each setting below the maximum; old versions stay in history and no other field changes. Existing
+    projects follow through `apply_raised_to_existing_projects`. Running it again raises nothing.
+    """
+    from .operator_drafts import draft_operator_policy
+    from .services import reference_values, resolve, transition
+
+    rule_set = organisation_rules.current_set(tenant, False)
+    if rule_set is None:
+        raise ValidationError(f'"{tenant}" has no home workspace for organisation rules (operational organisations only).')
+    home, applier = rule_set.home, rule_set.applier
+    below = sorted(((name, source) for name, source in organisation_sources(tenant).items()
+                   if reference_values(source.configuration)[0].get('max_tokens', MAX_TOKENS) < MAX_TOKENS), key=lambda row: row[0])
+    if not below:
+        return []
+    organisation_rules._grant(applier, home)
+    names = [name for name, _ in below]
+    decision = add_evidence(applier, home.pk, 'policy_decision',
+                            'Design engineer decision, 11 Dec 2026: AI work allowance raised to the platform maximum '
+                            '(1,000,000 tokens) on every line; engineering default, not PSL business policy. '
+                            f'Settings: {", ".join(names)}.', f'execution-allowance:{tenant}')
+    now = timezone.now()
+    for name, source in below:
+        value = dict(reference_values(source.configuration)[0], max_tokens=MAX_TOKENS)
+        current = resolve(name, home)
+        if current.status == 'ACTIVE' and organisation_setting(current.configuration):
+            own = draft_operator_policy(applier, home.pk, name, value, decision.pk, now)
+            transition(applier, own.pk, 'validated')
+            transition(applier, own.pk, 'active')
+            event(applier, home, IN_FORCE, configuration=own.pk, component=name)
+        twin = draft_operator_policy(applier, home.pk, name, value, decision.pk, now)
+        transition(applier, twin.pk, 'validated')
+        raised = scopes.create(applier, twin.pk, 'organization', tenant, [])
+        scopes.transition(applier, raised.pk, 'validated')
+        scopes.transition(applier, raised.pk, 'active')
+    event(applier, home, 'policy.execution_allowance_raised', components=names, evidence=decision.pk)
+    return names
+
+
+def apply_raised_to_existing_projects(tenant):
+    """The raised settings on every project whose copy is older (a project's own version of a setting is kept)."""
+    from .services import reference_values
+
+    raised = {name for name, source in organisation_sources(tenant).items()
+              if reference_values(source.configuration)[0].get('max_tokens', 0) >= MAX_TOKENS}
+    if not raised:
+        return []
+    return organisation_rules.apply_to_existing_projects(tenant, False, components=raised, refresh=raised)
 
 
 def apply_to_existing_projects(tenant):

@@ -2,7 +2,7 @@
   "classification": "synthetic_test_only; worker limits are a fixture, no real owner or approval supplied",
   "definition": "rfp-response/v1",
   "max_steps": 60,
-  "max_tokens": 30000,
+  "max_tokens": 1000000,
   "tokens_per_call": 100,
   "max_children": 30,
   "max_depth": 3,
