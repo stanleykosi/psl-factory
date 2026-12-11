@@ -231,7 +231,8 @@ describe('four states from data (AC 1, 8)', () => {
     const src = join(__dirname, '../src');
     const ledgerPanels = [join(src, 'features/ledger-source'), join(src, 'features/ledger-source-resolution')];
     // Public legal notices and Intuit landing pages must identify the provider by name.
-    const publicPages = ['app/legal', 'app/integrations/quickbooks', 'features/public-pages'].map((dir) => join(src, dir) + sep);
+    const providerPages = ['app/legal', 'app/integrations/quickbooks', 'features/public-pages',
+      'features/setup/accounting-connection'].map((dir) => join(src, dir) + sep);
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
@@ -249,7 +250,7 @@ describe('four states from data (AC 1, 8)', () => {
       for (const board of ['CHIDI INVESTIGATING', 'RECORD WHAT YOU FOUND', 'JE-7741', 'NO PREDECESSOR', 'Ledger reviewer', 're-check reopens', 'CHECK HELD']) {
         expect(text, file).not.toContain(board);
       }
-      if (!publicPages.some((dir) => file.startsWith(dir))) expect(text, file).not.toContain('QuickBooks');
+      if (!providerPages.some((dir) => file.startsWith(dir))) expect(text, file).not.toContain('QuickBooks');
     }
   });
 });

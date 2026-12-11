@@ -7,7 +7,7 @@ from django.http import JsonResponse
 from django.urls import path, re_path
 from django.views.decorators.http import require_safe
 
-from . import bid_review, finance_readings, support_contract
+from . import bid_review, finance_readings, intuit, support_contract
 from . import (
     accounting, accounting_work, accounts, agents, archive_files, assets, assistant_drafts, authority_recovery,
     bank_payments, bid_assignments, bid_delivery, bid_pricing, bid_requirements, bid_responses, bid_submission, business_units, changes,
@@ -29,6 +29,9 @@ from .refusal_codes import START_REFUSAL_CODES
 
 PREFIX = '/api/v1/'
 ROUTES = (
+    ('setup/accounting-connection', intuit.status),
+    ('setup/accounting-connection/authorize', intuit.start),
+    ('setup/accounting-connection/disconnect', intuit.disconnect),
     ('me', workspaces.me),
     ('session', accounts.session, accounts.sign_in),
     ('session/logout', accounts.sign_out),
@@ -460,8 +463,15 @@ def contract():
                 operation['requestBody'] = {'required': True, 'content': {media_type: {'schema': info['request']}}}
             operations[method.lower()] = operation
         paths[path_name] = operations
+    paths[PREFIX + 'integrations/quickbooks/callback'] = {'get': {
+        'operationId': 'intuit_callback', 'summary': 'Return to Admin Setup after Intuit consent in the same session',
+        'parameters': [{'name': name, 'in': 'query', 'required': name == 'state', 'schema': TEXT}
+                       for name in ('state', 'realmId', 'code', 'error')],
+        'responses': {'302': {'description': 'Return to Setup with a non-sensitive outcome',
+                              'headers': {'Location': {'schema': TEXT}}}},
+    }}
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.110.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.111.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,
@@ -491,6 +501,7 @@ def unknown(request):
 
 
 urlpatterns = [
+    path('integrations/quickbooks/callback', dispatch([intuit.callback]), name='intuit_callback'),
     path('openapi.json', schema, name='factory_api_schema'),
     *(path(route, dispatch(handlers)) for route, *handlers in ROUTES),
     re_path(r'^.*$', unknown),

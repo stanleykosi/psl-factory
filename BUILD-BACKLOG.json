@@ -1,4 +1,9 @@
 {
+  "quickbooks_company_consent": {
+    "implemented": "Admin Setup, accounting OAuth callback, encrypted grant, refresh, revocation and the Finance invoice-read binding.",
+    "external": "Supply the Intuit app credentials and company ID for each environment, register its callback, then approve the company in Intuit.",
+    "runbook": "docs/runbooks/quickbooks-connection.md"
+  },
   "official_costing_workbook": {
     "process": "P14",
     "implementation": "Authorised upload activates the official rates, margins and 10 percent contingency after checking that populated monthly rate rows have role names. Existing price approvals and recorded costing versions remain in force."
