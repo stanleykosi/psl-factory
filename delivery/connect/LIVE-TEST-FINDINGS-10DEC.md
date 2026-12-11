@@ -352,3 +352,16 @@ Fixed on live: 39 (Ibadan Dairies' Milestones tab now lists Designs approved, Co
   - Why: the project header says "Contract stages 2"; the contract-signed 30% stage is left out.
   - Where: project header.
   - What: count all three billing stages; show the signing stage as already due.
+
+## Re-test after round 7 (#342 live), 11 Dec 05:40
+
+Fixed on live (Ibadan Dairies): 43 (UAT passed NGN 1,531,200 and Full rollout NGN 1,148,400, each "From the signed SOW"), 44 (Engagement contact Funmi Adeyemi, Procurement Lead, with email, back on the receipt read), 45 (journey shows "Delivery · Ibadan Dairies · supplier ordering app"), 46 (Contract stages 3).
+
+- **47 · Milestones with no billing stage say "PSL to confirm".**
+  - Why: Designs approved and Core build complete bill nothing (the board shows "None"), but the amount cell reads "Unknown · PSL to confirm: the amount comes from the reviewed stage terms".
+  - Where: /projects/<Ibadan>/milestones.
+  - What: show "No billing stage" for milestones that bill nothing.
+- **48 · Live pages take 15–50 seconds and the laptop overloads.**
+  - Why: during the 05:00–05:30 re-test the load average reached 113–161 with swap 4 of 5 GB. The money read took 15–50 s, and the project page twice showed "Couldn't load · unexpected_response". One worker step (`work_factory_progress`) ran for 7 minutes.
+  - Where: live stack on this laptop.
+  - What: find why the worker step runs so long and what fills memory; until then keep at most one builder running during live testing.
