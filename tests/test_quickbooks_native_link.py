@@ -2,7 +2,7 @@
 import copy
 import json
 from unittest.mock import patch
-from django.test import TestCase, TransactionTestCase, Client
+from django.test import TestCase, TransactionTestCase, Client, override_settings
 from django.core.exceptions import ValidationError, PermissionDenied
 from apps.core.evidence_access import public_evidence, public_timeline
 from apps.finance import quickbooks_read as service
@@ -98,6 +98,7 @@ class NativeQBOReadTests(QBOFixtureMixin, TransactionTestCase):
         with self.assertRaises(ValidationError): self.execute(intent)
 
 
+@override_settings(ROOT_URLCONF='legacy_ui.preview_urls')
 class NativeQBOHTTPTests(QBOFixtureMixin, TransactionTestCase):
     def setUp(self):
         super().setUp()

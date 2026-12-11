@@ -13,6 +13,26 @@ const status = { configured: true, status: 'connected', organisation: 'sample', 
 afterEach(() => { cleanup(); session.role = 'admin'; vi.unstubAllGlobals(); });
 
 describe('Admin accounting connection', () => {
+  it.each([
+    ['disconnected', 'Connect to QuickBooks'],
+    ['reconnect_required', 'Reconnect to QuickBooks'],
+  ])('starts consent from %s through the protected API', async (connectionStatus, label) => {
+    setCsrfToken('csrf-test');
+    const destination = '#consent-' + connectionStatus;
+    const transport = vi.fn(async (request: Request) => {
+      if (request.method === 'GET') return Response.json({ ...status, status: connectionStatus });
+      expect(request.method).toBe('POST');
+      expect(new URL(request.url).pathname).toBe('/api/v1/setup/accounting-connection/authorize');
+      expect(request.headers.get('X-CSRFToken')).toBe('csrf-test');
+      return Response.json({ authorize_url: destination });
+    });
+    vi.stubGlobal('fetch', transport);
+    render(<AccountingConnection />);
+    fireEvent.click(await screen.findByRole('button', { name: label }));
+    await waitFor(() => expect(window.location.hash).toBe(destination));
+    window.history.replaceState(null, '', window.location.pathname);
+  });
+
   it('shows the Finance binding and asks for confirmation before revocation', async () => {
     let disconnected = false;
     setCsrfToken('csrf-test');
