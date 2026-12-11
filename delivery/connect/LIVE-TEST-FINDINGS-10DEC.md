@@ -388,5 +388,6 @@ Fixed on live (Ibadan Dairies): 43 (UAT passed NGN 1,531,200 and Full rollout NG
 - **52 · After a reload the bid forgets the client and how to submit.**
   - Why: straight after logging, station 1 showed Client "Ogun Fresh Farms Ltd" and "By email · tunde.bakare@ogunfresh.test". After a reload both read "Not stated in the bid", station 2 says "Client not stated" and "Bid document · Not read", though Tola read them from the RFP and the form held them.
   - Where: /received-bids/<Ogun>, stations 1 and 2.
-  - What: keep what was logged (client as written, submission method and address) and show it on reload.
+  - Checked: the saved receipt does hold them (prospect_name Ogun Fresh Farms Ltd, submission email to tunde.bakare@ogunfresh.test), so nothing was lost; the page reads them from the wrong place after a reload.
+  - What: show the logged client and submission details from the receipt on reload.
 - **53 · "Passed left".** The deadline check reads "16 Nov 2026 · 17:00 WAT · Passed left". Say "Deadline passed".
