@@ -377,3 +377,16 @@ Fixed on live (Ibadan Dairies): 43 (UAT passed NGN 1,531,200 and Full rollout NG
   - Why: signed in as Kosisochukwu (PMO Lead), work 11's review station says "The report's text isn't available to you here", with no Approve or Return. The work's own read says "Await current exact PMO Lead review". Read-only check on live: there is an open review task for version 7, the work isn't leased, and Kosisochukwu has `document.review_controlled`, but `documents.controlled.current_version(case, 7)` raises "Meeting/action/report source snapshot changed; draft and review a new revision". Round 2 (#329) stopped the panel flagging later changes, but the review gate still compares the whole project snapshot, so any later Lendora activity (minutes, escalation, issue updates on 10 Dec) blocks a report for 30 Nov–6 Dec.
   - Where: work 11, PMO Lead review; `apps/documents/controlled.py current_version` and its use in `apps/workflows/factory_reporting.py` (lead_turn).
   - What: the review gate should compare only the sources inside the report's week (the same rule #329 applied to the panel), so later activity doesn't block reviewing an earlier week. Keep refusing when a source inside the week changed.
+
+## Production end-to-end run, Ogun Fresh Farms (11 Dec 13:30, production API 1.109.0)
+
+- ✅ Tola read the RFP on production (real model): client, title, reference, deadline 16 Nov 17:00, contact and requirements, each with the quote it came from. RFP logged as OFF-RFP-2026-11, received 2 Nov 09:00.
+- **51 · Assigning the PM is refused: "The specialist findings have not reached this department yet."**
+  - Why: on production the bid's PMO Lead pressed Start Costing with PMO Member chosen; the server answered 422 with that sentence. The page had shown "Ready to start Costing · check and go" and gave no sign that a review was still running. Locally the same step worked (Ibadan, 10 Dec). Production cases are operational, so the department handoff waits for the coordinator's specialist review of the RFP; the worker shows "Background work steps checked: 1" but nothing reaches the bid.
+  - Where: /received-bids/<Ogun>, station 2 "Confirm and start Costing"; `apps/workflows/native_stations.py` (department handoff check).
+  - What: show the wait on the page ("Tola is still reviewing the RFP · usually a minute"), disable Start Costing until the findings arrive, and find why the review doesn't finish on production.
+- **52 · After a reload the bid forgets the client and how to submit.**
+  - Why: straight after logging, station 1 showed Client "Ogun Fresh Farms Ltd" and "By email · tunde.bakare@ogunfresh.test". After a reload both read "Not stated in the bid", station 2 says "Client not stated" and "Bid document · Not read", though Tola read them from the RFP and the form held them.
+  - Where: /received-bids/<Ogun>, stations 1 and 2.
+  - What: keep what was logged (client as written, submission method and address) and show it on reload.
+- **53 · "Passed left".** The deadline check reads "16 Nov 2026 · 17:00 WAT · Passed left". Say "Deadline passed".
