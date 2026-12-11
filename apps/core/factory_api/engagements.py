@@ -169,6 +169,10 @@ def detail(request, work_id):
         if manage:
             contact = ClientContactRevision.objects.filter(case=case, purpose='project', customer='').order_by('-number').first()
             contact_id = contact.pk if contact else None
+        if contact is None and current and current.contact_id:
+            # 10 Dec 2026 (finding 44): the contact these details were saved with (recorded on the client page or on the form) still shows
+            # on the receipt once the work is no longer open for editing.
+            contact = ClientContactRevision.objects.filter(case=case, purpose='project', customer='', pk=current.contact_id).first()
         # the signed SOW's total and number of billing stages, for the readers who may see the project's money
         contract_total = contract_currency = billing_stage_count = None
         if 'finance.read' in grants:

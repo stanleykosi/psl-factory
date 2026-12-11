@@ -28,7 +28,7 @@ def workspace_name(value):
 
 
 
-HANDOFF_REFERENCE = re.compile(r'planning-packet-\d+')
+HANDOFF_REFERENCE = re.compile(r'(?:Release · )?planning-packet-\d+')
 
 
 def handoff_work_name(definition, reference, case):

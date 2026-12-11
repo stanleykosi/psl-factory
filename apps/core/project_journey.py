@@ -97,7 +97,10 @@ def finance_facts(actor, case, *, milestones_only=False):
 
                 planned = confirmed_milestones(case)
                 if planned:
-                    count = sum(1 for row in planned if row.billing_stage)
+                    # Every billing stage of the proposal counts, including the one due on signing, which sits above phase 1 and on no milestone.
+                    from apps.pmo.planning_revision import costing_stages
+
+                    count = max(sum(1 for row in planned if row.billing_stage), len(costing_stages(case)))
                     done = set(Milestone.objects.filter(case=case, evidence__in=public_evidence(case.evidence.all())).values_list('name', flat=True))
                     next_milestone = next((row.name for row in planned if row.name not in done), None)
             return {'stages': count, 'delivered': delivered, 'next': next_milestone}

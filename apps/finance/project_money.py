@@ -94,7 +94,16 @@ def projection(actor, case, figure=None, *, include_change_links=False):
             records, baseline, scope, configuration = terms(case)
             cover = BillingCoverage.objects.filter(case=case, pk=scope).first() if scope else None
             invoices = invoice_rows(actor, case, budget)
-            result = build(case, records, baseline, cover, invoices, figure, budget, configuration)
+            signed = None
+            if cover is None:
+                # 10 Dec 2026 (finding 43): without reviewed stage terms, the plan's milestones show the signed SOW's own billing split.
+                from apps.pmo.sow_document import signed_price
+
+                try:
+                    signed = signed_price(actor, case)
+                except (PermissionDenied, ValidationError):
+                    signed = None
+            result = build(case, records, baseline, cover, invoices, figure, budget, configuration, signed)
     except ReadLimit:
         return {'rows': [], 'limited': True}
     if include_change_links:
@@ -105,7 +114,7 @@ def projection(actor, case, figure=None, *, include_change_links=False):
     return result
 
 
-def build(case, records, baseline, cover, invoices, figure, budget, configuration):
+def build(case, records, baseline, cover, invoices, figure, budget, configuration, signed=None):
     rows = []
     selected = None
     finance_url = reverse('finance_settlement', args=[case.pk])
@@ -188,8 +197,13 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
         done = Milestone.objects.filter(case=case, evidence__in=public_evidence(case.evidence.all()))
         for number, planned in enumerate(confirmed_milestones(case), start=1):
             stage = planned.billing_stage
-            add(f'planned-{planned.pk}', planned.name, None, currency, done.filter(name=planned.name).order_by('-pk').first(), [],
-                [], contract_stage=True, missing_reason='PSL to confirm: the amount comes from the reviewed stage terms of the signed agreement.',
+            # The signed SOW's split row for this milestone's billing stage; a milestone with no billing stage keeps no amount.
+            share = next((row for row in (signed or {}).get('split', []) if stage and all(row[key] == stage.get(key) for key in ('name', 'percent', 'trigger'))), None)
+            sources = [{'label': 'From the signed SOW', 'url': contract_url, 'at': signed['signed_at'], 'record_kind': 'agreement',
+                        'record_id': signed['signed_id']}] if share else []
+            add(f'planned-{planned.pk}', planned.name, share['amount'] if share else None, signed['currency'] if share else currency,
+                done.filter(name=planned.name).order_by('-pk').first(), [],
+                sources, contract_stage=True, missing_reason='PSL to confirm: the amount comes from the reviewed stage terms of the signed agreement.',
                 expected_name=planned.name, billing_stage=stage and {key: stage.get(key) for key in ('name', 'percent', 'trigger')}, position=number)
 
     grouped_ids = {item.pk for values in grouped.values() for item in values}
