@@ -64,7 +64,10 @@ def presentation(actor,work):
     row.update(title=panel['issue'].current.title,owner=panel['team']['label'],issues=panel,tasks=panel['tasks'],blocker=panel['finding'],next_action=panel['finding'],readiness_changed=panel['readiness_changed'],can_advance=bool(panel['options']) and not stopped and permitted(actor,work,'factory.execute'),can_configure=permitted(actor,work,'policy.configure'),can_manage=permitted(actor,work,'factory.manage'))
     if panel['team']['assignment'] is None and panel['issue'].current.status in ['Open','In Progress'] and not stopped:
         row.update(blocker='No owner yet. The project’s PM sets the owner.',next_action='No owner yet. The project’s PM sets the owner.')
-    panel['can_respond']=panel['can_respond'] and not stopped and permitted(actor,work,'issue.work')
+    owner_can=panel['can_respond'] and permitted(actor,work,'issue.work')
+    panel['can_respond']=owner_can and not stopped
+    # the named owner may report again after an earlier update was checked: Progress, or Fixed (an owner on an external team records through the team form)
+    row['can_report']=bool(owner_can and work.status=='verified' and not panel['readiness_changed'] and panel['team']['mode']!='team' and panel['issue'].current.status in ['Open','In Progress'] and panel['issue'].current.acknowledged_at is not None and not any(t.status=='open' for t in panel['tasks']))
     row['can_assign_team'] = not stopped and permitted(actor,work,'issue.manage')
     row['can_request_update'] = work.status=='verified' and not panel['readiness_changed'] and row['can_manage']
     row['can_advance'] = row['can_advance'] and can_control(actor,work)

@@ -46,7 +46,12 @@ export const OPERATIONS = [
   { value: 'acknowledge', label: 'Acknowledge' },
   { value: 'start', label: 'Started' },
   { value: 'progress', label: 'Progress update' },
+  { value: 'resolve', label: 'Fixed' },
 ] as const;
+/** The types on offer: before the owner has acknowledged, Acknowledge, Started and Progress; after, Progress and Fixed (the PM then confirms it is resolved). */
+export const operationsFor = (acknowledged: boolean) => OPERATIONS.filter((o) => (acknowledged ? o.value === 'progress' || o.value === 'resolve' : o.value !== 'resolve'));
+/** A fix is proved by a document of the kind the register keeps as the resolution. */
+export const FIX_KIND = 'resolution';
 export const CHANNELS = [
   { value: 'email', label: 'Email' },
   { value: 'whatsapp', label: 'WhatsApp' },
@@ -66,7 +71,8 @@ export function controls(r: Readback) {
   const open = isOpen(f);
   return {
     // the server offers response_task only to the assigned owner; an internal (named person) owner has no team recorder, so can_record is a team-only test
-    update: open && (f.team.mode === 'internal' || f.team.can_record) && f.response_task !== null,
+    // after an earlier update was checked there is no open task; the named owner reports again (`can_report`, the server's own test)
+    update: open && (f.team.mode === 'internal' || f.team.can_record) && (f.response_task !== null || f.can_report === true),
     reply: open && f.team.can_record && f.response_task === null && f.team.assignment_id !== null,
     assign: open && (f.can_request_update || f.team.assignment_id === null),
     message: open && f.can_request_update && !failed(r.messages),
@@ -80,17 +86,17 @@ const projectUrl = (ctx: Ctx, f: Followup, tail: string) => `/api/v1/projects/${
 export function respondCommand(r: Readback, ctx: Ctx): CommandDescriptor | null {
   const f = r.followup;
   const task = f.response_task;
-  if (!task || !controls(r).update) return null;
+  if (!controls(r).update || (!task && !f.can_report)) return null;
   const team = f.team.mode === 'team';
   const key = team ? newIdempotencyKey() : null;
   const base = makeCommand({
     id: IDS.respond,
     label: 'Post update',
     url: `/api/v1/work/${ctx.workId}/issue-followup`,
-    tokens: { expected_revision: f.expected_revision, case_revision: f.case_revision, task_revision: task.revision },
-    fixed: { task_id: task.id, ...(team ? {} : { team_reply: null }) },
+    tokens: { expected_revision: f.expected_revision, case_revision: f.case_revision, task_revision: task ? task.revision : null },
+    fixed: { task_id: task ? task.id : null, ...(team ? {} : { team_reply: null }) },
     successStatuses: [200],
-    ...unusable(ctx, f.expected_revision, f.case_revision, task.revision),
+    ...unusable(ctx, f.expected_revision, f.case_revision, ...(task ? [task.revision] : [])),
   });
   if (!team) return base;
   const noOwner = f.team.assignment_id === null ? { disabledReason: 'This issue has no owner to record a reply for.' } : {};
@@ -181,6 +187,7 @@ const instant = (local: string) => (blank(local) ? null : Number.isNaN(Date.pars
 /** The first thing missing, named; null when the form may be sent. `team` adds who, how and the source reference. */
 export function updateHeld(form: UpdateForm, team: boolean): string | null {
   if (!OPERATIONS.some((o) => o.value === form.operation)) return 'Choose the type of update.';
+  if (form.operation === 'resolve' && !form.proof) return 'Choose the proof of the fix.';
   if (blank(form.note)) return 'Write the update.';
   if (form.note.length > LIMITS.note) return `The update is over ${LIMITS.note} characters.`;
   if (blank(form.nextAction)) return 'Write the next action.';
@@ -197,7 +204,7 @@ export function updateHeld(form: UpdateForm, team: boolean): string | null {
 }
 
 const replyFields = (form: ReplyFields) => ({ party: form.party.trim(), channel: form.channel, responded_at: instant(form.respondedAt) ?? null, source_ref: form.sourceRef.trim() });
-const updateFields = (form: UpdateForm) => ({ operation: form.operation, note: form.note.trim(), next_action: form.nextAction.trim(), ...(form.proof ? { evidence_id: Number(form.proof) } : {}) });
+const updateFields = (form: UpdateForm) => ({ operation: form.operation, note: form.note.trim(), next_action: form.nextAction.trim(), ...(form.proof ? { evidence_id: Number(form.proof) } : {}), ...(form.operation === 'resolve' ? { fix_id: Number(form.proof) } : {}) });
 /** The inputs of an update. Revisions, keys, task, assignment, case and issue are the descriptor's. A team owner's reply goes under `team_reply`. */
 export const updateInputs = (form: UpdateForm, team: boolean): Record<string, unknown> => (team ? { ...updateFields(form), team_reply: replyFields(form) } : updateFields(form));
 /** The reply route takes the same reply fields at the top of the body. */

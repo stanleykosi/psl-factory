@@ -224,15 +224,23 @@ def locked(actor,work_id,expected,case_expected,action):
 
 
 @transaction.atomic
-def respond(actor,work_id,expected,case_expected,task_id,task_revision,operation,evidence_id,note,next_action,*,team_reply=None):
+def respond(actor,work_id,expected,case_expected,task_id,task_revision,operation,evidence_id,note,next_action,*,team_reply=None,fix_id=None):
     work=locked(actor,work_id,expected,case_expected,'issue.work')
-    if work.cancel_requested or work.status in ['cancelled','verified','followup_needed']:raise ValidationError('Stopped or verified work cannot accept a new response')
+    # No task id: the named owner reports again after an earlier update was checked (the work is verified and no task is open).
+    again=task_id is None
+    if work.cancel_requested or work.status in ['cancelled','followup_needed'] or (work.status=='verified' and not again):raise ValidationError('Stopped or verified work cannot accept a new response')
     issue,_=source(work,actor)
-    task=tasks(work).select_for_update().filter(pk=task_id,revision=task_revision,status='open').first()
-    if not task or task.context!={'work':work.pk,'head':work.source_head_id,'issue_id':issue.pk,'state_id':issue.current_id,'owner_id':issue.current.owner_id} or actor.pk!=issue.current.owner_id:raise ValidationError('Only the current responsible owner may answer this exact follow-up')
-    if operation not in ['acknowledge','start','progress']:raise ValidationError('Use native issue flows for resolution, severity or closure')
+    if again:
+        if work.status!='verified' or tasks(work).filter(status='open').exists() or actor.pk!=issue.current.owner_id:raise ValidationError('Only the current responsible owner may report on an issue whose last update was checked')
+        task=None
+    else:
+        task=tasks(work).select_for_update().filter(pk=task_id,revision=task_revision,status='open').first()
+        if not task or task.context!={'work':work.pk,'head':work.source_head_id,'issue_id':issue.pk,'state_id':issue.current_id,'owner_id':issue.current.owner_id} or actor.pk!=issue.current.owner_id:raise ValidationError('Only the current responsible owner may answer this exact follow-up')
+    if operation not in ['acknowledge','start','progress','resolve']:raise ValidationError('Use native issue flows for severity or closure')
     from apps.pmo import issue_teams
     assignment = issue_teams.latest(issue)
+    if operation=='resolve' and assignment and assignment.mode=='team':raise ValidationError('An external team records its fix with its source proof and reply time.')
+    if again and assignment and assignment.mode=='team':raise ValidationError('An external team response is recorded against an open follow-up.')
     if assignment and assignment.mode == 'team':
         required = {'assignment_id','operation_key','party','channel','responded_at','source_ref'}
         if not isinstance(team_reply,dict) or set(team_reply)!=required:
@@ -246,10 +254,12 @@ def respond(actor,work_id,expected,case_expected,task_id,task_revision,operation
         if team_reply is not None:raise ValidationError('This issue uses a named factory-account owner.')
         # A named factory-account owner reports from the issue's own record: no upload is asked for. The state keeps who and when.
         if evidence_id is None:evidence_id=issue.current.evidence_id
-        state=update_issue(actor,work.case_id,issue.pk,issue.current_id,operation,evidence_id,note,work.case.revision,next_action=next_action)
+        state=update_issue(actor,work.case_id,issue.pk,issue.current_id,operation,evidence_id,note,work.case.revision,next_action=next_action,fix_id=fix_id)
     work.case.refresh_from_db();_,data=inputs(actor,work.case,issue.pk)
     work.source_head=capture(actor,work.case,data,'factory.issue_owner_source')
-    task.status='completed';task.revision+=1;task.save(update_fields=['status','revision'])
+    if again:
+        task=HumanTask.objects.create(case=work.case,kind='issue_followup',required_role='Issue owner',created_by=actor,status='completed',factory_key=f'factory:{work.pk}:issue:{work.source_head_id}',context={'work':work.pk,'head':work.source_head_id,'issue_id':issue.pk,'state_id':state.pk,'owner_id':issue.current.owner_id})
+    else:task.status='completed';task.revision+=1;task.save(update_fields=['status','revision'])
     TaskEvent.objects.create(task=task,actor=actor,action='issue.owner_response',data={'work':work.pk,'head':work.source_head_id,'state_id':state.pk,'evidence_id':evidence_id})
     work.status='ready';work.finding='';work.revision+=1;work.save()
     from .factory_progress import wake_waiting

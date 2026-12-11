@@ -500,7 +500,7 @@ def assignment_choices(actor, case):
             'recorder_roles': list(value['recorder_roles'])}
 
 
-@endpoint(response=obj({**VERSIONS, 'issue': STATE, 'team': TEAM, 'source_id': ID, 'can_request_update': BOOLEAN,
+@endpoint(response=obj({**VERSIONS, 'issue': STATE, 'team': TEAM, 'source_id': ID, 'can_request_update': BOOLEAN, 'can_report': BOOLEAN,
                         'assignment': nullable(ASSIGNMENT),
                         'blocked_milestone': nullable(MILESTONE), 'blocked_planned_milestone': nullable(PLANNED_MILESTONE),
                         'response_task': nullable(obj({'id': ID, 'revision': REVISION})),
@@ -521,15 +521,15 @@ def work_detail(request, work_id):
             'blocked_planned_milestone': planned_block(request.user, work.case, issue),
             'team': team_projection(request.user, panel['issue']), 'source_id': work.source_head_id,
             'assignment': assignment_choices(request.user, work.case),
-            'can_request_update': row['can_request_update'], 'next_action': row['next_action'], 'finding': row['blocker'],
+            'can_request_update': row['can_request_update'], 'can_report': row['can_report'], 'next_action': row['next_action'], 'finding': row['blocker'],
             'response_task': {'id': task.pk, 'revision': task.revision} if task else None}
 
 
 @endpoint(method='POST', request={'oneOf': [
     obj({'action': {'const': 'request_update'}, **VERSIONS, 'background': BOOLEAN}),
-    obj({'action': {'const': 'respond'}, **VERSIONS, 'task_id': ID, 'task_revision': REVISION,
-         'operation': choice('acknowledge', 'start', 'progress'), 'evidence_id': nullable(ID), 'note': NOTE, 'next_action': NEXT,
-         'team_reply': nullable(obj(team_reply_fields()))}, optional=('evidence_id',)),
+    obj({'action': {'const': 'respond'}, **VERSIONS, 'task_id': nullable(ID), 'task_revision': nullable(REVISION),
+         'operation': choice('acknowledge', 'start', 'progress', 'resolve'), 'evidence_id': nullable(ID), 'note': NOTE, 'next_action': NEXT,
+         'team_reply': nullable(obj(team_reply_fields())), 'fix_id': nullable(ID)}, optional=('evidence_id', 'fix_id')),
     obj({'action': choice('refresh', 'restart'), **VERSIONS, 'reason': REASON}),
 ]}, response=WORK_RESULT, summary='Continue issue investigation with the exact assigned response or follow-up')
 def work_command(request, work_id, *, body):
@@ -540,7 +540,7 @@ def work_command(request, work_id, *, body):
         if team and team['responded_at'] is not None:
             team = dict(team, responded_at=datetime.fromisoformat(team['responded_at']))
         flow.respond(*values, body['task_id'], body['task_revision'], body['operation'], body.get('evidence_id'),
-                     body['note'], body['next_action'], team_reply=team)
+                     body['note'], body['next_action'], team_reply=team, fix_id=body.get('fix_id'))
     elif body['action'] == 'request_update':
         flow.request_update(*values, body['background'])
     else:
