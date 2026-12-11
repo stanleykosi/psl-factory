@@ -135,6 +135,19 @@ const detailCalls = () => tabCalls().filter((u) => /\/milestones\/\d+$/.test(u.p
 const NO_FINANCE = 'Contract amounts, invoices and payments aren’t available to your role.';
 
 describe('Milestones (SCR-38) on the live reads', () => {
+  it('a planned milestone with no billing stage says "No billing stage", with no amount and no PSL note; one with a stage is unchanged (finding 47)', async () => {
+    respond = (url) => {
+      if (url.pathname.split('/')[5] !== 'money') return undefined;
+      const [status, body] = moneyRoute({ route: { operationId: 'E-PROJECT-TAB', statuses: ['401', '403', '404'] }, url, req: { headers: {} }, cookies: { psl_mock_persona: persona } }) as [number, { items: Record<string, unknown>[] }];
+      const base = body.items[0];
+      const planned = (key: string, label: string, billing: unknown) => ({ ...base, key, label, amount: null, currency: 'NGN', completed_at: null, milestone_id: null, sources: [], changes: [], billing_stage: billing, invoices: [], missing_reason: billing ? 'PSL to confirm: the amount comes from the reviewed stage terms of the signed agreement.' : 'No billing stage' });
+      return json(status, { ...body, items: [planned('planned-1', 'Billed phase', { name: 'UAT passed', percent: '30', trigger: 'UAT' }), planned('planned-2', 'Unbilled phase', null)] });
+    };
+    await open('P-0101');
+    const rows = rowsOf();
+    expect(rows.find((r) => r[0]?.includes('Unbilled phase'))![1]).toBe('No billing stage');
+    expect(rows.find((r) => r[0]?.includes('Billed phase'))![1]).toContain('PSL to confirm');
+  });
   it('P-0101: contract stages only, in the order sent, numbered where they have a position, two reads, no CHANGES column', async () => {
     await open('P-0101');
     // F-78: the third read is the Mark complete entry's options read

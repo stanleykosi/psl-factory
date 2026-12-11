@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.108.0",
+    "version": "1.109.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -60194,6 +60194,9 @@
                     "can_request_update": {
                       "type": "boolean"
                     },
+                    "can_report": {
+                      "type": "boolean"
+                    },
                     "assignment": {
                       "anyOf": [
                         {
@@ -60372,6 +60375,7 @@
                     "team",
                     "source_id",
                     "can_request_update",
+                    "can_report",
                     "blocked_milestone",
                     "blocked_planned_milestone",
                     "response_task",
@@ -60589,21 +60593,36 @@
                         "maximum": 2147483647
                       },
                       "task_id": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9223372036854775807
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "task_revision": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 2147483647
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "operation": {
                         "type": "string",
                         "enum": [
                           "acknowledge",
                           "start",
-                          "progress"
+                          "progress",
+                          "resolve"
                         ]
                       },
                       "evidence_id": {
@@ -60684,6 +60703,18 @@
                               "source_ref"
                             ],
                             "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "fix_id": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
                           },
                           {
                             "type": "null"

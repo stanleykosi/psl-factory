@@ -173,3 +173,42 @@ describe('an issue with no owner yet (7903)', () => {
     expect(screen.getByRole('button', { name: 'Set the owner' })).toBeTruthy();
   });
 });
+
+describe('the owner reports again after acknowledging (7914, finding 49)', () => {
+  it('the update form is back with Progress update and Fixed, and Set an owner is drawn once', async () => {
+    await open(7914);
+    expect(screen.queryByText('Nothing to record on this station from you.')).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Progress update' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Fixed' })).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'Acknowledge' })).toBeNull();
+    expect(screen.getAllByText('Set an owner')).toHaveLength(1);
+    expect(writes()).toHaveLength(0);
+  });
+  it('a progress update is sent with no task and no proof', async () => {
+    await open(7914);
+    fireEvent.click(screen.getByRole('radio', { name: 'Progress update' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /What you found/ }), { target: { value: 'Cause found.' } });
+    const post = () => screen.getAllByRole('button', { name: 'Post update' }).at(-1) as HTMLButtonElement;
+    await waitFor(() => expect(post().disabled).toBe(false));
+    fireEvent.click(post());
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    const body = JSON.parse(await writes()[0][0].clone().text());
+    expect(body).toMatchObject({ action: 'respond', operation: 'progress', task_id: null, task_revision: null });
+    expect(body).not.toHaveProperty('evidence_id');
+  });
+  it('Fixed asks for the proof of the fix, sends it as the fix, and the line moves to Close', async () => {
+    await open(7914);
+    fireEvent.click(screen.getByRole('radio', { name: 'Fixed' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /What you found/ }), { target: { value: 'Patched and deployed.' } });
+    const post = () => screen.getAllByRole('button', { name: 'Post update' }).at(-1) as HTMLButtonElement;
+    expect(post().disabled).toBe(true);
+    fireEvent.click(await screen.findByRole('combobox', { name: /Proof of the fix/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /Resolution/ }));
+    await waitFor(() => expect(post().disabled).toBe(false));
+    fireEvent.click(post());
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    const body = JSON.parse(await writes()[0][0].clone().text());
+    expect(body).toMatchObject({ operation: 'resolve', fix_id: 44, evidence_id: 44, task_id: null });
+    await waitFor(() => expect(bar().getAllByRole('listitem')[1].textContent).toMatch(/Done/));
+  });
+});

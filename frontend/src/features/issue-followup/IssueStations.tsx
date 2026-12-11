@@ -18,7 +18,7 @@ import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type Receip
 
 import { ProofSelect, TeamFields, type ProofList } from './IssueFields';
 import { OwnerFormView } from './IssueForms';
-import { emptyUpdate, LIMITS, NO_OWNERS, OPERATIONS, replyInputs, updateHeld, updateInputs, type UpdateForm } from './issueFollowupCommands';
+import { emptyUpdate, FIX_KIND, LIMITS, NO_OWNERS, operationsFor, replyInputs, updateHeld, updateInputs, type UpdateForm } from './issueFollowupCommands';
 import { MessagePanel } from './MessagePanel';
 import { NOT_RECORDED, sections, type Readback } from './model';
 import { useOwnerPicker } from './OwnerPicker';
@@ -162,6 +162,7 @@ function OwnerStation(props: StationProps) {
   const picker = useOwnerPicker(props);
   const f = readback.followup;
   const { issue, team } = f;
+  const acknowledged = issue.acknowledged_at !== null;
   const mode: 'update' | 'reply' | null = show.update && respond ? 'update' : show.reply && reply ? 'reply' : null;
   const command = mode === 'update' ? respond : mode === 'reply' ? reply : undefined;
   const [form, setForm] = useState<UpdateForm>(() => emptyUpdate());
@@ -182,7 +183,6 @@ function OwnerStation(props: StationProps) {
   const action: PrimaryAction | undefined = command
     ? { label: mode === 'update' ? 'Post update' : 'Record the reply', onClick: () => void press(), reason, busy: panel.pending === command.id, busyLabel: 'Working…', disabled: panel.busy }
     : picker.action;
-  const acknowledged = issue.acknowledged_at !== null;
   const lines: ReceiptLine[] = [
     { key: 'logged', label: 'Logged', value: issue.opened_at ? formatDayTime(issue.opened_at) : NOT_RECORDED },
     { key: 'owner', label: 'Owner', value: team.assignment_id !== null && team.label ? first(team.label) : 'Not set' },
@@ -214,15 +214,15 @@ function OwnerStation(props: StationProps) {
           {mode && command ? (
             <>
               <ColHead title="1 · Acknowledge" note="You have seen it" />
-              <FieldRow label="This update" bare why="Acknowledge tells the PM you have it. Started and Progress update carry your report.">
-                <ChoiceGroup label="Update type" choices={OPERATIONS.map((o) => ({ value: o.value, label: o.label }))} value={form.operation || null} onChange={(v) => set('operation', v)} readOnly={panel.busy} />
+              <FieldRow label="This update" bare why="Acknowledge tells the PM you have it. Started and Progress update carry your report. Fixed tells the PM it is ready to confirm.">
+                <ChoiceGroup label="Update type" choices={operationsFor(acknowledged).map((o) => ({ value: o.value, label: o.label }))} value={form.operation || null} onChange={(v) => set('operation', v)} readOnly={panel.busy} />
               </FieldRow>
               <ColHead title="2 · Report" note="Plain words" />
               <div className="st-add">
                 <TextArea label="What you found" limit={LIMITS.note} value={form.note} disabled={panel.busy} onChange={(ev) => set('note', ev.target.value)} />
                 <TextArea label="What will be done" limit={LIMITS.nextAction} value={effective.nextAction} disabled={panel.busy} onChange={(ev) => setEdited(ev.target.value)} />
                 {withTeam && <TeamFields form={form} disabled={panel.busy} set={(key, value) => set(key, value)} />}
-                <ProofSelect {...proofs} optional={!withTeam} value={form.proof} onChange={(v) => set('proof', v)} disabled={panel.busy} />
+                <ProofSelect {...(form.operation === 'resolve' ? { ...proofs, proofs: proofs.proofs.filter((p) => p.kind === FIX_KIND) } : proofs)} optional={!withTeam && form.operation !== 'resolve'} fix={form.operation === 'resolve'} value={form.proof} onChange={(v) => set('proof', v)} disabled={panel.busy} />
               </div>
               <p className="st-foot">The fix date is not asked for here. PSL to confirm how a fix date is recorded.</p>
             </>

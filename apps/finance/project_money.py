@@ -203,7 +203,8 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
                         'record_id': signed['signed_id']}] if share else []
             add(f'planned-{planned.pk}', planned.name, share['amount'] if share else None, signed['currency'] if share else currency,
                 done.filter(name=planned.name).order_by('-pk').first(), [],
-                sources, contract_stage=True, missing_reason='PSL to confirm: the amount comes from the reviewed stage terms of the signed agreement.',
+                sources, contract_stage=True,
+                missing_reason='PSL to confirm: the amount comes from the reviewed stage terms of the signed agreement.' if stage else 'No billing stage',
                 expected_name=planned.name, billing_stage=stage and {key: stage.get(key) for key in ('name', 'percent', 'trigger')}, position=number)
 
     grouped_ids = {item.pk for values in grouped.values() for item in values}

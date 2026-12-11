@@ -53,6 +53,8 @@ class MilestoneAmountTests(TestCase):
         self.assertEqual([s['label'] for s in rows['First billed']['sources']], ['From the signed SOW'])
         self.assertIsNone(rows['Unbilled']['amount'])
         self.assertEqual(rows['Unbilled']['sources'], [])
+        # finding 47: no billing stage, so nothing for PSL to confirm; 
+        self.assertEqual(rows['Unbilled']['missing_reason'], 'No billing stage')
 
     def test_the_stage_count_includes_the_stage_due_on_signing(self):
         from apps.core.project_journey import finance_facts

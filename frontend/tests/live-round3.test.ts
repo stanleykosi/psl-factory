@@ -5,7 +5,7 @@ import { lineTitle } from '@/features/work-list';
 
 // 10 Dec 2026, live round 3: the named-person owner gets the report form; My work uses the Start menu's plain line names.
 const readback = (mode: 'internal' | 'team', canRecord: boolean, task: unknown) =>
-  ({ followup: { issue: { status: 'Open' }, team: { mode, can_record: canRecord, assignment_id: 7 }, response_task: task, can_request_update: false }, messages: [] }) as never;
+  ({ followup: { issue: { status: 'Open' }, team: { mode, can_record: canRecord, assignment_id: 7 }, response_task: task, can_request_update: false, can_report: false }, messages: [] }) as never;
 
 describe('owner report form', () => {
   const task = { id: 1, revision: 1 };
