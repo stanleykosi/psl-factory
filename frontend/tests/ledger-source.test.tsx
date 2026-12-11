@@ -5,7 +5,7 @@
 // stub stands in for the backend. No amount is shown, Unknown is never 0, controls come only from you_can_act,
 // disabled_reason and the steps sent, and "Verified" only from the re-read.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import Ajv2020 from 'ajv/dist/2020';
@@ -228,20 +228,29 @@ describe('four states from data (AC 1, 8)', () => {
   });
 
   it('no board string is written in src (AC 1)', () => {
+    const src = join(__dirname, '../src');
+    const ledgerPanels = [join(src, 'features/ledger-source'), join(src, 'features/ledger-source-resolution')];
+    // Public legal notices and Intuit landing pages must identify the provider by name.
+    const publicPages = ['app/legal', 'app/integrations/quickbooks', 'features/public-pages'].map((dir) => join(src, dir) + sep);
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
         const path = join(dir, name);
         // F-104: the live ledger panel names the provider ("QuickBooks") from its read, so its folder is not scanned
         // F-104B: and so is its resolution part, which carries the board's "re-check reopens" sentence
-        if (path.endsWith('features/ledger-source') || path.endsWith('features/ledger-source-resolution')) continue;
+        if (ledgerPanels.includes(path)) continue;
         if (statSync(path).isDirectory()) walk(path);
         else if (/\.(tsx?|css)$/.test(name) && !name.endsWith('schema.d.ts')) files.push(path);
       }
     };
-    walk(join(__dirname, '../src'));
-    const text = files.map((f) => readFileSync(f, 'utf8')).join('\n');
-    for (const board of ['CHIDI INVESTIGATING', 'RECORD WHAT YOU FOUND', 'JE-7741', 'NO PREDECESSOR', 'Ledger reviewer', 're-check reopens', 'CHECK HELD', 'QuickBooks']) expect(text, board).not.toContain(board);
+    walk(src);
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8');
+      for (const board of ['CHIDI INVESTIGATING', 'RECORD WHAT YOU FOUND', 'JE-7741', 'NO PREDECESSOR', 'Ledger reviewer', 're-check reopens', 'CHECK HELD']) {
+        expect(text, file).not.toContain(board);
+      }
+      if (!publicPages.some((dir) => file.startsWith(dir))) expect(text, file).not.toContain('QuickBooks');
+    }
   });
 });
 

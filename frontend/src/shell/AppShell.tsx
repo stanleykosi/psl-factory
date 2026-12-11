@@ -47,7 +47,17 @@ export function usePhoneBack({ label, href, note, onNote }: PhoneBack) {
 }
 
 /** Pages a signed-out person opens: no frame, so no /me read, no bars and no role words. F-59 and F-60 add theirs. */
-export const PUBLIC_PATHS: readonly string[] = ['/sign-in', '/staff/join', '/accounts/recovery', '/accounts/recovery/link'];
+export const PUBLIC_PATHS: readonly string[] = [
+  '/sign-in',
+  '/staff/join',
+  '/accounts/recovery',
+  '/accounts/recovery/link',
+  '/legal/eula',
+  '/legal/privacy',
+  '/integrations/quickbooks/launch',
+  '/integrations/quickbooks/connect',
+  '/integrations/quickbooks/disconnect',
+];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '/';
