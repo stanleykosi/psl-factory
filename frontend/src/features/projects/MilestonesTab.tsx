@@ -62,13 +62,15 @@ function Proof({ slot, id, label, proofs }: { slot: string; id: number; label: s
 
 /** "NGN 4,250,000.00 + the change · change amount Unknown": both values as sent, never a sum. */
 function AmountCell({ item }: { item: MoneyItem }) {
+  // a planned milestone that carries no billing stage has no amount to wait for: say so, with no PSL-to-confirm note
+  const noStage = item.key.startsWith('planned-') && !item.billing_stage;
   return (
     <>
-      <Value text={contractAmount(item)} />
+      {noStage ? <span>No billing stage</span> : <Value text={contractAmount(item)} />}
       {contractAmount(item) !== undefined && item.sources.some((source) => source.label === FROM_SIGNED_SOW) && (
         <span className="ptabs__block ptabs__hint">{FROM_SIGNED_SOW}</span>
       )}
-      {contractAmount(item) === undefined && item.missing_reason && <span className="ptabs__block ptabs__hint">{item.missing_reason}</span>}
+      {!noStage && contractAmount(item) === undefined && item.missing_reason && <span className="ptabs__block ptabs__hint">{item.missing_reason}</span>}
       {item.changes.map((change) => (
         <span key={change.link_id}>
           {' + the change · change amount '}

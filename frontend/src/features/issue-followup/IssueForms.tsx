@@ -74,7 +74,6 @@ export function OwnerFormView({ panel, command, owners, proofs, open, onOpen, as
   if (!open) {
     return (
       <section className="wr-block" aria-label="Set an owner">
-        <h3 className="wr-head">Set an owner</h3>
         <div className="wr-buttons">
           <OpenButton panel={panel} onOpen={onOpen} />
         </div>

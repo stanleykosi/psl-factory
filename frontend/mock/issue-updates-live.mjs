@@ -10,7 +10,7 @@
 // w409, w422, w429, w503, w500 answer only the writes; wdrop (the write ran, the answer is lost) and wdrop0 (nothing ran).
 import { workLive } from './work-live.mjs';
 
-export const ISSUE_UPDATES_PATH = /^\/api\/v1\/(?:work\/(79(?:0[1-9]|1[0-3]))(\/issue-followup|\/tracking)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(79(?:0[1-9]|1[0-3]))\/issues(?:\/(\d+)(?:\/(messages|team-replies|assignment))?)?)$/;
+export const ISSUE_UPDATES_PATH = /^\/api\/v1\/(?:work\/(79(?:0[1-9]|1[0-4]))(\/issue-followup|\/tracking)?|projects\/(?:00000000-0000-4000-8000-00000000|P-)(79(?:0[1-9]|1[0-4]))\/issues(?:\/(\d+)(?:\/(messages|team-replies|assignment))?)?)$/;
 
 const NOW = '2026-11-27T09:00:00Z';
 const caseOf = (id) => `00000000-0000-4000-8000-00000000${id}`;
@@ -36,7 +36,7 @@ const SCENARIO = {
 };
 const ROLES = ['HR', 'PM', 'Head of PMO', 'CEO', 'PMO Lead', 'Product', 'Product Owner', 'Engineering', 'Engineering Lead', 'Security Manager', 'Client', 'QA', 'PMO', 'CTO', 'Security Lead', 'Finance', 'BaaS', 'Data', 'Legal', 'Support', 'Reconciliation', 'Process User', 'Automation Team'];
 const OWNERS = [{ id: 4, name: 'Ada Okafor' }, { id: 5, name: 'Tunde Bello' }];
-const PROOFS = [{ id: 41, version: 1, kind: 'document' }, { id: 42, version: 2, kind: 'support_message' }, { id: 43, version: 1, kind: 'project_artifact' }];
+const PROOFS = [{ id: 41, version: 1, kind: 'document' }, { id: 42, version: 2, kind: 'support_message' }, { id: 43, version: 1, kind: 'project_artifact' }, { id: 44, version: 1, kind: 'resolution' }];
 const EVIDENCE = [{ id: 51, version: 1, kind: 'document' }, { id: 52, version: 1, kind: 'issue_delivery_source' }];
 const ASSIGNMENT = { teams: [{ key: 'engineering', label: 'Engineering' }, { key: 'vendor-support', label: 'Vendor support' }], recorder_roles: ['PM', 'Engineering Lead'] };
 const MILESTONE = { id: 31, name: 'Go-live', url: '/api/v1/projects/x/milestones/31' };
@@ -55,6 +55,8 @@ const START = {
   7908: { title: 'Timeouts on the supplier portal', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: false }, task: null, can: true, messages: [draft({ draft_id: 74, status: 'Delivered', review_id: 3, verdict: 'approve', dispatch_id: 8, receipt: RECEIPT })] },
   7909: { title: 'Menu hidden on small screens', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: false }, task: null, can: false, messages: [] },
   7912: { title: 'Totals wrong after a fix', team: { mode: 'internal', status: 'acknowledged', assignment_id: 7, label: 'Ada Okafor', can_record: false }, task: null, can: true, status: 'Resolved', next: 'Check the issue is resolved.', messages: [] },
+  // 7914: the owner acknowledged and the update was checked: no open task, the owner may report again (API 1.109.0 `can_report`)
+  7914: { title: 'Reports time out on Mondays', team: { mode: 'internal', status: 'acknowledged', assignment_id: 7, label: 'Ada Okafor', can_record: false }, task: null, report: true, acknowledged: true, can: true, messages: [] },
   7913: { title: 'Old export bug', team: { mode: 'internal', status: 'acknowledged', assignment_id: 7, label: 'Ada Okafor', can_record: false }, task: null, can: true, status: 'Closed', next: 'The issue is closed.', messages: [] },
   7911: { title: 'Export fails for large projects (lists served)', assignment: true, team: { mode: 'team', status: 'unassigned', assignment_id: null, label: 'No owner', can_record: false, finding: 'This issue has no owner.' }, task: null, can: true, status: 'Open', next: 'Choose an owner for this issue.', messages: [] },
   7910: { title: 'Search ignores accents', team: { mode: 'team', status: 'asked', assignment_id: 7, label: 'Engineering', can_record: true }, task: { id: 89, revision: 1 }, can: true, messages: [] },
@@ -65,10 +67,11 @@ const fresh = (id) => {
   return {
     revision: 3,
     caseRevision: 57,
-    issue: { id: id + 100, state_id: 900 + (id % 100), reference: `ISS-0${id - 7000}`, title: s.title, kind: 'defect', status: s.status ?? 'In Progress', severity: 'High', owner_id: 4, next_action: s.next ?? 'Wait for the owner to update the issue.', opened_at: '2026-11-20T08:30:00Z', age_days: 7, acknowledged_at: null, resolved_at: null },
+    issue: { id: id + 100, state_id: 900 + (id % 100), reference: `ISS-0${id - 7000}`, title: s.title, kind: 'defect', status: s.status ?? 'In Progress', severity: 'High', owner_id: 4, next_action: s.next ?? 'Wait for the owner to update the issue.', opened_at: '2026-11-20T08:30:00Z', age_days: 7, acknowledged_at: s.acknowledged ? '2026-11-20T09:00:00Z' : null, resolved_at: null },
     team: { finding: '', can_resolve: false, ...s.team },
     task: s.task,
     can: s.can,
+    report: s.report === true,
     assignment: s.assignment === true,
     timeline: [{ kind: 'state', id: 1, status: s.status ?? 'In Progress', at: '2026-11-20T08:30:00Z' }],
     messages: s.messages,
@@ -118,7 +121,7 @@ function tracking(id, s) {
 }
 
 const followup = (id, s) => ({
-  expected_revision: s.revision, case_revision: s.caseRevision, issue: s.issue, team: s.team, source_id: 700 + s.issue.id, can_request_update: s.can,
+  expected_revision: s.revision, case_revision: s.caseRevision, issue: s.issue, team: s.team, source_id: 700 + s.issue.id, can_request_update: s.can, can_report: s.report === true,
   blocked_milestone: MILESTONE, blocked_planned_milestone: null, response_task: s.task, next_action: s.next, finding: '',
   ...(s.assignment ? { assignment: ASSIGNMENT } : {}),
 });
@@ -149,7 +152,7 @@ function replyProblem(r) {
   if (!when(r.responded_at)) return 'responded_at';
   return text(r.source_ref, 240) ? null : 'source_ref';
 }
-const OPERATIONS = ['acknowledge', 'start', 'progress'];
+const OPERATIONS = ['acknowledge', 'start', 'progress', 'resolve'];
 
 const MESSAGE_KEYS = {
   prepare: ['case_revision', 'state_id', 'kind', 'operation_key'],
@@ -170,12 +173,16 @@ function recorded(s, operation, note, nextAction) {
 }
 
 function respond(s, b) {
-  // evidence_id is optional (API 1.106.0): an internal owner's update is its own record; an external team still names its proof
-  const keys = ['action', 'expected_revision', 'case_revision', 'task_id', 'task_revision', 'operation', 'note', 'next_action', 'team_reply', ...('evidence_id' in b ? ['evidence_id'] : [])];
+  // evidence_id is optional (API 1.106.0): an internal owner's update is its own record; an external team still names its proof.
+  // API 1.109.0: with no open task the named owner reports again (task_id and task_revision null); `resolve` carries the fix's proof as fix_id.
+  const keys = ['action', 'expected_revision', 'case_revision', 'task_id', 'task_revision', 'operation', 'note', 'next_action', 'team_reply', ...('evidence_id' in b ? ['evidence_id'] : []), ...('fix_id' in b ? ['fix_id'] : [])];
   if (!sameKeys(b, keys)) return refused(Object.keys(b).find((k) => !keys.includes(k)) ?? keys.find((k) => !(k in b)));
-  if (!s.task || (s.team.mode === 'team' && !s.team.can_record)) return [403, BODIES[403]];
-  if (b.expected_revision !== s.revision || b.case_revision !== s.caseRevision || b.task_id !== s.task.id || b.task_revision !== s.task.revision) return [409, BODIES[409]];
+  const again = !s.task && s.report === true;
+  if ((!s.task && !again) || (s.team.mode === 'team' && !s.team.can_record)) return [403, BODIES[403]];
+  if (b.expected_revision !== s.revision || b.case_revision !== s.caseRevision) return [409, BODIES[409]];
+  if (again ? b.task_id !== null || b.task_revision !== null : b.task_id !== s.task.id || b.task_revision !== s.task.revision) return [409, BODIES[409]];
   if (!OPERATIONS.includes(b.operation)) return refused('operation');
+  if (b.operation === 'resolve' && !PROOFS.some((p) => p.id === b.fix_id && p.kind === 'resolution')) return invalid('fix_id', 'Choose the proof of the fix.');
   if (s.team.mode === 'team' ? !PROOFS.some((p) => p.id === b.evidence_id) : 'evidence_id' in b && !PROOFS.some((p) => p.id === b.evidence_id)) return invalid('evidence_id', 'Choose a proof from the list.');
   if (!text(b.note, 4000)) return refused('note');
   if (!text(b.next_action, 1000)) return refused('next_action');
@@ -184,7 +191,7 @@ function respond(s, b) {
     if (bad) return refused(bad);
     if (b.team_reply.assignment_id !== s.team.assignment_id) return invalid('assignment_id', 'That is not this issue’s owner.');
   } else if (b.team_reply !== null) return refused('team_reply');
-  return { effect: () => { recorded(s, b.operation, b.note, b.next_action); s.task = { ...s.task, revision: s.task.revision + 1 }; }, status: 200 };
+  return { effect: () => { recorded(s, b.operation, b.note, b.next_action); if (b.operation === 'resolve') { s.issue = { ...s.issue, status: 'Resolved', resolved_at: NOW }; s.report = false; } if (s.task) s.task = { ...s.task, revision: s.task.revision + 1 }; }, status: 200 };
 }
 
 function reply(s, b) {

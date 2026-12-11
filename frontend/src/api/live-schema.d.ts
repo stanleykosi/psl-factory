@@ -22543,6 +22543,7 @@ export interface operations {
                         };
                         source_id: number;
                         can_request_update: boolean;
+                        can_report: boolean;
                         assignment?: {
                             teams: {
                                 key: string;
@@ -22614,10 +22615,10 @@ export interface operations {
                     action: "respond";
                     expected_revision: number;
                     case_revision: number;
-                    task_id: number;
-                    task_revision: number;
+                    task_id: number | null;
+                    task_revision: number | null;
                     /** @enum {string} */
-                    operation: "acknowledge" | "start" | "progress";
+                    operation: "acknowledge" | "start" | "progress" | "resolve";
                     evidence_id?: number | null;
                     note: string;
                     next_action: string;
@@ -22631,6 +22632,7 @@ export interface operations {
                         responded_at: string | null;
                         source_ref: string;
                     } | null;
+                    fix_id?: number | null;
                 } | {
                     /** @enum {string} */
                     action: "refresh" | "restart";
