@@ -37,7 +37,7 @@ export function PublicDocumentPage({ eyebrow, title, updated, badge, actions, ch
               <Link
                 key={action.href}
                 href={action.href}
-                className={action.secondary ? 'pub-btn pub-btn--secondary' : 'pub-btn'}
+                className={action.secondary ? 'psl-btn psl-btn--secondary' : 'psl-btn'}
               >
                 {action.label}
               </Link>

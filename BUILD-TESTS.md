@@ -1,5 +1,13 @@
 # Actual test execution ledger
 
+## 11 December 2026 · QuickBooks Online company connection
+
+Railway ran the tests in an isolated service with PostgreSQL 16, synthetic staff and a simulated Intuit transport. The first run passed all seven new consent and managed invoice-read tests. Three archived ledger-page tests used production's retired routes and one API inventory test lacked its tracked CSV in the disposable image. The repeat uses the archived URL configuration only for those three tests and includes the inventory and its replay plan.
+
+Railway also passed nine focused frontend tests, including both consent buttons, and the production frontend build. Chromium opened all five public pages anonymously and checked 30 button states. Minimum measured text contrast was 6.04:1.
+
+The corrected Railway run `04e158e0-a91f-47aa-9988-e5a152e4cf06` passed all 25 Django tests in 244.664 seconds and destroyed its test database. Coverage includes session-bound single-use consent, denied or mismatched company, concurrent refresh, explicit Finance invoice read and receipt, pause/retry/revoke, and the published API contract. No real company was authorised.
+
 ## 10 December 2026 · D-245 publication guard: the project's PM where the setting names nobody
 - `tests.test_report_publication_guard` (6): weekly report and client minutes on an operational organisation with D-218 settings go approved -> published to the PM -> delivery confirmed -> verified; the PMO Lead as publisher and a publication bound to another work stay refused; escalation with a setting naming nobody accepts the PM and refuses a user with the same permissions but no PM role, and two PMs give no single PM; the command lists without change, records three refused tries as failed, gives their steps back, and the held request becomes due. `tests.test_report_delivery` (2) and three `tests.test_factory_escalation` guard tests pass. All on PostgreSQL 16, no model call.
 - Not run to completion: `tests.test_weekly_line` imports the whole `FactoryReportingTests` suite; in a module run it stalled in `test_returned_report_requires_explicit_rework_and_new_exact_version_review` (passes alone in 31 s; the stall is before any publication, in the weekly review checks). Pre-existing ordering issue, left for the coordinator.

@@ -12,8 +12,8 @@ from django.utils import timezone
 from apps.core.models import Evidence, Audit, Case
 from apps.core.services import event, bump
 from apps.documents.contracts import digest
-from adapters.quickbooks_online import ReadIntent, read, validate_binding
-from . import ledger
+from adapters.quickbooks_online import MANAGED, ReadIntent, read, validate_binding
+from . import intuit_connection, ledger
 
 INTENT = 'qbo_native_intent'
 OBSERVATION = 'qbo_native_observation'
@@ -21,7 +21,13 @@ PREFIX = 'ledger.qbo.'
 
 
 def registry():
-    return getattr(settings, 'QUICKBOOKS_READS', {})
+    values = getattr(settings, 'QUICKBOOKS_READS', {})
+    cfg = intuit_connection.options()
+    if not intuit_connection.ready(cfg):
+        return values
+    return {**values, 'psl-oauth': {'enabled': True, 'environment': cfg['environment'], 'realm': cfg['realm'],
+            'entity': 'Invoice', 'minor_version': '75', 'credential_ref': MANAGED,
+            'credential_revision': 'v1', 'principal_ref': 'psl-intuit-accounting'}}
 
 
 def binding(alias):
@@ -35,7 +41,13 @@ def binding(alias):
     return value
 
 
-def credential_pin(value):
+def credential_pin(case, value):
+    if value['credential_ref'] == MANAGED:
+        _, row = intuit_connection.managed_row(case, value)
+        return str(row.generation)
+    cfg = intuit_connection.options()
+    if intuit_connection.ready(cfg) and (cfg['environment'], cfg['realm']) == (value['environment'], value['realm']):
+        raise ValidationError('Use the managed company connection for this realm.')
     credential = settings.READINESS_SECRET_REFS[value['credential_ref']]
     secret = os.getenv(credential['env'])
     if not isinstance(secret, str) or not 0 < len(secret) <= 4096 or not all(32 < ord(c) < 127 for c in secret):
@@ -74,7 +86,7 @@ def scope(actor, case_id, lineage_id, alias, expected=None):
     intent = ReadIntent.create(str(case.pk), str(lineage.pk), value, source['target_reference'], settings.READINESS_SECRET_REFS)
     pins = {'lineage': lineage.pk, 'source_sha256': lineage.evidence.sha256,
             'source_payload': digest(source), 'policy': policy.pk, 'alias': alias,
-            'credential_binding': credential_pin(value), 'intent': asdict(intent),
+            'credential_binding': credential_pin(case, value), 'intent': asdict(intent),
             'max_age_seconds': rules['max_age_seconds']}
     return case, lineage, value, pins
 
@@ -148,11 +160,14 @@ def execute(actor, case_id, intent_id, expected=None):
         raise ValidationError('Native QBO execution requires an outer autocommit boundary')
     # No caller-supplied response, transport or token enters this application boundary.
     payload, value = claim(actor, case_id, intent_id, expected)
-    secret = os.getenv(settings.READINESS_SECRET_REFS[value['credential_ref']]['env'])
-    if not isinstance(secret, str) or not hmac.compare_digest(
-            hmac.new(settings.SECRET_KEY.encode(), secret.encode(), hashlib.sha256).hexdigest(),
-            payload['credential_binding']):
-        raise ValidationError('Credential changed; reserve a new read')
+    if value['credential_ref'] == MANAGED:
+        secret = intuit_connection.access_token(Case.objects.get(pk=case_id), value, payload['credential_binding'])
+    else:
+        secret = os.getenv(settings.READINESS_SECRET_REFS[value['credential_ref']]['env'])
+        if not isinstance(secret, str) or not hmac.compare_digest(
+                hmac.new(settings.SECRET_KEY.encode(), secret.encode(), hashlib.sha256).hexdigest(),
+                payload['credential_binding']):
+            raise ValidationError('Credential changed; reserve a new read')
     observation = read(ReadIntent(**payload['intent']), value, settings.READINESS_SECRET_REFS, lambda _: secret)
     return record(actor, case_id, intent_id, payload, observation)
 

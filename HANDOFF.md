@@ -1,3 +1,7 @@
+## 11 December 2026 · QuickBooks Online company connection
+
+Admin Setup → Accounting connection shows the company, callback, consent status and Finance invoice-read binding. See [the connection runbook](docs/runbooks/quickbooks-connection.md) for the exact Railway variable names and Intuit redirect. Each environment needs its own Intuit credentials, company ID and company administrator consent. The end-to-end regression uses a simulated Intuit company. Record a live receipt only after the real company has been connected and Finance has authorised an invoice read.
+
 ## 9 December 2026 · PMO Lines 11–18 live multi-role browser testing complete & Railway environments synced (`4a61c5e6`)
 
 - **Synced across local `main`, GitHub `origin/main`, Railway `design-acceptance`, and Railway `production`:** All 6 Railway services (`api`, `worker`, `frontend` on both environments) are `SUCCESS` on `4a61c5e6` (zero test data written to `production`; migrations `pmo.0100–0106` & `workflows.0123–0127` applied on both).

@@ -1,5 +1,9 @@
 # Build decisions
 
+## 11 December 2026 · QuickBooks company consent
+
+A confirmed organisation Admin manages the single company connection in Setup. The API pins the Intuit environment, company, callback and initiating session. Finance keeps its existing permissions for explicit invoice reads. The API and worker share the encrypted grant through PostgreSQL. Connecting a company grants no authority to issue an invoice or move money.
+
 ## 10 December 2026 · Billing stages, phases and milestones are three separate things (design engineer decision, 10 Dec 2026 12:00, PSL to confirm; API 1.104.0, pmo.0113)
 - **Billing stage** (Costing; Finance invoices it): when the client pays, what share, and a trigger event in plain words (SOW signed, UAT passed, Pilot live, Go-live / Full rollout). Usually 3 to 4. **Phase** (Planning): a block of work with a length in weeks, usually 5 to 7. **Milestone** (Planning): the checkpoint at the end of each phase, one per phase; PMO marks it complete.
 - Costing: Tola suggests the stages from the project (`apps/pmo/billing_suggestion.py`, read as `suggested_billing_stages` on the Costing read): an initial payment at SOW signing, then UAT passed and/or Pilot live where the project has them, then Go-live / Full rollout. **She never suggests a share.** The policy configuration (guide/10) holds no PSL billing template for shares (`D12.stage_terms` is a per-contract amount and date, not a template), so every share shows "PSL to confirm" until the PM types it. The PM changes, adds and removes stages (rows follow the Costing row rules: Why? then × last; click to edit) and the split is refused unless it adds up to exactly 100%.

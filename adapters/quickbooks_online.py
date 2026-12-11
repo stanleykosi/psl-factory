@@ -1,4 +1,4 @@
-"""Optional exact-ID QBO reads. No OAuth lifecycle or Finance adjudication."""
+"""Exact-ID QBO invoice reads with an externally resolved credential."""
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 import json
@@ -17,6 +17,7 @@ BODY_BUDGET_SECONDS = 5
 READ_CHUNK = 4096
 KEY = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}\Z')
 ID = re.compile(r'[0-9]{1,40}\Z')
+MANAGED = 'oauth:intuit'
 
 
 def require(ok):
@@ -34,6 +35,9 @@ def validate_binding(value, secrets):
     require(isinstance(value['minor_version'], str) and re.fullmatch(r'[1-9][0-9]{0,2}', value['minor_version']))
     for key in ('credential_ref', 'credential_revision', 'principal_ref'):
         require(isinstance(value[key], str) and KEY.fullmatch(value[key]))
+    if value['credential_ref'] == MANAGED:
+        require(value['credential_revision'] == 'v1')
+        return value
     credential = secrets.get(value['credential_ref'])
     require(isinstance(credential, dict) and set(credential) == {'env', 'revision'})
     require(credential['revision'] == value['credential_revision'])
@@ -135,7 +139,8 @@ def read(intent, current_binding, secrets, resolve_secret, *, send=transport):
     expected = ReadIntent.create(intent.case_ref, intent.source_revision, current_binding,
                                  intent.object_id, secrets)
     require(expected == intent)
-    token = resolve_secret(secrets[current_binding['credential_ref']]['env'])
+    ref = current_binding['credential_ref']
+    token = resolve_secret(MANAGED if ref == MANAGED else secrets[ref]['env'])
     require(isinstance(token, str) and 0 < len(token) <= 4096 and
             all(32 < ord(c) < 127 for c in token))
     url = (ORIGINS[current_binding['environment']] + '/v3/company/' + current_binding['realm'] +

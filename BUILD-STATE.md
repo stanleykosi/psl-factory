@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 11 December 2026 · QuickBooks Online connection in Admin Setup
+
+The Admin can start consent, verify the configured company, reconnect and revoke access. The Finance invoice reader consumes the managed grant and handles token rotation. Both environments have separate company configuration. A live connection requires that environment’s Intuit client ID, client secret, company ID and company administrator consent.
+
 ## 10 December 2026 · Live round 6: bid reading and Costing approvals/estimates (API 1.107.0, no migration)
 
 Tola reads the uploaded RFP when a received bid is logged and proposes the project name, reference, client, deadline and how to submit, each with the quote it came from; the PMO Lead confirms or changes. Contacts and requirements are shown as her reading only (not stored). Costing approvals need a note only to return or refuse. The estimates station says when milestones are missing, re-reads and retries a stale milestone draft, and shows "PSL to confirm" in a running cost Tola had no basis for.
