@@ -414,3 +414,5 @@ Fixed on live (Ibadan Dairies): 43 (UAT passed NGN 1,531,200 and Full rollout NG
   - Where: /work/<id> Costing and Approvals stations on production.
   - What: refresh the station after each action, and show "Calculating · usually a minute" with progress while the worker runs.
 - **58 · Tola still leaves running costs blank and gives no milestone plan.** The six running costs were empty (demo values entered: hosting ₦150,000, SMS/WhatsApp ₦100,000, others 0). The page says "add them, or ask Tola to plan them", but there's no button to ask Tola for milestones; 3 were added by hand (Designs approved wk 1–2, UAT passed wk 3–5, Go-live wk 6).
+- ✅ All four price approvals on production (PM 21:39, PMO Lead 21:43, Finance Lead 21:46, CEO 21:49), none needing a note. Bid outcome now with the PM.
+- **59 · Small slips on the approvals and bid outcome.** "Waiting for the Finance to approve" (extra "the"); bid outcome's "Approved by" lists PMO Lead, Finance and CEO but not the PM; the CEO's bid outcome view showed "We couldn't load this part of the page. Try again" at the bottom. Each step's page only showed the approval after a reload (57).
