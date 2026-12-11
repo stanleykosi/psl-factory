@@ -28,6 +28,7 @@ import '@/features/stations/stations.css';
 
 const METHODS: Record<string, string> = { email: 'By email', portal: 'Through a portal', by_hand: 'By hand', not_stated: 'Not stated' };
 const NOT_STATED = 'Not stated in the bid';
+const REVIEWING = 'Tola is still reviewing the RFP. Start Costing unlocks when it’s done.';
 const first = (name: string) => name.split(' ')[0];
 
 type Bid = AssignmentRead['bid'];
@@ -35,13 +36,15 @@ type Bid = AssignmentRead['bid'];
 /** Whole days from now to the deadline, or null when there is none. */
 const daysLeft = (bid: Bid, now: number): number | null => (bid.deadline ? Math.ceil((Date.parse(bid.deadline) - now) / 86_400_000) : null);
 const daysWords = (days: number | null) => (days === null ? 'No deadline' : days < 0 ? 'Passed' : days === 1 ? '1 day' : `${days} days`);
+/** The deadline check's words: a passed deadline is said once, not as "Passed left". */
+const deadlineCheck = (bid: Bid, days: number | null) => `${formatDateTime(bid.deadline as string)} · ${days !== null && days < 0 ? 'Deadline passed' : `${daysWords(days)} left`}`;
 
 /** What the bid does not say: each one is shown as not known, never filled in. */
 function gaps(bid: Bid, receipt: ReceiptRead | null): string[] {
   const out: string[] = [];
-  if (!receipt?.customer_instructions?.prospect_name) out.push('Client');
+  if (receipt && !receipt.customer_instructions?.prospect_name) out.push('Client');
   if (!bid.deadline) out.push('Deadline');
-  if (!receipt?.customer_instructions?.submission_method || receipt.customer_instructions.submission_method === 'not_stated') out.push('How to submit');
+  if (receipt && (!receipt.customer_instructions?.submission_method || receipt.customer_instructions.submission_method === 'not_stated')) out.push('How to submit');
   return out;
 }
 
@@ -50,6 +53,8 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
   const flow = useReceivedBidAssign(caseId, async () => null);
   const { view, notice, errors, busy } = flow;
   const [receipt, setReceipt] = useState<ReceiptRead | null>(null);
+  // Until the receipt is read the client, method and document are not known to this page: that is not "not stated in the bid".
+  const [receiptFailed, setReceiptFailed] = useState(false);
   const [now] = useState(() => Date.now());
   const [read, setRead] = useState(false);
   const [draft, setDraft] = useState<{ candidate: string | null; role: string | null; reason: string }>({ candidate: null, role: null, reason: '' });
@@ -61,8 +66,8 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
     if (intake === undefined) return;
     let live = true;
     fetchReceipt(caseId, intake)
-      .then((r) => live && setReceipt(r))
-      .catch(() => live && setReceipt(null));
+      .then((r) => live && (setReceipt(r), setReceiptFailed(false)))
+      .catch(() => live && (setReceipt(null), setReceiptFailed(true)));
     return () => {
       live = false;
     };
@@ -70,6 +75,8 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
 
   const assigned = data?.assignment !== null && data?.assignment !== undefined;
   const canStart = data !== null && !assigned && !data.setup_required && data.nominees.length > 0 && !data.bid.owner_access_required;
+  // 11 Dec 2026 (finding 51): assigning is refused until the department's review of the RFP has reached the department.
+  const reviewing = canStart && data?.review_reached === false;
   const page: LinePage | null = useMemo(() => {
     if (!data) return null;
     const stations: LinePage['stations'] = [
@@ -77,9 +84,9 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
       { key: 'start', label: 'Confirm and start Costing', status: assigned ? 'done' : read ? 'current' : 'todo' },
     ];
     const current = assigned ? null : read ? 'start' : 'read';
-    const text = assigned ? 'Done. Costing has started for this bid.' : canStart ? (read ? 'Choose who costs it, then start Costing.' : 'Check the bid, then confirm it.') : 'Waiting for someone with access to start Costing.';
-    return { stations, current, next: { text, for_you: canStart, target: null, button: null }, closed: false };
-  }, [data, assigned, read, canStart]);
+    const text = assigned ? 'Done. Costing has started for this bid.' : reviewing ? REVIEWING : canStart ? (read ? 'Choose who costs it, then start Costing.' : 'Check the bid, then confirm it.') : 'Waiting for someone with access to start Costing.';
+    return { stations, current, next: { text, for_you: canStart && !reviewing, target: null, button: null }, closed: false };
+  }, [data, assigned, read, canStart, reviewing]);
   const [viewing, pick] = useViewing(page);
   usePhoneBack({ label: 'Queue', href: '/my-work?queue=unassigned' });
 
@@ -124,6 +131,7 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
   if (view.kind === 'loading' || !data || !page) return <Loading>Loading…</Loading>;
 
   const bid = data.bid;
+  const unread = receipt ? null : receiptFailed ? 'Couldn’t read the bid’s details' : 'Reading the bid…';
   const client = receipt?.customer_instructions?.prospect_name ?? null;
   const missing = gaps(bid, receipt);
   const days = daysLeft(bid, now);
@@ -172,8 +180,8 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
       work={
         <>
           <ColHead title="The bid" note="From what was logged" />
-          <FieldRow label="Client" why="Tola read the client from the bid document, and you confirmed it when you logged the bid." note={client ? undefined : 'Not in the bid'}>
-            <RowText label="Client">{client ?? NOT_STATED}</RowText>
+          <FieldRow label="Client" why="Tola read the client from the bid document, and you confirmed it when you logged the bid." note={client || unread ? undefined : 'Not in the bid'}>
+            <RowText label="Client">{client ?? unread ?? NOT_STATED}</RowText>
           </FieldRow>
           <FieldRow label="Bid title" why="This is the name the bid’s workspace was given when it was logged.">
             <RowText label="Bid title">{bid.title}</RowText>
@@ -187,8 +195,8 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
           <FieldRow label="Deadline" why="The deadline is recorded only when the bid document states it." note={bid.deadline ? undefined : 'Not in the bid'}>
             <RowText label="Deadline">{deadlineText(bid).replace(/^Deadline /, '')}</RowText>
           </FieldRow>
-          <FieldRow label="How to submit" why="The submission method and place are recorded only when the bid document states them." note={method && method !== 'not_stated' ? undefined : 'Not in the bid'}>
-            <RowText label="How to submit">{method && method !== 'not_stated' ? `${METHODS[method] ?? method}${target ? ` · ${target}` : ''}` : NOT_STATED}</RowText>
+          <FieldRow label="How to submit" why="The submission method and place are recorded only when the bid document states them." note={(method && method !== 'not_stated') || unread ? undefined : 'Not in the bid'}>
+            <RowText label="How to submit">{method && method !== 'not_stated' ? `${METHODS[method] ?? method}${target ? ` · ${target}` : ''}` : unread ?? NOT_STATED}</RowText>
           </FieldRow>
           <ColHead title="What the client asked for" note="Read at Scope" />
           <p className="st-foot">Costing’s Scope station reads the requirements from the bid document and proposes them for the PM to check. They are not listed here.</p>
@@ -199,7 +207,7 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
           title="Bid · what was logged"
           card={phone}
           lines={[
-            { key: 'client', label: 'Client', value: client ?? NOT_STATED },
+            { key: 'client', label: 'Client', value: client ?? unread ?? NOT_STATED },
             { key: 'days', label: 'Days to the deadline', sub: bid.deadline ? 'From today' : undefined, value: days === null ? 'No deadline' : days < 0 ? 'Passed' : days },
             { key: 'gaps', label: 'Values the bid does not say', sub: missing.length > 0 ? missing.join(', ') : undefined, value: missing.length },
           ]}
@@ -226,9 +234,9 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
     </FieldRow>
   );
   const checks: ReactNode[] = [
-    check(Boolean(client), 'Client and bid reference', `${client ?? 'Client not stated'} · ${bid.reference}`, 'Costing names the client and the bid by these.'),
-    check(Boolean(bid.deadline), 'Deadline', bid.deadline ? `${formatDateTime(bid.deadline)} · ${daysWords(days)} left` : 'Not in the bid', 'Costing shows the deadline beside the price.'),
-    check(receipt !== null, 'Bid document', receipt ? receipt.original.filename : 'Not read', 'Costing’s Scope station reads the requirements from this document.'),
+    check(Boolean(client), 'Client and bid reference', `${client ?? (unread ? 'Client not read yet' : 'Client not stated')} · ${bid.reference}`, 'Costing names the client and the bid by these.'),
+    check(Boolean(bid.deadline), 'Deadline', bid.deadline ? deadlineCheck(bid, days) : 'Not in the bid', 'Costing shows the deadline beside the price.'),
+    check(receipt !== null, 'Bid document', receipt ? receipt.original.filename : unread ?? 'Not read', 'Costing’s Scope station reads the requirements from this document.'),
   ];
 
   const extras = missing.filter((m) => m !== 'Client' && m !== 'Deadline');
@@ -237,8 +245,8 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
   const startStation = (
     <StationLayout
       id="station-start"
-      label="Ready to start Costing"
-      title={<span className="sl-work__who">{phone ? <span><strong>Ready to start Costing.</strong> Check and go.</span> : 'Ready to start Costing · check and go'}</span>}
+      label={reviewing ? 'Waiting for the review' : 'Ready to start Costing'}
+      title={<span className="sl-work__who">{reviewing ? (phone ? <span><strong>Tola is still reviewing.</strong></span> : 'Tola is still reviewing the RFP') : phone ? <span><strong>Ready to start Costing.</strong> Check and go.</span> : 'Ready to start Costing · check and go'}</span>}
       badge={<Tag tone="done">BID LOGGED</Tag>}
       work={
         <>
@@ -257,6 +265,8 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
           )}
           {assigned || done ? (
             <p className="st-foot">{done && view.kind === 'done' ? `Costing has started. ${view.label} costs this bid.` : 'Costing has started for this bid.'}</p>
+          ) : reviewing ? (
+            <p className="st-foot">{REVIEWING}</p>
           ) : canStart ? (
             <>
               <ColHead title="Who costs it" note="Choose one" />
@@ -289,7 +299,7 @@ export function ReceivedBidStations({ caseId }: { caseId: string }) {
             { key: 'open', label: 'Open questions', sub: missing.length > 0 ? missing.join(', ') : undefined, value: missing.length },
           ]}
           summary={{ label: 'Owner', value: chosen ? first(chosen.label) : 'Choose one' }}
-          action={assigned || done ? undefined : { label: unconfirmed ? ASSIGN_PM_TEXT.checkAgain : 'Start Costing', onClick: start, reason: canStart ? fieldProblem : 'Costing cannot be started from here yet.', busy, busyLabel: 'Starting…' }}
+          action={assigned || done ? undefined : { label: unconfirmed ? ASSIGN_PM_TEXT.checkAgain : 'Start Costing', onClick: start, reason: reviewing ? REVIEWING : canStart ? fieldProblem : 'Costing cannot be started from here yet.', busy, busyLabel: 'Starting…' }}
           note={assigned || done ? 'Costing has started. You will see it in My work.' : `Records you and the time. Creates the Costing work for ${bid.title}. Nothing to upload.`}
           back={
             <Button kind="link" onClick={() => pick('read')}>

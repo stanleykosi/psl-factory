@@ -191,3 +191,88 @@ class ExecutionSettingsTests(TestCase):
                                                 {'field': 'Publisher', 'role': 'PM'}])
         self.assertEqual(commercial['limits']['max_steps'], 60)
         self.assertEqual(self.client.post(path, {}, content_type='application/json').status_code, 405)
+
+
+class RfpReviewBeforeProjectManagerTests(TestCase):
+    """11 Dec 2026 (finding 51): a new bid's department review waited for a PM that only its own result lets the PMO Lead
+    assign. Production-like: a real bid, the specialist-source policy in force with P45, the review's work enrolled."""
+
+    setUp_organisation = bid.BidAssignmentWorkTests.setUp_organisation
+    url = bid.BidAssignmentWorkTests.url
+    read = bid.BidAssignmentWorkTests.read
+    send = bid.BidAssignmentWorkTests.send
+    draft = bid.BidAssignmentWorkTests.draft
+    review = bid.BidAssignmentWorkTests.review
+    in_force_rules = bid.BidAssignmentWorkTests.in_force_rules
+    setUp = bid.BidAssignmentWorkTests.setUp
+    fresh = bid.BidAssignmentWorkTests.fresh
+    screen = bid.BidAssignmentWorkTests.screen
+    post = bid.BidAssignmentWorkTests.post
+    command = ExecutionSettingsTests.command
+
+    def enrolled(self):
+        from apps.agents import specialist_memory
+        from apps.workflows import native_stations
+        from apps.workflows.models import NativeStation
+
+        self.command('--apply')
+        self.assertFalse(self.project.synthetic)
+        # As on production: the organisation's specialist-source policy (every process, P45 included) reaches the project.
+        call_command('activate_specialist_reading', tenant='acme', model='test-model', apply=True, stdout=StringIO())
+        self.assertEqual(resolve(specialist_memory.COMPONENT, self.project).status, 'ACTIVE')
+        station = NativeStation.objects.get(process='P45', subject_pk=str(self.bid.pk))
+        return native_stations.enroll(station.pk)
+
+    def test_the_review_of_a_new_bid_goes_to_the_pmo_lead_who_assigns_bids_not_to_a_pm_it_cannot_have_yet(self):
+        work = self.enrolled()
+        _, value = factory.profile(work)
+        self.assertEqual(value['information_resolver_id'], self.pat.pk)
+        factory.run_once(work.pk)
+        work.refresh_from_db()
+        self.assertNotIn('project manager', work.finding)
+        self.assertNotEqual(work.status, 'waiting')
+
+    def test_once_a_pm_is_named_the_review_goes_to_the_pm_again(self):
+        work = self.enrolled()
+        role_sync.name_pm(self.pat, self.project, self.camala, {'intake': self.bid.pk, 'assignment_evidence': None})
+        _, value = factory.profile(FactoryWork.objects.get(pk=work.pk))
+        self.assertEqual(value['information_resolver_id'], self.camala.pk)
+
+    def test_the_fallback_is_only_for_the_rfp_review_and_changes_nobody_s_authority(self):
+        from types import SimpleNamespace
+
+        work = self.enrolled()
+        config = resolve(DEFINITIONS['process-handoff/v1']['component'], self.project).configuration
+        value = {'information_resolver_id': None}
+        other = SimpleNamespace(definition='process-handoff/v1', case=self.project, native_station=SimpleNamespace(process='P46'))
+        with self.assertRaisesMessage(settings_.RoleMissing, 'names no project manager'):
+            settings_.people(other, config, value)          # another process still waits for its PM
+        self.assertEqual(settings_.people(work, config, value)['information_resolver_id'], self.pat.pk)
+        # Camala is not the bid assigner: she still cannot assign, and nobody gained the right to.
+        self.post(self.pat, user=self.camala, status=404)
+
+    def test_a_review_that_waited_for_a_pm_resumes_after_the_fix_with_no_manual_change(self):
+        from apps.workflows import factory_progress
+        from apps.workflows.models import FactoryProgress
+
+        work = self.enrolled()
+        old = ('owner_needed: Waiting for a project manager: Who does what names no project manager for this project. '
+               'Name one in Setup, Who does what; the work carries on the next time it runs.')
+        FactoryWork.objects.filter(pk=work.pk).update(status='waiting', finding=old)
+        FactoryProgress.objects.filter(work=work).update(status='held')
+        from importlib import import_module
+        from django.apps import apps as django_apps
+        import_module('apps.workflows.migrations.0131_wake_rfp_review_waiting_for_pm').wake(django_apps, None)
+        job = FactoryProgress.objects.get(work=work)
+        self.assertEqual(job.status, 'waiting')
+        factory_progress.run_once(work_id=work.pk)
+        work.refresh_from_db()
+        self.assertNotIn('project manager', work.finding)
+        self.assertNotEqual(FactoryProgress.objects.get(work=work).status, 'held')
+
+    def test_the_assignment_read_says_whether_the_review_has_reached_the_department(self):
+        self.assertTrue(self.screen()['review_reached'])      # no specialist review in force for this bid: nothing to wait for
+        self.enrolled()
+        self.assertFalse(self.screen()['review_reached'])
+        self.post(self.camala, status=422)                   # the same check the assignment itself makes
+        self.assertTrue(self.screen()['review_reached'] is False)
