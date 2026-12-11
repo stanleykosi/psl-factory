@@ -144,7 +144,15 @@ def preflight(version):
     reporting_binding=MinutesReportBinding.objects.filter(version=version).select_related('meeting','report__case').first()
     if reporting_binding:
         from apps.pmo.reporting import binding_manifest
-        if reporting_binding.manifest!=binding_manifest(reporting_binding):
+        current=binding_manifest(reporting_binding)
+        if reporting_binding.manifest.get('source_mode')=='weekly_client_facts/v1':
+            # A weekly report is a snapshot of one week (11 Dec 2026): later project activity outside the week never blocks its review,
+            # the same week rule as the report page (factory_reporting.manifest_current).
+            from apps.workflows.factory_reporting import manifest_current
+            unchanged=manifest_current(reporting_binding.manifest,current,version.created_at)
+        else:
+            unchanged=reporting_binding.manifest==current
+        if not unchanged:
             findings.append('Meeting/action/report source snapshot changed; draft and review a new revision')
     from apps.pmo.models import DeliveryDocumentBinding
     delivery_binding=DeliveryDocumentBinding.objects.filter(version=version).select_related('dossier__case').first()
