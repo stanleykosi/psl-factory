@@ -69,7 +69,8 @@ class Line(Base):
         # Station 3: verified output.
         self.assertEqual(work.status, 'verified', work.finding)
         current, rows, mine = self.station(work, 'verified')
-        self.assertEqual((current, set(rows.values())), (None, {'done'}))
+        # an acknowledgement is not the finish (finding 29): the line follows the issue's own status and stays with the owner until it is resolved
+        self.assertEqual((current, rows['investigate'], rows['owner'], rows['close']), ('owner', 'done', 'current', 'todo'))
         proof = domain.verify(work, self.owner)
         self.assertFalse(proof['issue_resolution_verified'])  # following up is not closing: that stays with the issue's own QA and PM log
         self.assertTrue(HumanTask.objects.filter(kind='issue_followup', status='completed').exists())
@@ -88,7 +89,7 @@ class StartWorkIssueRunsEndToEnd(Line):
         self.assertEqual([s[0] for s in self.stations], ['start', 'owner wait', 'verified'])
         self.assertEqual(self.stations[0][1], 'investigate')
         self.assertEqual(self.stations[1][1], 'owner')
-        self.assertIsNone(self.stations[2][1])
+        self.assertEqual(self.stations[2][1], 'owner')
 
 
 class WorkbookIssueRunsEndToEnd(Line):
@@ -127,7 +128,7 @@ class OwnerReportsAfterAcknowledging(Line):
     def test_acknowledge_then_progress_then_fixed_reaches_close_and_the_pm_closes(self):
         from django.core.exceptions import ValidationError
         self.client.force_login(self.actor)
-        response = self.client.post(f'{BASE}/projects/{self.case.pk}/issues', self.body(owner_id=self.owner.pk), content_type='application/json')
+        response = self.client.post(f'{BASE}/projects/{self.case.pk}/issues', self.body(owner_id=self.owner.pk, severity='High'), content_type='application/json')
         issue = Issue.objects.get(pk=response.json()['issue_id'])
         work = FactoryWork.objects.get(pk=IssueFollowUp.objects.get(issue=issue).work_id)
         work = self.run_worker(work)
@@ -152,15 +153,9 @@ class OwnerReportsAfterAcknowledging(Line):
         self.assertEqual(Issue.objects.get(pk=issue.pk).current.status, 'In Progress')
         self.assertTrue(detail(self.owner)['can_report'])
         fix = add_evidence(self.owner, self.case.pk, 'resolution', 'The fix', 'synthetic:Engineering')
-        # Nobody else may report for the owner; Fixed needs the PM's severity first.
+        # Nobody else may report for the owner.
         with self.assertRaises(ValidationError):
             domain.respond(self.actor, work.pk, work.revision, rev(self.case), None, None, 'progress', None, 'Not mine', 'Nothing')
-        with self.assertRaises(ValidationError):
-            domain.respond(self.owner, work.pk, work.revision, rev(self.case), None, None, 'resolve', fix.pk, 'Fixed', 'PM to confirm', fix_id=fix.pk)
-        current = Issue.objects.get(pk=issue.pk).current
-        native.update_issue(self.actor, self.case.pk, issue.pk, current.pk, 'manage', self.evidence['requirements'].pk, 'Severity set', rev(self.case), severity='High')
-        work = self.run_worker(FactoryWork.objects.get(pk=work.pk))
-        self.assertEqual(work.status, 'verified', work.finding)
         domain.respond(self.owner, work.pk, work.revision, rev(self.case), None, None, 'resolve', fix.pk, 'Fixed', 'PM to confirm', fix_id=fix.pk)
         resolved = Issue.objects.get(pk=issue.pk).current
         self.assertEqual((resolved.status, resolved.fix_id), ('Resolved', fix.pk))

@@ -229,7 +229,7 @@ def respond(actor,work_id,expected,case_expected,task_id,task_revision,operation
     # No task id: the named owner reports again after an earlier update was checked (the work is verified and no task is open).
     again=task_id is None
     if work.cancel_requested or work.status in ['cancelled','followup_needed'] or (work.status=='verified' and not again):raise ValidationError('Stopped or verified work cannot accept a new response')
-    issue,_=source(work,actor)
+    issue,_=source(work,actor);prior_state=issue.current_id
     if again:
         if work.status!='verified' or tasks(work).filter(status='open').exists() or actor.pk!=issue.current.owner_id:raise ValidationError('Only the current responsible owner may report on an issue whose last update was checked')
         task=None
@@ -258,7 +258,7 @@ def respond(actor,work_id,expected,case_expected,task_id,task_revision,operation
     work.case.refresh_from_db();_,data=inputs(actor,work.case,issue.pk)
     work.source_head=capture(actor,work.case,data,'factory.issue_owner_source')
     if again:
-        task=HumanTask.objects.create(case=work.case,kind='issue_followup',required_role='Issue owner',created_by=actor,status='completed',factory_key=f'factory:{work.pk}:issue:{work.source_head_id}',context={'work':work.pk,'head':work.source_head_id,'issue_id':issue.pk,'state_id':state.pk,'owner_id':issue.current.owner_id})
+        task=HumanTask.objects.create(case=work.case,kind='issue_followup',required_role='Issue owner',created_by=actor,status='completed',factory_key=f'factory:{work.pk}:issue:{work.source_head_id}',context={'work':work.pk,'head':work.source_head_id,'issue_id':issue.pk,'state_id':prior_state,'owner_id':issue.current.owner_id})
     else:task.status='completed';task.revision+=1;task.save(update_fields=['status','revision'])
     TaskEvent.objects.create(task=task,actor=actor,action='issue.owner_response',data={'work':work.pk,'head':work.source_head_id,'state_id':state.pk,'evidence_id':evidence_id})
     work.status='ready';work.finding='';work.revision+=1;work.save()
