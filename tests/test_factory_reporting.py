@@ -741,6 +741,13 @@ class FactoryReportingTests(TestCase):
         self.finish()
         self.assertNotEqual(reporting.document(self.work).pk, old.pk)
 
+    def change_meeting_in_the_week(self):
+        """A new version of a meeting held in the report's week (the meetings and milestones in the week are the report's sources)."""
+        record_meeting(self.actor, self.case.pk, 'STATUS-001', 'status', self.meeting.occurred_at, 'Review delivery and actions',
+                       'Delivery progress was corrected after the report was drafted.', [self.actor.pk],
+                       [{'text': 'Confirm the current delivery plan.', 'evidence_id': self.notes.pk}], self.notes.pk, rev(self.case),
+                       meeting_id=self.meeting.meeting_id)
+
     def test_changed_sources_are_flagged_and_reviewed_with_the_existing_correction(self):
         """L10 stations (10 Dec 2026): the read says the sources changed, and the existing correction write, with the words unchanged, takes the new snapshot."""
         self.start_work()
@@ -751,8 +758,7 @@ class FactoryReportingTests(TestCase):
         self.assertFalse(before['sources_changed'])
         self.assertEqual(set(before['week']), {'meetings', 'actions', 'milestones', 'issues', 'changes'})
         self.assertTrue(before['collected_at'])
-        change_action(self.actor, self.case.pk, self.item.pk, 'complete', self.notes.pk,
-                      'Actual evidence-backed completion', rev(self.case), 1)
+        self.change_meeting_in_the_week()
         stuck = self.client.get(detail).json()
         self.assertTrue(stuck['sources_changed'])
         self.assertIsNotNone(stuck['editable_parts'])
@@ -762,6 +768,31 @@ class FactoryReportingTests(TestCase):
         response = self.client.post(detail, fields, content_type='application/json')
         self.assertLess(response.status_code, 300, response.content)
         self.assertFalse(self.client.get(detail).json()['sources_changed'])
+
+    def test_later_project_activity_does_not_block_the_lead_review_but_a_changed_source_does(self):
+        """Finding 50 (11 Dec 2026): the review gate uses the same week rule as the report page."""
+        from apps.documents.controlled import current_version
+        self.start_work()
+        self.advance()
+        version = reporting.document(self.work)
+        create_action(self.actor, self.case.pk, 'LATER-ACTION', 'Raised after the report was drafted',
+                      self.actor.pk, timezone.now() + timedelta(days=3), self.notes.pk,
+                      'Later commitment', rev(self.case), self.meeting.meeting_id)
+        self.assertEqual(current_version(self.case, version.pk).pk, version.pk)
+        self.assertTrue(reporting.projection(self.actor, self.work)['lead_turn'])
+        self.review()
+        self.advance()
+        self.assertEqual(self.work.status, 'verified', self.work.finding)
+
+    def test_a_source_changed_inside_the_week_still_blocks_the_lead_review(self):
+        from apps.documents.controlled import current_version
+        self.start_work()
+        self.advance()
+        version = reporting.document(self.work)
+        self.change_meeting_in_the_week()
+        with self.assertRaises(ValidationError):
+            current_version(self.case, version.pk)
+        self.assertFalse(reporting.projection(self.actor, self.work)['lead_turn'])
 
     def test_a_correction_to_what_tola_wrote_is_listed_for_the_reviewer(self):
         from apps.core.services import event
@@ -1162,8 +1193,7 @@ class FactoryReportingTests(TestCase):
         binding = MinutesReportBinding.objects.get(version=version)
         self.assertEqual(binding.manifest, binding_manifest(binding))
         self.assertEqual(set(binding.manifest), {'source_mode', 'meetings', 'actions', 'milestones', 'issues', 'changes', 'client_content'})
-        change_action(self.actor, self.case.pk, self.item.pk, 'complete', self.notes.pk,
-                      'Source-owned completion changes exact selected fact set', rev(self.case), 1)
+        self.change_meeting_in_the_week()
         self.assertNotEqual(binding.manifest, binding_manifest(binding))
         with self.assertRaises(ValidationError):
             reporting.bound_document(self.work)
