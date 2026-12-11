@@ -184,6 +184,8 @@ function detail(bid, scenario) {
     bid: { ...bid, revision: revisionOf(bid) },
     setup_required: scenario === 'rb_setup',
     assignment: existing,
+    // 11 Dec 2026: the department's review of the RFP has reached the department (the rb_review_pending scenario: it has not).
+    review_reached: scenario !== 'rb_review_pending',
     roles: scenario === 'rb_one_role' ? ['Head of PMO'] : ['Head of PMO', 'PMO Lead'],
     nominees: scenario === 'rb_no_nominees' ? [] : scenario === 'rb_no_count' ? NOMINEES.map((n) => ({ ...n, open_projects: null })) : NOMINEES,
     next_steps: scenario === 'rb_no_steps' ? [] : STEPS,

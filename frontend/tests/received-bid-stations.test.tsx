@@ -16,17 +16,26 @@ vi.mock('next/navigation', () => ({ usePathname: () => '/received-bids/x', useRo
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const TOKEN = 'mock-csrf-pm';
 const CASE = '2f0c8a54-6b0e-4f7a-9d1a-0c5b2f6f1a11';
+const RECEIPT: Record<string, unknown> = {
+  id: 77, case_id: CASE, reference: 'RFP-2026-041', number: 1, current: true, received_at: '2026-11-20T09:30:00Z', deadline_status: 'stated',
+  deadline_at: '2020-12-05T17:00:00Z', note: null, replacements: [],
+  customer_instructions: { prospect_name: 'Northwind Bank plc', submission_method: 'email', submission_target: 'bids@northwind.example', source_version: 1 },
+  original: { filename: 'rfp.pdf', bytes: 482113, download_url: '/api/v1/received-bids/original' },
+};
 let scenario: string | undefined;
+let receiptBody: Record<string, unknown> | null = null;
 let fetchStub: ReturnType<typeof vi.fn<(request: Request) => Promise<Response>>>;
 const posts = () => fetchStub.mock.calls.map(([r]) => r).filter((r) => r.method === 'POST' && /\/assignment$/.test(new URL(r.url).pathname));
 
 beforeEach(() => {
   resetReceivedBids();
   scenario = undefined;
+  receiptBody = null;
   setCsrfToken(TOKEN);
   fetchStub = vi.fn(async (request: Request) => {
     const url = new URL(request.url);
     if (url.pathname === '/api/v1/session') return json(200, { csrf_token: 'fresh', signed_in: true, next_url: '/' });
+    if (receiptBody && /\/receipts\/77$/.test(url.pathname)) return json(200, receiptBody);
     const raw = request.method === 'GET' ? '' : await request.clone().text();
     const [status, body] = receivedBids({ method: request.method.toLowerCase(), url, raw, rawBytes: new Uint8Array(), contentType: null, scenario, csrfOk: request.headers.get('x-csrftoken') === TOKEN, persona: 'finance_lead' });
     return json(status, body);
@@ -49,6 +58,7 @@ const bar = () => screen.getByRole('list', { name: /Bid stations in order/ });
 
 describe('Read the bid', () => {
   it('two stations, the first the reader’s turn; the bid as logged in rows with Why?, no source chips, nothing to remove', async () => {
+    receiptBody = { ...RECEIPT, customer_instructions: null };   // a bid whose receipt states no client or way to submit
     await open();
     const items = within(bar()).getAllByRole('listitem');
     expect(items).toHaveLength(2);
@@ -145,5 +155,62 @@ describe('the phone page', () => {
     fireEvent.click(within(stations).getByRole('button', { name: /Station 02/ }));
     await screen.findByText(/Ready to start Costing/);
     expect(within(screen.getByRole('region', { name: 'Your action' })).getByRole('button', { name: 'Start Costing' })).toBeTruthy();
+  });
+});
+
+// 11 Dec 2026 (findings 51 to 53): the review wait, the receipt's own values, and "Deadline passed".
+
+describe('Waiting for the department review (finding 51)', () => {
+  const toStart = async () => {
+    await open();
+    fireEvent.click(within(bar()).getByRole('button', { name: /Confirm and start Costing/ }));
+  };
+
+  it('says Tola is still reviewing and holds Start Costing, with no owner to choose and nothing sent', async () => {
+    scenario = 'rb_review_pending';
+    await toStart();
+    await screen.findByText('Tola is still reviewing the RFP');
+    expect(screen.queryByText('Ready to start Costing · check and go')).toBeNull();
+    expect(screen.getAllByText('Tola is still reviewing the RFP. Start Costing unlocks when it’s done.').length).toBeGreaterThan(0);
+    const start = screen.getByRole('button', { name: 'Start Costing' }) as HTMLButtonElement;
+    expect(start.disabled || start.getAttribute('aria-disabled') === 'true').toBe(true);
+    fireEvent.click(start);
+    expect(screen.queryByRole('radiogroup', { name: 'Costing owner' })).toBeNull();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('once the review has reached the department the station is ready as before', async () => {
+    await toStart();
+    await screen.findByText('Ready to start Costing · check and go');
+    expect(screen.queryByText(/Tola is still reviewing/)).toBeNull();
+  });
+});
+
+describe('The bid from its receipt (findings 52 and 53)', () => {
+  it('shows the client and how to submit from the receipt, not "Not stated in the bid"', async () => {
+    receiptBody = RECEIPT;
+    await open();
+    await screen.findAllByText('Northwind Bank plc');
+    expect(screen.getByText('By email · bids@northwind.example')).toBeTruthy();
+    expect(screen.queryByText('Not stated in the bid')).toBeNull();
+    fireEvent.click(within(bar()).getByRole('button', { name: /Confirm and start Costing/ }));
+    await screen.findAllByText('rfp.pdf');
+    expect(screen.queryByText('Not read')).toBeNull();
+  });
+
+  it('says Deadline passed, never "Passed left"', async () => {
+    receiptBody = RECEIPT;
+    await open();
+    await screen.findAllByText('Northwind Bank plc');
+    fireEvent.click(within(bar()).getByRole('button', { name: /Confirm and start Costing/ }));
+    await screen.findByText(/Deadline passed/);
+    expect(document.body.textContent).not.toContain('Passed left');
+  });
+
+  it('a receipt that could not be read is said so, not shown as not stated in the bid', async () => {
+    scenario = 'rb_receipt_down';
+    await open();
+    await waitFor(() => expect(screen.getAllByText('Couldn’t read the bid’s details').length).toBeGreaterThan(0));
+    expect(screen.queryByText('Not stated in the bid')).toBeNull();
   });
 });

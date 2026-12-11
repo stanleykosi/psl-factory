@@ -10009,6 +10009,7 @@ export interface operations {
                             role: string;
                             intake_id: number;
                         } | null;
+                        review_reached: boolean;
                         roles: string[];
                         nominees: {
                             id: number;
