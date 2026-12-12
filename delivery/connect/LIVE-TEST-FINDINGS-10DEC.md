@@ -445,3 +445,7 @@ Fixed on live (Ibadan Dairies): 43 (UAT passed NGN 1,531,200 and Full rollout NG
   - What: #354 skips it on PMO processes (keeps P41 weekly report and P34 invoice preparation, which moves money) and wakes the minutes.
 - **65 · Attendance marked at "The meeting" is lost.** Both attendees were marked (counter showed 2) while Tola read; the next station said "0 people marked present".
 - Delivery app deploy: #352 (SOW review reads) merged and the app deployed ~03:55 after backup "pre-352 app 12 Dec".
+- **66 · Nobody can complete a milestone on production.**
+  - Why: Milestones shows no "Mark complete" for the PM or the PMO Lead, and /milestones/completions returns "unavailable" to both. Read-only check: the PMO Lead holds a milestone.complete grant on Ogun, but a staff membership switches project grants off (only admin/CTO/CEO keep them); the PM's managed-project actions (pm_projects.PM_PROJECT_ACTIONS) do not include milestone.complete, and the PM has no such grant. So no Finance hand-off can ever start.
+  - Where: /projects/<id>/milestones, production (and any staffed setup).
+  - What: needs the design engineer's call on who completes a milestone — the project's PM (the page says "Completing a milestone is the PM's fact") or the PMO Lead for the PM's team — then add that action to that role's scope. Held: authority change.
