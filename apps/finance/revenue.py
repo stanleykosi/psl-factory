@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db import connection
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 
@@ -68,6 +69,9 @@ def capture(actor,case_id,body):
     data['rate'] = Decimal(data['rate']) if data['rate'] is not None else None
     if data['quantity'] <= 0:
         raise ValidationError('Supply a positive billable quantity.')
+    with connection.cursor() as cursor:
+        cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',
+                       [f"activity/{case.tenant}/{case.synthetic}/{data['reference']}"])
     duplicate = RevenueEntry.objects.filter(case__tenant=case.tenant,case__synthetic=case.synthetic,
                                             reference=data['reference']).first()
     if duplicate:

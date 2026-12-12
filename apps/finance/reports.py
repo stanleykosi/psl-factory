@@ -21,7 +21,7 @@ def active(case,period):
 
 
 def status(row):
-    decisions = [a.action for a in row.actions.all() if a.action in ('submitted','approved','returned')]
+    decisions = [a.action for a in sorted(row.actions.all(),key=lambda a:a.pk) if a.action in ('submitted','approved','returned')]
     return decisions[-1] if decisions else 'draft'
 
 

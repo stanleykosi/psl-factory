@@ -1,5 +1,6 @@
 """PSL's four workbook layouts, revision one. Amounts are signed NGN, never binary floats."""
 import calendar
+import re
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 
@@ -176,8 +177,8 @@ class Calculation:
             saved = self.value('GL','D'+str(r))
             if last is None or saved is None or Decimal(money(last-saved)) != 0:
                 self.check(f'Ledger row {r}',last,saved,'Check this entry and the previous running balance.')
-                break
-        if last_date and last_date.month != self.start.month and r == 220:
+                # Continue checking dates even if an earlier running total was wrong.
+        if last_date and last_date.month != self.start.month:
             raise ValidationError('The ledger does not reach the chosen month.')
         if any(re.fullmatch('C[0-9]+', a) and int(a[1:])>220 and self.value('GL',a) is not None for a in self.book.read('GL')):
             raise ValidationError('The ledger has additional rows. Check the end of this schedule before importing.')

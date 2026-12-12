@@ -11,10 +11,10 @@
 .fr .fr-grid>* {padding:18px;background:var(--surface);border:0;display:flex;align-items:start;flex-direction:column;gap:9px;text-align:left;min-width:0}
 .fr .fr-grid strong {font-size:clamp(16px,1.25vw,23px);font-weight:650;letter-spacing:-.025em;overflow-wrap:anywhere}
 .fr .fr-grid b {margin-top:auto;font-size:14px}
-.fr label {display:grid;gap:4px;font-size:13px;max-width:100%;font-weight:500;min-width:0}
-.fr input,.fr select,.fr button,.fr .fr-actions a {background:var(--surface);color:var(--ink);padding:10px 12px;min-height:42px;font:inherit;border:1px solid var(--ink);border-radius:0;max-width:100%;text-decoration:none}
+.fr .psl-field {min-width:0;max-width:100%}.fr .fr-fields>.psl-field {flex:1 1 210px}
+.fr .fr-actions a {background:var(--surface);color:var(--ink);padding:10px 12px;min-height:42px;font:inherit;border:1px solid var(--ink);border-radius:0;max-width:100%;text-decoration:none}
 .fr button,.fr summary {cursor:pointer}
-.fr button.fr-primary,.fr button[aria-pressed=true],.fr button:not(:disabled):hover,.fr .fr-actions a:hover {background:var(--ink);color:var(--surface)}
+.fr button[aria-pressed=true],.fr-tile:not(:disabled):hover,.fr-lines button:not(:disabled):hover,.fr .fr-actions a:hover {background:var(--ink);color:var(--surface)}
 .fr button:hover small,.fr button[aria-pressed=true] small {color:inherit}
 .fr button:disabled {opacity:.58;cursor:default}
 .fr .fr-fields,.fr .fr-actions {margin:12px 0}
@@ -31,4 +31,4 @@
 .fr-bar {flex:1;height:15px;background:#e5ece8}
 .fr-bar i {display:block;height:100%;background:#17654c}
 .fr-answer {white-space:pre-line}
-@media(max-width:800px) {.fr-reader {grid-template-columns:100%}.fr-lines {max-height:320px}.fr .fr-fields>label {width:100%}.fr .fr-actions {align-items:stretch}.fr-lines button {flex-wrap:wrap}}
+@media(max-width:800px) {.fr-reader {grid-template-columns:100%}.fr-lines {max-height:320px}.fr .fr-fields>.psl-field {width:100%}.fr .fr-actions {align-items:stretch}.fr-lines button {flex-wrap:wrap}}

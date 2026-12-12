@@ -1,3 +1,4 @@
+import { Button, Select, TextField } from '@/components';
 import { useCallback, useState } from 'react';
 
 import { ask, errorText, naira, report, review, useData, type Kind } from './service';
@@ -35,7 +36,7 @@ export function ReportReader({ scope, edition, reload, replace }: Props) {
     <header><div><span>{row.period} / Version {row.version} / {row.state}</span><h2>{row.name}</h2></div>
       <div className="fr-actions">
         <a download href={'/api/v1/finance/reports/'+scope+'/edition/'+edition+'/file'}>Download Finance copy</a>
-        {row.current && row.state!=='submitted' && <button onClick={() => replace(row.kind)}>Upload a revision</button>}
+        {row.current && row.state!=='submitted' && <Button kind="secondary" onClick={() => replace(row.kind)}>Upload a revision</Button>}
       </div>
     </header>
     <p>Private copy · {row.sheets.length} source sheets with saved values and a review tab. Check access before sharing.</p>
@@ -51,15 +52,13 @@ export function ReportReader({ scope, edition, reload, replace }: Props) {
     </details>
     <div className="fr-reader">
       <div>
-        <label>Figures in naira<select value={filter} onChange={e => { setFilter(e.target.value); setSelected(''); setAnswer(''); }}>
-          <option value="">All sections</option><option value="gaps">Missing evidence</option>
-          {[...new Set(row.figures.map(f=>f.section))].map(s => <option key={s}>{s}</option>)}
-        </select></label>
-        <div className="fr-lines">{lines.map(f => <button key={f.key} disabled={busy} aria-pressed={selected===f.key}
+        <Select label="Figures in naira" placeholder="All sections" value={filter || 'all'} onChange={s=>{ setFilter(s==='all'?'':s);setSelected('');setAnswer(''); }}
+          options={[{value:'all',label:'All sections'},{value:'gaps',label:'Missing evidence'},...[...new Set(row.figures.map(f=>f.section))].map(s=>({value:s,label:s}))]} />
+        <div className="fr-lines">{lines.map(f => <Button kind="bare" key={f.key} disabled={busy} aria-pressed={selected===f.key}
           onClick={() => { setSelected(f.key===selected ? '' : f.key); setAnswer(''); setNote(''); }}>
           <span>{f.label}<small>{f.section} · {f.basis}{f.gap && !f.support ? ' · Check evidence' : ''}</small></span>
           <b>{naira(f.amount)}</b>
-        </button>)}
+        </Button>)}
         {!lines.length && <p>No outstanding figures in this selection.</p>}</div>
       </div>
       <aside>
@@ -68,18 +67,18 @@ export function ReportReader({ scope, edition, reload, replace }: Props) {
           {current.gap && <p className="fr-notice">{current.gap}</p>}
           {current.support && <p>Supporting reference · {current.support}</p>}
           <details open><summary>How this was worked out</summary>{current.trace.map((t,i) => <p key={i}>{t}</p>)}</details>
-          <button onClick={() => { setSelected(''); setAnswer(''); }}>Ask about the full report</button>
+          <Button kind="secondary" onClick={() => { setSelected(''); setAnswer(''); }}>Ask about the full report</Button>
         </> : <p>Select a figure to see its source and calculation.</p>}
         <h3>Ask Chidi</h3>
         <div className="fr-actions">
-          <button disabled={busy} onClick={() => void explain('Report summary',selected || undefined)}>{current ? 'Explain this figure' : 'Summarise report'}</button>
-          <button disabled={busy} onClick={() => void explain('What is missing?')}>What is missing?</button>
+          <Button kind="secondary" disabled={busy} onClick={() => void explain('Report summary',selected || undefined)}>{current ? 'Explain this figure' : 'Summarise report'}</Button>
+          <Button kind="secondary" disabled={busy} onClick={() => void explain('What is missing?')}>What is missing?</Button>
         </div>
         <form className="fr-fields" onSubmit={e => {
           e.preventDefault(); void explain(String(new FormData(e.currentTarget).get('question')),selected || undefined);
         }}>
-          <label>Question<input name="question" maxLength={800} required placeholder="Where did profit come from?" /></label>
-          <button disabled={busy}>Ask</button>
+          <TextField label="Question" name="question" maxLength={800} required placeholder="Where did profit come from?" />
+          <Button type="submit" disabled={busy}>Ask</Button>
         </form>
         {answer && <p role="status" className="fr-answer">{answer}</p>}
       </aside>
@@ -87,10 +86,10 @@ export function ReportReader({ scope, edition, reload, replace }: Props) {
     <h3>Finance review</h3>
     {!!row.pending || !!fails.length ? <p>Resolve the differences and missing inputs before approval. A reviewer can return this draft with a note.</p> : <p>Check the supporting records before signing off.</p>}
     {!!row.allowed.length && <>
-      <label>Review note or source reference<input value={note} onChange={e => setNote(e.target.value)} maxLength={800} /></label>
+      <TextField label="Review note or source reference" value={note} onChange={e => setNote(e.target.value)} maxLength={800} />
       <div className="fr-actions">{row.allowed.map(a => a==='support' && (!current?.gap || current.amount===null) ? null :
-        <button key={a} className={a==='submitted' || a==='approved' ? 'fr-primary' : ''} disabled={busy || !note.trim()}
-          onClick={() => void act(a as keyof typeof labels)}>{labels[a as keyof typeof labels]}</button>)}</div>
+        <Button key={a} kind={a==='submitted' || a==='approved' ? 'start' : 'secondary'} disabled={busy || !note.trim()}
+          onClick={() => void act(a as keyof typeof labels)}>{labels[a as keyof typeof labels]}</Button>)}</div>
     </>}
     {notice && <p role="alert">{notice}</p>}
     {row.history.map((h,i) => <p key={i}><strong>{h.action}</strong> · {new Date(h.at).toLocaleString('en-GB')} · {h.note}</p>)}

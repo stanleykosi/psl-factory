@@ -32,7 +32,8 @@ class Book:
             if (len(files) > 750 or sum(item.file_size for item in files) > 65_000_000 or
                     len(set(z.namelist())) != len(files) or
                     any(item.file_size > 12_000_000 or item.flag_bits & 1 for item in files) or
-                    any(name.lower().endswith(('.bin', '.vba', '.exe')) for name in z.namelist())):
+                    any(name.lower().endswith(('.bin', '.vba', '.exe')) and
+                        not re.fullmatch(r'xl/printerSettings/printerSettings\d+\.bin',name) for name in z.namelist())):
                 raise ValueError()
             rels = {n.get('Id'): posixpath.normpath(posixpath.join('xl', n.get('Target'))).lstrip('/')
                     for n in xml(z.read('xl/_rels/workbook.xml.rels')) if not n.get('TargetMode')}

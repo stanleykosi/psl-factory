@@ -1,5 +1,6 @@
 'use client';
 
+import { Button, Select, TextField, FileUpload } from '@/components';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
@@ -34,10 +35,9 @@ export function Reports() {
   return <div className="fr">
     <header><div><span>Finance / Reporting</span><h1>Finance reports</h1></div>
       <div className="fr-fields">
-        <label>Finance workspace<select value={id} onChange={e => { setEdition(0); setScope(e.target.value); }}>
-          {data?.finance.map(s => <option key={s.id} value={s.id}>{s.name}{s.sample ? ' (sample)' : ''}</option>)}
-        </select></label>
-        <label>Report month or forecast start<input type="month" value={period} onChange={e => { setEdition(0); setPeriod(e.target.value); }} /></label>
+        <Select label="Finance workspace" placeholder="Choose a workspace" value={id} onChange={s=>{setEdition(0);setScope(s);}}
+          options={(data?.finance??[]).map(s=>({value:s.id,label:s.name+(s.sample ? ' (sample)' : '')}))} />
+        <TextField label="Report month or forecast start" type="month" value={period} onChange={e => { setEdition(0); setPeriod(e.target.value); }} />
       </div>
     </header>
     {error && <p role="alert">{error}</p>}
@@ -58,6 +58,7 @@ function Board({ scope, period, data, edition, open, changeMonth, reload }: Prop
   const [kind, setKind] = useState<Kind | null>(null);
   const [invoice, setInvoice] = useState(false);
   const [notice, setNotice] = useState('');
+  const [file,setFile] = useState<File>();
   const [saving, setSaving] = useState(false);
   if (error) return <p role="alert">{error}</p>;
   if (!board) return <p role="status">Reading the selected month…</p>;
@@ -65,21 +66,21 @@ function Board({ scope, period, data, edition, open, changeMonth, reload }: Prop
   return <>
     <div className="fr-grid">{(Object.keys(names) as Kind[]).map(k => {
       const item = board.reports.find(r => r.kind===k);
-      return <button key={k} className="fr-tile" aria-pressed={item ? edition===item.id : kind===k}
-        onClick={() => { setKind(item ? null : k); open(item?.id ?? 0); setNotice(''); }}>
+      return <Button kind="bare" key={k} className="fr-tile" aria-pressed={item ? edition===item.id : kind===k}
+        onClick={() => { setFile(undefined); setKind(item ? null : k); open(item?.id ?? 0); setNotice(''); }}>
         <small>{item ? 'Version ' + item.version + ' / ' + item.state : 'Choose workbook'}</small>
         <strong>{names[k]}</strong><span>{summaries[k]}</span><b>{item ? 'Open report' : 'Generate report'} →</b>
-      </button>;
+      </Button>;
     })}</div>
     <div className="fr-actions">
-      {me.startable_lines.includes('pmo-finance/v1') && <button onClick={() => setInvoice(true)}>Prepare an invoice</button>}
+      {me.startable_lines.includes('pmo-finance/v1') && <Button kind="secondary" onClick={() => setInvoice(true)}>Prepare an invoice</Button>}
       <Link href="/finance/payments">Record or match payment</Link>
       <Link href={'/finance/month-end?period='+period}>Month-end checks</Link>
       <Link href="/assistant">Open Assistant</Link>
-      {!!board.recent.length && <label>Report history<select value={edition} onChange={e => {
-        const r = board.recent.find(row => row.id===Number(e.target.value));
-        setKind(null); if (r) changeMonth(r.period,r.id); else open(0);
-      }}><option value={0}>Choose a version</option>{board.recent.map(r => <option key={r.id} value={r.id}>{r.period} · {names[r.kind]} · v{r.version} · {r.state}</option>)}</select></label>}
+      {!!board.recent.length && <Select label="Report history" placeholder="Choose a version" value={String(edition)} onChange={value=>{
+        const r = board.recent.find(row => row.id===Number(value));
+        setKind(null); if (r) changeMonth(r.period,r.id);
+      }} options={board.recent.map(r=>({value:String(r.id),label:r.period+' · '+names[r.kind]+' · v'+r.version+' · '+r.state}))} />}
     </div>
     {invoice && <StartWorkDrawer caseId={scope} prefill={{ line_key: 'pmo-finance/v1', intake: {} }} onClose={() => setInvoice(false)} />}
     {kind && <section key={kind}>
@@ -87,7 +88,6 @@ function Board({ scope, period, data, edition, open, changeMonth, reload }: Prop
       <p>Select the completed Excel workbook for {period}. We keep the original and check its saved figures. {kind==='forecast' ? 'Use the first month shown on the sheet.' : ''}</p>
       <form className="fr-fields" onSubmit={async e => {
         e.preventDefault();
-        const file = new FormData(e.currentTarget).get('workbook');
         if (!(file instanceof File)) return;
         setSaving(true); setNotice('');
         try {
@@ -95,8 +95,9 @@ function Board({ scope, period, data, edition, open, changeMonth, reload }: Prop
           open(next.id); reload();
         } catch (err) { setNotice(errorText(err)); } finally { setSaving(false); }
       }}>
-        <label>Private workbook · up to 5 MB<input name="workbook" type="file" accept=".xlsx" required /></label>
-        <button className="fr-primary" disabled={saving}>{saving ? 'Checking figures…' : existing ? 'Prepare new version' : 'Generate draft'}</button>
+        <FileUpload label="Private workbook" accept={['.xlsx']} maxBytes={5242880} onFile={setFile} onRemove={()=>setFile(undefined)}
+          state={file ? {status:'uploaded',name:file.name,size:file.size} : {status:'empty'}} pending={saving} />
+        <Button type="submit" kind="start" disabled={saving || !file}>{saving ? 'Checking figures…' : existing ? 'Prepare new version' : 'Generate draft'}</Button>
       </form>
       {notice && <p role="alert">{notice}</p>}
     </section>}

@@ -9526,6 +9526,12 @@ export interface operations {
                         }[];
                         /** Format: date-time */
                         as_of: string;
+                        report_lines?: {
+                            /** @enum {string} */
+                            kind: "accounts" | "units" | "receivables" | "forecast";
+                            title: string;
+                            description: string;
+                        }[];
                     };
                 };
             };

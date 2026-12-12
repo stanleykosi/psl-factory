@@ -1,5 +1,6 @@
 'use client';
 
+import { Select, TextField } from '@/components';
 import { useCallback, useState } from 'react';
 import { naira, options, today, tracker, useData } from './service';
 import './reports.css';
@@ -12,9 +13,9 @@ export function Revenue() {
   return <div className="fr">
     <header><div><span>Leadership / Nigeria time</span><h1>Daily revenue</h1></div>
       <div className="fr-fields">
-        {data && data.tracking.length > 1 && <label>Organisation via workspace
-          <select value={id} onChange={(e) => setScope(e.target.value)}>{data.tracking.map(s => <option key={s.id} value={s.id}>{s.name}{s.sample ? ' (sample)' : ''}</option>)}</select></label>}
-        <label>Activity date<input type="date" max={today()} value={day} onChange={e => setDay(e.target.value)} /></label>
+        {data && data.tracking.length > 1 && <Select label="Organisation via workspace" value={id} placeholder="Choose a workspace" onChange={setScope}
+          options={data.tracking.map(s => ({value:s.id,label:s.name+(s.sample ? ' (sample)' : '')}))} />}
+        <TextField label="Activity date" type="date" max={today()} value={day} onChange={e => setDay(e.target.value)} />
       </div>
     </header>
     {error && <p role="alert">{error}</p>}
