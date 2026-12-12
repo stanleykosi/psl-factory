@@ -438,3 +438,10 @@ Fixed on live (Ibadan Dairies): 43 (UAT passed NGN 1,531,200 and Full rollout NG
   - Where: /work/9 Confirm project details.
   - What: save the contact and confirm as one action against the latest revision; show saved contact values after reload.
 - ✅ Production Ogun Planning (work 10): Tola's 4 phases sized 2/2/1/1 weeks = 6, matching Costing (fix 34 live); billing on UAT passed 40% and Full rollout 30%, Contract signed 30% "already due"; ₦12,906,000 matches the SOW. Plan confirmed; baseline agreed by email (Tunde Bakare, 24 Nov); receipt reads "Agreed by Tunde Bakare (Ogun Fresh Farms Ltd), recorded by PMO Member" (fix 38 live). Hand-off done: Milestones tab lists 4, UAT passed NGN 5,162,400 and Full rollout NGN 3,871,800 "From the signed SOW", the other two "No billing stage" (fixes 39, 43, 47 live). "Record baseline agreed" again needed a reload to show it saved (57).
+- ✅ Production Ogun Minutes (work 12, from the kickoff transcript): Tola found 2 decisions and 3 actions with the right owners and dates (design pack PMO Member 4 Dec; design review Tunde 8 Dec; 5 UAT retailers Tunde 11 Dec). Confirmed.
+- **64 · Minutes stop at Draft minutes on a hidden source review.**
+  - Why: "The source findings need a decision from the information reviewer" — the in-work specialist review (separate from the department reviews removed in #350/#351), with no screen.
+  - Where: /work/12 Draft minutes, production only.
+  - What: #354 skips it on PMO processes (keeps P41 weekly report and P34 invoice preparation, which moves money) and wakes the minutes.
+- **65 · Attendance marked at "The meeting" is lost.** Both attendees were marked (counter showed 2) while Tola read; the next station said "0 people marked present".
+- Delivery app deploy: #352 (SOW review reads) merged and the app deployed ~03:55 after backup "pre-352 app 12 Dec".
