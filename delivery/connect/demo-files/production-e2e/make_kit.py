@@ -9,7 +9,11 @@ from reportlab.lib.pagesizes import A4
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
 from reportlab.lib.styles import getSampleStyleSheet
 ss = getSampleStyleSheet()
-CLIENT, REF, CONTACT = 'Ogun Fresh Farms Ltd', 'OFF-RFP-2026-11', 'Tunde Bakare, Operations Manager'
+import os
+CLIENT, CONTACT = 'Ogun Fresh Farms Ltd', 'Tunde Bakare, Operations Manager'
+# The production run logged the bid again as OFF-RFP-2026-11-B; its PM is the account named "PMO Member".
+REF = os.environ.get('OGUN_REF', 'OFF-RFP-2026-11')
+PM = os.environ.get('OGUN_PM', 'Camala Chelsea')
 DEMO = Paragraph('DEMO DOCUMENT · synthetic test data for the PSL Factory production test, not a real client', ss['Italic'])
 
 def build(name, title, parts):
@@ -40,14 +44,14 @@ def kit():
         p(f'Signed: {CONTACT}, for {CLIENT} (fictional).'),
     ])
     build('ogun-kickoff-transcript.pdf', 'Kickoff call transcript · 27 November 2026', [
-        p(f'Attendees: Camala Chelsea (PSL, PM), {CONTACT} (Ogun Fresh Farms). Duration 25 minutes.'), Spacer(1, 8),
-        p('Camala: Thanks for joining. The SOW is signed, so today we agree the plan and how we work together.'),
+        p(f'Attendees: {PM} (PSL, PM), {CONTACT} (Ogun Fresh Farms). Duration 25 minutes.'), Spacer(1, 8),
+        p(f'{PM}: Thanks for joining. The SOW is signed, so today we agree the plan and how we work together.'),
         p('Tunde: Good. Our priority is the retailer ordering screens; the delivery planning can follow.'),
-        p('Camala: We will start with design concepts. I will send the design review pack by 4 December.'),
+        p(f'{PM}: We will start with design concepts. I will send the design review pack by 4 December.'),
         p('Tunde: I will review the designs with our two sales leads and reply by 8 December.'),
-        p('Camala: For UAT we need five retailers willing to test. Can you name them by 11 December?'),
+        p(f'{PM}: For UAT we need five retailers willing to test. Can you name them by 11 December?'),
         p('Tunde: Yes, I will send the five retailer names by 11 December.'),
-        p('Camala: So we agree: designs first, then ordering, then delivery planning. Weekly update every Friday.'),
+        p(f'{PM}: So we agree: designs first, then ordering, then delivery planning. Weekly update every Friday.'),
         p('Tunde: Agreed.'),
     ])
     build('ogun-design-signoff.pdf', 'Design approval · milestone sign-off', [
@@ -65,7 +69,7 @@ def sow(price, shares):
     amounts[-1] = price - sum(amounts[:-1])
     lines = '; '.join(f'{n} NGN {a:,} ({s}%)' for n, a, s in zip(names, amounts, shares))
     build('ogun-signed-sow.pdf', 'Statement of Work · Farm-to-retailer order and delivery app', [
-        p(f'Client: {CLIENT} · Reference {REF} · Prepared by Camala Chelsea, PSL'), Spacer(1, 10),
+        p(f'Client: {CLIENT} · Reference {REF} · Prepared by {PM}, PSL'), Spacer(1, 10),
         p(f'Price NGN {price:,}. Billing: {lines}.'), Spacer(1, 16),
         p('Client acknowledgement', 'Heading2'),
         p(f'Signed for {CLIENT} by {CONTACT} (fictional) on 24 November 2026.'),
