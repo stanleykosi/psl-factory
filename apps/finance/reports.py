@@ -72,14 +72,25 @@ def read(actor,row,*,rows=None):
     if activity is not None:
         recorded = number(row,'revenue' if row.kind=='accounts' else 'X4')
         difference = money(Decimal(activity)-recorded) if recorded is not None else None
-        checks.append(dict(label='Accepted service fees less recorded sales (coverage may differ)',difference=difference,
-                           passed=difference=='0.00',action='Explain coverage and timing. Do not add service fees to recorded sales.'))
+        # Partial operational data can support sales but never replaces the accounting figure.
+        # Require a scoped coverage explanation, not equality to an incomplete feed.
     evidence = {a.payload.get('key'):a.reason for a in events if a.action=='support'}
     figures = [dict(f,support=evidence.get(f['key'],'')) for f in row.result['figures']]
+    if activity is not None:
+        target = next(f for f in figures if f['key']==('revenue' if row.kind=='accounts' else 'X4'))
+        target['gap'] = 'Confirm coverage of checked fees against sales for the month.'
+        target['trace'] = [f'Checked fees {activity} NGN. Fees less recorded sales {difference or "unknown"} NGN. '
+                           'These are overlapping sources and must not be added.'] + target['trace']
     missing = [f for f in figures if f['gap'] and (not f['support'] or f['amount'] is None)]
     state = status(row)
     pin = digest([row.sha256,pins,evidence])
     stale = bool(submitted and submitted.payload['pin']!=pin)
+    frozen = next((a for a in reversed(events) if a.action in ('approved','returned') and 'checks' in a.payload),None)
+    if frozen:
+        checks = frozen.payload['checks']
+        figures = frozen.payload['figures']
+        activity = frozen.payload['activity']
+        missing = [f for f in figures if f['gap'] and (not f['support'] or f['amount'] is None)]
     editor = row.actor_id == actor.pk
     reviewer = not editor and revenue.finance_cases(actor,True).filter(pk=row.case_id).exists()
     actions = []
@@ -152,8 +163,8 @@ def act(actor,case_id,edition_id,body):
         if not any(f['key']==key and f['gap'] and f['amount'] is not None for f in view['figures']):
             raise ValidationError('Select a reported amount. Correct missing amounts in a new workbook.')
         payload['key'] = key
-    if action in ('submitted','approved'):
-        payload['checks'] = view['checks']
+    if action in ('submitted','approved','returned'):
+        payload.update(checks=view['checks'],activity=view['activity'],figures=view['figures'])
     ReportAction.objects.create(edition=row,actor=actor,reason=note,action=action,payload=payload)
     event(actor,case,'finance.report_'+action,edition=row.pk,pin=view['pin'])
     return read(actor,source(actor,case_id,edition_id))

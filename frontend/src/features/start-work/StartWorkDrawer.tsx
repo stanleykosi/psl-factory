@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Callout, Loading } from '@/components';
 
 import { DrawerFrame } from './DrawerFrame';
-import { FinanceReportDrawer } from './lines/FinanceReportDrawer';
+import { FinanceReportDrawer } from '@/features/finance/reports/FinanceReportDrawer';
 import { today, type Kind } from '@/features/finance/reports/service';
 import { isStartable, LineChooser } from './LineChooser';
 import { LineDrawer } from './LineForm';

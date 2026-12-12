@@ -26,6 +26,11 @@ const summaries = {
 
 export function Reports() {
   const params = useSearchParams();
+  return <ReportWorkspace key={params.toString()} />;
+}
+
+function ReportWorkspace() {
+  const params = useSearchParams();
   const { data, error } = useData(options);
   const [scope, setScope] = useState(params.get('case') ?? '');
   const [period, setPeriod] = useState(params.get('period') || today().slice(0,7));
@@ -43,7 +48,7 @@ export function Reports() {
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p role="status">Finding your reports…</p>}
     {data && !data.finance.length && <p>No Finance workspace is assigned to this account.</p>}
-    {id && period && data && <Board key={id+period+refresh} scope={id} period={period} data={data} edition={edition}
+    {id && period && data && <Board key={[id,period,refresh].join('/')} scope={id} period={period} data={data} edition={edition}
       open={setEdition} changeMonth={(p, n) => { setPeriod(p); setEdition(n); }} reload={() => setRefresh(v => v+1)} />}
   </div>;
 }
@@ -74,7 +79,7 @@ function Board({ scope, period, data, edition, open, changeMonth, reload }: Prop
     })}</div>
     <div className="fr-actions">
       {me.startable_lines.includes('pmo-finance/v1') && <Button kind="secondary" onClick={() => setInvoice(true)}>Prepare an invoice</Button>}
-      <Link href="/finance/payments">Record or match payment</Link>
+      <Link href="/finance/payments">Review invoices and payments</Link>
       <Link href={'/finance/month-end?period='+period}>Month-end checks</Link>
       <Link href="/assistant">Open Assistant</Link>
       {!!board.recent.length && <Select label="Report history" placeholder="Choose a version" value={String(edition)} onChange={value=>{
@@ -85,7 +90,7 @@ function Board({ scope, period, data, edition, open, changeMonth, reload }: Prop
     {invoice && <StartWorkDrawer caseId={scope} prefill={{ line_key: 'pmo-finance/v1', intake: {} }} onClose={() => setInvoice(false)} />}
     {kind && <section key={kind}>
       <h2>{names[kind]}</h2>
-      <p>Select the completed Excel workbook for {period}. We keep the original and check its saved figures. {kind==='forecast' ? 'Use the first month shown on the sheet.' : ''}</p>
+      <p>Select the Excel workbook with supporting figures for {period}. We keep the original and check its saved figures. {kind==='forecast' ? 'Use the first month shown on the sheet.' : ''}</p>
       <form className="fr-fields" onSubmit={async e => {
         e.preventDefault();
         if (!(file instanceof File)) return;

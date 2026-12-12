@@ -38,7 +38,7 @@ def workbook(kind, changes=None):
             if c!='X':
                 unit[c+'3']='APR'
             unit.update({c+str(i): v*(4 if c=='X' else 1) for i,v in enumerate([25000,7500,17500,5000,12500,1000,1000,1750,8750],4)})
-        sheets={'Income stat':unit,'staff':{}}
+        sheets={'Income stat':unit,'staff':{'F1':'Team','E1':'department','F2':'Restricted team','A2':'Restricted person'}}
     elif kind=='receivables':
         gl={'A1':'Transaction date','D3':0}
         for r in range(4,221):
@@ -48,10 +48,14 @@ def workbook(kind, changes=None):
     else:
         grid={'A15':'TOTAL INFLOW','A33':'TOTAL OUTFLOW','A35':'BALANCE','L24':50}
         for i,(c,m) in enumerate(zip('BCDEF',['SEP','OCT','NOV','DEC','JAN'])):
-            grid.update({c+'1':m,c+'15':100,c+'33':50,c+'34':50*(i+1),c+'35':50*(i+2)})
+            grid.update({c+'1':m,c+'3':100,c+'17':50,c+'15':100,c+'33':50,c+'34':50*(i+1),c+'35':50*(i+2)})
         sheets={'Sheet1':grid}
     for (tab,addr),value in (changes or {}).items():
         sheets[tab][addr]=value
+    return build_xlsx(sheets)
+
+
+def build_xlsx(sheets):
     data=BytesIO()
     with ZipFile(data,'w') as z:
         book=ET.Element(MAIN+'workbook')
@@ -63,13 +67,17 @@ def workbook(kind, changes=None):
             ET.SubElement(links,'Relationship',Id=str(i),Target=path)
             page=ET.Element(MAIN+'worksheet')
             grid=ET.SubElement(page,MAIN+'sheetData')
-            row=ET.SubElement(grid,MAIN+'row')
+            rows={}
             for addr,value in entries.items():
+                number=addr.lstrip('ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+                if number not in rows:
+                    rows[number]=ET.SubElement(grid,MAIN+'row',r=number)
+                row=rows[number]
                 cell=ET.SubElement(row,MAIN+'c',r=addr)
                 if isinstance(value,str):
                     cell.set('t','inlineStr')
                     ET.SubElement(ET.SubElement(cell,MAIN+'is'),MAIN+'t').text=value
-                else:
+                elif value is not None:
                     if addr=='H9':
                         ET.SubElement(cell,MAIN+'f').text="'Notes 1-4'!G9"
                     ET.SubElement(cell,MAIN+'v').text=str(value)
@@ -92,6 +100,46 @@ class FormatTests(SimpleTestCase):
                                     ('receivables','2026-06',{('GL','A220'):'01/07/2026'})]:
             with self.assertRaises(ValidationError):
                 calculate(workbook(kind,changes),kind,period)
+
+    def test_missing_outputs_are_generated_only_from_complete_evidence(self):
+        from apps.finance.report_export import build
+        for kind,period,sheet,addr,target in [('accounts','2026-04','Income statement','H27',40),
+                ('units','2026-04','Income stat','X14',40000),('forecast','2026-09','Sheet1','D35',200),
+                ('receivables','2026-06','SUMMARY','B168',217)]:
+            with self.subTest(kind=kind):
+                buf=workbook(kind,{(sheet,addr):None})
+                run=calculate(buf,kind,period)
+                self.assertTrue(any(f['basis']=='generated' for f in run['figures']))
+                for f in run['figures']:
+                    f['support']=''
+                out=build(buf,dict(run,period=period,version=1,state='draft',sha256='fixture'))
+                self.assertEqual(Book(out).value(sheet,addr),target)
+                self.assertIsNone(Book(buf).value(sheet,addr))
+        run=calculate(workbook('accounts',{('Income statement','H27'):None,
+                      ('Income statement','H25'):None}),'accounts','2026-04')
+        self.assertNotIn('H27',run['generated'].get('Income statement',{}))
+
+    def test_roster_is_never_a_payroll_source_and_undated_usage_is_separate(self):
+        rows=calculate(workbook('units'),'units','2026-04')
+        self.assertIn('No pay amounts',str(rows['figures']))
+        self.assertNotIn('Restricted person',str(rows))
+        self.assertNotIn('Restricted team',str(rows))
+        due={'SUMMARY':{'A168':'total receivables','A167':"Jun'26",'B167':217,'B168':217},
+             'GL':{'A1':'transaction date','D3':0},
+             'Invoice Report':{'D1':'Calls','E1':'COST PER API','H1':'Gross','D2':2,'E2':3,'F2':6,'G2':1,
+                               'H2':7,'F130':6,'G130':1,'H130':7,'D141':9},
+             'BAAS ':{'IH1':'DUE TILL DATE','IH253':10}}
+        for r in range(4,221):
+            due['GL'].update({'A'+str(r):'01/06/2026','C'+str(r):1,'D'+str(r):r-3})
+        for r in range(132,167):
+            due['SUMMARY']['B'+str(r)]=0
+        view=calculate(build_xlsx(due),'receivables','2026-06')
+        data={f['key']:f for f in view['figures']}
+        self.assertEqual(data['invoice_gross']['amount'],'7.00')
+        self.assertIn('1 later call',data['invoice_net']['gap'])
+        self.assertEqual(data['outstanding']['amount'],'217.00')
+        self.assertEqual(view['checks'][-2]['difference'],'0.00')
+        self.assertTrue(any(c['difference']=='-10.00' for c in view['checks']))
 
     def test_broken_zip(self):
         with self.assertRaises(ValidationError):
@@ -143,6 +191,21 @@ class ReportFlowTests(TestCase):
             'file':SimpleUploadedFile('report.xlsx',workbook(kind,changes))})
         self.assertEqual(response.status_code,201,response.content[:350])
         return response.json()
+
+    def test_start_work_gates_do_not_relabel_or_hide_live_lines(self):
+        for actor,expected in [(self.member,4),(self.lead,4),(self.ceo,0),(self.cto,0)]:
+            self.client.force_login(actor)
+            catalogue=self.client.get('/api/v1/lines').json()
+            self.assertEqual(len(catalogue['report_lines']),expected)
+            if expected:
+                # The invoice line still requires its own project actions.
+                keys = [row['key'] for row in catalogue['items']]
+                if actor==self.lead:
+                    self.assertIn('pmo-finance/v1',keys)
+                else:
+                    self.assertNotIn('pmo-finance/v1',keys)
+                self.assertEqual({row['kind'] for row in catalogue['report_lines']},
+                                 {'accounts','units','receivables','forecast'})
 
     def test_duplicate_upload_trace_and_chat(self):
         report=self.prepare()

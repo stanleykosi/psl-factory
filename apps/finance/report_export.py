@@ -1,5 +1,7 @@
 """Create a private, passive workbook snapshot without re-executing user formulae."""
+from decimal import Decimal
 from io import BytesIO
+import re
 from zipfile import ZipFile, ZIP_DEFLATED
 from defusedxml.common import DefusedXmlException
 from django.core.exceptions import ValidationError
@@ -14,6 +16,33 @@ CONTENT = 'http://schemas.openxmlformats.org/package/2006/content-types'
 
 def pack(root):
     return ET.tostring(root,encoding='utf-8',xml_declaration=True)
+
+
+def fill(tab, entries):
+    """Keep the template's existing styles and place only proven, missing numeric totals."""
+    grid = tab.find(MAIN+'sheetData')
+    if grid is None:
+        raise ValidationError('This sheet has no data area.')
+    cells = {c.get('r'):c for c in grid.iter(MAIN+'c')}
+    for address, amount in entries.items():
+        cell = cells.get(address)
+        if cell is None:
+            col, number = re.fullmatch(r'([A-Z]+)(\d+)',address).groups()
+            row = grid.find(f"{MAIN}row[@r='{number}']")
+            if row is None:
+                index = next((i for i,r in enumerate(grid) if int(r.get('r','0'))>int(number)),len(grid))
+                row = ET.Element(MAIN+'row',r=number)
+                grid.insert(index,row)
+            def column(c):
+                letters = c.get('r','').rstrip('0123456789')
+                return (len(letters),letters)
+            index = next((i for i,c in enumerate(row) if column(c)>(len(col),col)),len(row))
+            cell = ET.Element(MAIN+'c',r=address)
+            row.insert(index,cell)
+        for child in list(cell):
+            cell.remove(child)
+        cell.set('t','n')
+        ET.SubElement(cell,MAIN+'v').text = amount
 
 
 def build(data, view):
@@ -69,6 +98,8 @@ def build(data, view):
                 for child in list(cell):
                     if child.tag not in (MAIN+'v',MAIN+'is'):
                         cell.remove(child)
+            if name in view.get('generated',{}):
+                fill(clean,view['generated'][name])
             append(name,clean,original.get('state','visible'))
         note = ET.Element(MAIN+'worksheet')
         cols = ET.SubElement(note,MAIN+'cols')
@@ -82,13 +113,13 @@ def build(data, view):
                 cell = ET.SubElement(row, MAIN+'c',r=col+n,t='inlineStr')
                 ET.SubElement(ET.SubElement(cell,MAIN+'is'),MAIN+'t').text = str(v or '')
         record('Finance review',view['period'],view['state'],'Version '+str(view['version']),view['sha256'])
-        record('Source values','Saved calculations, frozen at import','NGN','Private Finance copy')
+        record('Source values','Saved values and generated totals','NGN','Private Finance copy')
         record('Check','Description','Difference','Result','Follow-up')
         for check in view['checks']:
             record('Comparison',check['label'],check['difference'],'Matches' if check['passed'] else 'Review',check['action'] if not check['passed'] else '')
         record('Section','Figure','Naira','Source','Evidence needed or supplied')
         for f in view['figures']:
-            record(f['section'],f['label'],f['amount'],f['source'],f['support'] or f['gap'])
+            record(f['section'],f['label']+' · '+f['basis'],f['amount'],f['source'],f['support'] or f['gap'])
         append('Finance review',note)
         out.writestr('[Content_Types].xml',pack(types))
         out.writestr('_rels/.rels',pack(root))
@@ -100,13 +131,15 @@ def build(data, view):
         raise ValidationError('Check the output sheet list.')
     for f in view['figures']:
         sheet,addr = f['source'].rsplit('!',1)
-        if book.value(sheet,addr) != copy.value(sheet,addr):
+        computed = view.get('generated',{}).get(sheet,{}).get(addr)
+        expected = book.value(sheet,addr) if computed is None else Decimal(computed)
+        if expected != copy.value(sheet,addr):
             raise ValidationError('Check the exported figures.')
     return result
 
 
 def snapshot(row,view):
     try:
-        return build(case_uploads.read(row),view)
+        return build(case_uploads.read(row),dict(view,generated=row.result.get('generated',{})))
     except (DefusedXmlException,ET.ParseError,KeyError,ValueError) as exc:
         raise ValidationError('This workbook cannot be safely exported. Check the workbook structure.') from exc

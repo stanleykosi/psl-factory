@@ -47,6 +47,7 @@ class Calculation:
         self.figures = []
         self.checks = []
         self.values = {}
+        self.generated = {}
 
     def require_label(self, sheet, cell, text):
         if text.casefold() not in self.book.label(sheet, cell).casefold():
@@ -68,7 +69,12 @@ class Calculation:
         if components:
             expected = add([self.values[k]*sign if self.values[k] is not None else None for k,sign in components])
             trace.insert(0, 'Calculation in naira ' + ' '.join(('+' if sign>0 else '−') + ' ' + k for k,sign in components))
-        if components or expected is not None:
+        if expected is not None and self.book.value(sheet, cell) is None:
+            # Only fill absent outputs with complete operands. Never overwrite a supplied total.
+            v = expected
+            basis = 'generated'
+            trace.insert(0, 'Generated from complete inputs. The source total was blank.')
+        elif components or expected is not None:
             self.check(name+' compared with source', expected, v, 'Check the component amounts and the saved formula.')
             if expected is not None and self.checks[-1]['passed']:
                 basis = 'recalculated'
@@ -77,6 +83,8 @@ class Calculation:
             gap = gap or 'Supply the amount or confirm why this row does not apply.'
         if scale != 1:
             trace.insert(0, f'Workbook in thousands. Multiply by {scale} for naira.')
+        if basis == 'generated':
+            self.generated.setdefault(sheet, {})[cell] = format(v/scale, 'f')
         self.values[key] = v
         self.figures.append(dict(key=key, label=name, amount=money(v), source=f'{sheet}!{cell}', section=section,
                                  basis=basis, trace=trace, gap=gap))
@@ -123,7 +131,8 @@ class Calculation:
                    12:'Support for the transfer between development and maintenance.'}.get(r,'')
             self.line('driver'+str(r), self.book.label('INCOME LINE','B'+str(r)) or f'Service {r}',
                       'INCOME LINE','AQ'+str(r),gap=gap,section='Products')
-        self.line('products','Product detail total','INCOME LINE','AQ15',section='Products')
+        self.line('products','Product detail total','INCOME LINE','AQ15',section='Products',
+                  expected=add([self.values['driver'+str(n)] for n in range(3,15)]))
         self.check('Products less company revenue', self.values['products'], self.values['revenue'],
                    'Check the BaaS breakdown and the price or adjustment behind the difference.')
         for tab, rows, group in [('BalanceSheet',[8,9,10,11,12,13,14,16,20,21,23,26,27,28,29,30,31,33,35],'Financial position'),
@@ -157,6 +166,27 @@ class Calculation:
             self.check('Unit sum against '+(self.book.label(UNITS,'A'+str(r)) or str(r)),
                        add([self.values[c+str(r)] for c in 'EJOT']),self.values['X'+str(r)],
                        'Review business-unit totals and any unassigned entries.')
+        if 'staff' in self.book.paths and self.book.label('staff','F1').lower()=='team':
+            # Use only the presence of roster fields. Names and individual records do not enter report traces.
+            roster = self.book.read('staff')
+            rows = [a[1:] for a in roster if re.fullmatch(r'F\d+',a) and a!='F1' and roster[a][0]]
+            missing = sum(not self.book.label('staff','E'+r) for r in rows)
+            for figure in self.figures:
+                if figure['key'] in ('E7','J7','O7','T7','X7'):
+                    figure['trace'].append(f'Staff roster, columns E–F. {len(rows)} rows with teams, '
+                                           f'{missing} without departments. No pay amounts in this roster.')
+                    if figure['key']!='X7':
+                        figure['gap']='Supply the payroll total and how it was assigned to this unit. A roster alone cannot establish pay.'
+        if 'Sheet2' in self.book.paths and self.book.label('Sheet2','A5').lower()=='staff cost':
+            for r in (3,4,5,7):
+                label = self.book.label('Sheet2','A'+str(r)) or f'Cost pool {r}'
+                self.line('pool'+str(r),label,'Sheet2','F'+str(r),section='Allocation working',
+                          expected=add([self.value('Sheet2',c+str(r)) for c in 'BCDE']),
+                          gap='Confirm which month and allocation basis this working covers. It is not added to unit costs.')
+            if None not in (self.values['pool5'],self.values['X7']):
+                delta = money(self.values['pool5']-self.values['X7'])
+                next(f for f in self.figures if f['key']=='pool5')['trace'].insert(
+                    0, f'Allocation working less monthly staff costs {delta} NGN. Confirm the period before using these amounts.')
 
     def receivables(self):
         self.require_label('SUMMARY','A168','total receivables')
@@ -175,7 +205,8 @@ class Calculation:
             last_date = when
             last = add([last,self.value('GL','C'+str(r))])
             saved = self.value('GL','D'+str(r))
-            if last is None or saved is None or Decimal(money(last-saved)) != 0:
+            if (last is None or (saved is None and r!=220) or
+                    (saved is not None and Decimal(money(last-saved)) != 0)):
                 self.check(f'Ledger row {r}',last,saved,'Check this entry and the previous running balance.')
                 # Continue checking dates even if an earlier running total was wrong.
         if last_date and last_date.month != self.start.month:
@@ -183,6 +214,7 @@ class Calculation:
         if any(re.fullmatch('C[0-9]+', a) and int(a[1:])>220 and self.value('GL',a) is not None for a in self.book.read('GL')):
             raise ValidationError('The ledger has additional rows. Check the end of this schedule before importing.')
         self.line('ledger','Ledger closing balance','GL','D220',expected=last,section='Ledger')
+        self.figures[-1]['trace'].insert(0, 'Opening debt GL!D3 plus signed transactions GL!C4:C220.')
         for r in range(132,168):
             self.line('due'+str(r),self.book.label('SUMMARY','A'+str(r)) or f'Summary row {r}','SUMMARY','B'+str(r),
                       gap='Customer invoice batch behind the API amount.' if r==167 else '',section='Customer schedule')
@@ -190,6 +222,37 @@ class Calculation:
                           components=[('due'+str(r),1) for r in range(132,168)])
         self.check('Ledger less customer schedule',self.values['ledger'],total,
                    'Match open invoices, receipts, adjustments and withholding evidence as at this date.')
+        if 'BAAS ' in self.book.paths and self.book.label('BAAS ','IH1').upper()=='DUE TILL DATE':
+            due = self.line('baas_due','BaaS customer balances','BAAS ','IH253',section='Customer checks')
+            self.check('BaaS summary less customer balances',self.values['due132'],due,
+                       'Check the cutoff and customer rows on the BaaS sheet before using this balance.')
+        if 'Invoice Report' in self.book.paths:
+            tab = 'Invoice Report'
+            self.require_label(tab,'D1','calls')
+            self.require_label(tab,'E1','cost per api')
+            self.require_label(tab,'H1','gross')
+            for key, col, title in [('invoice_net','F','Charges before tax'),('invoice_tax','G','Tax'),
+                                    ('invoice_gross','H','Total including tax')]:
+                values = [self.value(tab,col+str(r)) for r in range(2,130) if self.book.value(tab,col+str(r)) is not None]
+                self.line(key,title,tab,col+'130',expected=add(values),section='Usage invoice working',
+                          gap='Confirm the billing month and customer batch. This sheet is separate from the amount entered on the summary.')
+            self.check('Usage charges and tax against gross',add([self.values['invoice_net'],self.values['invoice_tax']]),
+                       self.values['invoice_gross'],'Reconcile charges, tax and the invoice batch total.')
+            priced, unresolved = [], []
+            for r in range(2,130):
+                calls, price, fee = (self.value(tab,col+str(r)) for col in 'DEF')
+                if calls is None and fee is None:
+                    continue
+                if calls is None or price is None or fee is None or Decimal(money(calls*price-fee))!=0:
+                    unresolved.append(str(r))
+                else:
+                    priced.append(r)
+            line = next(f for f in self.figures if f['key']=='invoice_net')
+            line['trace'].insert(0,f'Calls × unit price (D × E against F). {len(priced)} matched. '
+                                 f'{len(unresolved)} need investigation. Rows '+', '.join(unresolved[:20]))
+            extra = sum(self.value(tab,'D'+str(r)) is not None for r in range(132,153))
+            if extra:
+                line['gap'] += f' Check {extra} later call counts outside the total at row 130.'
 
     def forecast(self):
         self.require_label(PLAN,'A15','inflow')
@@ -209,8 +272,19 @@ class Calculation:
                 elif v is not None and not isinstance(v,Decimal):
                     gap = f'Check {PLAN}!{key}. A number is needed here.'
                 parts = [(c+'34',1),(c+'15',1),(c+'33',-1)] if r==35 else []
-                self.line(key, self.book.label(PLAN,'A'+str(r)) if r!=34 else 'Opening cash',
-                          PLAN,key,section=month,components=parts,gap=gap)
+                if r in (15,33):
+                    # Excel SUM ignores empty lines. Require a numeric breakdown before accepting a total.
+                    details = range(3,15) if r==15 else range(17,33)
+                    parts = [(c+str(n),1) for n in details if c+str(n) in self.values]
+                    if not parts:
+                        gap = 'No itemised amounts. Confirm this total against the cash plan.'
+                opening = previous if i else self.value(PLAN,'L24')
+                label = 'Opening cash' if r==34 else self.book.label(PLAN,'A'+str(r)) or f'Cash plan row {r}'
+                self.line(key, label, PLAN,key,section=month,components=parts,gap=gap,
+                          expected=opening if r==34 else None)
+                if r==34:
+                    origin = 'L24' if not i else 'BCDEF'[i-1]+'35'
+                    self.figures[-1]['trace'].insert(0, 'Carry forward Sheet1!'+origin+'.')
             if i:
                 self.check(month+' opening less previous close',self.values[c+'34'],previous,
                            'Carry the previous closing balance forward once.')
@@ -224,4 +298,4 @@ def calculate(data, kind, period):
         ctx.prec = 42
         run = Calculation(Book(data),period)
         getattr(run,kind)()
-        return dict(figures=run.figures, checks=run.checks, sheets=list(run.book.paths))
+        return dict(figures=run.figures, checks=run.checks, sheets=list(run.book.paths), generated=run.generated)

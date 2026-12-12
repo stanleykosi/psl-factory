@@ -58,7 +58,7 @@ export function errorText(e: unknown) {
 export function naira(value: string | null) {
   if (value === null) return 'Unavailable';
   const [whole, decimals = '00'] = value.split('.');
-  return '₦' + BigInt(whole).toLocaleString('en-NG') + '.' + decimals;
+  return (whole.startsWith('-') ? '−₦' : '₦') + BigInt(whole.replace(/^-/, '')).toLocaleString('en-NG') + '.' + decimals;
 }
 
 export const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Lagos' }).format(new Date());

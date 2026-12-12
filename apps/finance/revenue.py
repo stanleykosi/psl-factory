@@ -65,6 +65,8 @@ def capture(actor,case_id,body):
     if data['day'] > datetime.now(ZONE).date():
         raise ValidationError('Use actual activity dates. Put future amounts in a forecast.')
     data['reference'] = data['reference'].upper()
+    if len(data['reference'])>100:
+        raise ValidationError('Shorten the source reference to 100 characters.')
     data['quantity'] = Decimal(data['quantity'])
     data['rate'] = Decimal(data['rate']) if data['rate'] is not None else None
     if data['quantity'] <= 0:
@@ -106,7 +108,9 @@ def period_entries(case,period):
 
 def total(values):
     priced = [Decimal(v) for v in values if v is not None]
-    return money(sum(priced)) if priced else None
+    with localcontext() as ctx:
+        ctx.prec = 50
+        return money(sum(priced)) if priced else None
 
 
 def tracker(actor,case_id,day):

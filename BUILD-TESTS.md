@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+## 12 December 2026 · Finance reporting on Railway
+
+The isolated design service ran PostgreSQL 16 migrations and 16/16 report and contract tests, including admission, line visibility, review separation, source changes, Chidi and workbook export. Object storage used test doubles. Four reduced layouts with original aggregate figures and anonymised records reproduced the April profit match and the sales and June balance differences. Five layout tests included filling blank totals without overriding entered amounts. No source workbook was committed or posted into production.
+
+The mixed 80-test run passed 64 initially. Fifteen tests required the retired Django pages enabled and one required the design CSVs in the test archive. All fifteen passed on rerun with the legacy switch, including an isolated retry after concurrent test database cleanup deadlocked. Contract checks passed with both CSVs. Frontend initially had ten failures plus the missing design fixture. Fixed shared title regressions, isolated report upload from bid intake and used the existing design tokens. The affected 360 tests passed on Railway. Two Git-history tests require a checkout with history in CI.
+
 ## 11 December 2026 · QuickBooks Online company connection
 
 Railway ran the tests in an isolated service with PostgreSQL 16, synthetic staff and a simulated Intuit transport. The first run passed all seven new consent and managed invoice-read tests. Three archived ledger-page tests used production's retired routes and one API inventory test lacked its tracked CSV in the disposable image. The repeat uses the archived URL configuration only for those three tests and includes the inventory and its replay plan.

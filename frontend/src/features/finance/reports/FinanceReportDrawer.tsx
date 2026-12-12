@@ -5,7 +5,7 @@ import { useState } from 'react';
 
 import { Button, Callout, FileUpload, Loading, Select, TextField } from '@/components';
 import { errorText, month, options, today, upload, useData, type Kind } from '@/features/finance/reports/service';
-import { DrawerFrame } from '../DrawerFrame';
+import { DrawerFrame } from '@/features/start-work/DrawerFrame';
 
 type Props = { kind: Kind; title: string; onBack: () => void; onClose: () => void };
 

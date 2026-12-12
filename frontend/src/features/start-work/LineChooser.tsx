@@ -12,7 +12,7 @@ import { safeHref } from '@/features/work-item/live/model';
 import { SignedOutState } from '@/shell/FrameStates';
 
 import { DrawerFrame, useWide } from './DrawerFrame';
-import { plainLineTitle, UNAVAILABLE_LINK, UNAVAILABLE_NOTE } from './labels';
+import { startLineTitle, UNAVAILABLE_LINK, UNAVAILABLE_NOTE } from './labels';
 import { lineFormFor, ownLineFor } from './lines';
 import type { Line } from './types';
 import type { LinesState } from './useStartWork';
@@ -62,7 +62,7 @@ function Unavailable({ line, wide }: { line: Line; wide: boolean }) {
   return (
     <div className="psl-choice sw-unavailable" data-line={line.key}>
       <span>
-        <strong>{plainLineTitle(line)}</strong>
+        <strong>{startLineTitle(line)}</strong>
         {wide && line.description && <small>{line.description}</small>}
         <small className="sw-unavailable__note">
           {UNAVAILABLE_NOTE} {href ? <a href={href}>{UNAVAILABLE_LINK}</a> : null}
@@ -80,7 +80,7 @@ export function LineChooser({ state, onRetry, onNext, onReport, onClose, pathnam
   const items = useMemo(() => (state.status === 'ready' ? state.data.items : []), [state]);
   const shown = useMemo(() => {
     const needle = wide ? q.trim().toLowerCase() : '';
-    return items.filter((line) => `${plainLineTitle(line)}\n${line.description}`.toLowerCase().includes(needle));
+    return items.filter((line) => `${startLineTitle(line)}\n${line.title}\n${line.description}`.toLowerCase().includes(needle));
   }, [items, q, wide]);
   // Runs of startable lines are one radio group each; an unavailable card sits between them where it was returned.
   const runs = useMemo(() => {
@@ -95,7 +95,7 @@ export function LineChooser({ state, onRetry, onNext, onReport, onClose, pathnam
   }, [shown]);
   const reports = state.status === 'ready' && onReport ? state.data.report_lines ?? [] : [];
   const actions = reports.length ? [...reports,
-    {kind:'payments' as const,title:'Record or match a payment',description:'Find an issued invoice and record the payment or follow up.'},
+    {kind:'payments' as const,title:'Review invoices and record payments',description:'Match a receipt or follow up on an issued invoice.'},
     {kind:'activity' as const,title:'Record service activity',description:'Prepare a customer fee calculation for review.'},
     {kind:'close' as const,title:'Run month-end checks',description:'Review the month’s outstanding work and payments.'},
   ] : [];
@@ -162,7 +162,7 @@ export function LineChooser({ state, onRetry, onNext, onReport, onClose, pathnam
                   cards
                   value={chosen ?? undefined}
                   onChange={setChosen}
-                  options={run.lines.map((line) => ({ value: line.key, label: plainLineTitle(line), detail: wide ? line.description : undefined }))}
+                  options={run.lines.map((line) => ({ value: line.key, label: startLineTitle(line), detail: wide ? line.description : undefined }))}
                 />
               ),
             )}

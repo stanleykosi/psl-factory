@@ -67,6 +67,8 @@ def reply(view,question,key=''):
     failed = [c for c in view['checks'] if not c['passed']]
     for c in failed[:5]:
         text.append(f"{c['label']} · {display(c['difference'])}. {c['action']}")
+    if view['activity'] is not None:
+        text.append(f"Checked fees {display(view['activity'])} cover recorded service activity only. They are not added to sales.")
     if view['pending']:
         text.append(f"{view['pending']} figures still need supporting information.")
         if 'missing' in q or 'need' in q:
