@@ -423,3 +423,7 @@ Fixed on live (Ibadan Dairies): 43 (UAT passed NGN 1,531,200 and Full rollout NG
   - What: same choice as the bid review: take these hidden reviews out of the PM lines, or build the review screen.
 - 02:00 #350 deployed (backup first; 0133 applied): the P09 review (work 8) is cancelled, but the SOW (work 7) stayed blocked, because a refused command stores its finding as "['…']" and 0133 matched it exactly. Follow-up #351 adds 0134 to wake it, and fixes #350's tests, which had never passed locally (CI didn't catch it).
 - ✅ 60 resolved (#350 + #351, deployed 03:00 with backups first): no hidden review on any of the 34 PMO steps; 0134 stopped the shared-step reviews and woke the Ogun SOW (work 7), which went on by itself to "Waiting for review of the exact client document version" (the PMO Lead's SOW review) at 03:01.
+- **61 · The PMO Lead's SOW review never shows the SOW on production.**
+  - Why: the review station sat on "Reading the SOW…" with price, billing and length "Unknown" / "Not entered", so the PMO Lead would approve blind. The SOW data was there (GET /work/7/sow → 200, ₦12,906,000, 30/40/30, prepared by), but the page's reads hook threw away every answer when the panel polled again, and production answers more slowly than the poll. Same cause as "Billing split · Not read yet" on approvals.
+  - Where: /work/<id> SOW review (and approvals summary), production only.
+  - What: keep reads that answer after a poll (#352, with a test that fails on the old code). I did not approve the SOW without seeing it.

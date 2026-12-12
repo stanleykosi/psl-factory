@@ -80,3 +80,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 02:40 #350 merged and deployed; Ogun SOW still blocked (finding stored as "['…']"). #351 opened: migration 0134 wakes it; PM-line tests fixed (5/5 locally).
 - 03:20 Design engineer: remove hidden reviews from the 10 shared PMO steps too. Added to #351: exemption = whole PMO department (34 steps); 0134 stops their open reviews and wakes the Ogun SOW. Local tests pass; CI running.
 - 03:01 #351 merged and deployed (backup 'pre-351 all PMO reviews 12 Dec'; 0134 applied). Ogun SOW resumed and is at the PMO Lead's SOW review.
+- 03:20 Finding 61: SOW review page never shows the SOW on production (reads dropped on each poll). #352 opened; PMO Lead approval held until it's live.
