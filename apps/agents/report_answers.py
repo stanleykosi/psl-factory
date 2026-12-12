@@ -11,7 +11,10 @@ from apps.finance.report_calculations import TITLES
 
 
 def display(amount):
-    return f'₦{Decimal(amount):,.2f}' if amount is not None else 'unavailable'
+    if amount is None:
+        return 'unavailable'
+    number = Decimal(amount)
+    return ('−' if number < 0 else '') + f'₦{abs(number):,.2f}'
 
 
 def selects(question):

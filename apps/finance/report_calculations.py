@@ -68,7 +68,9 @@ class Calculation:
         basis = 'reported'
         if components:
             expected = add([self.values[k]*sign if self.values[k] is not None else None for k,sign in components])
-            trace.insert(0, 'Calculation in naira ' + ' '.join(('+' if sign>0 else '−') + ' ' + k for k,sign in components))
+            labels = {f['key']:f['label'] for f in self.figures}
+            trace.insert(0, 'Calculation in naira ' + ' '.join(
+                ('+' if sign>0 else '−') + ' ' + labels[k] for k,sign in components))
         if expected is not None and self.book.value(sheet, cell) is None:
             # Only fill absent outputs with complete operands. Never overwrite a supplied total.
             v = expected
@@ -108,7 +110,7 @@ class Calculation:
                          7:['revenue','other_income']}.get(r, [])
                 if r == 15 and self.value(PL, col+'13') is None:
                     parts = []
-                self.line(prefix+key, self.book.label(PL,'A'+str(r)) or key, PL, col+str(r), THOUSAND,
+                self.line(prefix+key, self.book.label(PL,'A'+str(r)) or key.replace('_',' ').capitalize(), PL, col+str(r), THOUSAND,
                           section=section, components=[(prefix+p,1) for p in parts])
         for r in (9,10,11,12,13,14,18,19,20,21,28,29,31,36,37,38,39,40,46,47,48,49,50,51,52,53,54,55,56,57,58):
             self.line('note'+str(r), self.book.label('Notes 1-4','B'+str(r)) or f'Note row {r}', 'Notes 1-4',

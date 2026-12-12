@@ -7,8 +7,13 @@
 .fr h2 {font-size:24px}
 .fr h3 {font-size:19px;margin-top:18px}
 .fr header span,.fr small,.fr-metric span {display:block;color:var(--ink-muted);font-size:12px;font-family:var(--font-mono)}
-.fr-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));border:2px solid var(--ink);gap:1px;background:var(--ink);margin:8px 0}
+.fr-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:2px solid var(--ink);gap:1px;background:var(--ink);margin:8px 0}
+.fr-grid:has(> :nth-child(3):last-child) {grid-template-columns:repeat(3,minmax(0,1fr))}
+.fr-grid:has(> :nth-child(2):last-child) {grid-template-columns:repeat(2,minmax(0,1fr))}
+.fr-grid:has(> :only-child) {grid-template-columns:1fr}
+.fr > header > .fr-fields {flex:0 1 540px}
 .fr .fr-grid>* {height:auto;white-space:normal;line-height:1.45;padding:18px;background:var(--surface);border:0;display:flex;align-items:start;flex-direction:column;gap:9px;text-align:left;min-width:0}
+.fr .fr-grid>* {overflow-wrap:anywhere}
 .fr .fr-grid strong {font-size:clamp(16px,1.25vw,23px);font-weight:650;letter-spacing:-.025em;overflow-wrap:anywhere}
 .fr .fr-grid b {margin-top:auto;font-size:14px}
 .fr .psl-field {min-width:0;max-width:100%}.fr .fr-fields>.psl-field {flex:1 1 210px}
@@ -16,7 +21,7 @@
 .fr button,.fr summary {cursor:pointer}
 .fr button[aria-pressed=true],.fr-tile:not(:disabled):hover,.fr-lines button:not(:disabled):hover,.fr .fr-actions a:hover {background:var(--ink);color:var(--surface)}
 .fr button:hover small,.fr button[aria-pressed=true] small {color:inherit}
-.fr button:disabled {opacity:.58;cursor:default}
+.fr button:disabled {cursor:default}
 .fr .fr-fields,.fr .fr-actions {margin:12px 0}
 .fr details {border-top:1px solid var(--rule-soft);padding:14px 0}
 .fr summary {font-weight:600}
@@ -31,4 +36,13 @@
 .fr-bar {flex:1;height:15px;background:var(--verified-tint)}
 .fr-bar i {display:block;height:100%;background:var(--verified-strong)}
 .fr-answer {white-space:pre-line}
+@media(max-width:960px) {
+  .fr-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fr > header > .fr-fields {flex:1 1 100%}
+}
+@media(max-width:560px) {
+  .fr-grid, .fr-grid:has(> :nth-child(3):last-child), .fr-grid:has(> :nth-child(2):last-child) {grid-template-columns:minmax(0,1fr)}
+  .fr .fr-grid>* {padding:14px;gap:6px}
+  .fr .fr-fields>* {min-width:0;max-width:100%}
+}
 @media(max-width:800px) {.fr-reader {grid-template-columns:100%}.fr-lines {max-height:320px}.fr .fr-fields>.psl-field {width:100%}.fr .fr-actions {align-items:stretch}.fr-lines button {flex-wrap:wrap}}
