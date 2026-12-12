@@ -1,7 +1,10 @@
 """Process-scoped fan-out and evidence-bound join at O01's native command boundary."""
 
+import json
 import os
+from functools import lru_cache
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -18,11 +21,28 @@ from .specialists import routes
 
 
 INDEPENDENT = {"ACT04", "ACT05", "ACT12"}
+# The weekly report keeps its source checks (the PMO Lead accepts them on the visible review station, weekly_draft_checks), and
+# invoice preparation from a completed milestone (P34) keeps its check: it moves money, so removing it waits for the design engineer.
+KEEPS_SOURCE_REVIEW = {"P41", "P34"}
+
+
+@lru_cache(maxsize=1)
+def no_source_review():
+    """PMO-department processes whose work runs without an in-work specialist source review.
+
+    12 Dec 2026 (production, Ogun minutes): the review waited for an "information reviewer" decision that has no screen, so the
+    minutes never drafted. Same decision as the hidden department reviews (native_stations.no_handoff_processes): PM lines carry
+    on without them, whatever the specialist-source policy lists. Finance and BaaS keep theirs.
+    """
+    rows = json.loads((settings.BASE_DIR / "contracts/process-map.json").read_text(encoding="utf-8"))["rows"]
+    return frozenset(row["id"] for row in rows if row["department"] == "PMO") - KEEPS_SOURCE_REVIEW
 
 
 def schedule(work, child, process, sources, profile, *, weekly_content_only=False):
     """Called with the work lock held. Reserve the complete group or none of it."""
     model = os.environ.get("OPENROUTER_MODEL")
+    if process in no_source_review():
+        return None
     if not FactoryProgress.objects.filter(work=work, status__in=("running", "queued", "waiting")).exists():
         return None
     try:
@@ -230,7 +250,7 @@ def inspect(packet, actor, *, include_coordination=True, include_citations=False
 def join(work, actor, sources, profile, *, assembling_weekly=False):
     from . import weekly_draft_checks
     results = []
-    outstanding = SpecialistPacket.objects.filter(work=work, consumed_at=None, superseded_by=None)
+    outstanding = SpecialistPacket.objects.filter(work=work, consumed_at=None, superseded_by=None).exclude(process__in=no_source_review())
     draft_source = weekly_draft_checks.written_source(work) if work.definition == "pmo-weekly-report/v1" and outstanding.exists() else None
     for packet in list(outstanding.select_related("child").order_by("pk")):
         draft_check = weekly_draft_checks.matches(packet, draft_source)
