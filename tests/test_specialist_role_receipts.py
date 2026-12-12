@@ -22,6 +22,7 @@ from apps.policy.hrfinance_validators import AUTHORITY, DISCLOSURE
 from apps.policy.services import register_reference
 from apps.workflows.native_station_models import NativeStationUse
 from tests import document_helpers, finance_analysis_helpers, hrfinance_helpers
+from tests.native_station_helpers import KeepsHandoffs
 from tests.helpers import activate, rev
 from tests.native_station_helpers import assert_waiting, finish_station, start_station
 
@@ -261,12 +262,12 @@ class ApprovalScenarios:
         self.record(work, approval, received, hr, finance)
 
 
-class SimulatedRoleApprovalTests(ApprovalScenarios, TransactionTestCase):
+class SimulatedRoleApprovalTests(KeepsHandoffs, ApprovalScenarios, TransactionTestCase):  # exercises the handoff mechanics, incl. P52
     live_provider = False
 
 
 @skipUnless(os.getenv("PSL_STATION_LIVE") == "1", "Explicit synthetic Railway checks service only.")
-class LiveRoleApprovalTests(ApprovalScenarios, TransactionTestCase):
+class LiveRoleApprovalTests(KeepsHandoffs, ApprovalScenarios, TransactionTestCase):
     live_provider = True
 
 

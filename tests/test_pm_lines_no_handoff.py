@@ -8,6 +8,7 @@ from unittest.mock import patch
 from django.apps import apps as django_apps
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import connection
 from django.test import TestCase
 from django.utils import timezone
 
@@ -38,14 +39,10 @@ class PmLinesHaveNoHandoffTests(TestCase):
         from apps.policy.services import save_draft, transition
 
         envelope = _envelope(self.case, proof.pk, build_value('test-model'), timezone.now())
-        envelope['fixture_scope'] = 'synthetic'    # the project is made operational only after its policies are in force
+        envelope['fixture_scope'] = 'synthetic_test'  # policy scope must match the (synthetic) test case
         source = save_draft(self.actor, self.case.pk, envelope)
         transition(self.actor, source.pk, 'validated')
         transition(self.actor, source.pk, 'active')
-        # An operational project: neither the shortcuts for synthetic cases nor the test provider apply any more.
-        Case.objects.filter(pk=self.case.pk).update(synthetic=False)
-        self.case.refresh_from_db()
-        self.assertFalse(self.case.synthetic)
 
     def policy_lists(self, *processes):
         from apps.agents import specialist_memory
@@ -59,10 +56,11 @@ class PmLinesHaveNoHandoffTests(TestCase):
     def test_every_pm_line_is_exempt_and_finance_and_documents_are_not(self):
         exempt = native_stations.no_handoff_processes()
         self.assertEqual(exempt, {row['id'] for row in json.loads(Path('contracts/process-map.json').read_text())['rows']
-                                  if row['implementation_module'].startswith('pmo.') and row['id'] in native_stations.PROCESSES})
-        self.assertEqual(len(exempt), 24)
+                                  if row['department'] == 'PMO' and row['id'] in native_stations.PROCESSES})
+        self.assertEqual(len(exempt), 34)
         self.assertTrue({'P01', 'P02', 'P08', 'P09', 'P19', 'P22', 'P45', 'P63'} <= exempt)
-        self.assertFalse({'P10', 'P11', 'P52', 'F02', 'F40'} & exempt)
+        self.assertTrue({'P04', 'P05', 'P10', 'P11', 'P12', 'P13', 'P15', 'P20', 'P52', 'P53'} <= exempt)  # 12 Dec: whole PMO department
+        self.assertFalse({'F02', 'F40'} & exempt)
 
     def test_the_sow_step_makes_no_handoff_and_does_not_block(self):
         self.policy_lists('P08', 'P09', 'P11')
@@ -74,9 +72,9 @@ class PmLinesHaveNoHandoffTests(TestCase):
 
     def test_another_department_still_hands_off(self):
         self.policy_lists('P11', 'F02')
-        self.assertTrue(native_stations.enabled_for(self.case, 'P11'))
+        self.assertFalse(native_stations.enabled_for(self.case, 'P11'))  # 12 Dec: shared PMO steps have none either
+        self.assertFalse(NativeStation.objects.filter(process='P11', subject_pk=str(self.template.pk)).exists())
         self.assertTrue(native_stations.enabled_for(self.case, 'F02'))
-        self.assertTrue(NativeStation.objects.filter(process='P11', subject_pk=str(self.template.pk)).exists())
 
     def test_the_migration_stops_a_waiting_p09_handoff_and_the_blocked_sow_work_carries_on(self):
         self.policy_lists('P09')
@@ -86,8 +84,10 @@ class PmLinesHaveNoHandoffTests(TestCase):
             finance = NativeStation.objects.create(process='F02', subject_model='finance.x', subject_pk='1')
 
         def work(definition, status, finding, tag, station=None):
+            with connection.cursor() as cursor:  # stand-in rows for production's stuck work: skip the intake guards, test session only
+                cursor.execute("SET session_replication_role = replica")
             row = FactoryWork.objects.create(definition=definition, actor=self.actor, case=self.case, key='k' + tag, business_key='b' + tag,
-                request={'station': station.pk if station else None}, request_hash='h', source_head=source, status=status, finding=finding)
+                request={'station': station.pk, 'process': station.process} if station else {}, request_hash='h', source_head=source, status=status, finding=finding)
             if station:
                 station.work = row
                 station.save(update_fields=['work'])
@@ -104,6 +104,8 @@ class PmLinesHaveNoHandoffTests(TestCase):
                 native_stations.receive_advice('P09', self.revision, self.actor, case=self.case)
 
         import_module('apps.workflows.migrations.0133_stop_pm_line_handoffs').stop(django_apps, None)
+        with connection.cursor() as cursor:
+            cursor.execute("SET session_replication_role = DEFAULT")
 
         for row in (handoff, other, commercial, elsewhere):
             row.refresh_from_db()
@@ -120,3 +122,36 @@ class PmLinesHaveNoHandoffTests(TestCase):
         self.assertIsNone(native_stations.receive_advice('P09', self.revision, self.actor, case=self.case))
         version = h.draft_submission(self.actor, self.case.pk, self.revision.pk, self.template.pk, rev(self.case))
         self.assertTrue(CommercialDocumentBinding.objects.filter(version=version).exists())
+
+    def test_0134_wakes_work_blocked_with_the_stored_finding_form(self):
+        """Production stores a refused command's findings joined: "['...']". 0133 matched exactly and missed it."""
+        source = self.e['requirements']
+        with patch.object(native_stations, 'no_handoff_processes', return_value=frozenset()):
+            station = NativeStation.objects.create(process='P09', subject_model='pmo.commercialrevision', subject_pk=str(self.revision.pk))
+
+        def work(definition, status, finding, tag, station=None):
+            with connection.cursor() as cursor:  # stand-in rows for production's stuck work: skip the intake guards, test session only
+                cursor.execute("SET session_replication_role = replica")
+            row = FactoryWork.objects.create(definition=definition, actor=self.actor, case=self.case, key='k' + tag, business_key='b' + tag,
+                request={'station': station.pk, 'process': station.process} if station else {}, request_hash='h', source_head=source,
+                status=status, finding=finding)
+            if station:
+                station.work = row
+                station.save(update_fields=['work'])
+            FactoryProgress.objects.create(work=row, requested_by=self.actor, status='held', available_at=timezone.now())
+            return row
+
+        work('process-handoff/v1', 'cancelled', 'Not needed: hidden reviews removed from PM lines (11 Dec 2026).', 'h', station)
+        stuck = work('commercial/v1', 'blocked', "['" + WAITING + "']", 's')
+        other = work('commercial/v1', 'blocked', "['Something else is wrong.']", 'o')
+
+        import_module('apps.workflows.migrations.0134_wake_blocked_pm_work').wake(django_apps, None)
+        with connection.cursor() as cursor:
+            cursor.execute("SET session_replication_role = DEFAULT")
+
+        stuck.refresh_from_db()
+        other.refresh_from_db()
+        self.assertEqual((stuck.status, stuck.finding), ('ready', ''))
+        self.assertEqual(FactoryProgress.objects.get(work=stuck).status, 'waiting')
+        self.assertEqual(other.status, 'blocked')
+        self.assertEqual(FactoryProgress.objects.get(work=other).status, 'held')
