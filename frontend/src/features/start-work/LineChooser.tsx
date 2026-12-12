@@ -123,6 +123,11 @@ export function LineChooser({ state, onRetry, onNext, onClose, pathname }: Props
   } else {
     body = (
       <>
+        {items.some(line => line.key === 'finance-accounts/v1') && (
+          <Link href="/finance/reports" onClick={onClose} className="psl-callout psl-callout--info">
+            <strong>Generate a Finance report</strong> · Management accounts, business units, receivables or cash forecast
+          </Link>
+        )}
         {wide && (
           <>
             <SearchField label="Find a line" placeholder="Find a line…" value={q} onChange={setQ} />
