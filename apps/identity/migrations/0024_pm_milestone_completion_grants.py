@@ -20,6 +20,7 @@ def store(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [('identity', '0023_phase2_identity_indexes'), ('policy', '0035_phase2_policy_state_indexes'),
-                    ('core', '0009_phase2_audit_indexes'), ('workflows', '0134_wake_blocked_pm_work')]
+    # Only identity's own chain: on a fresh database no one is a PM yet, so the loop reads nothing from other apps. Depending
+    # on later apps' migrations reorders the graph (workflows 0103 would run before identity's staff table exists).
+    dependencies = [('identity', '0023_phase2_identity_indexes')]
     operations = [migrations.RunPython(store, migrations.RunPython.noop)]
