@@ -2,6 +2,8 @@
 
 ## 12 December 2026
 
+Deployed #353 and verified Finance member, Finance Lead, CEO and Admin in the production browser. Corrected the pricing reminder for one unpriced entry and added zero, one and multiple entry tests. The daily view explains why fees, invoices and receipts may overlap.
+
 Added Finance report editions, service activity reviews, leadership tracking, OpenAPI and the shared Start work chooser in PR #353. Reused existing invoice, payment, month-end and restricted payroll flows. Verified reduced examples from four supplied formats on Railway. No live journal postings, model upload of workbook contents or new rate policy.
 
 11 December 2026. AI work allowance raised on every line (design engineer decision: "Remove the token limitation completely"; API unchanged, no migration). Branch `fix/raise-ai-allowance`. Every `fixtures/factory-*.json` and the default limits now set `max_tokens` to 1,000,000, the highest value the settings allow (the cap stays as a runaway guard); the RFP department review was refusing at 16,000. `manage.py raise_execution_allowance --tenant <key> [--apply]` raises an existing organisation's settings (new organisation versions, history kept, evidence row recorded, project copies follow, a project's own version kept, idempotent). Started work keeps its own allowance. Engineering default, not PSL business policy. Tests: `tests/test_execution_allowance.py`.

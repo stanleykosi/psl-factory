@@ -1,7 +1,7 @@
 {
   "finance_report_lines_20261212": {
     "implemented": "Workbook editions for management, units, receivables and cash forecast. Start work intake, cited Chidi explanations, independent review, revenue activity and CEO/Admin tracker.",
-    "verified": "Railway PostgreSQL report and API tests, affected frontend suites, reduced workbook calculation and export checks.",
+    "verified": "PR 353, all six Railway services, in-app Finance member, Finance Lead, CEO and Admin checks, plus anonymised 120-tab source rehearsal. See BUILD-TESTS for scope.",
     "next": "Validate new layout revisions, tie activity to dated earnings, reconcile source discrepancies and confirm what authorised accounting reads can supply.",
     "waiting_for_sources": "HR pay totals, approved driver data, price and allocation support, and dated invoice evidence. The staff sheet remains available as a roster."
   },

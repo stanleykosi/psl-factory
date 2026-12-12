@@ -1,5 +1,7 @@
 ## 12 December 2026 · Finance from Start work
 
+Release #353 passed the design and production walkthroughs recorded in BUILD-TESTS. The tracker follow-up covers the wording for zero, one or several unpriced entries. The staff tab supplies a roster only. HR will supply amounts later. Synthetic examples and their review history are isolated and their walkthrough credentials were revoked.
+
 PR #353 adds four workbook lines next to existing Finance tasks. Use the Finance workspace and matching month. Management and business units use April, receivables June, and the five-month cash plan starts in September. Never combine these periods into one close. The source layouts, unresolved inputs and QuickBooks discovery plan are in [Finance from records to reports](docs/lines/FINANCE-REPORTS-PROPOSAL.md).
 
 Finance can import, trace, review, return, replace and download a private Excel snapshot. The staff sheet is a roster only. Obtain pay totals from HR later. Chidi explains figures using authorised evidence. CEO and Admin have a separate daily service view. No live feeds were enabled. Check BUILD-TESTS for the scope of Railway testing. Next verify new workbook versions, trace the missing sources and connect approved inputs before relying on these drafts for a close.
