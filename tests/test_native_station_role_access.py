@@ -10,11 +10,11 @@ from apps.policy.hrfinance_validators import AUTHORITY, DISCLOSURE
 from apps.policy.services import register_reference
 from tests import hrfinance_helpers as hr, planning_helpers
 from tests.helpers import activate, rev
-from tests.native_station_helpers import assert_waiting, finish_station, start_station
+from tests.native_station_helpers import KeepsHandoffs, assert_waiting, finish_station, start_station
 from tests.process_role_helpers import role_accounts
 
 
-class NativeRoleAccess(TransactionTestCase):
+class NativeRoleAccess(KeepsHandoffs, TransactionTestCase):
     @staticmethod
     def client_for(actor):
         client = Client()

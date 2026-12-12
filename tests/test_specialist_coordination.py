@@ -73,7 +73,7 @@ class CoordinatorBoundaries(TestCase):
         self.assertTrue(check.is_valid({'findings':[{'report':'8','line':'9','issue':'Check the source.'}]}))
         self.assertFalse(check.is_valid({'findings':[{'report':'8','line':'1','issue':'Wrong source.'}]}))
 
-    @patch.object(native_stations, "NO_HANDOFF", frozenset())   # bid intake no longer hands off (11 Dec 2026); the mechanics are process-independent
+    @patch.object(native_stations, "no_handoff_processes", new=lambda: frozenset())   # bid intake no longer hands off (11 Dec 2026); the mechanics are process-independent
     @patch.dict("os.environ", {"PSL_OPENROUTER_COORDINATION": "1"})
     def test_uncertain_dispatch_waits_for_current_owner_and_charges_one_explicit_retry(self):
         from django.utils import timezone
