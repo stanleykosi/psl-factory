@@ -135,7 +135,7 @@ class RaiseExecutionAllowanceTests(TestCase):
         # As on production: the organisation's specialist-source policy (every process, P45 included) reaches the project.
         call_command('activate_specialist_reading', tenant='acme', model='test-model', apply=True, stdout=StringIO())
         # Bid intake itself no longer hands off (11 Dec 2026); the allowance applies to any handoff, so use P45's route as the vehicle.
-        with mock.patch.object(native_stations, 'NO_HANDOFF', frozenset()):
+        with mock.patch.object(native_stations, "no_handoff_processes", new=lambda: frozenset()):
             station = NativeStation.objects.create(process='P45', subject_model='pmo.rfpintake', subject_pk=str(self.bid.pk))
             work = native_stations.enroll(station.pk)
         # The review's questions go to the PM, so one is named (the bid itself is assigned without this handoff).

@@ -9,10 +9,10 @@ from apps.pmo.models import ApprovalRouteReceipt
 from apps.workflows import native_stations as stations
 from apps.workflows.models import FactoryWork, NativeStation, NativeStationReceipt
 from tests import approval_helpers
-from tests.native_station_helpers import configure_station, start_station, assert_waiting, finish_station
+from tests.native_station_helpers import KeepsHandoffs, configure_station, start_station, assert_waiting, finish_station
 
 
-class NativeStationControls(TransactionTestCase):
+class NativeStationControls(KeepsHandoffs, TransactionTestCase):
     def test_configured_source_waits_even_before_the_intake_worker_claims_it(self):
         from apps.agents.specialists import routes
         from apps.agents.specialist_memory import COMPONENT

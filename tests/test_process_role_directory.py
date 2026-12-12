@@ -87,7 +87,7 @@ class ProcessRoleDirectoryTests(TestCase):
 
 
 class VerifiedDepartmentReadingTests(TransactionTestCase):
-    @patch.object(native_stations, "NO_HANDOFF", frozenset())   # bid intake no longer hands off (11 Dec 2026); the mechanics are process-independent
+    @patch.object(native_stations, "no_handoff_processes", new=lambda: frozenset())   # bid intake no longer hands off (11 Dec 2026); the mechanics are process-independent
     def test_verified_bid_reading_and_assistant_outcome_follow_the_receipt_reader(self):
         from django.utils import timezone
         from apps.agents.specialist_memory import outcome_sources, sources_for

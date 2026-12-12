@@ -21,6 +21,17 @@ from apps.workflows.models import FactoryAttempt, NativeStation, NativeStationAd
 from tests.test_engagement_intake import activate
 
 
+class KeepsHandoffs:
+    """Mix in before the TestCase: these tests exercise the handoff mechanics, which the PM lines no longer use (11 Dec 2026)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        patcher = patch.object(native_stations, "no_handoff_processes", new=lambda: frozenset())
+        patcher.start()
+        cls.addClassCleanup(patcher.stop)
+
+
 def _providers(test):
     if hasattr(test, "_station_artifacts"):
         return

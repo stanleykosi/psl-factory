@@ -286,6 +286,9 @@ class RfpHasNoReviewBeforeProjectManagerTests(TestCase):
         from apps.workflows import native_stations
 
         self.policy()
-        self.assertNotIn('P51', native_stations.NO_HANDOFF)
-        self.assertEqual(native_stations.NO_HANDOFF, {'P45'})
-        self.assertTrue(native_stations.enabled_for(self.project, 'P51'))
+        exempt = native_stations.no_handoff_processes()
+        self.assertTrue({'P09', 'P45', 'P51'} <= exempt)    # every PM line (process map module pmo.*)
+        self.assertFalse({'P11', 'F02', 'F40'} & exempt)    # documents and Finance keep their handoffs
+        self.assertFalse(native_stations.enabled_for(self.project, 'P51'))
+        self.assertTrue(native_stations.enabled_for(self.project, 'P11'))
+        self.assertTrue(native_stations.enabled_for(self.project, 'F02'))

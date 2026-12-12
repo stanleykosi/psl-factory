@@ -4,9 +4,11 @@ from collections import defaultdict
 from datetime import timedelta
 from functools import lru_cache
 from hashlib import sha256
+import json
 import os
 
 from django.apps import apps
+from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -16,14 +18,24 @@ from apps.core.read_observation import observation_scope
 from apps.documents.contracts import digest
 from apps.identity.services import require
 from apps.policy.services import reference_values
-from .native_station_contracts import COMPONENT, DEFINITION, PROJECTION, registry
+from .native_station_contracts import COMPONENT, DEFINITION, PROCESSES, PROJECTION, registry
 from .native_station_models import NativeStation, NativeStationAdvice, NativeStationReceipt, NativeStationUse
 
 # A recipient's independent acknowledgement and a customer's incoming response
 # can arrive before any internal command consumes advice. Never hold those facts.
 INCOMING_RECEIPTS = frozenset({"P05", "P19"})
-# 11 Dec 2026: a logged RFP goes straight to the PMO Lead to assign the PM. No specialist handoff is made, waited for or consumed.
-NO_HANDOFF = frozenset({"P45"})
+
+
+@lru_cache(maxsize=1)
+def no_handoff_processes():
+    """The PM-line processes (process map module `pmo.*`) that have no hidden department review.
+
+    11 Dec 2026: a logged RFP, a costing or an SOW goes straight to the next person. No specialist handoff is made, waited for or
+    consumed on these processes, whatever the specialist-source policy lists. Finance, documents and the other native processes keep theirs.
+    """
+    rows = json.loads((settings.BASE_DIR / "contracts/process-map.json").read_text(encoding="utf-8"))["rows"]
+    return frozenset(row["id"] for row in rows if row["implementation_module"].startswith("pmo.") and row["id"] in PROCESSES)
+
 
 @lru_cache(maxsize=1)
 def by_model():
@@ -39,7 +51,7 @@ def capture(sender, instance, raw=False, using="default", **kwargs):
     label = sender._meta.label_lower
     entries = [
         NativeStation(process=route.process, subject_model=label, subject_pk=str(instance.pk))
-        for route in by_model().get(label, ()) if route.process not in NO_HANDOFF and route.matches(instance)
+        for route in by_model().get(label, ()) if route.process not in no_handoff_processes() and route.matches(instance)
     ]
     if entries:
         NativeStation.objects.using(using).bulk_create(entries, ignore_conflicts=True)
@@ -109,7 +121,7 @@ def enabled_for(case, process):
     from apps.policy.services import resolve
     from apps.agents.specialist_memory import COMPONENT as SOURCE_POLICY
 
-    if process in NO_HANDOFF:
+    if process in no_handoff_processes():
         return False
     execution = resolve(COMPONENT, case)
     if execution.status != "ACTIVE" or not reference_values(execution.configuration)[0]["enabled"]:
@@ -158,7 +170,7 @@ def enroll(station_id):
 def enroll_next():
     station = NativeStation.objects.select_for_update(skip_locked=True).filter(
         work__isnull=True, available_at__lte=timezone.now()
-    ).exclude(process__in=NO_HANDOFF).order_by("available_at", "pk").first()
+    ).exclude(process__in=no_handoff_processes()).order_by("available_at", "pk").first()
     if station is None:
         return False
     try:
@@ -194,7 +206,7 @@ def receive_advice(process, subject, actor, *, case=None):
     """Recheck an exact internal handoff in the transaction that consumes it."""
     from apps.agents import specialist_packets
 
-    if process in NO_HANDOFF:
+    if process in no_handoff_processes():
         return None
     route = registry()[process]
     if subject._meta.label_lower != route.model.lower():

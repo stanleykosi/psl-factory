@@ -18,7 +18,7 @@ from apps.identity.models import Grant
 from apps.pmo import approval_routing, commercial, delivery, planning, rfp
 from apps.pmo.models import ApprovalRouteReceipt, CommercialDocumentBinding, DeliveryDocumentBinding, MeetingVersion
 from tests.helpers import rev
-from tests.native_station_helpers import assert_waiting, finish_station as verify_station, start_station
+from tests.native_station_helpers import KeepsHandoffs, assert_waiting, finish_station as verify_station, start_station
 
 
 def finish_station(test, work, expected_receipt):
@@ -31,7 +31,7 @@ def finish_station(test, work, expected_receipt):
     return receipt
 
 
-class PMONativeStations(TransactionTestCase):
+class PMONativeStations(KeepsHandoffs, TransactionTestCase):
     def start(self, process, subject):
         work = start_station(self, process, subject)
         assert_waiting(self, work)
@@ -187,7 +187,7 @@ class PMONativeStations(TransactionTestCase):
         begin_invoice_preparation(a,c.pk,handoff.pk,rev(c))
         finish_station(self,work,handoff)
 
-    @patch.object(native_stations, "NO_HANDOFF", frozenset())   # bid intake no longer hands off (11 Dec 2026); the mechanics are process-independent
+    @patch.object(native_stations, "no_handoff_processes", new=lambda: frozenset())   # bid intake no longer hands off (11 Dec 2026); the mechanics are process-independent
     def test_bid_intake_assigned_to_project_manager(self):
         from tests.test_rfp import fixture
         a,c,e,_,_ = fixture(record_intake=False)
