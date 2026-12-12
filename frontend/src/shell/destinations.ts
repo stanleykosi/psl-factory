@@ -7,6 +7,8 @@ export const DESTINATIONS: readonly DestinationInfo[] = [
   { key: 'my_work', label: 'My work', href: '/my-work' },
   { key: 'projects', label: 'Projects', href: '/projects' },
   { key: 'overview', label: 'Overview', href: '/overview' },
+  { key: 'finance_reports', label: 'Finance', href: '/finance/reports' },
+  { key: 'revenue', label: 'Revenue', href: '/finance/revenue' },
   { key: 'assistant', label: 'Assistant', href: '/assistant' },
   { key: 'setup', label: 'Setup', href: '/setup' },
 ];

@@ -36,6 +36,20 @@ export function optionalAsLine(lineKey: string): boolean {
 }
 
 /** 10 Dec 2026: the plain names the Start menu uses for the project lines, instead of the server's technical titles. */
+const FINANCE_ACTIONS: Record<string, string> = {
+  'pmo-finance/v1': 'Prepare an invoice',
+  'finance-accounts/v1': 'Prepare accounting records',
+  'finance-forecast/v1': 'Plan a cash scenario',
+  'finance-bu/v1': 'Allocate business-unit costs',
+  'finance-schedules/v1': 'Prepare supporting schedules',
+  'finance-ledger/v1': 'Check transaction records',
+  'finance-ppe/v1': 'Update the fixed asset schedule',
+};
+
+export function startLineTitle(line: { key: string; title: string }): string {
+  return FINANCE_ACTIONS[line.key] ?? plainLineTitle(line);
+}
+
 const PLAIN_LINE_TITLES: Record<string, string> = {
   'engagement/v1': 'Log an engagement',
   'planning/v1': 'Plan a project',

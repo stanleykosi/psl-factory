@@ -12,15 +12,17 @@ import { safeHref } from '@/features/work-item/live/model';
 import { SignedOutState } from '@/shell/FrameStates';
 
 import { DrawerFrame, useWide } from './DrawerFrame';
-import { plainLineTitle, UNAVAILABLE_LINK, UNAVAILABLE_NOTE } from './labels';
+import { startLineTitle, UNAVAILABLE_LINK, UNAVAILABLE_NOTE } from './labels';
 import { lineFormFor, ownLineFor } from './lines';
 import type { Line } from './types';
 import type { LinesState } from './useStartWork';
+import type { Kind } from '@/features/finance/reports/service';
 
 type Props = {
   state: LinesState;
   onRetry: () => void;
   onNext: (line: Line) => void;
+  onReport?: (kind: Kind | 'payments' | 'activity' | 'close', title: string) => void;
   onClose: () => void;
   pathname: string;
 };
@@ -60,7 +62,7 @@ function Unavailable({ line, wide }: { line: Line; wide: boolean }) {
   return (
     <div className="psl-choice sw-unavailable" data-line={line.key}>
       <span>
-        <strong>{plainLineTitle(line)}</strong>
+        <strong>{startLineTitle(line)}</strong>
         {wide && line.description && <small>{line.description}</small>}
         <small className="sw-unavailable__note">
           {UNAVAILABLE_NOTE} {href ? <a href={href}>{UNAVAILABLE_LINK}</a> : null}
@@ -70,7 +72,7 @@ function Unavailable({ line, wide }: { line: Line; wide: boolean }) {
   );
 }
 
-export function LineChooser({ state, onRetry, onNext, onClose, pathname }: Props) {
+export function LineChooser({ state, onRetry, onNext, onReport, onClose, pathname }: Props) {
   const wide = useWide();
   const [q, setQ] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
@@ -78,7 +80,7 @@ export function LineChooser({ state, onRetry, onNext, onClose, pathname }: Props
   const items = useMemo(() => (state.status === 'ready' ? state.data.items : []), [state]);
   const shown = useMemo(() => {
     const needle = wide ? q.trim().toLowerCase() : '';
-    return items.filter((line) => `${plainLineTitle(line)}\n${line.description}`.toLowerCase().includes(needle));
+    return items.filter((line) => `${startLineTitle(line)}\n${line.title}\n${line.description}`.toLowerCase().includes(needle));
   }, [items, q, wide]);
   // Runs of startable lines are one radio group each; an unavailable card sits between them where it was returned.
   const runs = useMemo(() => {
@@ -91,7 +93,15 @@ export function LineChooser({ state, onRetry, onNext, onClose, pathname }: Props
     }
     return out;
   }, [shown]);
-  const startable = useMemo(() => items.filter(isStartable).length, [items]);
+  const reports = state.status === 'ready' && onReport ? state.data.report_lines ?? [] : [];
+  const actions = reports.length ? [...reports,
+    {kind:'payments' as const,title:'Review invoices and record payments',description:'Match a receipt or follow up on an issued invoice.'},
+    {kind:'activity' as const,title:'Record service activity',description:'Prepare a customer fee calculation for review.'},
+    {kind:'close' as const,title:'Run month-end checks',description:'Review the month’s outstanding work and payments.'},
+  ] : [];
+  const matching = actions.filter(r => !wide || (r.title+' '+r.description).toLowerCase().includes(q.trim().toLowerCase()));
+  const selectedReport = matching.find(r => 'report-'+r.kind === chosen);
+  const startable = useMemo(() => items.filter(isStartable).length, [items]) + actions.length;
   const selected = items.find((line) => line.key === chosen && isStartable(line));
 
   let body;
@@ -113,7 +123,7 @@ export function LineChooser({ state, onRetry, onNext, onClose, pathname }: Props
         </>
       );
     }
-  } else if (items.length === 0) {
+  } else if (items.length === 0 && !actions.length) {
     body = (
       <>
         <p className="sw-plain">There are no lines you can start right now.</p>
@@ -131,10 +141,15 @@ export function LineChooser({ state, onRetry, onNext, onClose, pathname }: Props
             </span>
           </>
         )}
-        {shown.length === 0 ? (
+        {shown.length === 0 && !matching.length ? (
           <p className="sw-plain">{`No line matches "${q.trim()}".`}</p>
         ) : (
           <div role="group" aria-labelledby={countId} className="sw-lines">
+            {!!matching.length && <RadioGroup
+              className="sw-group" legend={<VisuallyHidden>Finance reports</VisuallyHidden>}
+              name="start-line" cards value={chosen ?? undefined} onChange={setChosen}
+              options={matching.map(r => ({ value: 'report-'+r.kind, label: r.title, detail: wide ? r.description : undefined }))}
+            />}
             {runs.map((run, at) =>
               run.kind === 'unavailable' ? (
                 <Unavailable key={run.line.key} line={run.line} wide={wide} />
@@ -147,7 +162,7 @@ export function LineChooser({ state, onRetry, onNext, onClose, pathname }: Props
                   cards
                   value={chosen ?? undefined}
                   onChange={setChosen}
-                  options={run.lines.map((line) => ({ value: line.key, label: plainLineTitle(line), detail: wide ? line.description : undefined }))}
+                  options={run.lines.map((line) => ({ value: line.key, label: startLineTitle(line), detail: wide ? line.description : undefined }))}
                 />
               ),
             )}
@@ -166,7 +181,7 @@ export function LineChooser({ state, onRetry, onNext, onClose, pathname }: Props
       subline={
         wide ? (
           'Step 1 of 2'
-        ) : state.status === 'ready' && items.length > 0 ? (
+        ) : state.status === 'ready' && (items.length > 0 || actions.length > 0) ? (
           <span id={countId}>Lines you can start · {startable}</span>
         ) : undefined
       }
@@ -179,7 +194,8 @@ export function LineChooser({ state, onRetry, onNext, onClose, pathname }: Props
               Back
             </Button>
           )}
-          <Button kind="start" className="sw-primary" disabled={!selected} onClick={() => selected && onNext(selected)}>
+          <Button kind="start" className="sw-primary" disabled={!selected && !selectedReport}
+            onClick={() => selectedReport ? onReport?.(selectedReport.kind, selectedReport.title) : selected && onNext(selected)}>
             Next
           </Button>
         </>

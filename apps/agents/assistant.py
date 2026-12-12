@@ -478,6 +478,11 @@ def message_context(conversation, focus, *, question='', cached=False):
 
 
 def turn_context(turn, *, pending=True, cached=False):
+    if turn.sources and turn.sources[0].get('record',{}).get('field') in ('report_edition','report_choice'):
+        from .report_answers import for_chat
+        check(turn.conversation.actor, turn.conversation)
+        result = for_chat(turn.conversation,turn.question)
+        return (result[1] if result else []), []
     if turn.question == TOTALS_QUESTION:
         publication = cited_record(turn, 'payroll_report')
         if not publication:
@@ -528,6 +533,18 @@ def reserve(actor, conversation_id, operation_key, question, focus='', *, public
         return previous
     if conversation.turns.filter(status__in=['queued', 'running']).exists():
         raise ValidationError('Wait for the current answer before sending another question.')
+    if conversation.persona == 'chidi' and not keys and not images:
+        from .report_answers import for_chat
+        result = for_chat(conversation,question)
+        if result:
+            answer,sources = result
+            turn,_ = AssistantTurn.objects.get_or_create(pk=operation_key,defaults=dict(conversation=conversation,
+                question=question,status='answered',answer=answer,sources=sources,context_hash=digest(sources),
+                finished_at=timezone.now()))
+            if turn.conversation_id != conversation.pk or turn.question != question:
+                raise ValidationError('This request key has already been used.')
+            conversation.save(update_fields=['updated_at'])
+            return turn
     if question == TOTALS_QUESTION:
         if conversation.persona != 'zainab':
             raise PermissionDenied('Use the recipient view for your received payroll report.')

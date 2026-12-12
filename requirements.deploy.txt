@@ -5,3 +5,4 @@ boto3==1.40.45
 pypdf==6.10.2
 reportlab==5.1.0
 python-pptx==1.0.2
+defusedxml==0.7.1

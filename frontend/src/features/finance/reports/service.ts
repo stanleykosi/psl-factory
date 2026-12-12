@@ -1,0 +1,64 @@
+import { useEffect, useState } from 'react';
+
+import { call, csrfHeader, liveApi } from '@/api/client';
+import type { operations } from '@/api/live-schema';
+
+export const options = () => call(liveApi.GET('/api/v1/finance/reports'));
+export const month = (case_id: string, period: string) =>
+  call(liveApi.GET('/api/v1/finance/reports/{case_id}/month/{period}', { params: { path: { case_id, period } } }));
+export const report = (case_id: string, edition_id: number) =>
+  call(liveApi.GET('/api/v1/finance/reports/{case_id}/edition/{edition_id}', { params: { path: { case_id, edition_id } } }));
+export const tracker = (case_id: string, day: string) =>
+  call(liveApi.GET('/api/v1/finance/revenue/{case_id}/{day}', { params: { path: { case_id, day } } }));
+
+export type Options = Awaited<ReturnType<typeof options>>;
+export type Month = Awaited<ReturnType<typeof month>>;
+export type Report = Awaited<ReturnType<typeof report>>;
+export type Kind = Report['kind'];
+export type Activity = operations['finance_reports_capture']['requestBody']['content']['application/json'];
+type Review = operations['finance_reports_review']['requestBody']['content']['application/json'];
+
+export function upload(case_id: string, period: string, kind: Kind, prior: number, file: File) {
+  const form = new FormData();
+  form.append('kind', kind);
+  form.append('prior', String(prior));
+  form.append('file', file);
+  return call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}', {
+    params: { path: { case_id, period }, ...csrfHeader },
+    body: { file: file.name, prior: String(prior), kind }, bodySerializer: () => form,
+  }));
+}
+
+export const review = (case_id: string, edition_id: number, body: Review) =>
+  call(liveApi.POST('/api/v1/finance/reports/{case_id}/edition/{edition_id}', { params: { path: { case_id, edition_id }, ...csrfHeader }, body }));
+export const ask = (case_id: string, edition_id: number, question: string, key?: string) =>
+  call(liveApi.POST('/api/v1/finance/reports/{case_id}/edition/{edition_id}/explain', {
+    params: { path: { case_id, edition_id }, ...csrfHeader }, body: { question, ...(key ? { key } : {}) },
+  }));
+export const capture = (case_id: string, body: Activity) =>
+  call(liveApi.POST('/api/v1/finance/reports/{case_id}/activity', { params: { path: { case_id }, ...csrfHeader }, body }));
+export const decide = (case_id: string, entry_id: number, accept: boolean, reason: string) =>
+  call(liveApi.POST('/api/v1/finance/reports/{case_id}/activity/{entry_id}', { params: { path: { case_id, entry_id }, ...csrfHeader }, body: { accept, reason } }));
+
+export function useData<T>(load: () => Promise<T>) {
+  const [data, setData] = useState<T>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    void load().then((next) => { if (active) setData(next); }, (e) => { if (active) setError(errorText(e)); });
+    return () => { active = false; };
+  }, [load]);
+  return { data, error };
+}
+
+export function errorText(e: unknown) {
+  return e instanceof Error ? e.message : 'Unable to load this record. Refresh and try again.';
+}
+
+export function naira(value: string | null) {
+  if (value === null) return 'Unavailable';
+  const [whole, decimals = '00'] = value.split('.');
+  return (whole.startsWith('-') ? '−₦' : '₦') + BigInt(whole.replace(/^-/, '')).toLocaleString('en-NG') + '.' + decimals;
+}
+
+export const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Lagos' }).format(new Date());

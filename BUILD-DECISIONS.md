@@ -1,5 +1,9 @@
 # Build decisions
 
+## 12 December 2026 · Workbook evidence and service activity
+
+Use the four supplied layouts as version-one formats. Read cached values without executing macros or following external links. Blank amounts stay unknown unless every component of a supported total is present. Never infer pay from names or departments. A service calculation is evidence for sales, never an amount to add on top. Keep report preparation and independent review separate. Preserve older decisions and report copies. Hold daily tracking to CEO and Admin. These are engineering controls pending Finance confirmation of source coverage, billing periods and corrections.
+
 ## 11 December 2026 · QuickBooks company consent
 
 A confirmed organisation Admin manages the single company connection in Setup. The API pins the Intuit environment, company, callback and initiating session. Finance keeps its existing permissions for explicit invoice reads. The API and worker share the encrypted grant through PostgreSQL. Connecting a company grants no authority to issue an invoice or move money.

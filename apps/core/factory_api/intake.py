@@ -255,7 +255,23 @@ def processes(request):
     return {'items': entries(available)}
 
 
-@endpoint(response=obj({'items': array(LINE), 'as_of': DATETIME}), summary='List available factory intake choices')
+def report_choices(actor):
+    from apps.finance.revenue import finance_cases
+    if not finance_cases(actor).exists():
+        return []
+    return [
+        dict(kind='accounts',title='Generate management accounts',description='Check sales, expenses and profit in the company workbook.'),
+        dict(kind='units',title='Generate business-unit financials',description='Compare revenue and costs across business units.'),
+        dict(kind='receivables',title='Generate receivables report',description='Check customer balances against the ledger.'),
+        dict(kind='forecast',title='Generate cash forecast',description='Review monthly collections, payments and closing cash.'),
+    ]
+
+
+REPORT_CHOICE = obj(dict(kind=choice('accounts','units','receivables','forecast'),title=TEXT,description=TEXT))
+
+
+@endpoint(response=obj({'items': array(LINE), 'as_of': DATETIME,'report_lines':array(REPORT_CHOICE)},
+                       optional=('report_lines',)), summary='List available factory intake choices')
 def lines(request):
     from .received_bids import record
 
@@ -270,7 +286,7 @@ def lines(request):
          'request_schema': served_schema(item['definition'], lead, record),
          'content_type': 'application/json' if item['definition'] in STARTS else 'multipart/form-data'}
         for item in factory_views.intake_options(request.user)
-    ], 'as_of': timezone.now()}
+    ], 'report_lines': report_choices(request.user), 'as_of': timezone.now()}
 
 
 @endpoint(response=obj({'items': array(LINE_PROJECT, limit=25), 'page': PAGE, 'next_page': nullable(PAGE)}),

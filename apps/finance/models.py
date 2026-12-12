@@ -98,3 +98,4 @@ from .payroll_question_models import PayrollReportQuestion,PayrollReportQuestion
 from .short_payment_models import InvoiceShortPaymentDecision
 from .document_models import FinanceDocument, ReviewedFinanceFigure
 from .intuit_models import IntuitConnection
+from .report_models import ReportAction, ReportEdition, RevenueEntry, RevenueDecision
