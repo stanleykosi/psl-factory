@@ -428,3 +428,12 @@ Fixed on live (Ibadan Dairies): 43 (UAT passed NGN 1,531,200 and Full rollout NG
   - Where: /work/<id> SOW review (and approvals summary), production only.
   - What: keep reads that answer after a poll (#352, with a test that fails on the old code). I did not approve the SOW without seeing it.
 - ✅ SOW review on production: the PMO Lead saw the full SOW (12 sections, ₦12,906,000, 30/40/30, ≈6 weeks; design engineer's screenshot) and approved it for the client at ~03:20. Client signs is with the PM. 61 is intermittent: the SOW showed once the connection was steady; #352 still closes the gap.
+- ✅ Production Ogun: PM recorded the send (Tunde Bakare, email, 22 Nov) and Signed (24 Nov, signed SOW uploaded); Costing work 7 verified. Engagement (work 9) started from a plain form ("Won on 20 Nov 2026 · signed SOW", fix 30 live) and registered; Planning created.
+- **62 · Engagement contract value "Not recorded" on production.**
+  - Why: the signed SOW is ₦12,906,000 and Why? says the value is read from the signed SOW, but it shows Not recorded (fix 41 worked on the local Ibadan run). Client also showed Not recorded until the contact was added.
+  - Where: /work/9 Engagement, Project details.
+  - What: read the signed SOW total on production's path (the bid was logged with no named client record).
+- **63 · Engagement Confirm refused twice with "This changed while you were working".**
+  - Why: the first press saved the contact and then refused; the second also refused; after a reload the contact, start date and description fields were empty again (the contact was saved). Third press after refilling worked. Same family as 15/33/36.
+  - Where: /work/9 Confirm project details.
+  - What: save the contact and confirm as one action against the latest revision; show saved contact values after reload.
