@@ -1,0 +1,108 @@
+"""Shared contract for Finance reports, Chidi and the restricted executive view."""
+from django.core.exceptions import ValidationError
+from django.http import HttpResponse
+
+from apps.agents.report_answers import reply
+from apps.finance import reports, revenue
+from apps.finance.report_calculations import TITLES
+from .http import BOOLEAN, ID, TEXT, UUID, DATETIME, array, choice, endpoint, nullable, obj
+
+STR = {'type':'string'}
+AMOUNT = nullable(STR)
+KIND = choice(*TITLES)
+DATE = {'type':'string','format':'date'}
+MONTH = {'type':'string','pattern':r'^\d{4}-(0[1-9]|1[0-2])$'}
+SPACE = obj(dict(id=UUID,name=TEXT,sample=BOOLEAN))
+TITLE = dict(id=ID,kind=KIND,period=MONTH,version=ID,name=TEXT,state=TEXT,created=DATETIME,sha256=TEXT)
+FIGURE = obj(dict(key=TEXT,label=STR,section=STR,amount=AMOUNT,basis=TEXT,source=TEXT,
+                  trace=array(STR),gap=STR,support=STR))
+CHECK = obj(dict(label=TEXT,difference=AMOUNT,passed=BOOLEAN,action=TEXT))
+ACTION = obj(dict(action=TEXT,note=TEXT,at=DATETIME,key=STR,actor=ID))
+DETAIL = obj(dict(**TITLE,case_id=UUID,current=BOOLEAN,stale=BOOLEAN,figures=array(FIGURE),checks=array(CHECK),
+                  sheets=array(TEXT),activity=AMOUNT,pending={'type':'integer'},allowed=array(TEXT),pin=TEXT,history=array(ACTION)))
+NOTE = {**TEXT,'maxLength':800}
+ENTRY = obj(dict(id=ID,day=DATE,unit=TEXT,service=TEXT,reference=TEXT,customer=TEXT,quantity=TEXT,rate=AMOUNT,
+                 amount=AMOUNT,evidence=TEXT,state=TEXT,reason=STR,can_review=BOOLEAN))
+INPUT = obj(dict(day=DATE,unit=choice(*revenue.DRIVERS),service={**TEXT,'maxLength':60},
+                 reference={**TEXT,'maxLength':100},customer={**TEXT,'maxLength':120},
+                 evidence={**TEXT,'maxLength':400},quantity={**TEXT,'pattern':r'^[0-9]{1,16}(\.[0-9]{1,4})?$'},
+                 rate=nullable({**TEXT,'pattern':r'^[0-9]{1,16}(\.[0-9]{1,6})?$'})))
+DRIVER = obj(dict(unit=TEXT,services=array(TEXT)))
+UNIT = obj(dict(unit=TEXT,total=AMOUNT,absent=array(TEXT)))
+TRACKER = obj(dict(day=DATE,generated=AMOUNT,accepted=AMOUNT,issued=AMOUNT,verified=AMOUNT,
+                   unpriced={'type':'integer'},units=array(UNIT),entries=array(ENTRY)))
+XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+
+def scopes(cases):
+    return [dict(id=str(c.pk),name=c.title,sample=c.synthetic) for c in cases.order_by('title','pk')[:200]]
+
+
+@endpoint(response=obj(dict(finance=array(SPACE),tracking=array(SPACE),drivers=array(DRIVER))),
+          summary='Find authorised Finance workspaces and executive revenue scopes')
+def options(request):
+    return dict(finance=scopes(revenue.finance_cases(request.user)),tracking=scopes(revenue.tracker_cases(request.user)),
+                drivers=[dict(unit=k,services=v) for k,v in revenue.DRIVERS.items()])
+
+
+@endpoint(response=obj(dict(reports=array(obj(TITLE)),recent=array(obj(TITLE)),checks=array(CHECK),activity=array(ENTRY))),
+          summary='Read the four report versions and revenue inputs for a month')
+def month(request,case_id,period):
+    return reports.board(request.user,case_id,period)
+
+
+@endpoint(method='POST',multipart=True,request=obj(dict(file={'type':'string','format':'binary'},
+          kind=KIND,prior={'type':'string','pattern':'^[0-9]+$'})),response=DETAIL,status=201,
+          summary='Read the selected Excel layout and prepare a private, versioned Finance draft')
+def prepare(request,case_id,period):
+    row = reports.upload(request.user,case_id,request.FILES['file'],period,request.POST['kind'],request.POST['prior'])
+    return reports.read(request.user,row)
+
+
+@endpoint(response=DETAIL,summary='Trace reported amounts to source cells, calculations and unresolved evidence')
+def report(request,case_id,edition_id):
+    return reports.read(request.user,reports.source(request.user,case_id,edition_id))
+
+
+@endpoint(method='POST',request=obj(dict(action=choice('support','submitted','approved','returned'),
+          note=NOTE,pin=TEXT,key=TEXT),optional=('key',)),response=DETAIL,
+          summary='Attach a reference, submit, return or independently approve this Finance edition')
+def review(request,case_id,edition_id,*,body):
+    return reports.act(request.user,case_id,edition_id,body)
+
+
+@endpoint(method='POST',request=obj(dict(question=NOTE,key=TEXT),optional=('key',)),
+          response=obj(dict(answer=TEXT)),summary='Ask Chidi for a cited explanation of one report or figure')
+def explain(request,case_id,edition_id,*,body):
+    view = reports.read(request.user,reports.source(request.user,case_id,edition_id))
+    return {'answer':reply(view,body['question'],body.get('key',''))}
+
+
+@endpoint(response={'type':'string','format':'binary'},media_type=XLSX,summary='Download a private Finance snapshot in the supplied workbook layout')
+def export(request,case_id,edition_id):
+    from apps.finance.report_export import snapshot
+    row = reports.source(request.user,case_id,edition_id)
+    view = reports.read(request.user,row)
+    try:
+        data = snapshot(row,view)
+    except OSError as exc:
+        raise ValidationError('Private file storage is unavailable. Retry this version.') from exc
+    response = HttpResponse(data,content_type=XLSX)
+    response['Content-Disposition'] = f'attachment; filename="{row.kind}-{row.period}-v{row.version}-{view["state"]}.xlsx"'
+    return response
+
+
+@endpoint(method='POST',request=INPUT,response=ENTRY,status=201,summary='Log chargeable activity with its pricing evidence')
+def capture(request,case_id,*,body):
+    return revenue.capture(request.user,case_id,body)
+
+
+@endpoint(method='POST',request=obj(dict(accept=BOOLEAN,reason=NOTE)),response=ENTRY,
+          summary='Accept or return an independently prepared service calculation')
+def decide(request,case_id,entry_id,*,body):
+    return revenue.decide(request.user,case_id,entry_id,body)
+
+
+@endpoint(response=TRACKER,summary='Read dated activity, invoice issues and cash confirmations as CEO or Admin')
+def tracker(request,case_id,day):
+    return revenue.tracker(request.user,case_id,day)

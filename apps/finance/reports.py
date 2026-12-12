@@ -1,0 +1,169 @@
+"""Scoped Finance report editions, review pins, and traceable comparisons."""
+import hashlib
+from decimal import Decimal
+from pathlib import PurePath
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+
+from adapters import case_uploads
+from apps.core.services import event
+from apps.documents.contracts import digest
+from .report_calculations import TITLES, calculate, money, period_start
+from .report_models import ReportEdition, ReportAction
+from . import revenue
+
+
+def active(case,period):
+    return {row.kind:row for row in ReportEdition.objects.filter(case=case,period=period)
+            .order_by('kind','-version').distinct('kind').select_related('case').prefetch_related('actions')}
+
+
+def status(row):
+    decisions = [a.action for a in row.actions.all() if a.action in ('submitted','approved','returned')]
+    return decisions[-1] if decisions else 'draft'
+
+
+def heading(row):
+    return dict(id=row.pk,kind=row.kind,period=row.period,version=row.version,name=row.name,
+                state=status(row),created=row.created_at.isoformat(),sha256=row.sha256)
+
+
+def number(row,key):
+    value = next((f['amount'] for f in row.result['figures'] if f['key']==key),None)
+    return Decimal(value) if value is not None else None
+
+
+def cross_checks(rows):
+    if 'accounts' not in rows or 'units' not in rows:
+        return []
+    result = []
+    for label, keys, company, sign in [('Unit revenue less company sales',['X4'],'revenue',1),
+                                        ('Unit delivery cost less company cost',['X5'],'direct_cost',-1),
+                                        ('Unit overheads less company costs',['X7','X9','X10','X11'],'overhead',-1),
+                                        ('Unit profit less company profit',['X14'],'profit',1)]:
+        values = [number(rows['units'],k) for k in keys]
+        other = number(rows['accounts'],company)
+        delta = money(sum(values)-sign*other) if None not in values and other is not None else None
+        result.append(dict(label=label,difference=delta,passed=delta=='0.00',
+                           action='Review both workbooks. Matching profit does not resolve differences in sales or costs.'))
+    return result
+
+
+def read(actor,row,*,rows=None):
+    rows = active(row.case,row.period) if rows is None else rows
+    current = rows[row.kind].pk == row.pk
+    relevant = row.kind in ('accounts','units')
+    events = sorted(row.actions.all(), key=lambda a:a.pk)
+    submitted = next((a for a in reversed(events) if a.action=='submitted'),None)
+    pins = {k:v.pk for k,v in rows.items() if relevant and k in ('accounts','units')}
+    checks = list(row.result['checks'])
+    if current and relevant:
+        checks.extend(cross_checks(rows))
+    entries = []
+    if relevant and current:
+        entries = list(revenue.period_entries(row.case,row.period).order_by('pk')[:1001])
+        if len(entries)>1000:
+            raise ValidationError('Narrow the activity source before reviewing this month.')
+        pins['activity'] = [(x.pk,getattr(getattr(x,'decision',None),'pk',None)) for x in entries]
+    approved = [x for x in entries if getattr(getattr(x,'decision',None),'accepted',False)]
+    activity = revenue.total(revenue.amount(x) for x in approved)
+    if activity is not None:
+        recorded = number(row,'revenue' if row.kind=='accounts' else 'X4')
+        difference = money(Decimal(activity)-recorded) if recorded is not None else None
+        checks.append(dict(label='Accepted service fees less recorded sales (coverage may differ)',difference=difference,
+                           passed=difference=='0.00',action='Explain coverage and timing. Do not add service fees to recorded sales.'))
+    evidence = {a.payload.get('key'):a.reason for a in events if a.action=='support'}
+    figures = [dict(f,support=evidence.get(f['key'],'')) for f in row.result['figures']]
+    missing = [f for f in figures if f['gap'] and (not f['support'] or f['amount'] is None)]
+    state = status(row)
+    pin = digest([row.sha256,pins,evidence])
+    stale = bool(submitted and submitted.payload['pin']!=pin)
+    editor = row.actor_id == actor.pk
+    reviewer = not editor and revenue.finance_cases(actor,True).filter(pk=row.case_id).exists()
+    actions = []
+    if current and state=='draft' and editor:
+        actions = ['support','submitted']
+    elif current and state=='submitted' and reviewer:
+        actions = ['returned']
+        if not stale and not missing and all(c['passed'] for c in checks):
+            actions.append('approved')
+    if current and state=='submitted' and editor:
+        actions = ['returned']
+    return dict(**heading(row),case_id=str(row.case_id),current=current,stale=stale,
+                figures=figures,checks=checks,sheets=row.result['sheets'],activity=activity,
+                pending=len(missing),allowed=actions,pin=pin,
+                history=[dict(action=a.action,note=a.reason,at=a.created_at.isoformat(),
+                              key=a.payload.get('key',''),actor=a.actor_id) for a in events])
+
+
+def source(actor,case_id,edition_id):
+    return get_object_or_404(ReportEdition.objects.select_related('case').prefetch_related('actions'),
+                             case__in=revenue.finance_cases(actor),case_id=case_id,pk=edition_id)
+
+
+def upload(actor,case_id,file,period,kind,prior):
+    case = get_object_or_404(revenue.finance_cases(actor),pk=case_id)
+    if not file or PurePath(file.name).suffix.lower()!='.xlsx':
+        raise ValidationError('Upload the Excel workbook (.xlsx).')
+    raw = file.read(case_uploads.LIMIT+1)
+    if not 0 < len(raw) <= case_uploads.LIMIT:
+        raise ValidationError('Choose a workbook up to 5 MB.')
+    sha = hashlib.sha256(raw).hexdigest()
+    result = calculate(raw,kind,period)
+    key = digest(['finance-reports/v1',str(case.pk),sha])
+    try:
+        case_uploads.put(key,raw)
+    except OSError as exc:
+        raise ValidationError('Private storage is unavailable. Retry the same workbook.') from exc
+    with transaction.atomic():
+        case = get_object_or_404(revenue.finance_cases(actor).select_for_update(),pk=case_id)
+        old = active(case,period).get(kind)
+        if old and old.sha256==sha and status(old)!='returned':
+            return old
+        if str(old.pk if old else 0) != prior or (old and status(old)=='submitted'):
+            raise ValidationError('STALE_VERSION: Reload the report. Return an open review before changing its source.')
+        if old and old.actor_id != actor.pk and not revenue.finance_cases(actor,True).filter(pk=case.pk).exists():
+            raise PermissionDenied()
+        report = ReportEdition.objects.create(case=case,actor=actor,period=period,kind=kind,
+            name=PurePath(file.name).name[:160],version=old.version+1 if old else 1,
+            key=key,sha256=sha,size=len(raw),result=result)
+        event(actor,case,'finance.report_prepared',edition=report.pk,kind=kind,period=period,sha256=sha)
+        return report
+
+
+@transaction.atomic
+def act(actor,case_id,edition_id,body):
+    case = get_object_or_404(revenue.finance_cases(actor).select_for_update(),pk=case_id)
+    row = source(actor,case_id,edition_id)
+    view = read(actor,row)
+    action = body['action']
+    if view['pin']!=body['pin'] or not view['current']:
+        raise ValidationError('STALE_VERSION: The figures changed. Read the current report.')
+    if action not in view['allowed']:
+        raise PermissionDenied()
+    note = body['note'].strip()
+    if not note:
+        raise ValidationError('Enter the reason or supporting record.')
+    payload = {'pin':view['pin']}
+    if action=='support':
+        key = body.get('key')
+        if not any(f['key']==key and f['gap'] and f['amount'] is not None for f in view['figures']):
+            raise ValidationError('Select a reported amount. Correct missing amounts in a new workbook.')
+        payload['key'] = key
+    if action in ('submitted','approved'):
+        payload['checks'] = view['checks']
+    ReportAction.objects.create(edition=row,actor=actor,reason=note,action=action,payload=payload)
+    event(actor,case,'finance.report_'+action,edition=row.pk,pin=view['pin'])
+    return read(actor,source(actor,case_id,edition_id))
+
+
+def board(actor,case_id,period):
+    period_start(period)
+    case = get_object_or_404(revenue.finance_cases(actor),pk=case_id)
+    rows = active(case,period)
+    lead = revenue.finance_cases(actor,True).filter(pk=case_id).exists()
+    prior = ReportEdition.objects.filter(case=case).order_by('-pk').defer('result').prefetch_related('actions')[:40]
+    return dict(reports=[heading(row) for row in rows.values()], recent=[heading(row) for row in prior],
+                checks=cross_checks(rows), activity=[revenue.fields(r,actor,lead) for r in revenue.period_entries(case,period)[:101]])

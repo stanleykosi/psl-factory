@@ -69,6 +69,10 @@ def me(request):
          client_directory.active_links(client_directory.visible_links(actor)).exists()),
         ('assistant', 'Assistant', 'design_agents', '/assistant', True),
     )
+    if any(p['role'] == 'finance-lead' for p in positions):
+        destinations += (('finance_reports','Finance','home','/finance/reports',True),)
+    if any(p['role']=='ceo' or p['role']=='admin' and p['mode'] in ('lead','administrator') for p in positions):
+        destinations += (('revenue','Revenue','home','/finance/revenue',True),)
     return {
         'name': actor.get_full_name() or actor.get_username(),
         'work_desk_url': reverse('connected_factory_work') if settings.PSL_DJANGO_UI else '/my-work',
