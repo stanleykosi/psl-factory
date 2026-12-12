@@ -56,10 +56,11 @@ class PmLinesHaveNoHandoffTests(TestCase):
     def test_every_pm_line_is_exempt_and_finance_and_documents_are_not(self):
         exempt = native_stations.no_handoff_processes()
         self.assertEqual(exempt, {row['id'] for row in json.loads(Path('contracts/process-map.json').read_text())['rows']
-                                  if row['implementation_module'].startswith('pmo.') and row['id'] in native_stations.PROCESSES})
-        self.assertEqual(len(exempt), 24)
+                                  if row['department'] == 'PMO' and row['id'] in native_stations.PROCESSES})
+        self.assertEqual(len(exempt), 34)
         self.assertTrue({'P01', 'P02', 'P08', 'P09', 'P19', 'P22', 'P45', 'P63'} <= exempt)
-        self.assertFalse({'P10', 'P11', 'P52', 'F02', 'F40'} & exempt)
+        self.assertTrue({'P04', 'P05', 'P10', 'P11', 'P12', 'P13', 'P15', 'P20', 'P52', 'P53'} <= exempt)  # 12 Dec: whole PMO department
+        self.assertFalse({'F02', 'F40'} & exempt)
 
     def test_the_sow_step_makes_no_handoff_and_does_not_block(self):
         self.policy_lists('P08', 'P09', 'P11')
@@ -71,9 +72,9 @@ class PmLinesHaveNoHandoffTests(TestCase):
 
     def test_another_department_still_hands_off(self):
         self.policy_lists('P11', 'F02')
-        self.assertTrue(native_stations.enabled_for(self.case, 'P11'))
+        self.assertFalse(native_stations.enabled_for(self.case, 'P11'))  # 12 Dec: shared PMO steps have none either
+        self.assertFalse(NativeStation.objects.filter(process='P11', subject_pk=str(self.template.pk)).exists())
         self.assertTrue(native_stations.enabled_for(self.case, 'F02'))
-        self.assertTrue(NativeStation.objects.filter(process='P11', subject_pk=str(self.template.pk)).exists())
 
     def test_the_migration_stops_a_waiting_p09_handoff_and_the_blocked_sow_work_carries_on(self):
         self.policy_lists('P09')

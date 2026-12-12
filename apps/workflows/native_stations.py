@@ -28,13 +28,13 @@ INCOMING_RECEIPTS = frozenset({"P05", "P19"})
 
 @lru_cache(maxsize=1)
 def no_handoff_processes():
-    """The PM-line processes (process map module `pmo.*`) that have no hidden department review.
+    """Every PMO-department process (process map department "PMO") that has no hidden department review.
 
     11 Dec 2026: a logged RFP, a costing or an SOW goes straight to the next person. No specialist handoff is made, waited for or
-    consumed on these processes, whatever the specialist-source policy lists. Finance, documents and the other native processes keep theirs.
+    consumed on these processes, whatever the specialist-source policy lists. 12 Dec 2026: widened from module pmo.* to the whole PMO department (shared documents, handoff and evidence steps too). Finance and BaaS keep theirs.
     """
     rows = json.loads((settings.BASE_DIR / "contracts/process-map.json").read_text(encoding="utf-8"))["rows"]
-    return frozenset(row["id"] for row in rows if row["implementation_module"].startswith("pmo.") and row["id"] in PROCESSES)
+    return frozenset(row["id"] for row in rows if row["department"] == "PMO" and row["id"] in PROCESSES)
 
 
 @lru_cache(maxsize=1)
