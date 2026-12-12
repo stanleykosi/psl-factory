@@ -77,3 +77,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 20:25 Proposed, not started: rename Line 1 to "Log a project", with "How did it come in?" (tender/RFP or direct request) and lighter fields for direct requests. Boards to be redrawn for sign-off first; after the production test.
 - 21:30 #349 merged and deployed (backup 'pre-349 remove bid review 11 Dec' first; API, worker, app SUCCESS; 0132 applied). Line 1 passed on production: PMO Member assigned to the fresh Ogun bid, Costing started.
 - 22:05 Design engineer: remove hidden reviews from all PM lines (finding 60). Builder on fix/no-pm-handoff-reviews: no department handoff on any PMO process; migration 0133 stops open PMO reviews and wakes work blocked on them (production work 7, the Ogun SOW). Finance and documents reviews unchanged.
+- 02:40 #350 merged and deployed; Ogun SOW still blocked (finding stored as "['…']"). #351 opened: migration 0134 wakes it; PM-line tests fixed (5/5 locally).
