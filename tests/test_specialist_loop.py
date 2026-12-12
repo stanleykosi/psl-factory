@@ -28,6 +28,12 @@ from tests.obligation_helpers import identified
 
 class LoopSetup:
     def pmo_group(self, process):
+        # 12 Dec 2026: PMO processes run without an in-work source review (specialist_packets.no_source_review); these
+        # mechanics tests keep exercising the review machinery itself.
+        with patch.object(packets, "no_source_review", lambda: frozenset()):
+            return self._pmo_group(process)
+
+    def _pmo_group(self, process):
         from tests.test_engagement_intake import activate
 
         if process == "P16":
@@ -120,6 +126,7 @@ class LoopSetup:
                 self.assertEqual(hashlib.sha256(case_uploads.read(result)).hexdigest(), result.sha256)
             self.assertIn(packets.inspect(packet, actor)["state"], {"ready", "review"})
             print("Checked source work:", process, sorted(expected))
+            return work, packet
         finally:
             if getattr(self, "live_provider", False):
                 for row in packet.members.exclude(sha256=""):
@@ -439,6 +446,24 @@ class SpecialistLoopTests(LoopSetup, TransactionTestCase):
 
     def test_weekly_roles(self):
         self.pmo_group("P41")
+
+    def test_minutes_run_without_the_in_work_source_review(self):
+        from django.db import transaction
+        from apps.workflows import factory
+
+        self.assertIn("P43", packets.no_source_review())
+        self.assertIn("P16", packets.no_source_review())
+        self.assertNotIn("P41", packets.no_source_review())
+        self.assertNotIn("P34", packets.no_source_review())
+        self.assertNotIn("F02", packets.no_source_review())
+        work, packet = self.pmo_group("P43")
+        with transaction.atomic():
+            locked = type(work).objects.select_for_update().get(pk=work.pk)
+            _, profile = factory.profile(locked)
+            _, sources, *_ = factory.snapshot(locked, profile)
+            # an open minutes packet (production: waiting for an information reviewer) no longer holds the work
+            self.assertEqual(packets.join(locked, locked.execution_actor, sources, profile), ("ready", []))
+            self.assertIsNone(packets.schedule(locked, packet.child, "P43", sources, profile))
 
     def test_four_specialists_join_the_native_delivery_progress_investigation(self):
         self.pmo_group("P28")
