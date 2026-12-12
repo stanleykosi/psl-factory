@@ -82,3 +82,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 03:01 #351 merged and deployed (backup 'pre-351 all PMO reviews 12 Dec'; 0134 applied). Ogun SOW resumed and is at the PMO Lead's SOW review.
 - 03:20 Finding 61: SOW review page never shows the SOW on production (reads dropped on each poll). #352 opened; PMO Lead approval held until it's live.
 - 04:25 Design engineer decided: the project's PM marks a milestone complete (finding 66). Finance still prepares and decides the invoice.
+- 04:45 Design engineer approved deleting backups pre-347 and pre-348 (Railway 10-backup limit); both deleted. #354 merged; one backup and deploy will cover #354 and #355 together.
