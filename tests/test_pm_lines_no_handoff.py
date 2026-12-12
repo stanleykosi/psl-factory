@@ -37,7 +37,9 @@ class PmLinesHaveNoHandoffTests(TestCase):
         from apps.identity.management.commands.activate_specialist_reading import _envelope, build_value
         from apps.policy.services import save_draft, transition
 
-        source = save_draft(self.actor, self.case.pk, _envelope(self.case, proof.pk, build_value('test-model'), timezone.now()))
+        envelope = _envelope(self.case, proof.pk, build_value('test-model'), timezone.now())
+        envelope['fixture_scope'] = 'synthetic'    # the project is made operational only after its policies are in force
+        source = save_draft(self.actor, self.case.pk, envelope)
         transition(self.actor, source.pk, 'validated')
         transition(self.actor, source.pk, 'active')
         # An operational project: neither the shortcuts for synthetic cases nor the test provider apply any more.
