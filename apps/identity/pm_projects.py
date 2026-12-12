@@ -43,6 +43,9 @@ PM_PROJECT_ACTIONS = frozenset({
     'client_uat.proof.read',
     # Starting the invoice from a completed milestone reads its Finance source; Finance still prepares and decides.
     'finance.read',
+    # 12 Dec 2026 (design engineer): the project's PM marks a milestone complete, with proof. Finance still prepares and
+    # decides the invoice; production had no one who could complete a milestone (finding 66).
+    'milestone.complete',
     # The agent steps of these lines (1 Dec 2026: agent and preparation steps on their own projects).
     'agent.extract', 'agent.rfp', 'agent.commercial', 'agent.costing', 'agent.engagement', 'agent.planning',
     'agent.issues', 'agent.meetings', 'agent.changes', 'agent.emergencies', 'agent.delivery', 'agent.gates',
