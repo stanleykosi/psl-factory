@@ -32,7 +32,10 @@ function Day({ scope, day }: { scope: string; day: string }) {
   if (!data) return <p role="status">Checking activity…</p>;
   const high = Math.max(1, ...data.units.map(u => Number(u.total)));
   return <>
-    <p className="fr-notice">Partial coverage · Only recorded activity is included. {data.unpriced} entries still need pricing. The four measures below must be read separately.</p>
+    <p className="fr-notice">Partial coverage · Only recorded activity is included. {data.unpriced === 1
+      ? 'One entry still needs a price. '
+      : data.unpriced > 1 ? data.unpriced + ' entries still need prices. ' : ''}
+      Fees, invoices and payments can cover the same work. Read them separately.</p>
     <div className="fr-grid">{[
       ['Expected fees', data.generated], ['Fees checked by Finance', data.accepted],
       ['Invoices issued', data.issued], ['Payments confirmed', data.verified],

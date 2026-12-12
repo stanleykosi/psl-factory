@@ -39,6 +39,18 @@ it('does not make a tracking request without access', async () => {
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
+it.each([0, 1, 2])('describes the pricing gap for %i entries without implying full coverage', async unpriced => {
+  vi.stubGlobal('fetch', async (req: Request) => new URL(req.url).pathname.endsWith('reports')
+    ? reply({ tracking: [{ id: 'sample', name: 'Finance' }] })
+    : reply({ unpriced, units: [], entries: [], generated: null, accepted: null, issued: null, verified: null }));
+  render(<Revenue />);
+  const notice = (await screen.findByText(/Partial coverage/)).textContent;
+  expect(notice).toContain('Read them separately.');
+  if (unpriced === 0) expect(notice).not.toContain('still need');
+  if (unpriced === 1) expect(notice).toContain('One entry still needs a price.');
+  if (unpriced === 2) expect(notice).toContain('2 entries still need prices.');
+});
+
 it('keeps negatives, unknown values and large amounts distinct', () => {
   expect(naira('-0.50')).toBe('−₦0.50');
   expect(naira(null)).toBe('Unavailable');
