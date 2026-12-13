@@ -93,192 +93,175 @@
    "title": "Overview",
    "expand": "fill"
   },
-  "P01-mywork-1-queue-desktop.dc.html": {
+  "P01-mywork-1-yourturn-desktop.dc.html": {
    "x": 0,
    "y": 0,
    "w": 1440,
-   "h": 723,
+   "h": 1117,
    "page": "p1",
-   "title": "P01 My work &#183; 1 Queue &#183; Your turn &#183; desktop",
+   "title": "P01 My work · 1 Your turn · desktop",
    "expand": "fill"
   },
-  "P01-mywork-1b-waiting-desktop.dc.html": {
+  "P01-mywork-2-waiting-desktop.dc.html": {
    "x": 1520,
    "y": 0,
    "w": 1440,
-   "h": 723,
+   "h": 1185,
    "page": "p1",
-   "title": "P01 My work &#183; 1 Queue &#183; Waiting on others &#183; desktop",
+   "title": "P01 My work · 2 Waiting on others · desktop",
    "expand": "fill"
   },
-  "P01-mywork-1c-exceptions-desktop.dc.html": {
+  "P01-mywork-3-stopped-desktop.dc.html": {
    "x": 3040,
    "y": 0,
    "w": 1440,
-   "h": 725,
+   "h": 864,
    "page": "p1",
-   "title": "P01 My work &#183; 1 Queue &#183; Exceptions &#183; desktop",
+   "title": "P01 My work · 3 Stopped · desktop",
    "expand": "fill"
   },
-  "P01-mywork-1d-verified-desktop.dc.html": {
+  "P01-mywork-4-finished-desktop.dc.html": {
    "x": 4560,
    "y": 0,
    "w": 1440,
-   "h": 723,
+   "h": 882,
    "page": "p1",
-   "title": "P01 My work &#183; 1 Queue &#183; Verified &#183; desktop",
+   "title": "P01 My work · 4 Finished · desktop",
    "expand": "fill"
   },
-  "P01-mywork-2-empty-desktop.dc.html": {
+  "P01-mywork-5-caughtup-desktop.dc.html": {
    "x": 6080,
    "y": 0,
    "w": 1440,
-   "h": 1349,
+   "h": 664,
    "page": "p1",
-   "title": "P01 My work &#183; 2 Empty and first day &#183; desktop",
+   "title": "P01 My work · 5 All caught up · desktop",
    "expand": "fill"
   },
-  "P01-mywork-1-queue-phone.dc.html": {
+  "P01-mywork-6-firstday-desktop.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 648,
+   "page": "p1",
+   "title": "P01 My work · 6 First day · desktop",
+   "expand": "fill"
+  },
+  "P01-mywork-1-yourturn-phone.dc.html": {
    "x": 0,
-   "y": 1509,
+   "y": 1345,
    "w": 390,
-   "h": 1744,
+   "h": 2081,
    "page": "p1",
-   "title": "P01 My work &#183; 1 Queue &#183; Your turn &#183; phone"
+   "title": "P01 My work · 1 Your turn · phone"
   },
-  "P01-mywork-1b-waiting-phone.dc.html": {
+  "P01-mywork-2-waiting-phone.dc.html": {
    "x": 1520,
-   "y": 1509,
+   "y": 1345,
    "w": 390,
-   "h": 1723,
+   "h": 2180,
    "page": "p1",
-   "title": "P01 My work &#183; 1 Queue &#183; Waiting on others &#183; phone"
+   "title": "P01 My work · 2 Waiting on others · phone"
   },
-  "P01-mywork-1c-exceptions-phone.dc.html": {
+  "P01-mywork-3-stopped-phone.dc.html": {
    "x": 3040,
-   "y": 1509,
+   "y": 1345,
    "w": 390,
-   "h": 1583,
+   "h": 1716,
    "page": "p1",
-   "title": "P01 My work &#183; 1 Queue &#183; Exceptions &#183; phone"
+   "title": "P01 My work · 3 Stopped · phone"
   },
-  "P01-mywork-1d-verified-phone.dc.html": {
+  "P01-mywork-4-finished-phone.dc.html": {
    "x": 4560,
-   "y": 1509,
+   "y": 1345,
    "w": 390,
-   "h": 1574,
+   "h": 1828,
    "page": "p1",
-   "title": "P01 My work &#183; 1 Queue &#183; Verified &#183; phone"
+   "title": "P01 My work · 4 Finished · phone"
   },
-  "P01-mywork-2-empty-phone.dc.html": {
+  "P01-mywork-5-caughtup-phone.dc.html": {
    "x": 6080,
-   "y": 1509,
+   "y": 1345,
    "w": 390,
-   "h": 1759,
+   "h": 1534,
    "page": "p1",
-   "title": "P01 My work &#183; 2 Empty and first day &#183; phone"
+   "title": "P01 My work · 5 All caught up · phone"
   },
-  "P01-work-1-host-desktop.dc.html": {
-   "x": 0,
-   "y": 3508,
-   "w": 1440,
-   "h": 909,
+  "P01-mywork-6-firstday-phone.dc.html": {
+   "x": 7600,
+   "y": 1345,
+   "w": 390,
+   "h": 1194,
    "page": "p1",
-   "title": "P01 Work page &#183; 1 Host frame &#183; desktop",
+   "title": "P01 My work · 6 First day · phone"
+  },
+  "P01-work-1-history-desktop.dc.html": {
+   "x": 0,
+   "y": 3765,
+   "w": 1440,
+   "h": 932,
+   "page": "p1",
+   "title": "P01 Work page · 1 History · desktop",
    "expand": "fill"
   },
-  "P01-work-1b-reference-desktop.dc.html": {
+  "P01-work-2-nostation-desktop.dc.html": {
    "x": 1520,
-   "y": 3508,
+   "y": 3765,
    "w": 1440,
-   "h": 567,
+   "h": 898,
    "page": "p1",
-   "title": "P01 Work page &#183; 1b Reference tab &#183; desktop",
+   "title": "P01 Work page · 2 No station yet · desktop",
    "expand": "fill"
   },
-  "P01-work-1c-nostation-desktop.dc.html": {
-   "x": 3040,
-   "y": 3508,
-   "w": 1440,
-   "h": 414,
-   "page": "p1",
-   "title": "P01 Work page &#183; 1c No station yet &#183; desktop",
-   "expand": "fill"
-  },
-  "P01-work-2-history-desktop.dc.html": {
-   "x": 4560,
-   "y": 3508,
-   "w": 1440,
-   "h": 740,
-   "page": "p1",
-   "title": "P01 Work page &#183; 2 History &#183; desktop",
-   "expand": "fill"
-  },
-  "P01-work-1-host-phone.dc.html": {
+  "P01-work-1-history-phone.dc.html": {
    "x": 0,
-   "y": 4577,
+   "y": 4857,
    "w": 390,
-   "h": 3121,
+   "h": 2030,
    "page": "p1",
-   "title": "P01 Work page &#183; 1 Host frame &#183; phone"
+   "title": "P01 Work page · 1 History · phone"
   },
-  "P01-work-1b-reference-phone.dc.html": {
+  "P01-work-2-nostation-phone.dc.html": {
    "x": 1520,
-   "y": 4577,
+   "y": 4857,
    "w": 390,
-   "h": 949,
+   "h": 1530,
    "page": "p1",
-   "title": "P01 Work page &#183; 1b Reference tab &#183; phone"
+   "title": "P01 Work page · 2 No station yet · phone"
   },
-  "P01-work-1c-nostation-phone.dc.html": {
-   "x": 3040,
-   "y": 4577,
-   "w": 390,
-   "h": 524,
-   "page": "p1",
-   "title": "P01 Work page &#183; 1c No station yet &#183; phone"
-  },
-  "P01-work-2-history-phone.dc.html": {
-   "x": 4560,
-   "y": 4577,
-   "w": 390,
-   "h": 1153,
-   "page": "p1",
-   "title": "P01 Work page &#183; 2 History &#183; phone"
-  },
-  "P01-notifications-1-list-desktop.dc.html": {
+  "P01-notifications-1-page-desktop.dc.html": {
    "x": 0,
-   "y": 7938,
+   "y": 7127,
    "w": 1440,
-   "h": 706,
+   "h": 1040,
    "page": "p1",
-   "title": "P01 Notifications &#183; 1 List &#183; desktop",
+   "title": "P01 Notifications · 1 Page · desktop",
    "expand": "fill"
   },
   "P01-notifications-2-drawer-desktop.dc.html": {
    "x": 1520,
-   "y": 7938,
+   "y": 7127,
    "w": 1440,
-   "h": 816,
+   "h": 1117,
    "page": "p1",
-   "title": "P01 Notifications &#183; 2 Bell drawer &#183; desktop",
+   "title": "P01 Notifications · 2 Bell drawer · desktop",
    "expand": "fill"
   },
-  "P01-notifications-1-list-phone.dc.html": {
+  "P01-notifications-1-page-phone.dc.html": {
    "x": 0,
-   "y": 8914,
+   "y": 8404,
    "w": 390,
-   "h": 1446,
+   "h": 1737,
    "page": "p1",
-   "title": "P01 Notifications &#183; 1 List &#183; phone"
+   "title": "P01 Notifications · 1 Page · phone"
   },
   "P01-notifications-2-drawer-phone.dc.html": {
    "x": 1520,
-   "y": 8914,
+   "y": 8404,
    "w": 390,
    "h": 844,
    "page": "p1",
-   "title": "P01 Notifications &#183; 2 Bell drawer &#183; phone"
+   "title": "P01 Notifications · 2 Bell drawer · phone"
   },
   "L01-bid-1-read-desktop.dc.html": {
    "x": 0,
@@ -1320,27 +1303,25 @@
  },
  "order": [
   "Main.dc.html",
-  "P01-mywork-1-queue-desktop.dc.html",
-  "P01-mywork-1b-waiting-desktop.dc.html",
-  "P01-mywork-1c-exceptions-desktop.dc.html",
-  "P01-mywork-1d-verified-desktop.dc.html",
-  "P01-mywork-2-empty-desktop.dc.html",
-  "P01-mywork-1-queue-phone.dc.html",
-  "P01-mywork-1b-waiting-phone.dc.html",
-  "P01-mywork-1c-exceptions-phone.dc.html",
-  "P01-mywork-1d-verified-phone.dc.html",
-  "P01-mywork-2-empty-phone.dc.html",
-  "P01-work-1-host-desktop.dc.html",
-  "P01-work-1b-reference-desktop.dc.html",
-  "P01-work-1c-nostation-desktop.dc.html",
-  "P01-work-2-history-desktop.dc.html",
-  "P01-work-1-host-phone.dc.html",
-  "P01-work-1b-reference-phone.dc.html",
-  "P01-work-1c-nostation-phone.dc.html",
-  "P01-work-2-history-phone.dc.html",
-  "P01-notifications-1-list-desktop.dc.html",
+  "P01-mywork-1-yourturn-desktop.dc.html",
+  "P01-mywork-2-waiting-desktop.dc.html",
+  "P01-mywork-3-stopped-desktop.dc.html",
+  "P01-mywork-4-finished-desktop.dc.html",
+  "P01-mywork-5-caughtup-desktop.dc.html",
+  "P01-mywork-6-firstday-desktop.dc.html",
+  "P01-mywork-1-yourturn-phone.dc.html",
+  "P01-mywork-2-waiting-phone.dc.html",
+  "P01-mywork-3-stopped-phone.dc.html",
+  "P01-mywork-4-finished-phone.dc.html",
+  "P01-mywork-5-caughtup-phone.dc.html",
+  "P01-mywork-6-firstday-phone.dc.html",
+  "P01-work-1-history-desktop.dc.html",
+  "P01-work-2-nostation-desktop.dc.html",
+  "P01-work-1-history-phone.dc.html",
+  "P01-work-2-nostation-phone.dc.html",
+  "P01-notifications-1-page-desktop.dc.html",
   "P01-notifications-2-drawer-desktop.dc.html",
-  "P01-notifications-1-list-phone.dc.html",
+  "P01-notifications-1-page-phone.dc.html",
   "P01-notifications-2-drawer-phone.dc.html",
   "L01-bid-1-read-desktop.dc.html",
   "L01-bid-2-start-desktop.dc.html",
