@@ -174,6 +174,9 @@ def ensure_current(record):
     if record.kind == "fixed_contract":
         from .fixed_charge import ensure_current as fixed_current
         return fixed_current(record)
+    if record.kind == "sow_stage":
+        from .signed_billing import ensure_current as stage_current
+        return stage_current(record)
     require(record.actor,record.case,'finance.billing.prepare');require(record.actor,record.case,'finance.read')
     snapshot,values,findings=inputs(record.coverage,record.kind,record.usage,record.handoff)
     if snapshot!=record.snapshot or calculate(record.coverage,record.kind,record.usage,record.handoff,values,findings,snapshot.get('agreed_total'))!=record.result:raise ValidationError('Billing preparation is stale; rebuild against current exact evidence and policy')

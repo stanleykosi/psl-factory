@@ -229,6 +229,15 @@ def bills(case, name):
     return False
 
 
+def billing_handoffs(case):
+    """Finance's milestone hand-offs that bill: a milestone the confirmed plan gives no billing stage is left out (one handed over
+    before 13 Dec 2026 stays in its history)."""
+    from apps.pmo.planning_revision import confirmed_milestones
+
+    idle = [row.name for row in confirmed_milestones(case) if not row.billing_stage and not bills(case, row.name)]
+    return Handoff.objects.filter(case=case).exclude(milestone__name__in=idle)
+
+
 def stages(coverage, value):
     """Each billing stage of the signed SOW with where it stands: the planned milestone that bills it (None for the stage billed
     on signing, or before the plan places it), that milestone's planned end date, its completion and Finance's hand-off."""
@@ -431,6 +440,26 @@ def required_kinds(work, kinds):
     from apps.core.evidence_access import INVOICE_MILESTONE_PROOF
 
     return [kind for kind in kinds if kind not in ('completion', INVOICE_MILESTONE_PROOF)]
+
+
+def stage_sources(work, records):
+    """A stage invoice reads its own milestone's completion, not the project's newest one: later milestones keep completing
+    while an earlier stage is invoiced."""
+    if work.request.get('stage') != KIND or work.request.get('handoff') is None:
+        return records
+    from apps.core.evidence_access import public_evidence
+
+    handoff = Handoff.objects.select_related('milestone').get(pk=work.request['handoff'], case=work.case)
+    own = list(public_evidence(Evidence.objects.filter(case=work.case, pk=handoff.milestone.evidence_id)))
+    return own + [e for e in records if e.kind != 'completion']
+
+
+def aging_kinds(work, kinds):
+    """The sources whose age limit applies. A completed milestone is a lasting fact: a stage of the signed SOW may be invoiced any
+    day after it, so its completion never goes stale."""
+    if work.request.get('stage') != KIND:
+        return list(kinds)
+    return [kind for kind in kinds if kind != 'completion']
 
 
 def stage_invoice(invoice):
