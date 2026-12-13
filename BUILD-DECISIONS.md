@@ -2,6 +2,8 @@
 
 ## 13 December 2026 · Finance Lead authority
 
+Keep the named information reviewer when a workflow specifies one. For invoices without a named reviewer, the active Finance Lead in the same workspace may resolve an exact set of source findings. Require a reason, verify the evidence digest at decision time and reject stale or repeat decisions. This grants no other department's approval power.
+
 The product owner assigned Finance decisions to the Finance Lead, including figures and invoices the lead prepared. In these workflows, separate actions preserve accountability without requiring a second lead. The lead may review team work, approve current figures, issue and send the reviewed invoice and handle receipts. An ordinary membership grants no lead approval. Keep customer, version, proof, tax basis, available balance, policy and uncertain-delivery checks. A configured separate bank verifier or a PMO release decision retains its own requirements.
 
 Engineering choice. Keep six starts. Attach collection and correction work to the relevant record and let a new input resume a waiting report. A provider access refusal stops automatic drafting with a retriable explanation. Calculation results remain accessible. Only live provider evidence qualifies for the requested live walkthrough.

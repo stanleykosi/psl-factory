@@ -51,6 +51,7 @@ import { ItemControls } from './ItemControls';
 import { ReplaceBidDocument } from '@/features/rfp/ReplaceBidDocument';
 import type { BidDocument } from '@/features/rfp/receivedBids';
 import { LineNextStep, LineStationBar, linePageOf, stationFormId } from './LineStations';
+import { InvoiceSourceReview } from './InvoiceSourceReview';
 import { decisionHref, activityOf, factsOf, historyCaption, historyLine, HISTORY_FILTERS, lineName, safeHref, stationsOf, words } from './model';
 import { useLiveHistory } from './useLiveHistory';
 import { useLiveTracking } from './useLiveTracking';
@@ -446,7 +447,7 @@ function AgentCard({ item, tracking }: { item: LiveWorkItem; tracking: LiveTrack
           )}
           {last && (
             <p className="work-note">
-              Last activity: {last.kind === 'ACT03' ? 'Coordinator' : words(last.kind)} · {words(last.status)} · <time dateTime={last.at}>{formatDayTime(last.at)}</time>
+              Last activity: {/^act ?03$/i.test(last.kind) ? 'Coordinator' : words(last.kind)} · {words(last.status)} · <time dateTime={last.at}>{formatDayTime(last.at)}</time>
             </p>
           )}
         </div>
@@ -495,6 +496,7 @@ function Overview({
   const viewing = costing ? (picked ?? costing.current ?? costing.stations[costing.stations.length - 1]?.key ?? null) : null;
   // the Costing line draws its More actions button in the header
   const inHeader = item.line === COSTING_LINE;
+  const sourceCheck = item.line === 'pmo-finance/v1' && item.blocker?.includes('source findings');
   // the SOW read says whether this Costing line is in PSL's layout; until it answers (or fails) nothing else is drawn on the page
   const [sowFailed, setSowFailed] = useState(false);
   const onFail = useCallback((key: string) => key === 'sow' && setSowFailed(true), []);
@@ -567,17 +569,19 @@ function Overview({
     <div className="work-columns work-columns--lone">
       <div className="work-column">
         {costing ? <PslStationBar page={costing} viewing={viewing} onSelect={setPicked} /> : page ? <LineStationBar page={page} /> : <TrackingBlock item={item} tracking={tracking} error={trackingError} onRetry={retryTracking} />}
-        {page && !(costing?.next.for_you) && <LineNextStep page={costing ? { ...costing, next: { ...costing.next, target: null, button: null } } : page} more={inHeader ? undefined : controls} />}
+        {sourceCheck && <InvoiceSourceReview key={item.updated_at} id={item.id} reload={reload} />}
+        {sourceCheck && controls}
+        {!sourceCheck && page && !(costing?.next.for_you) && <LineNextStep page={costing ? { ...costing, next: { ...costing.next, target: null, button: null } } : page} more={inHeader ? undefined : controls} />}
         {costing && sowBid && <ReplaceBidDocument doc={sowBid} reload={reload} />}
         <AgentCard item={item} tracking={tracking} />
-        {!page && !inHeader && !stationLine(item.line) && controls}
+        {!sourceCheck && !page && !inHeader && !stationLine(item.line) && controls}
         <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />
-        {item.blocker && (
+        {!sourceCheck && item.blocker && (
           <Callout kind="warning" announce={false} className="work-next">
             <strong>Why it is stuck.</strong> {plainBlocker(item.blocker)}
           </Callout>
         )}
-        {!page && item.next_step && (
+        {!sourceCheck && !page && item.next_step && (
           <Callout kind={nextStepKind(item.state)} announce={false} icon={false} className="work-next">
             <strong>Next step.</strong> {item.next_step}
           </Callout>

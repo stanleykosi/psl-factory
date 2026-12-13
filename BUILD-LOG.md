@@ -2,6 +2,8 @@
 
 ## 13 December 2026 · Connected Finance review
 
+Restored live provider access in both environments, repeated four-report generation and tightened validation of the specialist source list on resume. Added a private invoice source review for missing or inconsistent evidence. Recording a decision wakes the original work and leaves billing and delivery decisions outstanding.
+
 Consolidated thirteen choices into six for the Finance Lead. Connected the coordinator and source checks to report generation and the review queue. Linked service charges and completed PMO milestones to Finance invoices. Exposed scoped approval, sending, proof, verification and allocation. Corrected the stale summary, obsolete payment link, sign-out refresh and historical workflow labels found during the walkthrough. Added a reproducible synthetic month in scripts/finance_month_example.py and [expected results](docs/lines/FINANCE-GENERATION.md).
 
 ## 13 December 2026

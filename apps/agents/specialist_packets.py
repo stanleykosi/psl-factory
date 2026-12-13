@@ -281,7 +281,21 @@ def join(work, actor, sources, profile, *, assembling_weekly=False):
     return "ready", results
 
 
+def source_reviewer(work, actor):
+    """Keep an explicit resolver. Otherwise only the scoped Finance Lead can settle invoice findings."""
+    _, profile = factory.profile(work)
+    resolver = profile['information_resolver_id']
+    if work.definition == 'pmo-finance/v1' and resolver is None:
+        from apps.identity.factory_access import finance_lead_membership
+        factory.access(actor, work.case, 'factory.read', work.definition)
+        return bool(finance_lead_membership(actor, work.case))
+    factory.access(actor, work.case, 'factory.information', work.definition)
+    return resolver == actor.pk
+
+
 def review_for(work, actor):
+    if work.cancel_requested or work.status in factory.TERMINAL:
+        return None
     packet = (
         SpecialistPacket.objects.filter(work=work, consumed_at=None, superseded_by=None, reviewed_at=None)
         .order_by("pk")
@@ -295,9 +309,7 @@ def review_for(work, actor):
             result = inspect(packet, actor)
             if result["state"] != "review":
                 return None
-            factory.access(actor, work.case, "factory.information", work.definition)
-            _, profile = factory.profile(work)
-            if profile["information_resolver_id"] == actor.pk:
+            if source_reviewer(work, actor):
                 return result
     except (PermissionDenied, ValidationError):
         pass
@@ -313,16 +325,14 @@ def acknowledge(actor, work_id, packet_id, expected, reason):
 
 
 def _acknowledge(actor, work, packet_id, expected, reason):
-    factory.access(actor, work.case, "factory.information", work.definition)
-    _, profile = factory.profile(work)
     if (
-        actor.pk != profile["information_resolver_id"]
+        not source_reviewer(work, actor)
         or work.cancel_requested
         or work.status in factory.TERMINAL
     ):
         raise PermissionDenied("The current information reviewer is required.")
     packet = SpecialistPacket.objects.select_for_update().get(
-        pk=packet_id, work=work, consumed_at=None, superseded_by=None
+        pk=packet_id, work=work, consumed_at=None, superseded_by=None, reviewed_at=None
     )
     result = inspect(packet, actor)
     if result["state"] != "review" or expected != result["digest"]:

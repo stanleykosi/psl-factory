@@ -103,6 +103,7 @@ ROUTES = (
     ('work/<int:work_id>/invoice-milestone-proof', invoice_recovery.milestone_proof, invoice_recovery.attach_proof),
     ('work/<int:work_id>/invoice-milestone-proof/<int:task_id>/claim', invoice_recovery.claim_proof),
     ('work/<int:work_id>/invoice-draft-stop', invoice_recovery.draft_stop, invoice_recovery.stop_draft),
+    ('work/<int:work_id>/invoice-source-review', invoice_recovery.source_findings, invoice_recovery.resolve_findings),
     ('work/<int:work_id>/department-handoff', handoffs.detail),
     ('work/<int:work_id>/department-handoff/source-review', handoffs.review),
     ('work/<int:work_id>/department-handoff/finance-acknowledgement', handoffs.acknowledge),

@@ -148,6 +148,9 @@ def next_step(work, row, current, panels):
         return _step('This work was stopped. Its history is kept below.')
     if work.status == 'followup_needed':
         return _step('This work was stopped after its result went out. Follow it up from the delivered record.')
+    if (work.definition == 'pmo-finance/v1' and work.status == 'waiting'
+            and work.finding == 'The source findings need a decision from the information reviewer.'):
+        return _step('Invoice preparation is paused until the billing evidence is checked.')
     if row.get('readiness_changed'):
         mine = bool(row.get('can_reassess') or row.get('needs_me'))
         return _step('A record this work relied on has changed. Check the change before the work goes on.' if mine

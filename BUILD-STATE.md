@@ -4,7 +4,7 @@
 
 Finance Lead Start work now offers four reports, invoice preparation and invoice review with payments. Members see the reports and scoped invoice queue. Evidence checks, source linking, allocation calculations, recovery and delivery tracking run within those journeys. Finance Lead can prepare, approve and explicitly send an invoice, and can approve a checked report they prepared. PMO still owns completion evidence. Daily earnings remain restricted to CEO and Admin.
 
-Railway design has a separate 221-row synthetic month. Its accounting controls reconcile. Live coordinator access was refused with HTTP 401 on all four requests. Do not count the local checks or the earlier model-assisted rehearsal as live acceptance. See BUILD-TESTS and HANDOFF for the boundary.
+Railway design has a separate 221-row synthetic month. Its accounting controls reconcile. The updated provider credential works. All four reports have been approved and exported with verified live coordinator and specialist responses. Invoice source questions can be resolved against an exact, current reading before preparation resumes. See BUILD-TESTS and HANDOFF for the evidence boundary.
 
 ## 13 December 2026 · Generate Finance reports from records
 
