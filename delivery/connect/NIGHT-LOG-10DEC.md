@@ -88,3 +88,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 14:05 Production: PM completed UAT passed. Finance hand-offs (works 13, 14, F34) stuck on an unverified hidden review; no invoice (finding 68). Held for the design engineer: Finance.
 - 14:10 Design engineer: remove the hidden review from the milestone hand-off to Finance (F34, finding 68). Finance still prepares and decides the invoice.
 - 14:45 #359 merged and deployed (API, worker; daily backup as decided). 0136 stopped Finance hand-offs 13 and 14. Finance inbox has Designs approved and UAT passed; no invoice preparation yet.
+- 14:55 Production: Finance Lead's Prepare an invoice shows UAT passed but no billing coverage exists (finding 69). Run stops here pending a decision.
