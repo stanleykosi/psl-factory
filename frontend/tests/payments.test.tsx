@@ -337,6 +337,16 @@ describe('action links follow the API (AC 11)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(calls.every((c) => c.method === 'GET')).toBe(true);
   });
+
+  it('links to the scoped payment screen and never opens the retired payment form', async () => {
+    const project = '00000000-0000-4000-8000-000000000032';
+    const href = `/finance/payments/${project}/invoices/6/record`;
+    serve(withRow({ record_payment_url: href, review_payment_url: `/cases/${project}/finance/invoices/6/payments/new/` }));
+    await open();
+    const row = rowOf('INV-0398');
+    expect(row.getByRole('link', { name: 'Record a payment' }).getAttribute('href')).toBe(href);
+    expect(row.queryByRole('link', { name: 'Review the payment' })).toBeNull();
+  });
 });
 
 describe('Show more (AC 6)', () => {

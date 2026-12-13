@@ -2,7 +2,7 @@
 
 import { Button, Select, TextField, FileUpload } from '@/components';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
 
 import { PrepareInvoiceButton } from '../PrepareInvoiceButton';
@@ -31,25 +31,34 @@ export function Reports() {
 
 function ReportWorkspace() {
   const params = useSearchParams();
+  const router = useRouter();
   const { data, error } = useData(options);
   const [scope, setScope] = useState(params.get('case') ?? '');
   const [period, setPeriod] = useState(params.get('period') || today().slice(0,7));
   const [edition, setEdition] = useState(Number(params.get('report')));
   const [refresh, setRefresh] = useState(0);
   const id = scope || data?.finance[0]?.id;
+  function selectPeriod(nextScope: string, nextPeriod: string, nextEdition = 0) {
+    setEdition(nextEdition); setScope(nextScope); setPeriod(nextPeriod);
+    if (!nextPeriod || !nextScope) return;
+    const query = new URLSearchParams({case:nextScope, period:nextPeriod});
+    if (nextEdition) query.set('report',String(nextEdition));
+    router.replace('/finance/reports?' + query, {scroll:false});
+  }
   return <div className="fr">
     <header><div><span>Finance / Reporting</span><h1>Finance reports</h1></div>
       <div className="fr-fields">
-        <Select label="Finance workspace" placeholder="Choose a workspace" value={id} onChange={s=>{setEdition(0);setScope(s);}}
+        <Select label="Finance workspace" placeholder="Choose a workspace" value={id} onChange={s=>selectPeriod(s,period)}
           options={(data?.finance??[]).map(s=>({value:s.id,label:s.name+(s.sample ? ' (sample)' : '')}))} />
-        <TextField label="Report month or forecast start" type="month" value={period} onChange={e => { setEdition(0); setPeriod(e.target.value); }} />
+        <TextField label="Report month or forecast start" type="month" value={period} onChange={e => selectPeriod(id ?? '', e.target.value)} />
       </div>
     </header>
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p role="status">Finding your reports…</p>}
     {data && !data.finance.length && <p>No Finance workspace is assigned to this account.</p>}
     {id && period && data && <Board key={[id,period,refresh].join('/')} scope={id} period={period} data={data} edition={edition}
-      open={setEdition} changeMonth={(p, n) => { setPeriod(p); setEdition(n); }} reload={() => setRefresh(v => v+1)} />}
+      open={n=>{ if (n) selectPeriod(id,period,n); else setEdition(0); }}
+      changeMonth={(p, n) => selectPeriod(id,p,n)} reload={() => setRefresh(v => v+1)} />}
   </div>;
 }
 

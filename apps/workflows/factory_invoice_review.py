@@ -127,11 +127,11 @@ def changed_recipient(invoice, review_tasks):
 
 
 def recipient_names(case, recipient_ids):
-    users = get_user_model().objects.filter(
-        pk__in=recipient_ids, is_active=True, grant__case=case, grant__active=True,
-        grant__action='finance.invoice.receive',
-    ).only('username', 'first_name', 'last_name').distinct()
-    return {user.pk: user.get_full_name() or user.username for user in users}
+    from apps.identity.services import can
+    users = get_user_model().objects.filter(pk__in=recipient_ids, is_active=True).only(
+        'username', 'first_name', 'last_name', 'is_active')
+    return {user.pk: user.get_full_name() or user.username for user in users
+            if can(user,case,'finance.invoice.receive')}
 
 
 @transaction.atomic

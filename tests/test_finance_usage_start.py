@@ -133,7 +133,7 @@ class ServiceInvoiceJourney(TransactionTestCase):
         self.assertTrue(can(lead, self.case, 'agent.billing'))
         self.assertFalse(can(member, self.case, 'agent.billing'))
         self.assertFalse(can(lead, elsewhere, 'agent.billing'))
-        for action in ('finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver'):
+        for action in ('finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver', 'finance.invoice.receive'):
             self.assertTrue(can(lead, self.case, action))
             self.assertFalse(can(member, self.case, action))
             self.assertFalse(can(lead, elsewhere, action))

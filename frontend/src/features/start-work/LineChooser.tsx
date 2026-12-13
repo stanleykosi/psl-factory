@@ -101,7 +101,7 @@ export function LineChooser({ state, onRetry, onNext, onReport, onClose, pathnam
   }, [shown]);
   const actions = finance ? [...reports,
     ...(invoice ? [{ kind:'invoice' as const, title:startLineTitle(invoice), description:'Use a completed milestone, accepted usage or an existing preparation.' }] : []),
-    {kind:'payments' as const,title:'Review invoices and record payments',description:'Approve and send invoices, match a payment or follow up on a balance.'},
+    {kind:'payments' as const,title:'Review invoices and record payments',description:'Review a bill, send an approved invoice, match a payment or follow up on a balance.'},
   ] : [];
   const matching = actions.filter(r => !wide || (r.title+' '+r.description).toLowerCase().includes(q.trim().toLowerCase()));
   const actionKey = (kind: Kind | 'payments' | 'invoice') => kind === 'invoice' ? 'pmo-finance/v1' : 'report-'+kind;

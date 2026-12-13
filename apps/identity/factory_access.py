@@ -77,7 +77,7 @@ LEAD_ACTIONS = {
         # Finance Leads can explicitly approve and then send their own and team invoices.
         # Usage acceptance, payment confirmation and the recipient are separate controls.
         'agent.finance', 'agent.billing', 'finance.invoice.draft',
-        'finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver',
+        'finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver', 'finance.invoice.receive',
         # Capturing a payment, checking the bank evidence and applying it to a bill
         # remain separate events. D14 can require a different verifier or allocator.
         'finance.cash.record', 'finance.cash.verify', 'finance.cash.assign', 'finance.cash.allocate',

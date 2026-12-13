@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call, liveApi } from '@/api/client';
 import { Button, EmptyState, ListToolbar, ShowMore, Tabs, useIsPhone, type FilterChip, type ShowMoreProps, PageGate } from '@/components';
 import { UnassignedBids } from '@/features/rfp/UnassignedBids';
-import { FinanceInbox } from '@/features/finance/reports/FinanceInbox';
+import { FinanceInbox, useFinanceInbox } from '@/features/finance/reports/FinanceInbox';
 import { coverageNotes, useWorkCounts, useWorkList, WorkListLoading, type LineKey } from '@/features/work-list';
 import { SignedOutState } from '@/shell/FrameStates';
 
@@ -165,8 +165,9 @@ function MyWorkBody({ finance }: { finance: boolean }) {
   const startedTab = tabCount(counts, 'mine');
   // SCR-01-*-empty: an empty Needs me shows the caught-up view without the search bar.
   const caughtUp = ready !== undefined && ready.items.length === 0 && ready.more === 'done' && !narrowed && view.queue === 'needs_me';
-  const records = recordsText(counts);
   const asOf = ready?.asOf ?? counts?.as_of;
+  const reviews = useFinanceInbox(finance, asOf);
+  const records = finance ? undefined : recordsText(counts);
   const refreshFailed = failedView === viewSearch(view);
 
   const noFilters = { line: undefined, project: undefined, state: undefined };
@@ -294,6 +295,12 @@ function MyWorkBody({ finance }: { finance: boolean }) {
           onSelect={(queue) => navigate({ queue })}
           tabs={shownTabs.map((tab) => {
             const count = tabCount(counts, tab.key);
+            if (finance && tab.key === 'needs_me') {
+              const pending = reviews.rows?.items.length;
+              return { key: tab.key, label: tab.label,
+                count: pending === undefined ? undefined : (count?.count ?? 0) + pending,
+                atLeast: !count || count.atLeast || reviews.rows?.more };
+            }
             return { key: tab.key, label: tab.label, count: count?.count, atLeast: count?.atLeast };
           })}
         />
@@ -328,7 +335,7 @@ function MyWorkBody({ finance }: { finance: boolean }) {
 
       <div ref={panel} id={PANEL_ID} role="tabpanel" className="my-work__panel" aria-label={current.label}>
         {finance && ready && !narrowed && view.queue === 'needs_me' ? <>
-          <FinanceInbox refresh={ready.asOf} empty={caughtUp ? body : null} />
+          <FinanceInbox data={reviews} empty={caughtUp ? body : null} />
           {!caughtUp && body}
         </> : body}
       </div>
