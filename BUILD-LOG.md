@@ -1,5 +1,9 @@
 # Build progress log
 
+## 13 December 2026 · Connected Finance review
+
+Consolidated thirteen choices into six for the Finance Lead. Connected the coordinator and source checks to report generation and the review queue. Linked service charges and completed PMO milestones to Finance invoices. Exposed scoped approval, sending, proof, verification and allocation. Corrected the stale summary, obsolete payment link, sign-out refresh and historical workflow labels found during the walkthrough. Added a reproducible synthetic month in scripts/finance_month_example.py and [expected results](docs/lines/FINANCE-GENERATION.md).
+
 ## 13 December 2026
 
 Follow-up to #357 covers signed net BaaS after deductions, settlement against a negative plan, named month questions before a draft exists and the display of one input record.

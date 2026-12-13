@@ -1,3 +1,11 @@
+## 13 December 2026 · Six Finance outcomes and live acceptance
+
+Start with [Finance generation](docs/lines/FINANCE-GENERATION.md). The current lead can approve their own checked Finance work. The older independent-lead restriction below is historical. Finance decisions remain explicit and tied to a current version. Keep PMO completion, bank proof, separation where configured and uncertain-send recovery intact.
+
+The live blocker is OpenRouter authentication. All four current Railway services had matching provider configuration and the model appeared in the provider catalogue. The design worker received HTTP 401. Restore the authorised credential in Railway, never in Git. Check the current service configuration before retrying. Only genuine provider generation receipts count for live acceptance.
+
+Use isolated design records. Reuse the 12 imports in the synthetic Finance training workspace if still available, or regenerate them with scripts/finance_month_example.py in a new training workspace. Start or retry April accounts, units, receivables and May forecast. Check the coordinator, A03 and A05 receipts, verify source pins and Chidi explanations, submit and approve each version, then reopen each approved copy. Verify forecast recovery on April debt approval. Repeat invoice approval, sending and payment with a fresh synthetic source and authorised internal recipient. Never reuse the earlier simulated model result as live evidence. See BUILD-TESTS for precise boundaries.
+
 ## 13 December 2026 · Generate Finance reports without a populated workbook
 
 The #357 walkthrough on Railway design passed for all four reports, including the missing approval before a linked collection and the CEO readback. Test details are in BUILD-TESTS. Try asking Chidi which inputs are missing for the September 2026 cash forecast. Keep the net BaaS row separate from gross receipts and spending.

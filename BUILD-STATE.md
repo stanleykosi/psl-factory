@@ -1,5 +1,11 @@
 # PSL Operations Factory build state
 
+## 13 December 2026 · Finance Lead outcomes
+
+Finance Lead Start work now offers four reports, invoice preparation and invoice review with payments. Members see the reports and scoped invoice queue. Evidence checks, source linking, allocation calculations, recovery and delivery tracking run within those journeys. Finance Lead can prepare, approve and explicitly send an invoice, and can approve a checked report they prepared. PMO still owns completion evidence. Daily earnings remain restricted to CEO and Admin.
+
+Railway design has a separate 221-row synthetic month. Its accounting controls reconcile. Live coordinator access was refused with HTTP 401 on all four requests. Do not count the local checks or the earlier model-assisted rehearsal as live acceptance. See BUILD-TESTS and HANDOFF for the boundary.
+
 ## 13 December 2026 · Generate Finance reports from records
 
 Verified the four reports on design with synthetic transactions and two distinct Finance logins. The CEO saw the approved daily total. The source forecast contains a signed net BaaS line. The follow-up handles that loss separately from positive collections and spending.

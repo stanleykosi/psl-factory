@@ -1,5 +1,12 @@
 # Actual test execution ledger
 
+## 13 December 2026 · Finance outcomes on Railway
+
+* Isolated Railway PostgreSQL. 148 of 150 tests passed together. The remaining two were conflicting PMO expectations. The current weekly send cannot also be a later step, and recording client circulation requires an approved minutes version. Both expectations were corrected. All 32 station tests passed on rerun. The additional exact zero and fractional amount serialization test passed separately. GitHub regression checks are tracked on PR #360.
+* Design browser rehearsal. Member saw five choices and Lead saw six. January management, unit financials and receivables moved from preparation to submission and lead approval. The linked February forecast resumed after receivables approval. The same lead submitted and approved the forecast. The four approved workbook responses returned HTTP 200, matched publication hashes and reopened with 13, 7, 8 and 4 tabs, 297 figures altogether. The separate March coverage check listed six missing inputs. No verified live model replies in these runs.
+* Earlier invoice rehearsal used simulated model responses only. The Finance Lead approved, issued and delivered a ₦32.25 invoice to a training recipient, attached a PDF, verified it and allocated the payment. The browser exposed a stale reference and a zero shown as unknown. The API returned 0E-8 for the balance and 0 for overdue. Preserve missing amounts separately.
+* Fresh live run with no simulated responses. The design API imported 221 structured rows across 12 files through the normal source validators and private storage. April accounts and units reconcile to ₦510,000 profit, closing cash ₦2,180,000 and receivables ₦540,000. The May plan correctly requires four April debts. The real worker recorded HTTP 401 and no generation receipts for each of the four reports. No live approval, forecast completion, model-assisted invoice or external customer delivery is claimed.
+
 ## 13 December 2026 · Source-driven Finance generation
 
 Release 48e60438aad0 passed 56 Railway PostgreSQL tests including the project access backfill, and 17 invoice tests in a separate run with the required legacy routes enabled. The two retired-page checks returned 404 with those routes off. The release keeps them off. The backfill initially failed in design when the staff scope trigger refused general grants. After the fix, Finance 0094 and identity 0024 applied. GitHub PR 357 passed 142 plus 24 backend tests, 6,185 frontend tests and the security check.

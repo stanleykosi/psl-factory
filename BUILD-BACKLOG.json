@@ -1,4 +1,10 @@
 {
+  "finance_outcomes_20261213": {
+    "completed": "Six Finance Lead outcomes, source subscriptions, review inbox, invoice decisions and explicit send, payment evidence, checked allocations and payment summary formatting.",
+    "current": "Railway design live-model acceptance. Twelve linked extracts imported. The configured provider rejected all four jobs with HTTP 401. No successful generation receipts.",
+    "next": "Restore provider access securely. Retry April accounts, unit financials and receivables. Approve the checked debt schedule and verify that the May forecast resumes. Compare exports and Chidi citations. Repeat invoicing with fresh model evidence and an authorised test destination.",
+    "inputs": "Real service records, Finance classifications and coverage, bank and HR data and QuickBooks discovery remain separate from the test extracts."
+  },
   "finance_generation_20261213": {
     "implemented": "Four generated reports from classified records with independent approval, active source checks, Chidi and workspace earnings.",
     "verified": "Railway PostgreSQL 16, 56 domain and API tests, 17 invoice tests, 51 frontend tests, a three-role browser walkthrough and independent checks of 314 figures in the synthetic exports. See BUILD-TESTS.md.",

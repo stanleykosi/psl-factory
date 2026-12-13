@@ -2,11 +2,24 @@
 
 ## Start a reporting run
 
-Choose the report under **Start work**, choose the Finance workspace and month, then **Generate from records**. For cash planning select the first forecast month. The checklist shows the current files and gaps before a draft exists. Open a source to download its column headings and see the available codes. A single worksheet or UTF-8 CSV is sufficient. Input amounts are in naira. Use YYYY-MM-DD dates or Excel dates. Provide line references that are unique within each source. Never put individual salaries in these files.
+Choose one of the four reports under **Start work**, choose the Finance workspace and month, then **Prepare report**. For cash planning select the first forecast month. The checklist shows the current files and gaps before a draft exists. Open a source to download its column headings and see the available codes. A single worksheet or UTF-8 CSV is sufficient. Input amounts are in naira. Use YYYY-MM-DD dates or Excel dates. Provide line references that are unique within each source. Never put individual salaries in these files.
 
 Upload the full extract for each source, including corrections. A replacement supersedes that source for the selected reporting run. Company accounts and unit financials share that month's inputs. The input screen asks you to confirm the coverage of the periods listed. A dated row containing only the reference **none** confirms no activity that month where allowed. Supply zero explicitly for a bank balance or ledger control. The Factory cannot discover transactions that an extract silently omits.
 
-A draft can be generated before all inputs arrive. **Chidi** explains amounts, source references, differences and outstanding inputs. Try “What inputs are missing for 2026-04 management accounts?” in a single Finance workspace. The person preparing the report sends the draft for review. A different Finance Lead who did not supply its inputs can approve a current version after all required checks pass. Return a submitted draft before replacing it. Keep the prior version for comparison. Each Excel download is a fixed copy including the input schedules and review results. Update a file and generate again to change a calculation.
+Preparation resumes when records arrive. Finance can preview an incomplete draft. **Chidi** explains amounts, source references, differences and outstanding inputs. Try “What inputs are missing for 2026-04 management accounts?” in a single Finance workspace. Submit the current draft for review. The Finance Lead can approve or return it, including when they supplied its records or prepared it personally. Required checks must still pass. Return a submitted draft before replacing it. Each approved Excel download is a fixed copy including the input schedules and review results.
+
+Use **My work** for reviews and returns. **Prepare an invoice** starts from a completed project milestone, an existing preparation or accepted service usage. **Review invoices and record payments** brings together invoice decisions, sending, payment evidence and allocations. A Finance Lead can approve their own invoice. Approval, issue, delivery, verification and application each have separate records. A delivery receipt does not settle a debt.
+
+## Reproduce a Finance month
+
+Run `python scripts/finance_month_example.py` in an empty working directory to write twelve CSV files. Import the ten April files and two May files into an isolated training workspace only. These prices, customers, cost splits and payment terms are synthetic. None define PSL policy.
+
+* April management accounts use the sales, costs, pay, position, cash and budget files. Check April revenue of ₦960,000, expenses of ₦450,000 and profit of ₦510,000. January through April profit totals ₦1,920,000. The opening ₦800,000 plus that profit less ₦540,000 still to collect leaves ₦2,180,000 in the bank.
+* Business-unit financials share sales, costs and pay. The split file divides the ₦350,000 monthly shared expense across four teams. April profit is ₦100,000 for BaaS, ₦235,000 for IT Services, ₦80,000 for SaaS and ₦95,000 for Bank.
+* Receivables use bills, settlements and a separate ledger control. The April invoices total ₦960,000. Receipts total ₦440,000 and a ₦20,000 reversal brings debt to ₦540,000. Earlier invoices have been paid in full.
+* The May forecast uses banks and plan. The four April collection rows intentionally contain no amount. They require approved April receivables. May and June collect ₦440,000 and ₦100,000 respectively. Monthly net fees are ₦300,000 and spending is ₦450,000. Expected May closing cash is ₦2,470,000 and September closing cash is ₦1,970,000.
+
+For live acceptance, check the provider receipts for the coordinator and both specialists on each request. Local arithmetic, an incomplete preview or a provider refusal cannot establish that the model ran. If the provider refuses access, restore the worker configuration and choose **Retry preparation**. Verify the approved Excel copies against the figures above.
 
 ## Inputs Finance should gather
 
