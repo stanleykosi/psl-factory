@@ -2,6 +2,8 @@
 
 ## 13 December 2026
 
+Production end-to-end test, findings 57, 59 and 69 (branch fix/live-prod-a). 57: a panel's re-read after a press is now awaited with the item's, and an answer is kept unless a newer one was already kept (panels and tracking), so a station shows the new state when the press says done; the Costing station says "Calculating · usually takes about a minute" with a progress bar. 59: "Waiting for Finance to approve" (no "the"); the bid outcome's "Approved by" lists every approver including the PM, in approval order; a reference panel (rates, discount, client response) that fails to read is retried once and left out, never shown as "We couldn't load this part of the page". 69 (picker only): the Start work project picker shows the bid reference after the project name and searches it.
+
 Follow-up to #357 covers signed net BaaS after deductions, settlement against a negative plan, named month questions before a draft exists and the display of one input record.
 
 Added source intake and generation for Finance, Chidi readiness, scoped invoice and activity links, and approved daily earnings. Published updated API schemas from the isolated Railway service. Incorporated the independent PM milestone change from #355 before deployment.

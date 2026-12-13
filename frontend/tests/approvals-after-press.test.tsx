@@ -21,6 +21,8 @@ let recorded = false;
 let posts: unknown[] = [];
 let sowGone = false;
 let bump = true;
+let slowDecisions = false;
+let responseBroken = false;
 
 /** After the write the server's revision is 10 and the PMO Lead has approved; Finance is next, and not this reader. */
 const after = (path: string, body: Record<string, unknown>): Record<string, unknown> => {
@@ -37,6 +39,8 @@ beforeEach(() => {
   posts = [];
   sowGone = false;
   bump = true;
+  slowDecisions = false;
+  responseBroken = false;
   resetScopedWriteLocks();
   setCsrfToken('t');
   vi.stubGlobal(
@@ -45,6 +49,7 @@ beforeEach(() => {
       const url = new URL(request.url);
       if (url.pathname === '/api/v1/me') return json(200, me);
       if (url.pathname === '/api/v1/session') return json(200, { csrf_token: 't', signed_in: true, next_url: '/' });
+      if (responseBroken && url.pathname.endsWith('/commercial-response')) return json(500, { code: 'server_error', message: 'Something went wrong.' });
       if (url.pathname.endsWith('/commercial-response')) return json(404, { code: 'not_found', message: 'This record is unavailable.' });
       if (!PSL_COSTING_PATH.test(url.pathname)) return json(404, { code: 'not_found', message: 'This record is unavailable.' });
       if (request.method === 'POST' && url.pathname.endsWith('/commercial-decisions')) {
@@ -53,6 +58,8 @@ beforeEach(() => {
         return json(201, { case_revision: 90, record_ids: [1] });
       }
       if (sowGone && url.pathname.endsWith('/sow')) return json(503, { code: 'read_limited', message: 'Try again.' });
+      // a slow server: the panel's own re-read after the write takes a while to answer
+      if (slowDecisions && recorded && url.pathname.endsWith('/commercial-decisions')) await new Promise((done) => setTimeout(done, 400));
       const [status, body] = pslCostingLive({ method: request.method.toLowerCase(), url, persona: 'finance_lead' }) as [number, Record<string, unknown>];
       return json(status, recorded ? after(url.pathname, body) : body);
     }),
@@ -133,5 +140,29 @@ describe('the Approvals station', () => {
     await screen.findByText('Your approval is recorded.');
     await waitFor(() => expect(screen.queryByText('Your approval is needed.')).toBeNull());
     expect(within(screen.getByLabelText('What is being approved')).queryByText('Not proposed')).toBeNull();
+  });
+
+  it('finding 57: on a slow server the page already shows the new state when it says it is done, with no reload', async () => {
+    await open();
+    slowDecisions = true;
+    fireEvent.click(receipt().getByRole('button', { name: 'Approve: PMO Lead approval' }));
+    await screen.findByText('Your approval is recorded.');
+    // no waitFor: the toast and the new chain arrive together
+    expect(screen.queryByText('Your approval is needed.')).toBeNull();
+    expect(screen.getByText(/PM AND PMO LEAD HAVE APPROVED/)).toBeTruthy();
+  });
+
+  it('finding 59: says "Waiting for Finance", not "the Finance"', async () => {
+    await open();
+    fireEvent.click(receipt().getByRole('button', { name: 'Approve: PMO Lead approval' }));
+    await screen.findByText('Your approval is recorded.');
+    expect(await screen.findByText('Waiting for Finance to approve the price and billing split.')).toBeTruthy();
+  });
+
+  it('finding 59: a reference record that cannot be read is left out, never "We couldn’t load this part of the page"', async () => {
+    responseBroken = true;
+    await open();
+    await new Promise((done) => setTimeout(done, 100));
+    expect(screen.queryByText(/We couldn’t load this part of the page/)).toBeNull();
   });
 });

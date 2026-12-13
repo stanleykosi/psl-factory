@@ -217,6 +217,7 @@
 .sl-calc__total { display: flex; justify-content: space-between; align-items: center; margin: 0; padding: var(--space-3) var(--space-4); background: var(--ink); color: var(--on-strong); font-family: var(--font-display); font-weight: 800; font-size: 20px; }
 .sl-state { margin: 0; padding: var(--space-2) var(--space-3); background: var(--waiting-tint); color: var(--ink); font-weight: 600; }
 .sl-state--done { background: var(--verified-tint); color: var(--verified-ink); }
+.sl-progress { width: 100%; height: 6px; accent-color: var(--verified-ink); }
 .sl-colhead--3, .sl-what { display: grid; grid-template-columns: 180px minmax(0, 1fr) minmax(140px, auto); column-gap: var(--space-3); }
 .sl-what { align-items: center; padding-top: var(--space-3); padding-bottom: var(--space-3); }
 .sl-what small { color: var(--ink-muted); }
