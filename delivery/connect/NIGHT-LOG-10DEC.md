@@ -83,3 +83,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 03:20 Finding 61: SOW review page never shows the SOW on production (reads dropped on each poll). #352 opened; PMO Lead approval held until it's live.
 - 04:25 Design engineer decided: the project's PM marks a milestone complete (finding 66). Finance still prepares and decides the invoice.
 - 04:45 Design engineer approved deleting backups pre-347 and pre-348 (Railway 10-backup limit); both deleted. #354 merged; one backup and deploy will cover #354 and #355 together.
+- 13 Dec 13:05 Design engineer: deploy main using Railway's 04:22 daily backup (backup limit full again). #354 and #355 merged and deployed (API, worker); app unchanged (deployed 12:20 by someone else). Railway CLI broke during self-update; reinstalled. Production: identity 0024 and workflows 0135 applied; PMO Member may complete milestones on Ogun; minutes work 12 woken (ready).
