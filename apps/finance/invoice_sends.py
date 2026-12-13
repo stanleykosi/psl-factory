@@ -82,7 +82,8 @@ def contact(issue):
 
     value, _ = signed_billing.stage_invoice(issue.invoice)
     response = ClientResponse.objects.filter(pk=value['response']).first() if value else None
-    sent = SowSentRecord.objects.filter(version_id=response.document_version_id).first() if response else None
+    version = response.document_version if response else None
+    sent = SowSentRecord.objects.filter(version=version).first() if version else None
     if sent and sent.how == 'email':
         try:
             validate_email(sent.where)
