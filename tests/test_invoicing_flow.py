@@ -6,12 +6,16 @@ plan (or the send date when later) → unpaid the day after, it is Overdue with 
 Only billing milestones reach Finance, and the backfill makes the record once for a signed project that has none.
 Providers and delivery adapters are the existing synthetic test ones; the internal workflow is not mocked.
 """
+import json
+import uuid
+from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 from unittest import mock
 
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
+from django.utils import timezone
 
 from apps.core.models import Audit
 from apps.finance import signed_billing
@@ -126,3 +130,235 @@ class SignedBillingRecordTests(SignedSow, TestCase):
         self.assertIn('Made 0 billing record(s).', out.getvalue())
         self.assertEqual(BillingCoverage.objects.filter(case=case).count(), 1)
         self.assertEqual(Audit.objects.filter(case=case, action='billing.coverage_created_from_signed_sow').count(), 1)
+
+
+def finance_ready(f):
+    """Finance's existing set-up for the invoice line and settlement (synthetic rules, as the factory and settlement tests use).
+
+    The project's people already hold their roles (the actor is also Finance), so the role assignments stay as Costing pinned them."""
+    from apps.policy.factory_routing_validators import COMPONENT
+    from apps.policy.operator_drafts import draft_operator_policy
+    from apps.policy.services import transition
+    from tests.billing_helpers import policy
+    from tests.settlement_helpers import FIXTURE
+
+    a, c = f['actor'], f['case']
+    decision = evidence(a, c, 'policy_decision', 'Synthetic Finance set-up for the invoice line (test data)')
+    rules = json.loads(FIXTURE.read_text(encoding='utf-8'))
+    rules['adapter']['recipient_id'] = a.pk
+    for key, value in [('D05.decision_action_matrix', rules['review']), ('D08.adapter_contract_ref', rules['adapter']),
+                       ('D08.duplicate_correction_rules', rules['identity']), ('D14.receipt_verification_source_ref', rules['source']),
+                       ('D14.recorder_authority_ref', rules['recorder']), ('D14.allocation_rule_ref', rules['matching']),
+                       ('D14.adjustment_correction_rule_refs', rules['reversals']), ('D14.legal_document_requirements', rules['legal'])]:
+        policy(a, c, key, value)
+    owners = {'definition': 'pmo-finance/v1', 'process_id': 'F30', 'activity': 'ACT10', 'method': 'native_finance_single_review/v1',
+              'process_owner_id': a.pk, 'activity_owner_id': a.pk, 'policy_owner_id': a.pk, 'governance_resolver_id': a.pk}
+    value = {'definition': 'pmo-finance/v1', 'max_steps': 40, 'max_tokens': 20000, 'tokens_per_call': 100, 'max_children': 100,
+             'max_depth': 1, 'lease_seconds': 120, 'max_age_seconds': 86400, 'required_evidence_kinds': ['completion'],
+             'information_resolver_id': a.pk, 'executor_id': a.pk, 'review_role': 'Finance', 'provider': 'synthetic_factory_v1',
+             'enabled': True}
+    for component, content in ((COMPONENT, owners), ('OPS.factory_execution', value)):
+        config = draft_operator_policy(a, c.pk, component, content, decision.pk, timezone.now())
+        transition(a, config.pk, 'validated')
+        transition(a, config.pk, 'active')
+    f['proof'] = evidence(a, c, 'invoice_review', 'Synthetic exact publication review evidence')
+
+
+def engagement_start(f, start):
+    """The project's engagement with its planned start (week 1 of the plan)."""
+    from apps.pmo.engagement_models import EngagementDetails, EngagementRecord
+
+    a, c = f['actor'], f['case']
+    source = evidence(a, c, 'engagement_capture', 'Synthetic engagement capture (test data)')
+    capture = EngagementRecord.objects.create(case=c, kind='capture', operation_key=str(uuid.uuid4()), data={'route': 'A'},
+                                             evidence=source, actor=a)
+    plan_source = evidence(a, c, 'plan', 'Synthetic project plan (test data)')
+    EngagementDetails.objects.create(case=c, capture=capture, reference='ENG-1', plan=plan_source, evidence=plan_source, planned_start=start,
+                                     actor=a, operation_key=str(uuid.uuid4()))
+
+
+def paid(f, invoice, coverage, amount, ref):
+    """Finance records the client's payment: the bank receipt, its verification, assignment and allocation to the sent invoice."""
+    from apps.finance import cash
+    from apps.finance.models import InvoiceIssue
+
+    a, c = f['actor'], f['case']
+    value = {'source': 'synthetic-bank', 'transaction_ref': ref, 'customer': coverage.customer, 'amount': amount, 'currency': 'NGN',
+             'amount_basis': 'gross_including_tax', 'received_at': (timezone.now() - timedelta(hours=1)).isoformat()}
+    receipt = cash.report(a, c.pk, evidence(a, c, 'cash_report', json.dumps(value)).pk, rev(c))
+    lot = cash.verify(a, c.pk, receipt.pk, 'Finance', evidence(a, c, 'cash_verification', json.dumps(value)).pk, rev(c))
+    cash.assign(a, c.pk, receipt.pk, coverage.pk, 'Finance', evidence(a, c, 'cash_correction', 'Synthetic receipt assignment').pk,
+                'Synthetic evidenced receipt assignment', rev(c))
+    cash.allocate(a, c.pk, lot.pk, InvoiceIssue.objects.get(invoice=invoice).pk, amount, 'match-' + ref, 'Finance',
+                  evidence(a, c, 'cash_allocation', 'Synthetic allocation').pk, rev(c))
+
+
+def on(day):
+    """Finance looks on this day (the plain state and the alerts read the local date)."""
+    from apps.finance import invoice_state
+
+    return mock.patch.object(invoice_state.timezone, 'localdate', lambda value=None: timezone.localtime(value).date() if value else day)
+
+
+class InvoicingFlowTests(SignedSow, TransactionTestCase):
+    """Sending an invoice is an external effect outside any open transaction, so these run as transaction tests."""
+
+    def adopt(self, f, revision, response):
+        """Planning agrees the baseline from the client-signed SOW (as the Planning line does), so PMO can complete milestones."""
+        from apps.pmo.commercial import adopt_signed
+        from tests.signature_helpers import packet_for
+
+        packet_for(f['actor'], f['case'], {'policy_decision': f['sources']['policy_decision'], 'signature': response.evidence}, revision)
+        adopt_signed(f['actor'], f['case'].pk, revision.pk, response.pk, rev(f['case']))
+
+    def ready(self, start):
+        """Signed by the client's configured signer (as Planning needs to agree the baseline), with the plan's start and milestones."""
+        from apps.pmo import commercial_client_response as witness
+        from tests.signature_helpers import contract
+
+        with mock.patch.object(test_psl_sow, 'STAGES', STAGES):
+            f = self.make(sending=False)
+            revision, version = self.reviewed_sow(f)
+        sent = self.record_send(f, version)
+        contract(f['actor'], f['case'], f['sources']['policy_decision'])
+        record = witness.record
+        with mock.patch.object(witness, 'record', lambda *args, **values: record(*args, **values, party_ref='synthetic-client')):
+            _, response = self.answer(f, revision, sent)
+        engagement_start(f, start)
+        finance_ready(f)
+        self.adopt(f, revision, response)
+        plan(f['case'], response.evidence, [('Designs approved', 2, None), ('UAT passed', 3, STAGES[1]), ('Go-live', 1, STAGES[2])])
+        return f, BillingCoverage.objects.get(case=f['case'])
+
+    def invoice(self, f, coverage, handoff, reference):
+        """Finance starts "Prepare an invoice" and the line prepares and drafts it, up to the Finance Lead's approval."""
+        from apps.workflows import factory
+
+        a, c = f['actor'], f['case']
+        work = factory.start(a, c.pk, reference, coverage.pk, handoff.pk if handoff else None, reference, rev(c))
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.finding, 'Awaiting Finance review')
+        return work
+
+    def send(self, f, work):
+        """The Finance Lead approves the exact invoice; the line then sends it (the synthetic delivery adapter) and verifies it."""
+        import tempfile
+
+        from adapters.factory_invoices import MockFactoryInvoiceAdapter
+        from apps.workflows import factory
+        from tests.obligation_helpers import factory_approve_identified
+
+        factory_approve_identified({**f, 'work': work})
+        with tempfile.TemporaryDirectory() as directory:
+            factory.run_until_wait(work.pk, adapter=MockFactoryInvoiceAdapter(directory))
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'verified', work.finding)
+        return work.invoice
+
+    def alert_rows(self, f, kind):
+        from apps.core import alerts
+
+        return [row for row in alerts.items(f['actor']) if row['target_kind'] == kind]
+
+    def test_from_the_signed_sow_to_a_paid_invoice(self):
+        from apps.finance import invoice_state, project_money
+
+        today = timezone.localdate()
+        start = today + timedelta(days=7 - today.weekday())           # the plan starts next Monday
+        f, coverage = self.ready(start)
+        a, c = f['actor'], f['case']
+
+        # The stage billed on signing is ready as soon as the record exists, and Finance is told.
+        ready = self.alert_rows(f, 'invoice_ready')
+        self.assertEqual([row['detail'] for row in ready],
+                         ['The SOW is signed. Invoice ₦6,237,000 for Contract signed is ready to prepare.'])
+        self.assertEqual(invoice_state.stage_list(c)[0]['state']['code'], 'ready')
+
+        # Finance starts it from the record, with no milestone; it is due on signing, or the day it is sent if later.
+        signing = self.invoice(f, coverage, None, 'INV-SIGNING')
+        self.assertEqual((signing.invoice.amount, signing.invoice.due_date), (Decimal('6237000.00'), today))
+        self.assertEqual(signing.preparation.result['due_basis'], 'signing')
+        self.assertEqual(invoice_state.of_invoice(signing.invoice)['code'], 'draft')
+        self.assertFalse(self.alert_rows(f, 'invoice_ready'))
+        sent = self.send(f, signing)
+        self.assertEqual(invoice_state.of_invoice(sent)['code'], 'sent')
+        paid(f, sent, coverage, '2000000.00', 'tx-signing-1')
+        self.assertEqual(invoice_state.of_invoice(sent)['code'], 'part_paid')
+        paid(f, sent, coverage, '4237000.00', 'tx-signing-2')
+        self.assertEqual(invoice_state.of_invoice(sent)['code'], 'paid')
+
+        # PMO completes the milestones: the one that bills nothing never reaches Finance.
+        complete_milestone(a, c.pk, 'Designs approved', evidence(a, c, 'completion', 'Designs approved by the client.').pk, rev(c))
+        run_once(case_id=c.pk)
+        self.assertFalse(Handoff.objects.filter(case=c).exists())
+        complete_milestone(a, c.pk, 'UAT passed', evidence(a, c, 'completion', 'Client signed off UAT.').pk, rev(c))
+        run_once(case_id=c.pk)
+        handoff = Handoff.objects.get(case=c)
+        self.assertEqual([row['detail'] for row in self.alert_rows(f, 'invoice_ready')],
+                         ['UAT passed is complete. Invoice ₦8,316,000 is ready to prepare.'])
+
+        # Its invoice is due on the milestone's planned end date: the Friday of week 5, as Planning shows it.
+        uat = self.invoice(f, coverage, handoff, 'INV-UAT')
+        planned = start + timedelta(days=5 * 7 - 3)
+        self.assertEqual((uat.invoice.amount, uat.invoice.due_date), (Decimal('8316000.00'), planned))
+        self.assertEqual(uat.preparation.result['due_basis'], 'planned_end')
+        self.assertEqual(uat.invoice.payload['lines'], [{'stage': 'UAT passed', 'total': '8316000.00'}])
+        self.assertNotEqual(uat.business_key, signing.business_key)    # one obligation per billing stage
+        # The next milestone completing meanwhile does not disturb this stage's invoice: it reads its own milestone.
+        complete_milestone(a, c.pk, 'Go-live', evidence(a, c, 'completion', 'The system went live.').pk, rev(c))
+        run_once(case_id=c.pk)
+        invoice = self.send(f, uat)
+        state = invoice_state.of_invoice(invoice)
+        self.assertEqual((state['code'], state['label'], state['due_date']), ('sent', 'Sent', planned))
+
+        # Unpaid the day after: Overdue with its days, and one alert that stays one alert.
+        client = signed_billing.terms(coverage)['client']
+        with on(planned + timedelta(days=1)):
+            state = invoice_state.of_invoice(invoice)
+            self.assertEqual((state['code'], state['days_overdue']), ('overdue', 1))
+            overdue = self.alert_rows(f, 'invoice_overdue')
+            self.assertEqual([row['detail'] for row in overdue], [f'INV-UAT for {client} is 1 day overdue'])
+        with on(planned + timedelta(days=3)):
+            later = self.alert_rows(f, 'invoice_overdue')
+            self.assertEqual([(row['key'], row['detail']) for row in later], [(overdue[0]['key'], f'INV-UAT for {client} is 3 days overdue')])
+            money = {row['label']: row['state'] for row in project_money.projection(a, c)['rows']}
+            self.assertEqual((money['UAT passed']['code'], money['UAT passed']['days_overdue']), ('overdue', 3))
+            self.assertEqual(money['Contract signed']['code'], 'paid')
+            self.assertEqual(money['Go-live']['code'], 'ready')
+            self.assertIsNone(money['Designs approved'])
+            paid(f, invoice, coverage, '8316000.00', 'tx-uat')
+            self.assertEqual(invoice_state.of_invoice(invoice)['code'], 'paid')
+            self.assertFalse(self.alert_rows(f, 'invoice_overdue'))
+
+    def test_an_invoice_sent_after_its_planned_date_is_due_the_day_it_is_sent(self):
+        from apps.finance import invoice_state
+
+        today = timezone.localdate()
+        start = today - timedelta(days=today.weekday() + 10 * 7)      # the plan started ten weeks ago: UAT passed was due in week 5
+        f, coverage = self.ready(start)
+        a, c = f['actor'], f['case']
+        complete_milestone(a, c.pk, 'UAT passed', evidence(a, c, 'completion', 'Client signed off UAT.').pk, rev(c))
+        run_once(case_id=c.pk)
+        work = self.invoice(f, coverage, Handoff.objects.get(case=c), 'INV-LATE')
+        self.assertEqual((work.invoice.due_date, work.preparation.result['due_basis']), (today, 'sent'))
+        invoice = self.send(f, work)
+        with on(today):
+            self.assertEqual(invoice_state.of_invoice(invoice)['code'], 'sent')
+        with on(today + timedelta(days=1)):                          # overdue from the next day: no payment window
+            state = invoice_state.of_invoice(invoice)
+            self.assertEqual((state['code'], state['days_overdue'], state['due_date']), ('overdue', 1, today))
+        # Sent a day after it was drafted, it would be due the day it was sent.
+        later = mock.Mock(created_at=invoice.invoiceissue.created_at + timedelta(days=1))
+        self.assertEqual(signed_billing.due(invoice, later), today + timedelta(days=1))
+
+    def test_a_milestone_that_bills_nothing_alerts_no_one(self):
+        today = timezone.localdate()
+        f, coverage = self.ready(today + timedelta(days=7 - today.weekday()))
+        a, c = f['actor'], f['case']
+        complete_milestone(a, c.pk, 'Designs approved', evidence(a, c, 'completion', 'Designs approved.').pk, rev(c))
+        run_once(case_id=c.pk)
+        self.assertFalse(Handoff.objects.filter(case=c).exists())
+        # Only the stage billed on signing is ready; "Designs approved" bills nothing and tells Finance nothing.
+        self.assertEqual([row['detail'] for row in self.alert_rows(f, 'invoice_ready')],
+                         ['The SOW is signed. Invoice ₦6,237,000 for Contract signed is ready to prepare.'])

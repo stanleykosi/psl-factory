@@ -12160,6 +12160,10 @@ export interface operations {
                     background?: boolean;
                     intake: {
                         /** @constant */
+                        mode: "signing";
+                        coverage_id: number;
+                    } | {
+                        /** @constant */
                         mode: "completion";
                         coverage_id: number;
                         handoff_id: number;
@@ -30104,6 +30108,16 @@ export interface operations {
                             face: string | null;
                             reason: string | null;
                             has_reminder_draft: boolean;
+                            invoice_state?: {
+                                /** @enum {string} */
+                                code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                label: string;
+                                detail: string;
+                                due_date: string | null;
+                                days_overdue: number | null;
+                                paid: string | null;
+                                owed: string | null;
+                            };
                         }[];
                         totals: {
                             currency: string;
@@ -30392,6 +30406,26 @@ export interface operations {
                                 delivered: number | null;
                                 next: string | null;
                                 limited: boolean;
+                                billing?: {
+                                    position: number;
+                                    name: string;
+                                    percent: string;
+                                    on_signing: boolean;
+                                    milestone: string | null;
+                                    amount: string | null;
+                                    currency: string;
+                                    invoice_reference: string | null;
+                                    state: {
+                                        /** @enum {string} */
+                                        code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                        label: string;
+                                        detail: string;
+                                        due_date: string | null;
+                                        days_overdue: number | null;
+                                        paid: string | null;
+                                        owed: string | null;
+                                    };
+                                }[];
                             } | null;
                             engagement: {
                                 route: string;
@@ -30477,6 +30511,16 @@ export interface operations {
                                 /** Format: date-time */
                                 at: string;
                                 api_url: string;
+                                state?: {
+                                    /** @enum {string} */
+                                    code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                    label: string;
+                                    detail: string;
+                                    due_date: string | null;
+                                    days_overdue: number | null;
+                                    paid: string | null;
+                                    owed: string | null;
+                                };
                             }[];
                             sources: {
                                 label: string;
@@ -30497,6 +30541,16 @@ export interface operations {
                                 additional_amount: null;
                                 api_url: string;
                             }[];
+                            state?: {
+                                /** @enum {string} */
+                                code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                label: string;
+                                detail: string;
+                                due_date: string | null;
+                                days_overdue: number | null;
+                                paid: string | null;
+                                owed: string | null;
+                            } | null;
                         }[];
                         limited: boolean;
                         /** Format: date-time */
