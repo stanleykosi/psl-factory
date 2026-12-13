@@ -1,6 +1,6 @@
 """Builds project/canvas.json for the PM line stations canvas from the board files present.
 
-The P01 boards (My work, the work page, Notifications) get page P1 after Overview. Each line gets its own page; its station boards sit in one row in station order. Run after adding boards.
+The P01 boards (My work, the work page, Notifications) get page P1 after Overview. Each line gets its own page; its station boards sit in one row in station order. The F01 boards (Finance: Billing set-up) get page F1 after the line pages. Run after adding boards.
 """
 import json, re, pathlib, datetime
 
@@ -76,6 +76,21 @@ def main():
             order.append(f.name)
             if key not in xs:
                 x += w + 80
+    f01 = sorted(ROOT.glob('F01-*.dc.html'), key=lambda p: (int(re.match(r'F01-[a-z]+-(\d+)', p.name).group(1)), p.name))
+    if f01:
+        pages.append({'id': 'f1', 'name': 'F1 · Billing set-up'})
+        desk = [f for f in f01 if not f.name.endswith('-phone.dc.html')]
+        x, xs, tallest = 0, {}, 0
+        for f in desk:
+            w, h = preview(f)
+            boards[f.name] = {'x': x, 'y': 0, 'w': w, 'h': h, 'page': 'f1', 'title': title(f), 'expand': 'fill'}
+            order.append(f.name); xs[f.name.replace('-desktop.dc.html', '')] = x
+            x += w + 80; tallest = max(tallest, h)
+        for f in f01:
+            if f.name.endswith('-phone.dc.html'):
+                w, h = preview(f)
+                boards[f.name] = {'x': xs.get(f.name.replace('-phone.dc.html', ''), x), 'y': tallest + 160, 'w': w, 'h': h, 'page': 'f1', 'title': title(f)}
+                order.append(f.name)
     canvas = {
         'v': 3,
         'createdOnFiles': old.get('createdOnFiles', {'v': 1, 'at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}),
