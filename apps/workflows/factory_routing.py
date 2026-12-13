@@ -9,6 +9,10 @@ def binding(work):
     result=resolve(COMPONENT,work.case)
     config=result.configuration
     value=reference_values(config)[0] if result.status=='ACTIVE' else None
+    if value is not None:
+        # PSL's invoice rules (14 Dec 2026): owners left empty there are the project's Finance Lead, by role, at each run.
+        from apps.finance.psl_invoice_rules import owners
+        value=owners(work.case,config,value)
     return {'schema':'factory-finance-responsibility-binding/v1','status':result.status,
         'configuration':config.pk if config is not None else None,'value':value}
 
