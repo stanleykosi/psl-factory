@@ -2,6 +2,7 @@
 import json
 import os
 from http.client import HTTPException
+from urllib.error import HTTPError
 
 from django.core.exceptions import PermissionDenied, ValidationError
 
@@ -59,6 +60,10 @@ def route(job, checklist, *, local_only=False):
                 raise ValueError()
             ranked[role] = keys
         return dict(local,order=order,priority=ranked,source='openrouter',receipts=receipts)
+    except HTTPError as exc:
+        # Keep only the status, never response content or authorization headers.
+        exc.close()
+        return dict(local,source='local_after_unverified_reply',receipts=receipts,provider_status=exc.code)
     except (ValueError,TypeError,KeyError,HTTPException,OSError,ConnectionError,RuntimeError):
         # A missing provider receipt is never a reason to repeat the same paid operation.
         return dict(local,source='local_after_unverified_reply',receipts=receipts)

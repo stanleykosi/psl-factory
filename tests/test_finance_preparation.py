@@ -102,14 +102,22 @@ class PreparationTests(TestCase):
         with patch.dict('os.environ',{'PSL_OPENROUTER_COORDINATION':'0'}):
             preparation.process()
         url = self.base+'/edition/'+str(self.view('receivables')['edition'])
+        inbox = '/api/v1/finance/reports/inbox'
+        self.assertEqual(self.client.get(inbox).json()['items'][0]['state'],'draft')
         self.post(url,action='submitted',note='Check this',pin=self.client.get(url).json()['pin'])
+        self.assertEqual(self.client.get(inbox).json()['items'],[])
+        self.client.force_login(self.cto)
+        self.assertEqual(self.client.get(inbox).json()['items'],[])
         self.client.force_login(self.lead)
+        waiting = self.client.get(inbox).json()['items']
+        self.assertEqual([(i['title'],i['state']) for i in waiting],[('Receivables','submitted')])
         pin = self.client.get(url).json()['pin']
         with patch('apps.finance.report_export.verified_copy',side_effect=OSError()):
             self.assertEqual(self.post(url,action='approved',note='Approved',pin=pin).status_code,422)
         self.assertEqual(self.client.get(url).json()['state'],'submitted')
         self.assertFalse(Audit.objects.filter(action='finance.report_published').exists())
         self.assertEqual(self.post(url,action='approved',note='Approved',pin=pin).json()['state'],'approved')
+        self.assertEqual(self.client.get(inbox).json()['items'],[])
         self.assertEqual(self.client.get(url+'/file').content,self.client.get(url+'/file').content)
 
     def test_ownership_recheck_and_recovery(self):

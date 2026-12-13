@@ -30,6 +30,7 @@ from .refusal_codes import START_REFUSAL_CODES
 PREFIX = '/api/v1/'
 ROUTES = (
     ('finance/reports', finance_reports.options),
+    ('finance/reports/inbox', finance_reports.inbox),
     ('finance/reports/<uuid:case_id>/month/<str:period>', finance_reports.month, finance_reports.prepare),
     ('finance/reports/<uuid:case_id>/month/<str:period>/inputs', finance_reports.receive),
     ('finance/reports/<uuid:case_id>/month/<str:period>/generate/<str:kind>', finance_reports.readiness, finance_reports.generate),

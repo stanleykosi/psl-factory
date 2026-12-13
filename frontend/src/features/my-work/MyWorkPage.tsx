@@ -18,7 +18,7 @@ export function MyWorkPage() {
   // useSearchParams needs a Suspense boundary so `next build` can prerender the route.
   return (
     <Suspense fallback={null}>
-      <MyWork />
+      <MyWork finance={hasDestination(me, 'finance_reports')} />
     </Suspense>
   );
 }

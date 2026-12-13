@@ -311,6 +311,17 @@ describe('evidence and the decision body (criteria 2 and 3)', () => {
 });
 
 describe('Finance Lead invoice decisions', () => {
+  it('reads the evidence disclosed after claiming the invoice before offering a verdict', async () => {
+    answers.task = n => json(200, n === 0
+      ? readOf({ kind: 'factory_review' }, { review_evidence: [] })
+      : readOf({ kind: 'factory_review', claimed_by_you: true, can_claim: false, can_decide: true }));
+    await openReady();
+    expect(counts().claims).toHaveLength(1);
+    expect(counts().taskReads).toBe(2);
+    choose(/signed milestone certificate/);
+    expect(button('Approve v2').disabled).toBe(false);
+  });
+
   function invoice(state: 'ready' | 'needs_reference' | 'setup_required' | 'held') {
     const read = claimed();
     answers.task = () => json(200, {

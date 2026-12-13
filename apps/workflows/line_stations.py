@@ -83,6 +83,25 @@ def verified(work, row):
 
 # --- the walk and the next step ----------------------------------------------------------------------------------------------
 
+def _invoice_stations(work, row, stations):
+    """Use the exact intake and approved sending path in both the progress bar and its instructions."""
+    preparation = (row.get('preparation_selection') or getattr(work, 'request', None) or {}).get('preparation')
+    replacements = {}
+    if isinstance(preparation, dict):
+        usage = preparation.get('kind') == 'usage'
+        source = 'accepted usage' if usage else 'the billing preparation'
+        replacements['evidence'] = agent('evidence', f'Check {source}', 'Chidi', f'checking {source}')
+        replacements['match'] = agent('match', 'Check the billing terms', 'Chidi', f'matching {source} to the billing terms')
+    if not row.get('jobs') and work.status in ('ready', 'waiting'):
+        decisions = row.get('invoice_decisions')
+        latest = decisions[0] if decisions else None
+        if row.get('can_release_invoice') or (latest and latest.verdict == 'approve' and (latest.authority or {}).get('invoice_finance_lead')):
+            replacements['issue'] = Station('issue', 'Confirm sending', PERSON, 'a Finance Lead',
+                                            'Check the approved invoice, then choose Send invoice and confirm.',
+                                            'confirm sending the approved invoice')
+    return tuple(replacements.get(s.key, s) for s in stations)
+
+
 def progress(work, row):
     """The line's stations in order, each 'done', 'current', 'todo' or 'skipped', and the current key (None: all done).
     None for a line with no registered stations."""
@@ -90,6 +109,8 @@ def progress(work, row):
     if entry is None:
         return None
     stations, derive = entry
+    if work.definition == 'pmo-finance/v1':
+        stations = _invoice_stations(work, row, stations)
     try:
         done = derive(work, row)
     except UNREADABLE:
@@ -121,6 +142,8 @@ def next_step(work, row, current, panels):
 
     for_you is the presentation row's `needs_me`: the line's own permission and assignment answer for this reader."""
     stations, _ = LINES[work.definition]
+    if work.definition == 'pmo-finance/v1':
+        stations = _invoice_stations(work, row, stations)
     if work.status == 'cancelled':
         return _step('This work was stopped. Its history is kept below.')
     if work.status == 'followup_needed':
@@ -169,6 +192,8 @@ def next_step(work, row, current, panels):
             return _step('Check Tola’s draft, then send it for review.' if mine else 'Waiting for the project’s PM to check the draft and send it for review.',
                          mine, target, 'Go to the draft' if target else None)
     mine = bool(row.get('needs_me'))
+    if work.definition == 'pmo-finance/v1' and current == 'issue' and station.kind == PERSON:
+        mine = bool(row.get('can_release_invoice'))
     if work.definition == 'engagement/v1':
         mine = current in (row.get('engagement') or {}).get('acts', ())   # 10 Dec 2026: the reader's turn on this very station
     if work.definition == 'planning/v1':
@@ -609,8 +634,8 @@ def _closure(work, row):
       agent('draft', 'Draft the invoice', 'Chidi', 'drafting the invoice from the contract terms'),
       agent('packet', 'Review packet', 'Chidi', 'assembling the review packet'),
       auto('route', 'Route to a reviewer', 'routing the invoice to an eligible reviewer'),
-      Station('review', 'Review the invoice', PERSON, 'the Finance reviewer', 'Review the invoice, then approve, return or reject it.',
-              'review the invoice', 'invoice', 'Go to the invoice'),
+      Station('review', 'Review the invoice', PERSON, 'the Finance reviewer', 'Choose Open decision to review the invoice, then approve, return or reject it.',
+              'review the invoice'),
       auto('issue', 'Issue & deliver', 'issuing and delivering the invoice', 'the configured Finance executor'),
       auto('check', 'Check delivery', 'checking whether the invoice arrived'),
       verify('Verify receipts', 'checking the issue and delivery receipts'))

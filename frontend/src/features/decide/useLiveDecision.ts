@@ -233,6 +233,23 @@ export function useDecision(id: string, taskId: string | undefined) {
         const result = await call(
           liveApi.POST('/api/v1/tasks/{task_id}/claim', { params: { path: { task_id: task.id }, ...csrfHeader }, body: { expected_revision: task.revision } }),
         );
+        // The invoice service exposes the reviewer's evidence only after claim.
+        // Never treat the pre-claim packet as the list of evidence now available.
+        if (task.kind === 'factory_review') {
+          try {
+            const read = await call(liveApi.GET('/api/v1/tasks/{task_id}', { params: { path: { task_id: task.id } } }));
+            if (!read.task.claimed_by_you || !read.task.can_decide || read.work_id !== loaded.work.id || read.task.id !== task.id) {
+              setView({ kind: 'forbidden', ...loaded });
+            } else if (read.task.revision !== result.revision || read.invoice_packet?.sha256 !== loaded.read.invoice_packet?.sha256) {
+              setView({ kind: 'stale', work: loaded.work, read, replaced: snapshotOf(loaded.read), note: '' });
+            } else {
+              setView({ kind: 'item', work: loaded.work, read });
+            }
+          } catch (error) {
+            setView({ kind: 'error', error: asApiError(error) });
+          }
+          return;
+        }
         setClaimState({ key, status: 'ready', revision: result.revision });
       } catch (error) {
         const apiError = asApiError(error);

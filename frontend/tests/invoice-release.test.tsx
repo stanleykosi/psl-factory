@@ -480,6 +480,9 @@ describe('the invoice block', () => {
     const panel = (await screen.findByRole('heading', { name: 'Invoice' })).closest('section')!;
     expect(panel.textContent).toContain('INV-0412');
     expect(panel.textContent).toContain('NGN 1250000.00');
+    expect(panel.textContent).toContain('Lagoon Health');
+    expect(panel.textContent).toContain('patient app');
+    expect(panel.textContent).toContain('Go-live');
   });
 
   it('an invoice read that answers 404 omits the block and leaves the release control working', async () => {

@@ -12,6 +12,10 @@
 /* tabs: the joined 44px boxes come from the Tabs component; the phone boards (SCR-01-mobile*) set 15px words and 14px inside each tab */
 @media (max-width: 719.98px) { .my-work__tabs .psl-tab { padding: 0 var(--space-14px); font-size: var(--text-body-phone-size); } }
 .my-work__nocount { font-family: var(--font-mono); font-size: var(--text-small-size); color: var(--ink-muted); }
+.my-work__finance { margin-bottom: var(--space-4); }
+.my-work__finance h2 { font-size: var(--text-body-size); }
+.my-work__finance a { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) 0; border-bottom: 1px solid var(--ink-muted); color: inherit; }
+.my-work__finance small { display: block; color: var(--ink-muted); }
 
 /* toolbar: search, Filter, result count; chips beneath */
 .my-work__toolbar { display: flex; flex-direction: column; gap: var(--space-10px); min-width: 0; }

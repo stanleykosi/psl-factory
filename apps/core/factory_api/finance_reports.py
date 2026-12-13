@@ -81,6 +81,13 @@ def scopes(cases):
     return [dict(id=str(c.pk),name=c.title,sample=c.synthetic) for c in cases.order_by('title','pk')[:200]]
 
 
+@endpoint(response=obj(dict(more=BOOLEAN,items=array(obj(dict(edition=ID,case_id=UUID,title=TEXT,period=MONTH,
+          version=ID,state=choice('draft','submitted','returned'),workspace=TEXT,sample=BOOLEAN)),limit=50))),
+          summary='Find current Finance drafts, returns and pending Lead reviews for My work')
+def inbox(request):
+    return reports.inbox(request.user)
+
+
 @endpoint(response=obj(dict(finance=array(SPACE),tracking=array(SPACE),drivers=array(DRIVER))),
           summary='Find authorised Finance workspaces and executive revenue scopes')
 def options(request):

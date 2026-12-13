@@ -5,6 +5,8 @@ from pathlib import PurePath
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Exists, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 
 from adapters import case_uploads
@@ -23,6 +25,24 @@ def active(case,period):
 def status(row):
     decisions = [a.action for a in sorted(row.actions.all(),key=lambda a:a.pk) if a.action in ('submitted','approved','returned')]
     return decisions[-1] if decisions else 'draft'
+
+
+def inbox(actor):
+    """Only current, actionable editions. Never load financial rows into My work."""
+    newer = ReportEdition.objects.filter(case_id=OuterRef('case_id'),kind=OuterRef('kind'),
+                                         period=OuterRef('period'),version__gt=OuterRef('version'))
+    last = ReportAction.objects.filter(edition_id=OuterRef('pk'),action__in=['submitted','approved','returned']
+                                       ).order_by('-pk').values('action')[:1]
+    editions = ReportEdition.objects.filter(case__in=revenue.finance_cases(actor)).filter(~Exists(newer)).annotate(
+        state=Coalesce(Subquery(last),Value('draft'))).exclude(state='approved')
+    editions = editions.filter(Q(case__in=revenue.finance_cases(actor,True)) |
+                               Q(actor=actor,state__in=['draft','returned']))
+    rows = list(editions.order_by('-pk').values('pk','case_id','kind','period','version','state',
+                                                'case__title','case__synthetic')[:51])
+    return dict(more=len(rows)>50,items=[
+        dict(edition=r['pk'],case_id=str(r['case_id']),title=TITLES[r['kind']],period=r['period'],
+             version=r['version'],state=r['state'],workspace=r['case__title'],sample=r['case__synthetic'])
+        for r in rows[:50]])
 
 
 def heading(row):
