@@ -1,6 +1,6 @@
 """Builds project/canvas.json for the PM line stations canvas from the board files present.
 
-Each line gets its own page; its station boards sit in one row in station order. Run after adding boards.
+The P01 boards (My work, the work page, Notifications) get page P1 after Overview. Each line gets its own page; its station boards sit in one row in station order. Run after adding boards.
 """
 import json, re, pathlib, datetime
 
@@ -31,6 +31,29 @@ def main():
     w, h = preview(ROOT / 'Main.dc.html')
     boards['Main.dc.html'] = {'x': 0, 'y': 0, 'w': w, 'h': h, 'page': 'overview', 'title': 'Overview', 'expand': 'fill'}
     order.append('Main.dc.html')
+    p01 = sorted(ROOT.glob('P01-*.dc.html'))
+    if p01:
+        pages.append({'id': 'p1', 'name': 'P1 \u00b7 My work and the work page'})
+        groups = {}
+        for f in p01:
+            groups.setdefault(f.name.split('-')[1].replace('mywork', 'a').replace('work', 'b').replace('notifications', 'c'), []).append(f)
+        y = 0
+        for g in sorted(groups):
+            fs = sorted(groups[g], key=lambda p: p.name)
+            desk = [f for f in fs if not f.name.endswith('-phone.dc.html')]
+            x, xs, tallest = 0, {}, 0
+            for f in desk:
+                w, h = preview(f)
+                boards[f.name] = {'x': x, 'y': y, 'w': w, 'h': h, 'page': 'p1', 'title': title(f), 'expand': 'fill'}
+                order.append(f.name); xs[f.name.replace('-desktop.dc.html', '')] = x
+                x += w + 80; tallest = max(tallest, h)
+            py, ptall = y + tallest + 160, 0
+            for f in fs:
+                if f.name.endswith('-phone.dc.html'):
+                    w, h = preview(f)
+                    boards[f.name] = {'x': xs[f.name.replace('-phone.dc.html', '')], 'y': py, 'w': w, 'h': h, 'page': 'p1', 'title': title(f)}
+                    order.append(f.name); ptall = max(ptall, h)
+            y = py + ptall + 240
     for code, name in LINES.items():
         files = sorted(ROOT.glob(f'{code}-*.dc.html'), key=lambda p: (int(re.match(rf'{code}-[a-z]+-(\d+)', p.name).group(1)) if re.match(rf'{code}-[a-z]+-(\d+)', p.name) else 99, p.name))
         if not files:
