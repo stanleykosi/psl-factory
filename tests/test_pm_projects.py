@@ -24,7 +24,7 @@ from tests.test_lines_by_role import BID, MEMBER, organisation, place
 # Actions outside the PMO's work, independently listed: Finance authority, HR and payroll, BU, policy and access.
 OUTSIDE = ('finance.invoice.issue', 'finance.invoice.review', 'finance.billing.prepare', 'finance.cash.record',
            'payroll.read', 'payroll.private.read', 'hrfinance.read', 'bu.read', 'ledger.read', 'policy.configure',
-           'action.manage', 'milestone.complete', 'delivery.finance_confirm', 'rfp.assign', 'rfp.intake')
+           'delivery.finance_confirm', 'rfp.assign', 'rfp.intake')
 FINANCE_LINES = {'finance-ledger/v1', 'finance-schedules/v1', 'finance-ppe/v1', 'finance-forecast/v1',
                  'finance-accounts/v1', 'finance-bu/v1', 'finance-payroll/v1', 'pmo-leadership-report/v1'}
 
@@ -81,6 +81,10 @@ class ManagedProjectTests(TestCase):
             self.assertTrue(Grant.objects.filter(case=self.managed, user=self.pm, action=action, active=True).exists())
             self.assertNotIn(action, PM_PROJECT_ACTIONS)
             self.assertFalse(self.allowed(self.pm, self.managed, action), action)
+
+    def test_the_pm_completes_milestones_on_the_project_they_manage_only(self):
+        self.assertTrue(self.allowed(self.pm, self.managed, 'milestone.complete'))
+        self.assertFalse(self.allowed(self.pm, self.other, 'milestone.complete'))
 
     def test_grants_on_a_project_they_do_not_manage_stay_off(self):
         for action in ('case.read', 'factory.start', 'issue.manage'):
