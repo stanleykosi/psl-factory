@@ -259,8 +259,11 @@ def bid_outcome(actor, case):
                     'at': found.created_at, 'file': name if isinstance(name, str) else None}
     revision = stations.line_revision(case)
     decisions = commercial.latest_decisions(revision) if revision else {}
-    approved = [{'role': role, 'by': person(row.actor), 'at': row.created_at} for role, row in decisions.items()
-                if row.verdict == 'approve' and role != 'PM'][:4]
+    # every approver in the order the approvals run (the PM first), the PM included
+    order = {role: n for n, role in enumerate(commercial.ROLES)}
+    approved = [{'role': role, 'by': person(row.actor), 'at': row.created_at}
+                for role, row in sorted(decisions.items(), key=lambda item: order.get(item[0], len(order)))
+                if row.verdict == 'approve'][:4]
     return {'can_record': reason is None, 'record_reason': reason, 'sent_at': submission.submitted_at if submission else None,
             'recorded': recorded, 'approved_by': approved}
 

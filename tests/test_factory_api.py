@@ -278,6 +278,17 @@ class FactoryApiTests(TestCase):
         for query in ('', '?line=process-handoff/v1', '?line=pmo-finance/v1&page=0'):
             self.assertEqual(self.client.get(f'{BASE}/lines/projects' + query).json()['code'], 'invalid_filter')
 
+    def test_the_project_chooser_shows_the_bid_reference_beside_the_name_and_searches_it(self):
+        # finding 69: two projects can share a name, so the bid's reference tells them apart
+        from apps.pmo.rfp_models import RFPCase
+        self.client.force_login(self.actor)
+        url = f'{BASE}/lines/projects?line=pmo-finance/v1'
+        plain = self.client.get(url).json()['items'][0]['title']
+        RFPCase.objects.create(case=self.case, tenant=self.case.tenant, reference='OFF-RFP-2026-11-B')
+        self.assertEqual(self.client.get(url).json()['items'][0]['title'], f'{plain} · OFF-RFP-2026-11-B')
+        self.assertEqual(len(self.client.get(url + '&q=off-rfp-2026').json()['items']), 1)
+        self.assertFalse(self.client.get(url + '&q=OFF-RFP-2099').json()['items'])
+
     def test_native_invoice_claim_review_and_stale_revision(self):
         native = self.data
         factory.run_until_wait(self.work.pk)

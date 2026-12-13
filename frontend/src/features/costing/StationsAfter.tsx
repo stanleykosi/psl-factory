@@ -44,6 +44,9 @@ export function costingState(d: SowRead, calculated: boolean): { kind: 'done' | 
   return { kind: /^Calculating/.test(text) ? 'calculating' : 'blocked', text };
 }
 
+/** The worker's run takes about a minute on the live server: the page says so, with a moving bar, never a silent spinner. */
+export const CALCULATING_WORDS = 'Calculating · usually takes about a minute';
+
 function CostingStation({ d, reads, daily }: Pick<Props, 'd' | 'reads' | 'daily'>) {
   const f = reads.figures?.figures_visible ? reads.figures.standard : null;
   const b = f?.breakdown;
@@ -134,8 +137,14 @@ function CostingStation({ d, reads, daily }: Pick<Props, 'd' | 'reads' | 'daily'
           lead={<Tag tone="waiting">INTERNAL · NEVER SHOWN TO THE CLIENT</Tag>}
         >
           <p className={state.kind === 'done' ? 'sl-state sl-state--done' : 'sl-state'} role="status">
-            {state.kind === 'done' ? `✓ ${state.text}` : state.text}
+            {state.kind === 'done' ? `✓ ${state.text}` : state.kind === 'calculating' ? CALCULATING_WORDS : state.text}
           </p>
+          {state.kind === 'calculating' && (
+            <>
+              <progress className="sl-progress" aria-label="Calculating the cost" />
+              <p className="sl-receipt__note">{state.text}</p>
+            </>
+          )}
           <p className="sl-receipt__note">{state.kind === 'done' ? 'Calculated by the platform from PSL’s costing rule.' : 'The platform calculates it from PSL’s costing rule.'} Price = total cost × (1 + margin).</p>
           <div>
             <p className="sl-label">Next</p>
