@@ -59,7 +59,7 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh }:Pr
       <Button type="button" kind="bare" className="fr-source" key={s.source} aria-pressed={source?.source===s.source}
         disabled={working || !!file} onClick={()=>{setSource(s); setNotice(''); setAttested(false);}}>
         <strong>{s.title}</strong>
-        <span>{s.version ? s.count+' records · Version '+s.version : 'File needed'}</span>
+        <span>{s.version ? s.count+(s.count===1 ? ' record' : ' records')+' · Version '+s.version : 'File needed'}</span>
         {s.gaps.length ? <small>{s.gaps[0]}</small> : <small>Received</small>}
       </Button>)}</div>
     {source && <div className="fr-source-form">

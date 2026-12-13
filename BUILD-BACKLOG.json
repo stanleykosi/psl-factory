@@ -1,7 +1,7 @@
 {
   "finance_generation_20261213": {
     "implemented": "Four generated reports from classified records with independent approval, active source checks, Chidi and workspace earnings.",
-    "verified": "Railway PostgreSQL 16, 28 focused domain and API tests and 51 frontend tests. See BUILD-TESTS.md.",
+    "verified": "Railway PostgreSQL 16, 56 domain and API tests, 17 invoice tests, 51 frontend tests, a three-role browser walkthrough and independent checks of 314 figures in the synthetic exports. See BUILD-TESTS.md.",
     "next": "Compare the first complete handover extracts with independently approved reports. Confirm how additional business units map and how to import QuickBooks accounts.",
     "waiting_for_sources": "Approved sales, payroll, costs and weights, balances, targets, payments and corrections, and cash plans. See docs/lines/FINANCE-GENERATION.md."
   },

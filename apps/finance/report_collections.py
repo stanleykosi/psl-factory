@@ -116,11 +116,17 @@ def forecast(run):
         else:
             expected = Decimal(row['amount'])
         paid = Decimal(row['received'])
-        if expected is not None and expected<paid:
+        if expected is not None and abs(expected)<paid:
             run.need('plan','Already settled exceeds the planned amount on '+row['reference']+'.')
             expected = None
-        amounts[k].append(expected-paid if expected is not None else None)
-        refs[k].append((source,f'{money(expected)} less {money(paid)} already settled'))
+        # The supplied forecast shows net BaaS after deductions on the inflow
+        # side. A net loss reduces cash. Settlement reduces its magnitude.
+        if expected is not None and expected<0:
+            amounts[k].append(expected+paid)
+            refs[k].append((source,f'{money(expected)} net BaaS plus {money(paid)} already paid from opening cash'))
+        else:
+            amounts[k].append(expected-paid if expected is not None else None)
+            refs[k].append((source,f'{money(expected)} less {money(paid)} already settled'))
     for i,(month,c) in enumerate(zip(run.horizon,'BCDEF')):
         covered = month in run.coverage['plan']
         totals = []

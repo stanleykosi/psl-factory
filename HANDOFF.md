@@ -1,5 +1,7 @@
 ## 13 December 2026 · Generate Finance reports without a populated workbook
 
+The #357 walkthrough on Railway design passed for all four reports, including the missing approval before a linked collection and the CEO readback. Test details are in BUILD-TESTS. Try asking Chidi which inputs are missing for the September 2026 cash forecast. Keep the net BaaS row separate from gross receipts and spending.
+
 Open [Finance generation](docs/lines/FINANCE-GENERATION.md). Apply finance 0094. Use Start work, select the report and choose Generate from records. The prior workbook route remains for historical comparisons. Review BUILD-TESTS for the synthetic evidence and limits. The company and unit reports share classified records. September collection links require approved August receivables. QuickBooks discovery and live source mapping remain outstanding. No completed live close is claimed.
 
 ## 12 December 2026 · Finance from Start work

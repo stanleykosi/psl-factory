@@ -29,6 +29,7 @@ For the historical April demonstration use January to April activity, January op
 - **Targets**. Supply the twelve monthly targets classified consistently with actuals. Actuals can still be previewed without targets.
 - **Debts**. Use a single opening debt including tax, or a new invoice with separate net and tax. For selected Factory invoices, enter type factory with issue date, customer and invoice number. The reader requires Finance access, resolves issued gross naira invoices at cutoff and includes accepted adjustments and live applied receipts. Keep those transactions out of the manual file. Unmatched receipts never reduce a debt automatically.
 - **Cash plan**. Use the row numbers in the input guide. For each expected flow include the date and amount already reflected in opening cash. For a linked collection, enter the customer and invoice instead of an amount. Schedule an invoice once. The previous month's approved debt provides its outstanding amount. Confirm months with no flows explicitly.
+- **Net BaaS**. The original cash plan includes a loss after deductions on line 3. Only this net inflow line accepts a negative amount. For a net loss of 100 with 20 already reflected in opening cash, enter -100 under amount and 20 under received. Only 80 remains to reduce cash. Leave the underlying deductions out of the spending list.
 
 ## Source boundaries
 

@@ -107,8 +107,14 @@ def for_chat(conversation,question):
         cases = cases.filter(pk=conversation.case_id)
     options = ReportEdition.objects.filter(case__in=cases,kind=kind)
     date = re.search(r'\b(20\d\d)-(\d\d)\b',question)
-    if date:
-        options = options.filter(period=date.group())
+    named_period = re.search(r'\b('+'|'.join(calendar.month_name[1:])+r')\s+(20\d\d)\b',question,re.I)
+    period = date.group() if date else None
+    if not period and named_period:
+        number = list(calendar.month_name).index(named_period[1].title())
+        period = f'{named_period[2]}-{number:02d}'
+    input_question = re.search('miss|need|input|supply|prepare',question.lower())
+    if period and (date or input_question):
+        options = options.filter(period=period)
     else:
         year = re.search(r'\b(20\d\d)\b',question)
         if year:
@@ -119,10 +125,10 @@ def for_chat(conversation,question):
     rows = list(options.select_related('case').prefetch_related('actions').order_by('case','period','-version')
                 .distinct('case','period')[:2])
     if not rows:
-        if date and re.search('miss|need|input|supply|prepare',question.lower()) and cases.count()==1:
+        if period and input_question and cases.count()==1:
             from apps.finance.generation import plan
             case = cases.get()
-            month = date.group()
+            month = period
             result = plan(conversation.actor,case.pk,month,kind)
             lines = [f"{TITLES[kind]} · {month}. No draft yet."]
             for item in result['inputs']:

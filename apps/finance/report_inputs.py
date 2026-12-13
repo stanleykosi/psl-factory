@@ -64,7 +64,7 @@ SPECS = {
                 'List the separate month-end balances of the receivable accounts. These are an independent check.'),
     'banks': ('Available opening cash','account amount','Enter the spendable opening balance of each account on the first day of the plan.'),
     'plan': ('Expected receipts and spending','direction line description amount received customer invoice',
-             'Use one dated line per expectation. Enter amounts already settled separately. For open bills use the prior month’s approved balance by customer and invoice.'),
+             'Use one dated line per expectation. Enter amounts already settled separately as positive amounts. Only line 3 allows a negative net BaaS amount after deductions. Do not list those deductions again. For open bills use the prior month’s approved balance by customer and invoice.'),
 }
 CODES = dict(sales=SALES, costs=COSTS, pay=PAY, budget=SALES+COSTS+PAY,
              position=list(POSITION.values())+['placements'], cash=list(CASH.values()))
@@ -186,7 +186,8 @@ def parse(source,period,file,raw):
                 if v and k in ('amount','received','tax','rate','quantity','weight'):
                     places = 6 if k in ('quantity','weight','rate') else 2
                     require(re.fullmatch(r'-?[0-9]{1,13}(\.[0-9]{1,'+str(places)+'})?',v),f'Check {k} precision.')
-                    if source in ('plan','settlements','bills','split') or k=='rate':
+                    signed_net = source=='plan' and d['direction']=='in' and d['line']=='3' and k=='amount'
+                    if (source in ('plan','settlements','bills','split') or k=='rate') and not signed_net:
                         require(Decimal(v)>=0 and (k!='weight' or Decimal(v)>0),f'Check {k} sign.')
             if source in CODES:
                 require(d['code'] in CODES[source],'Choose a listed code.')

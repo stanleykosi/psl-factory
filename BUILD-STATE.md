@@ -2,6 +2,8 @@
 
 ## 13 December 2026 · Generate Finance reports from records
 
+Verified the four reports on design with synthetic transactions and two distinct Finance logins. The CEO saw the approved daily total. The source forecast contains a signed net BaaS line. The follow-up handles that loss separately from positive collections and spending.
+
 Start work and Finance reports now accept classified source extracts without a prefilled output workbook. The report engine prepares all four private Excel drafts. Approval depends on the selected input versions, issue and allocation evidence, report checks and a separate reviewer. See [Finance generation](docs/lines/FINANCE-GENERATION.md) for inputs and limitations. Source coverage is attested by the uploader. A live close and live accounting reads still need source access and Finance verification.
 
 ## 12 December 2026 · Finance work and daily revenue

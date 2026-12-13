@@ -2,6 +2,8 @@
 
 ## 13 December 2026
 
+Follow-up to #357 covers signed net BaaS after deductions, settlement against a negative plan, named month questions before a draft exists and the display of one input record.
+
 Added source intake and generation for Finance, Chidi readiness, scoped invoice and activity links, and approved daily earnings. Published updated API schemas from the isolated Railway service. Incorporated the independent PM milestone change from #355 before deployment.
 
 The first design deployment exposed an existing workspace where a named project manager also held staff membership. The 0024 backfill attempted to create grants that the assignment guard correctly refused. The common grant writer now excludes exact staff workspaces, including former memberships. Separate managed projects retain the milestone path. Added a repeatable mixed-workspace migration test and the PM project suite to CI.

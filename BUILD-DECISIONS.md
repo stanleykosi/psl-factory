@@ -1,5 +1,9 @@
 # Build decisions
 
+## 13 December 2026 · Signed net cash
+
+The original forecast has a negative net BaaS figure in Sheet1 C3. Keep the signed amount on that row and take already settled amounts towards zero. A duplicate payment line for the same deductions would overstate spending. This treatment applies only to cash planning and establishes no rule for recognising revenue.
+
 ## 13 December 2026 · Separate the reporting run from the source records
 
 Use complete, dated and classified source extracts per Finance workspace and reporting run until live mappings are confirmed. Recognise only documented sales, including explicit links to checked activity. Keep role-scoped invoice reads and independent ledger controls distinct. Use one versioned input set for company and unit reporting. Keep the approved daily sales subtotal separate from service activity, billing and collections. The four historical outputs guide row locations, widths, emphasis, units and arithmetic. Replace private historical workings with dated schedules. No sample amount, tax rate, allocation or recurring customer is a default. This input format is an engineering design, not a new accounting policy.

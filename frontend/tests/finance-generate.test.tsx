@@ -22,6 +22,7 @@ it.each(['accounts','units','receivables','forecast'] as const)('generates %s fr
   render(<Generate scope="test" period="2026-01" kind={kind} prior={64} submitted={false} open={open}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Generate draft'}));
   await waitFor(()=>expect(open).toHaveBeenCalledWith(93));
+  expect(screen.getByText('1 record · Version 2')).toBeTruthy();
   expect(calls).toEqual([{prior:'64',pin:'v2'}]);
 });
 

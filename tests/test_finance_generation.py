@@ -195,6 +195,36 @@ class GenerationTests(TestCase):
         self.operating()
         self.assertNotEqual(turn.sources,assistant.turn_context(turn)[0])
 
+    def test_chidi_understands_a_named_forecast_month_before_intake(self):
+        from apps.agents import assistant
+        from apps.agents.assistant_models import AssistantConversation
+        from uuid import uuid4
+        self.cash_plan()
+        self.generate('forecast','2026-02')
+        conversation = AssistantConversation.objects.create(case=self.case,actor=self.member,persona='chidi')
+        turn = assistant.reserve(self.member,conversation.pk,uuid4(),'What inputs are missing for the September 2026 cash forecast?')
+        self.assertIn('2026-09',turn.answer)
+        self.assertIn('Available opening cash',turn.answer)
+        self.assertIn('Expected receipts and spending',turn.answer)
+
+    def test_signed_net_baas_reduces_cash_once_across_the_year_boundary(self):
+        self.supply('banks','2026-09-01,B,Current,500','2026-09')
+        for row in ['in,8,Invoice,-10,0','out,17,Payroll,-10,0','in,3,Net,-100,-20']:
+            self.supply('plan','2026-10-01,X,'+row+',,','2026-09',expect=422)
+        plan = ('2026-09-01,none\n2026-10-01,Net,in,3,Net BaaS,-100,20,,\n'
+                '2026-11-01,none\n2026-12-01,none\n2027-01-01,none')
+        self.supply('plan',plan,'2026-09')
+        row = self.generate('forecast','2026-09')
+        self.assertIn('net BaaS',next(f for f in row['figures'] if f['key']=='C3')['trace'][-1])
+        book = self.review(row)
+        self.assertEqual(book.value('Sheet1','C3'),-80)
+        self.assertEqual(book.value('Sheet1','C15'),-80)
+        self.assertEqual(book.value('Sheet1','C33'),0)
+        self.assertEqual(book.value('Sheet1','F35'),420)
+        self.supply('plan',plan.replace('-100,20','-100,105'),'2026-09',prior=ReportInput.objects.get(source='plan').pk)
+        result = self.client.get(self.url('forecast','2026-09')).json()
+        self.assertEqual(result['inputs'][1]['status'],'incomplete')
+
     def test_checked_daily_sales_only_after_approval_and_only_until_changed(self):
         self.finances()
         draft = self.generate('accounts')
