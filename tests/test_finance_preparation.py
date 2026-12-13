@@ -161,5 +161,6 @@ class PreparationTests(TestCase):
         event = Audit.objects.get(action='finance.preparation_checked')
         self.assertEqual(event.data['route']['source'],'local_after_unverified_reply')
         self.assertGreater(event.data['differences'],0)
-        self.assertEqual(self.view('receivables')['state'],'draft')
-        self.assertFalse(ReportEdition.objects.get().actions.exists())
+        self.assertEqual(event.data['route']['failed_role'],'O01')
+        self.assertEqual(self.view('receivables')['state'],'failed')
+        self.assertFalse(ReportEdition.objects.exists())

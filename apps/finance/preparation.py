@@ -43,6 +43,9 @@ def describe(job):
     if state == 'failed' and job.findings.get('provider_status') in (401,403):
         messages['failed'] = ('The AI provider refused access. Your source records are saved. '
                               'Ask an administrator to restore access, then retry preparation.')
+    elif state == 'failed' and job.findings.get('failed_role'):
+        messages['failed'] = ('I could not verify the AI response against the source list. '
+                              'Your records and checks are saved. Review them before retrying preparation.')
     return dict(state=state,edition=job.edition_id if visible else None,
                 message=messages[state],revision=job.revision,
                 priority=[x['source'] for x in job.findings.get('gaps',[])])
@@ -161,13 +164,13 @@ def finish(claimed,pin,routing):
     log(job,'checked',route=routing,tools=result['tools'],sources=run.result['input_ids'],
         missing=[x['source'] for x in result['gaps']],differences=len(result['differences']),
         passed=result['passed'],checks=result['checks'])
-    if routing.get('provider_status') in (401,403):
+    if routing['source'] == 'local_after_unverified_reply':
         # Keep the calculation and source checks available. A rejected live
         # request is never an automatic draft or a completed model review.
         job.state = 'failed'
-        job.findings = {'provider_status': routing['provider_status']}
+        job.findings = {'provider_status': routing.get('provider_status'), 'failed_role': routing['failed_role']}
         job.save(update_fields=['state','findings'])
-        log(job,'failed',error='provider_access',provider_status=routing['provider_status'])
+        log(job,'failed',error='unverified_provider',**job.findings)
         return
     job.findings = {'gaps':[{'source':x['source']} for x in result['gaps']]}
     job.state = 'waiting'

@@ -30,12 +30,13 @@ def route(job, checklist, *, local_only=False):
     except PermissionDenied:
         return local
     receipts = []
+    stage = 'O01'
 
     def consult(role, task, facts):
         answer, receipt, actual = openrouter.completion(model,task,json.dumps(facts),temperature=0,
             timeout=18,max_tokens=900,with_receipt=True)
         receipts.append({'role':role,'generation':receipt,'model':actual})
-        if not isinstance(answer,dict):
+        if not isinstance(answer,dict) or not receipt or not actual:
             raise ValueError()
         return answer
 
@@ -49,24 +50,29 @@ def route(job, checklist, *, local_only=False):
             raise ValueError()
         ranked = {}
         for role in order:
+            stage = role
             investigation = role=='A03'
-            task = ('Order all missing and incomplete source keys by investigation priority. '
-                    if investigation else 'Order all received source keys by calculation dependency. ')
-            advice = consult(role,task+'Return JSON {"keys":[]} with exact keys only. Never add a key.',
-                             {'report':job.kind,'sources':statuses})
+            required = [s for s,state in statuses.items() if (state!='received')==investigation]
+            task = ('Rank the eligible inputs by investigation priority.' if investigation
+                    else 'Rank the eligible inputs in calculation order, prerequisites first.')
+            advice = consult(role, task+' Return one JSON object with a single field "keys". '
+                             'Its value must be a permutation of eligible_keys with every string copied exactly '
+                             'once. Use an empty array only if eligible_keys is empty. Do not infer other inputs.',
+                             {'report':job.kind,'eligible_keys':required,
+                              'statuses':{key:statuses[key] for key in required}})
             keys = advice.get('keys')
-            required = {s for s,state in statuses.items() if (state!='received')==investigation}
-            if not isinstance(keys,list) or len(keys)!=len(required) or set(keys)!=required:
+            if (not isinstance(keys,list) or not all(isinstance(key,str) for key in keys)
+                    or sorted(keys)!=sorted(required)):
                 raise ValueError()
             ranked[role] = keys
         return dict(local,order=order,priority=ranked,source='openrouter',receipts=receipts)
     except HTTPError as exc:
         # Keep only the status, never response content or authorization headers.
         exc.close()
-        return dict(local,source='local_after_unverified_reply',receipts=receipts,provider_status=exc.code)
+        return dict(local,source='local_after_unverified_reply',receipts=receipts,provider_status=exc.code,failed_role=stage)
     except (ValueError,TypeError,KeyError,HTTPException,OSError,ConnectionError,RuntimeError):
         # A missing provider receipt is never a reason to repeat the same paid operation.
-        return dict(local,source='local_after_unverified_reply',receipts=receipts)
+        return dict(local,source='local_after_unverified_reply',receipts=receipts,failed_role=stage)
 
 
 def investigate(run, routing):
