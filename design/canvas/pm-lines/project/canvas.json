@@ -84,7 +84,7 @@
   },
   {
    "id": "f1",
-   "name": "F1 · Billing set-up"
+   "name": "F1 · Invoicing"
   }
  ],
  "boards": {
@@ -1304,56 +1304,107 @@
    "page": "l18",
    "title": "Project closure &middot; station 4 &middot; phone"
   },
-  "F01-billing-0-working-desktop.dc.html": {
+  "F01-invoice-1-prepare-desktop.dc.html": {
    "x": 0,
    "y": 0,
    "w": 1440,
-   "h": 832,
+   "h": 1198,
    "page": "f1",
-   "title": "F01 Billing set-up · 0 Tola is working · desktop",
+   "title": "F01 Invoicing · 1 Prepare · desktop",
    "expand": "fill"
   },
-  "F01-billing-1-check-desktop.dc.html": {
+  "F01-invoice-2-send-desktop.dc.html": {
    "x": 1520,
-   "y": 0,
-   "w": 1440,
-   "h": 1326,
-   "page": "f1",
-   "title": "F01 Billing set-up · 1 Check the billing · desktop",
-   "expand": "fill"
-  },
-  "F01-billing-2-ready-desktop.dc.html": {
-   "x": 3040,
    "y": 0,
    "w": 1440,
    "h": 931,
    "page": "f1",
-   "title": "F01 Billing set-up · 2 Ready to invoice · desktop",
+   "title": "F01 Invoicing · 2 Send · desktop",
    "expand": "fill"
   },
-  "F01-billing-0-working-phone.dc.html": {
-   "x": 0,
-   "y": 1486,
-   "w": 390,
-   "h": 1669,
-   "page": "f1",
-   "title": "F01 Billing set-up · 0 Tola is working · phone"
-  },
-  "F01-billing-1-check-phone.dc.html": {
-   "x": 1520,
-   "y": 1486,
-   "w": 390,
-   "h": 3253,
-   "page": "f1",
-   "title": "F01 Billing set-up · 1 Check the billing · phone"
-  },
-  "F01-billing-2-ready-phone.dc.html": {
+  "F01-invoice-3-paid-desktop.dc.html": {
    "x": 3040,
-   "y": 1486,
-   "w": 390,
-   "h": 1856,
+   "y": 0,
+   "w": 1440,
+   "h": 1122,
    "page": "f1",
-   "title": "F01 Billing set-up · 2 Ready to invoice · phone"
+   "title": "F01 Invoicing · 3 Paid · desktop",
+   "expand": "fill"
+  },
+  "F01-invoice-4-overdue-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1045,
+   "page": "f1",
+   "title": "F01 Invoicing · 4 Overdue · desktop",
+   "expand": "fill"
+  },
+  "F01-invoices-list-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 842,
+   "page": "f1",
+   "title": "F01 Invoicing · Invoices page · desktop",
+   "expand": "fill"
+  },
+  "F01-money-tab-desktop.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 899,
+   "page": "f1",
+   "title": "F01 Invoicing · Money tab (PM) · desktop",
+   "expand": "fill"
+  },
+  "F01-invoice-1-prepare-phone.dc.html": {
+   "x": 0,
+   "y": 1358,
+   "w": 390,
+   "h": 2873,
+   "page": "f1",
+   "title": "F01 Invoicing · 1 Prepare · phone"
+  },
+  "F01-invoice-2-send-phone.dc.html": {
+   "x": 1520,
+   "y": 1358,
+   "w": 390,
+   "h": 2197,
+   "page": "f1",
+   "title": "F01 Invoicing · 2 Send · phone"
+  },
+  "F01-invoice-3-paid-phone.dc.html": {
+   "x": 3040,
+   "y": 1358,
+   "w": 390,
+   "h": 2389,
+   "page": "f1",
+   "title": "F01 Invoicing · 3 Paid · phone"
+  },
+  "F01-invoice-4-overdue-phone.dc.html": {
+   "x": 4560,
+   "y": 1358,
+   "w": 390,
+   "h": 2233,
+   "page": "f1",
+   "title": "F01 Invoicing · 4 Overdue · phone"
+  },
+  "F01-invoices-list-phone.dc.html": {
+   "x": 6080,
+   "y": 1358,
+   "w": 390,
+   "h": 2296,
+   "page": "f1",
+   "title": "F01 Invoicing · Invoices page · phone"
+  },
+  "F01-money-tab-phone.dc.html": {
+   "x": 7600,
+   "y": 1358,
+   "w": 390,
+   "h": 1936,
+   "page": "f1",
+   "title": "F01 Invoicing · Money tab (PM) · phone"
   }
  },
  "order": [
@@ -1500,12 +1551,18 @@
   "L18-closure-2-finance-phone.dc.html",
   "L18-closure-3-decision-phone.dc.html",
   "L18-closure-4-closed-phone.dc.html",
-  "F01-billing-0-working-desktop.dc.html",
-  "F01-billing-1-check-desktop.dc.html",
-  "F01-billing-2-ready-desktop.dc.html",
-  "F01-billing-0-working-phone.dc.html",
-  "F01-billing-1-check-phone.dc.html",
-  "F01-billing-2-ready-phone.dc.html"
+  "F01-invoice-1-prepare-desktop.dc.html",
+  "F01-invoice-2-send-desktop.dc.html",
+  "F01-invoice-3-paid-desktop.dc.html",
+  "F01-invoice-4-overdue-desktop.dc.html",
+  "F01-invoices-list-desktop.dc.html",
+  "F01-money-tab-desktop.dc.html",
+  "F01-invoice-1-prepare-phone.dc.html",
+  "F01-invoice-2-send-phone.dc.html",
+  "F01-invoice-3-paid-phone.dc.html",
+  "F01-invoice-4-overdue-phone.dc.html",
+  "F01-invoices-list-phone.dc.html",
+  "F01-money-tab-phone.dc.html"
  ],
  "notes": {},
  "designSystems": [

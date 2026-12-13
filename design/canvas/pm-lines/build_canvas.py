@@ -1,6 +1,6 @@
 """Builds project/canvas.json for the PM line stations canvas from the board files present.
 
-The P01 boards (My work, the work page, Notifications) get page P1 after Overview. Each line gets its own page; its station boards sit in one row in station order. The F01 boards (Finance: Billing set-up) get page F1 after the line pages. Run after adding boards.
+The P01 boards (My work, the work page, Notifications) get page P1 after Overview. Each line gets its own page; its station boards sit in one row in station order. The F01 boards (Finance: Invoicing, i.e. the invoice line, Finance's Invoices page and a project's Money tab) get page F1 after the line pages. Run after adding boards.
 """
 import json, re, pathlib, datetime
 
@@ -76,9 +76,9 @@ def main():
             order.append(f.name)
             if key not in xs:
                 x += w + 80
-    f01 = sorted(ROOT.glob('F01-*.dc.html'), key=lambda p: (int(re.match(r'F01-[a-z]+-(\d+)', p.name).group(1)), p.name))
+    f01 = sorted(ROOT.glob('F01-*.dc.html'), key=lambda p: (int(re.match(r'F01-[a-z]+-(\d+)-', p.name).group(1)) if re.match(r'F01-[a-z]+-(\d+)-', p.name) else 99, p.name))
     if f01:
-        pages.append({'id': 'f1', 'name': 'F1 · Billing set-up'})
+        pages.append({'id': 'f1', 'name': 'F1 · Invoicing'})
         desk = [f for f in f01 if not f.name.endswith('-phone.dc.html')]
         x, xs, tallest = 0, {}, 0
         for f in desk:
