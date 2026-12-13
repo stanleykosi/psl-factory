@@ -1,5 +1,15 @@
 # Build progress log
 
+## 13 Dec 2026 — Money tab rebuilt to the F01 board (billing record and invoice states)
+
+The project's Money tab now follows `F01-money-tab-desktop/phone`: a read-only "Billing record" marked "From the signed SOW", the stages (share, amount, milestone with Met/Completed/Planned, planned due date, plain invoice-state tag and the API's detail line), a "What happens next" strip, and a summary aside (phone: stacked below).
+
+- Stages come from `facts.finance.billing[]` on the project read (so a PM who cannot read Finance still sees them); the money read adds planned due dates, completion, the signed-SOW date and the printable invoice link, and a refusal of it leaves the stages as they are. Tags use the API's label: Ready to prepare (orange tint), Draft (blue), Sent · due … / Part paid (amber), Overdue · N days (solid brick red), Paid (green), Not due yet (grey). No edge bars; overdue is a tag, not a tinted row.
+- Nothing is added up in the browser: the summary shows stage counts and each stage's own figure. Null amounts read Unknown; the empty state is "No billing record yet. It's created when the client signs the SOW."
+- The `?figure=` drill-down (no place on the board) is removed from this tab. Milestones tab and `readMoney` unchanged.
+- Gaps against the board (the API has no field): contract value and its total row, "Invoiced so far / Paid so far / Left to invoice" amounts (no totals sent), contract reference and who signed, invoice contact, paid date, the Costing approvers line, the Plan version and Costing approval reference links.
+- Tests: `money.test.tsx` rewritten (state tags, record line, empty state, null amounts, access and errors), `money-model.test.ts` helpers. Frontend only; vitest money, mock-money, mock-live-money, milestones tests, tsc and eslint pass.
+
 ## 13 Dec 2026 — No hidden reviews on any Finance step
 
 Design engineer decided ("Yes, all Finance"): after the PMO steps (11–12 Dec) and the milestone hand-off (F34), no Finance step waits for a hidden department review or an in-work source review that has no screen. Finance people's own visible decisions (approve, record, mark paid) stay the check. BaaS keeps its reviews.

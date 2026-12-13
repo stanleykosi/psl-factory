@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate as realImmediate } from 'node:timers';
 
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectJourneyPage } from '@/features/projects/ProjectJourney';
@@ -16,9 +16,9 @@ import { normaliseProjectPath, projects, uuidOf } from '../mock/projects.mjs';
 import { destinationList } from './destinations';
 import { bellFeed, isBellFeed, isRoleDashboard, roleDashboard } from './bell-feed';
 
-// F-71 Money tab (SCR-12) on the live money read, against the contract mock's own handlers. Every money rule is a test
-// here: Unknown is never 0 or blank, nothing is totalled, no paid word is made up, the drill-down shows only the figure's
-// own sources, and a refused read names no stage or amount.
+// F01 Money tab (the PM's billing record) on the live project and money reads, against the contract mock's own handlers
+// with the billing stages and invoice states the backend now sends added. Every rule is a test here: each state tag, the
+// record line, the empty state, Unknown when an amount is null, nothing is totalled, and a refused read names no stage.
 const nav = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   let params = new URLSearchParams();
@@ -48,7 +48,6 @@ vi.mock('next/navigation', async () => {
 
 type Body = Record<string, unknown>;
 const me = (persona: string) => JSON.parse(readFileSync(join(__dirname, `../mock/fixtures/me.${persona}.json`), 'utf8'));
-const fixture = (path: string) => JSON.parse(readFileSync(join(__dirname, '../mock/fixtures', path), 'utf8')) as Body;
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const STATUSES = ['200', '401', '403', '404'];
 
@@ -118,295 +117,173 @@ async function open(caseId = 'P-0101', search = '') {
   await settle();
 }
 
-const phone = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('max-width'), media: q, addEventListener: () => {}, removeEventListener: () => {} }));
-const panel = () => screen.getByRole('tabpanel', { name: 'Money' });
-const bodyRows = () => [...panel().querySelectorAll('tbody tr')] as HTMLTableRowElement[];
-const cells = () => bodyRows().map((tr) => [...tr.cells].map((td) => td.textContent));
-const cell = (row: number, col: number) => bodyRows()[row].cells[col];
-const paths = () => calls.map((u) => u.pathname);
-const aside = () => screen.getByRole('complementary');
-// A zero or a missing number: "₦0", a lone "0.00" (not the end of "₦3,000,000.00") or NaN.
-const ZERO = /₦0(?![\d,.])|₦0\.00|(?<![\d,])0\.00|NaN/;
-
 const MONEY = `/api/v1/projects/${uuidOf('P-0101')}/money`;
-const moneyBody = () => fixture('projects/money/P-0101.json') as { items: Record<string, unknown>[] } & Body;
-const asMoney = (body: unknown) => (url: URL) => (url.pathname.endsWith('/money') ? json(200, body) : fromMock(url, persona));
+const panel = () => screen.getByRole('tabpanel', { name: 'Money' });
+const stages = () => [...panel().querySelectorAll('.money__stage')] as HTMLElement[];
 const text = () => panel().textContent ?? '';
+const paths = () => calls.map((u) => u.pathname);
 
-describe('rows from the live money read (P-0101, as SCR-12 draws it)', () => {
-  it('five items in the order sent, the number only where a stage has one, one read, as of', async () => {
+type State = { code: string; label: string; detail: string; due_date: string | null; days_overdue: number | null; paid: string | null; owed: string | null };
+const state = (code: string, label: string, detail: string, over: Partial<State> = {}): State => ({ code, label, detail, due_date: null, days_overdue: null, paid: null, owed: null, ...over });
+const stage = (position: number, name: string, percent: string, st: State, over: Record<string, unknown> = {}) => ({
+  position,
+  name,
+  percent,
+  on_signing: position === 1,
+  milestone: position === 1 ? 'Signed SOW received' : `${name} milestone`,
+  amount: `${position}000000.00`,
+  currency: 'NGN',
+  invoice_reference: null,
+  state: st,
+  ...over,
+});
+const item = (position: number, over: Record<string, unknown> = {}) => ({
+  key: `stage-1-${position}`,
+  label: `Stage ${position}`,
+  amount: `${position}000000.00`,
+  currency: 'NGN',
+  due_date: ['2026-12-07', '2027-04-16', '2027-05-16'][position - 1],
+  milestone_id: null,
+  stage_position: position,
+  completed_at: null,
+  contract_stage: true,
+  missing_reason: null,
+  invoices: [],
+  sources: [],
+  changes: [],
+  ...over,
+});
+const SIGNED = { label: 'From the signed SOW', django_url: '/x', at: '2026-12-07T09:00:00Z', kind: 'agreement', record_id: 1, reference: null, api_url: null };
+
+const BILLING = [
+  stage(1, 'Contract signed', '30', state('paid', 'Paid', 'Paid in full.', { due_date: '2026-12-07', paid: '1000000.00', owed: '0.00' }), { invoice_reference: 'INV-0001' }),
+  stage(2, 'Pilot live', '40', state('overdue', 'Overdue', '3 days overdue.', { due_date: '2027-04-16', days_overdue: 3, owed: '2000000.00' }), { invoice_reference: 'INV-0002' }),
+  stage(3, 'Full rollout', '30', state('waiting', 'Not due yet', 'Bills when Full rollout milestone is complete.', { due_date: '2027-05-16' })),
+];
+const ITEMS = [
+  item(1, { completed_at: '2026-12-07T09:00:00Z', sources: [SIGNED] }),
+  item(2, { completed_at: '2027-04-14T09:00:00Z', invoices: [{ id: 7, reference: 'INV-0002', version: 1, currency: 'NGN', paid: null, owed: null, status: 'Issued', at: '2027-04-15T09:00:00Z', api_url: `/api/v1/projects/${uuidOf('P-0101')}/billing-invoices/7` }] }),
+  item(3),
+];
+
+/** The mock's project and money reads with the billing stages and money items this test names. */
+function serve(billing: unknown[] | null, items: unknown[] | 'mock' = ITEMS) {
+  respond = (url) => {
+    const real = fromMock(url, persona);
+    if (url.pathname.endsWith('/money') && items !== 'mock' && real.status === 200) return real.clone().json().then((body: Body) => json(200, { ...body, items, as_of: '2027-04-19T08:10:00Z' }));
+    if (/\/projects\/[^/]+$/.test(url.pathname) && billing && real.status === 200) {
+      return real.clone().json().then((body: { facts: Body }) => json(200, { ...body, facts: { ...body.facts, finance: { stages: billing.length, delivered: 0, next: null, limited: false, billing } } }));
+    }
+    return real;
+  };
+}
+
+describe('the billing record', () => {
+  it('reads the project and the money once each and draws the record read only, marked as from the signed SOW', async () => {
+    serve(BILLING);
     await open();
     expect(paths()).toEqual(['/api/v1/projects/P-0101', MONEY]);
-    expect(calls[1].search).toBe('');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Lagoon Health · patient app');
-    expect(within(panel()).getAllByRole('columnheader').map((th) => [th.textContent, th.getAttribute('scope')])).toEqual([
-      ['STAGE', 'col'],
-      ['AMOUNT', 'col'],
-      ['INVOICE', 'col'],
-      ['PAID', 'col'],
-    ]);
-    expect(within(panel()).getByRole('table', { name: 'Billing by contract stage' })).toBeTruthy();
-    expect(cells()).toEqual([
-      ['1 · Kick-off', 'NGN 3,000,000.00', 'INV-0398 · DeliveredView invoice INV-0398INV-0399 · IssuedView invoice INV-0399', 'Paid NGN 2,000,000.00 · Owed NGN 500,000.00Paid NGN 250,000.00 · Owed NGN 250,000.00'],
-      ['2 · UAT sign-off', 'NGN 4,250,000.00', 'INV-0412 · DeliveredView invoice INV-0412', 'Paid Unknown · Owed Unknown'],
-      ['3 · Go-live', 'UnknownThe reviewed stage terms do not state an amount.', 'INV-0419 · Awaiting Finance decisionView invoice INV-0419', 'Paid Unknown · Owed Unknown'],
-      ['Hypercare', 'NGN 500,000.00', '—No invoice', '—No payment'],
-      ['INV-0420 outside any stage', 'USD 1,000.00', 'INV-0420 · DraftView invoice INV-0420', 'Paid Unknown · Owed USD 1,000.00'],
-    ]);
-    expect(panel().querySelector('.money__asof')!.textContent).toBe('As of 12 Nov 16:40');
-    expect(screen.getByText('Each figure shows where it comes from when a source is recorded. Unknown amounts are shown as Unknown, never as 0.')).toBeTruthy();
+    expect(within(panel()).getByText('Billing record · read only')).toBeTruthy();
+    expect(within(panel()).getByText('FROM THE SIGNED SOW')).toBeTruthy();
+    expect(panel().querySelector('.money__note strong')!.textContent).toBe('From the signed SOW · created automatically when Lagoon Health signed on 7 Dec 2026.');
+    expect(text()).toContain('Read only for the PM. Finance prepares, sends and marks invoices paid');
+    expect(within(panel()).getByText('3 STAGES')).toBeTruthy();
   });
 
-  it('the order is the order sent, not alphabetical and not by position', async () => {
-    const body = moneyBody();
-    body.items = [body.items[4], body.items[2], body.items[0]].map((i, n) => ({ ...i, key: `z${3 - n}` }));
-    respond = asMoney(body);
+  it('draws each stage with its share, amount, milestone, planned due date and invoice state', async () => {
+    serve(BILLING);
     await open();
-    expect(cells().map((c) => c[0])).toEqual(['INV-0420 outside any stage', '3 · Go-live', '1 · Kick-off']);
+    const [first, second, third] = stages();
+    expect(first.textContent).toContain('Contract signed');
+    expect(first.textContent).toContain('30%');
+    expect(first.textContent).toContain('₦1,000,000');
+    expect(first.textContent).toContain('Signed SOW received');
+    expect(first.textContent).toContain('Met Mon 7 Dec 2026');
+    expect(second.textContent).toContain('Completed Wed 14 Apr 2027');
+    expect(second.textContent).toContain('Fri 16 Apr 2027');
+    expect(third.textContent).toContain('Planned');
+    expect(third.textContent).toContain('Planned due Sun 16 May 2027');
   });
 
-  it('finance_lead and pm see the same rows; the page hides the retired Finance link', async () => {
+  it.each([
+    ['ready', state('ready', 'Ready to prepare', 'Complete; Finance is preparing it.'), 'Ready to prepare', 'ready'],
+    ['draft', state('draft', 'Draft', 'Waiting for approval.'), 'Draft', 'draft'],
+    ['sent with its due date', state('sent', 'Sent', 'Due 16 Apr 2027.', { due_date: '2027-04-16' }), 'Sent · due 16 Apr', 'sent'],
+    ['overdue with its days', state('overdue', 'Overdue', '3 days overdue.', { due_date: '2027-04-16', days_overdue: 3 }), 'Overdue · 3 days', 'overdue'],
+    ['one day overdue', state('overdue', 'Overdue', '1 day overdue.', { days_overdue: 1 }), 'Overdue · 1 day', 'overdue'],
+    ['paid', state('paid', 'Paid', 'Paid in full.'), 'Paid', 'paid'],
+    ['not due yet', state('waiting', 'Not due yet', 'Bills when its milestone is complete.'), 'Not due yet', 'waiting'],
+  ])('the %s state is a %s tag in its own colour', async (_, st, words, tone) => {
+    serve([stage(1, 'Contract signed', '100', st)]);
     await open();
-    const lead = cells();
-    expect(panel().querySelector('a[href*="finance"]:not(.money__doc)')).toBeNull();
-    document.body.innerHTML = '';
-    persona = 'pm';
-    calls = [];
-    await open();
-    expect(cells()).toEqual(lead);
+    const tag = stages()[0].querySelector('.money__invoice .money__tag')!;
+    expect(tag.textContent).toBe(words);
+    expect(tag.className).toContain(`money__tag--${tone}`);
+    expect(stages()[0].textContent).toContain(st.detail);
   });
 
-  it('no total, no computation: five rows, no footer, none of the sums the numbers would give', async () => {
+  it('puts the invoice reference with the state detail, linked to the printable invoice when the money read has it', async () => {
+    serve(BILLING);
     await open();
-    expect(bodyRows()).toHaveLength(5);
-    expect(panel().querySelector('tfoot')).toBeNull();
-    expect(text()).not.toMatch(/total|subtotal|balance|outstanding|%/i);
-    for (const sum of ['7,250,000', '7,750,000', '2,750,000', '3,000,000.00 +']) expect(text()).not.toContain(sum);
+    const second = stages()[1];
+    expect(second.querySelector('a')!.getAttribute('href')).toBe('/finance/invoices/00000000-0000-4000-8000-000000000101/7');
+    expect(second.textContent).toContain('INV-0002 · 3 days overdue.');
+    expect(stages()[0].querySelector('a')).toBeNull();
+    expect(stages()[0].textContent).toContain('INV-0001 · Paid in full.');
   });
 
-  it('a stage with two invoices lists both, each with its own status, paid and owed', async () => {
+  it('draws no coloured edge bar or accent border on a row or card', () => {
+    const css = readFileSync(join(__dirname, '../src/features/projects/money.css'), 'utf8');
+    expect(css).not.toMatch(/border-left|box-shadow:\s*inset/);
+  });
+
+  it('the summary says what is overdue and what is next from the stages, adding nothing together', async () => {
+    serve(BILLING);
     await open();
-    const [invoices, paid] = [cell(0, 2), cell(0, 3)].map((c) => [...c.querySelectorAll('.money__block')].map((b) => b.textContent));
-    expect(invoices).toEqual(['INV-0398 · Delivered', 'INV-0399 · Issued']);
-    expect(paid).toEqual(['Paid NGN 2,000,000.00 · Owed NGN 500,000.00', 'Paid NGN 250,000.00 · Owed NGN 250,000.00']);
+    const summary = screen.getByRole('complementary', { name: 'Summary' });
+    expect(summary.textContent).toContain('Invoiced so far2 of 3 stages');
+    expect(summary.textContent).toContain('Pilot live · due Fri 16 Apr 2027');
+    expect(summary.textContent).toContain('3 days');
+    expect(summary.textContent).toContain('₦2,000,000');
+    expect(summary.textContent).toContain('Next stage');
+    expect(summary.textContent).toContain('16 May');
+    expect(summary.textContent).toContain('Updated 19 Apr 09:10');
+    expect(text()).not.toMatch(/total|₦6,000,000|₦3,000,000\.00/i);
   });
 });
 
-describe('Unknown is not zero', () => {
-  it('a null amount is the amber Unknown with its reason, not a link and never 0', async () => {
+describe('Unknown is not zero, and no money is shown when the API sends none', () => {
+  it('a person who cannot read Finance sees every stage with Unknown amounts and no reference, never 0', async () => {
+    serve(BILLING.map((s) => ({ ...s, amount: null, invoice_reference: null, state: { ...s.state, paid: null, owed: null } })));
     await open();
-    expect(cell(2, 1).querySelector('.psl-unknown')!.textContent).toBe('Unknown');
-    expect(cell(2, 1).querySelector('.money__note')!.textContent).toBe('The reviewed stage terms do not state an amount.');
-    expect(cell(2, 1).querySelector('a')).toBeNull();
-    expect(text()).not.toMatch(ZERO);
-    expect(cell(0, 1).querySelector('.money__note')).toBeNull();
+    expect(stages()).toHaveLength(3);
+    for (const row of stages()) {
+      expect(row.querySelector('.money__amount')).toBeNull();
+      expect(row.querySelector('.psl-unknown')!.textContent).toBe('Unknown');
+    }
+    expect(text()).not.toMatch(/₦|NGN|0\.00|INV-/);
+    expect(screen.getByRole('complementary', { name: 'Summary' }).textContent).toContain('amount unknown');
   });
 
-  it('a null paid or owed reads Unknown for that figure; no paid word is composed; Delivered is not paid', async () => {
+  it('a refused money read leaves the project read\'s stages, with no dates it cannot know', async () => {
+    serve(BILLING);
+    const stagesOnly = respond;
+    respond = (url) => (url.pathname.endsWith('/money') ? json(403, { code: 'forbidden', message: 'No.' }) : stagesOnly(url));
     await open();
-    expect(cell(1, 3).querySelectorAll('.psl-unknown')).toHaveLength(2);
-    expect(cell(4, 3).querySelectorAll('.psl-unknown')).toHaveLength(1);
-    expect(cell(1, 2).querySelector('.money__block')!.textContent).toBe('INV-0412 · Delivered');
-    expect(text()).not.toMatch(/part[ -]paid|not paid|fully paid|\bpaid in full|unpaid|settled/i);
-  });
-
-  it('changing only the amount to equal the paid figure changes no paid text', async () => {
-    const before = (await open(), cells().map((c) => c[3]));
-    document.body.innerHTML = '';
-    const body = moneyBody();
-    const stage = body.items[1] as { invoices: { paid: string | null }[] };
-    stage.invoices[0].paid = '4250000.00';
-    respond = asMoney(body);
-    calls = [];
-    await open();
-    expect(cells().map((c) => c[3])[0]).toBe(before[0]);
-    expect(cell(1, 3).textContent).toBe('Paid NGN 4,250,000.00 · Owed Unknown');
-    expect(text()).not.toMatch(/\bpaid in full|fully paid|settled/i);
+    expect(stages()).toHaveLength(3);
+    expect(panel().querySelector('.money__note strong')!.textContent).toBe('From the signed SOW · created automatically when Lagoon Health signed.');
+    expect(text()).not.toContain('No.');
   });
 });
 
-describe('limited and empty', () => {
-  it('limited: true shows the warning above the table, limited: false none', async () => {
+describe('before there is a record', () => {
+  it('a project with no signed SOW says so and shows no stage', async () => {
+    serve([]);
     await open();
-    expect(screen.queryByText('Some figures may be incomplete.')).toBeNull();
-    document.body.innerHTML = '';
-    calls = [];
-    await open('P-0102');
-    expect(within(panel()).getByText('Some figures may be incomplete.').closest('.psl-callout')).toBeTruthy();
-  });
-
-  it('limited with no items still shows the warning above the empty state', async () => {
-    respond = asMoney({ ...moneyBody(), items: [], limited: true });
-    await open();
-    expect(within(panel()).getByText('Some figures may be incomplete.')).toBeTruthy();
-    expect(within(panel()).getByRole('heading', { level: 2, name: 'No contract stages yet' })).toBeTruthy();
-  });
-
-  it('P-0106 has no items: "No contract stages yet", no table, no aside', async () => {
-    await open('P-0106');
-    expect(within(panel()).getByRole('heading', { level: 2, name: 'No contract stages yet' })).toBeTruthy();
-    expect(within(panel()).getByText('Stages appear here once the SOW is signed.')).toBeTruthy();
-    expect(panel().querySelector('table')).toBeNull();
-    expect(screen.queryByRole('complementary')).toBeNull();
-  });
-});
-
-describe('drill-down (?figure=<key>)', () => {
-  it('nothing chosen: the aside asks for a choice and makes no figure read', async () => {
-    await open();
-    expect(within(aside()).getByText('Choose an amount to see where it comes from.')).toBeTruthy();
-    expect(paths()).toEqual(['/api/v1/projects/P-0101', MONEY]);
-    const links = [...panel().querySelectorAll('tbody a:not(.money__doc)')].map((a) => a.getAttribute('href'));
-    expect(links).toEqual(['/projects/P-0101/money?figure=kickoff', '/projects/P-0101/money?figure=uat', '/projects/P-0101/money?figure=hypercare', '/projects/P-0101/money?figure=invoice-420']);
-  });
-
-  it('each invoice links to its printable document from its own read url', async () => {
-    await open();
-    const docs = [...panel().querySelectorAll('tbody a.money__doc')].map((a) => [a.textContent, a.getAttribute('href')]);
-    expect(docs.length).toBeGreaterThan(0);
-    for (const [label, href] of docs) expect([label, href]).toEqual([expect.stringMatching(/^View invoice INV-\d+$/), expect.stringMatching(/^\/finance\/invoices\/00000000-0000-4000-8000-000000000101\/\d+$/)]);
-  });
-
-  it('?figure=kickoff reads that key once and lists its sources in order, the reference after the label, no links', async () => {
-    await open('P-0101', '?figure=kickoff');
-    const read = calls.filter((u) => u.search.includes('figure'));
-    expect(read.map((u) => [u.pathname, u.searchParams.get('figure')])).toEqual([[MONEY, 'kickoff']]);
-    expect(within(aside()).getByText('Kick-off')).toBeTruthy();
-    const items = [...aside().querySelectorAll('ol > li')].map((li) => li.textContent);
-    expect(items).toHaveLength(2);
-    expect(items[0]).toMatch(/^Statement of work SOW-0198 v2 · Signed SOW · 30 Sep/);
-    expect(items[1]).toMatch(/^Kick-off minutes · Meeting · 27 Oct/);
-    expect(aside().querySelector('.money__ref')!.textContent).toBe('SOW-0198 v2');
-    expect(aside().querySelectorAll('.money__ref')).toHaveLength(1);
-    expect(aside().querySelector('a')).toBeNull();
-    expect(cell(0, 1).querySelector('a')!.getAttribute('aria-current')).toBe('true');
-  });
-
-  it('an item with no sources says so; the head is its label', async () => {
-    await open('P-0101', '?figure=uat');
-    await until(() => expect(aside().textContent).toContain('No source recorded'));
-    expect(within(aside()).getByText('UAT sign-off')).toBeTruthy();
-  });
-
-  it('an unknown key says it is not available and leaves the table', async () => {
-    await open('P-0101', '?figure=nope');
-    await until(() => expect(aside().textContent).toContain('That figure isn’t available.'));
-    expect(bodyRows()).toHaveLength(5);
-  });
-
-  it('the key is encoded in the request', async () => {
-    await open('P-0101', '?figure=a%20b%2Fc');
-    expect(calls.find((u) => u.search.includes('figure'))!.searchParams.get('figure')).toBe('a b/c');
-  });
-
-  it('pressing an amount announces the figure', async () => {
-    await open();
-    fireEvent.click(cell(0, 1).querySelector('a')!);
-    expect(nav.router.replace).not.toHaveBeenCalled();
-    nav.set('?figure=kickoff');
-    await until(() => expect(document.querySelector('[aria-live="polite"].cmp-sr')!.textContent).toBe('Showing where Kick-off comes from'));
-  });
-
-  it('a failed figure read shows Try again, which re-reads only the figure', async () => {
-    respond = (url) => (url.searchParams.has('figure') ? json(500, { code: 'server_error', message: 'Boom' }) : fromMock(url, persona));
-    await open('P-0101', '?figure=kickoff');
-    await until(() => expect(within(aside()).getByRole('button', { name: 'Try again' })).toBeTruthy());
-    expect(bodyRows()).toHaveLength(5);
-    respond = (url) => fromMock(url, persona);
-    const before = paths().length;
-    fireEvent.click(within(aside()).getByRole('button', { name: 'Try again' }));
-    await until(() => expect(aside().querySelector('ol')).toBeTruthy());
-    expect(calls.slice(before).map((u) => u.search)).toEqual(['?figure=kickoff']);
-  });
-
-  it('a refused figure read says so and shows nothing from the server', async () => {
-    respond = (url) => (url.searchParams.has('figure') ? json(403, { code: 'forbidden', message: 'SECRET detail' }) : fromMock(url, persona));
-    await open('P-0101', '?figure=kickoff');
-    await until(() => expect(aside().textContent).toContain('You can’t see where this figure comes from.'));
-    expect(document.body.textContent).not.toContain('SECRET');
-  });
-});
-
-describe('phone (390): cards and the bottom sheet', () => {
-  beforeEach(phone);
-
-  it('five cards in order with the number only on stages, one line per invoice, no table and no aside', async () => {
-    await open();
-    const cards = [...panel().querySelectorAll('.money__card')];
-    expect(cards.map((c) => c.querySelector('.money__stage')!.textContent)).toEqual(['1 · Kick-off', '2 · UAT sign-off', '3 · Go-live', 'Hypercare', 'INV-0420 outside any stage']);
-    expect(cards.map((c) => [...c.querySelectorAll('.money__block')].map((l) => l.textContent))[0]).toEqual([
-      'INV-0398 · Delivered',
-      'INV-0399 · Issued',
-      'Paid NGN 2,000,000.00 · Owed NGN 500,000.00',
-      'Paid NGN 250,000.00 · Owed NGN 250,000.00',
-    ]);
-    expect(cards[2].querySelector('.psl-unknown')!.textContent).toBe('Unknown');
-    expect(cards[2].querySelector('.money__note')!.textContent).toBe('The reviewed stage terms do not state an amount.');
-    expect(screen.getByText('Tap an amount to see where it comes from').tagName).toBe('P');
-    expect(panel().querySelector('table')).toBeNull();
-    expect(screen.queryByRole('complementary')).toBeNull();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(panel().querySelector('.money__asof')!.textContent).toBe('As of 12 Nov 16:40');
-  });
-
-  it('?figure=kickoff opens the sheet with the label and sources; Esc closes it, drops figure and refocuses the amount', async () => {
-    await open('P-0101', '?figure=kickoff');
-    const sheet = screen.getByRole('dialog', { name: 'Kick-off' });
-    await until(() => expect(sheet.querySelectorAll('ol > li')).toHaveLength(2));
-    fireEvent.keyDown(sheet, { key: 'Escape' });
-    expect(nav.router.replace).toHaveBeenCalledWith('/projects/P-0101/money', { scroll: false });
-    await until(() => expect(screen.queryByRole('dialog')).toBeNull());
-    const amount = panel().querySelectorAll('.money__card')[0].querySelector('a')!;
-    expect(amount.textContent).toBe('NGN 3,000,000.00');
-    await waitFor(() => expect(document.activeElement).toBe(amount));
-  });
-
-  it('the close button closes the sheet too', async () => {
-    await open('P-0101', '?figure=kickoff');
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
-    await until(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(nav.router.replace).toHaveBeenCalledWith('/projects/P-0101/money', { scroll: false });
-  });
-
-  it('an unknown key in the sheet says it is not available', async () => {
-    await open('P-0101', '?figure=nope');
-    await until(() => expect(screen.getByRole('dialog').textContent).toContain('That figure isn’t available.'));
-  });
-});
-
-describe('F-71 round 2: figures, panel, headings', () => {
-  const css = (name: string) => readFileSync(join(__dirname, `../src/features/projects/${name}`), 'utf8');
-
-  it('UI-1-2: each Paid and Owed figure is one unbreakable unit with its currency code, and Unknown stays Unknown', async () => {
-    await open();
-    const figs = [...cell(0, 3).querySelectorAll('.money__fig')].map((f) => f.textContent);
-    expect(figs.slice(0, 2)).toEqual(['Paid NGN 2,000,000.00 ·', 'Owed NGN 500,000.00']);
-    expect(css('money.css')).toMatch(/\.money__fig[^{]*\{[^}]*white-space: nowrap/);
-    expect(cell(1, 3).textContent).toBe('Paid Unknown · Owed Unknown');
-    expect(cell(1, 3).textContent).not.toMatch(ZERO);
-  });
-
-  it('UI-1-3: before a figure is chosen the panel body is the prompt, with no empty box', async () => {
-    await open();
-    const body = aside().querySelector('.psl-panel__body')!;
-    expect(body.textContent).toBe('Choose an amount to see where it comes from.');
-    expect(aside().querySelector('.psl-panel__head')!.textContent).toBe('Where a figure comes from');
-  });
-
-  it('UX-1-2: the tab has a section heading for the table', async () => {
-    await open();
-    expect(within(panel()).getByRole('heading', { level: 2, name: 'Billing by contract stage' })).toBeTruthy();
-    expect(panel().querySelector('caption')!.textContent).toBe('Billing by contract stage');
-  });
-
-  it('UX-1-1: Escape closes the phone sheet even when focus is outside it', async () => {
-    phone();
-    await open('P-0101', '?figure=kickoff');
-    await until(() => expect(screen.getByRole('dialog')).toBeTruthy());
-    (document.activeElement as HTMLElement | null)?.blur();
-    nav.router.replace.mockClear();
-    fireEvent.keyDown(document.body, { key: 'Escape' });
-    expect(nav.router.replace).toHaveBeenCalledWith('/projects/P-0101/money', { scroll: false });
+    expect(within(panel()).getByRole('heading', { level: 2 }).nextElementSibling!.textContent).toBe("It's created when the client signs the SOW.");
+    expect(panel().textContent).toContain("No billing record yet.It's created when the client signs the SOW.");
+    expect(stages()).toHaveLength(0);
+    expect(screen.queryByRole('complementary', { name: 'Summary' })).toBeNull();
   });
 });
 
@@ -415,32 +292,27 @@ describe('errors and access', () => {
     ['a 500', () => json(500, { code: 'server_error', message: 'Boom' })],
     ['a network failure', () => Promise.reject(new TypeError('offline'))],
     ['a body without items', () => json(200, { limited: false, as_of: '2026-11-12T15:40:00Z', finance_url: '/f' })],
-    ['an invoice without an id', () => json(200, { ...moneyBody(), items: [{ ...moneyBody().items[0], invoices: [{ reference: 'I', status: 'Issued', paid: null, owed: null, currency: 'NGN' }] }] })],
-    ['an invoice without a currency', () => json(200, { ...moneyBody(), items: [{ ...moneyBody().items[0], invoices: [{ id: 1, reference: 'I', status: 'Issued', paid: '1.00', owed: null }] }] })],
-    ['a change without a link_id', () => json(200, { ...moneyBody(), items: [{ ...moneyBody().items[0], changes: [{ reference: 'C', note: 'n', additional_amount: null }] }] })],
-    ['a malformed item', () => json(200, { ...moneyBody(), items: [moneyBody().items[0], { key: 'x', label: 'Broken', amount: 4250000 }] })],
-  ] as const)('money read failure (%s): the error card and Try again, nothing partial, one new read', async (_, answer) => {
+    ['a malformed item', () => json(200, { limited: false, as_of: '2026-11-12T15:40:00Z', finance_url: '/f', items: [{ key: 'x', label: 'Broken', amount: 4250000 }] })],
+  ] as const)('money read failure (%s) with no stages: the error card and Try again, one new read', async (_, answer) => {
     respond = (url) => (url.pathname.endsWith('/money') ? answer() : fromMock(url, persona));
     await open();
     await until(() => expect(screen.getByRole('alert').textContent).toContain('We couldn’t load this project’s money. Your work is safe; nothing was changed.'));
-    expect(panel().querySelector('table')).toBeNull();
-    expect(document.body.textContent).not.toContain('Kick-off');
     expect(document.body.textContent).not.toContain('Boom');
     respond = (url) => fromMock(url, persona);
     const before = paths().length;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await until(() => expect(bodyRows()).toHaveLength(5));
+    await until(() => expect(within(panel()).getByRole('heading', { level: 2 }).textContent).toBe('No billing record yet.'));
     expect(paths().slice(before)).toEqual([MONEY]);
   });
 
   it.each([
     ['P-0107', 403],
     ['P-0108', 404],
-  ])('%s answers %i on money: only the no-access line, no stage, amount or server message', async (id, status) => {
+  ])('%s answers %i on money with no stages: only the no-access line, no stage, amount or server message', async (id, status) => {
     await open(id);
     expect(within(panel()).getByText('You can’t see this project’s money.')).toBeTruthy();
-    expect(panel().querySelector('table')).toBeNull();
-    expect(document.body.textContent).not.toMatch(/NGN|Kick-off|We could not find|Your role does not allow/);
+    expect(stages()).toHaveLength(0);
+    expect(document.body.textContent).not.toMatch(/NGN|₦|We could not find|Your role does not allow/);
     expect(status).toBeGreaterThan(400);
   });
 
@@ -460,19 +332,17 @@ describe('errors and access', () => {
     calls = [];
     await open('P-0099');
     expect(paths()).toEqual(['/api/v1/projects/P-0099']);
-    expect(document.body.textContent).not.toContain('NGN');
   });
 
-  it('only GET requests leave the tab, even after pressing an amount', async () => {
+  it('only GET requests leave the tab and it has no form or submit', async () => {
+    serve(BILLING);
     const methods: string[] = [];
     const base = globalThis.fetch;
     vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
       methods.push(request.method);
       return base(request);
     }));
-    await open('P-0101', '?figure=kickoff');
-    fireEvent.click(cell(0, 1).querySelector('a')!);
-    expect(methods.length).toBeGreaterThan(2);
+    await open();
     expect(new Set(methods)).toEqual(new Set(['GET']));
     expect(panel().querySelector('form, button[type="submit"]')).toBeNull();
   });
@@ -490,7 +360,7 @@ describe('errors and access', () => {
     );
     await until(() => expect(n).toBe(1));
     view.unmount();
-    release(json(200, { ...moneyBody(), items: [] }));
+    release(json(200, { items: [], limited: false, as_of: '2026-11-12T15:40:00Z', finance_url: '/f' }));
     await act(async () => {
       await new Promise((r) => realImmediate(r));
     });

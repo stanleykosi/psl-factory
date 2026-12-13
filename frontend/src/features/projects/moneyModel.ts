@@ -3,7 +3,9 @@
 // and nothing is inferred: invoice status, paid and owed come from their own fields, a value the backend does not know
 // is Unknown, never 0 (INV-UNKNOWN, INV-FACTS).
 import type { operations } from '@/api/live-schema';
-import { formatAmount, UNKNOWN } from '@/components';
+import { formatAmount, formatDayMonth, UNKNOWN } from '@/components';
+
+import type { Journey } from './model';
 
 export type Money = operations['workspaces_money']['responses'][200]['content']['application/json'];
 export type MoneyItem = Money['items'][number];
@@ -82,3 +84,86 @@ export function invoiceLines(item: MoneyItem) {
 
 /** The number before a stage's label; nothing for a row with no stage position. */
 export const stageLabel = (item: Pick<MoneyItem, 'label' | 'stage_position'>) => (item.stage_position === null ? item.label : `${item.stage_position} · ${item.label}`);
+
+// F01 billing record (the PM's Money tab): the signed SOW's stages as the project read and the money read send them.
+// Nothing here adds or totals an amount; each figure is the one a stage's own record carries.
+export type InvoiceState = NonNullable<MoneyItem['state']>;
+type BillingFacts = NonNullable<Journey['facts']['finance']>;
+export type BillingStage = NonNullable<BillingFacts['billing']>[number];
+
+export type StageRow = {
+  position: number;
+  name: string;
+  percent: string;
+  onSigning: boolean;
+  milestone: string | null;
+  amount: string | null;
+  currency: string;
+  reference: string | null;
+  document: string | undefined;
+  state: InvoiceState;
+  due: string | null;
+  completedAt: string | null;
+};
+
+/** The project read's billing stages, each with the planned due date, completion and printable invoice the money read adds. */
+export function stageRows(billing: readonly BillingStage[], items: readonly MoneyItem[]): StageRow[] {
+  return billing.map((stage) => {
+    const item = items.find((i) => i.contract_stage && i.stage_position === stage.position);
+    const invoice = stage.invoice_reference === null ? undefined : item?.invoices.find((i) => i.reference === stage.invoice_reference);
+    return {
+      position: stage.position,
+      name: stage.name,
+      percent: stage.percent,
+      onSigning: stage.on_signing,
+      milestone: stage.milestone,
+      amount: stage.amount,
+      currency: stage.currency,
+      reference: stage.invoice_reference,
+      document: invoice ? documentHref(invoice.api_url) : undefined,
+      state: stage.state,
+      due: item?.due_date ?? stage.state.due_date,
+      completedAt: item?.completed_at ?? null,
+    };
+  });
+}
+
+export type StateTone = 'ready' | 'draft' | 'sent' | 'overdue' | 'paid' | 'waiting';
+
+const TONES: Record<InvoiceState['code'], StateTone> = { waiting: 'waiting', ready: 'ready', draft: 'draft', sent: 'sent', overdue: 'overdue', part_paid: 'sent', paid: 'paid', voided: 'waiting', unknown: 'waiting' };
+
+/** The tag for an invoice state: the API's own label, with the due date on a sent invoice and the days on an overdue one. */
+export function stateTag(state: InvoiceState): { tone: StateTone; text: string } {
+  const tone = TONES[state.code];
+  const days = state.days_overdue;
+  if (state.code === 'overdue' && days !== null) return { tone, text: `${state.label} · ${days} ${days === 1 ? 'day' : 'days'}` };
+  if ((state.code === 'sent' || state.code === 'part_paid') && state.due_date) return { tone, text: `${state.label} · due ${formatDayMonth(state.due_date)}` };
+  return { tone, text: state.label };
+}
+
+const WEEKDAY_DATE = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+
+/** "Fri 16 Apr 2027" for a calendar date or a timestamp (read in WAT); undefined when missing or unreadable. */
+export function weekdayDate(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const at = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00Z` : value);
+  return Number.isNaN(at.getTime()) ? undefined : WEEKDAY_DATE.format(at).replace(',', '');
+}
+
+/** "₦8,580,000": naira written with its sign and no decimals, as the board draws it; another currency keeps its code. Undefined when unknown. */
+export function stageAmount(amount: string | null, currency: string): string | undefined {
+  if (amount === null) return undefined;
+  const digits = formatAmount(amount, { sign: false });
+  if (digits === UNKNOWN) return undefined;
+  const whole = digits.endsWith('.00') ? digits.slice(0, -3) : digits;
+  return currency === 'NGN' ? `₦${whole}` : `${currency} ${whole}`;
+}
+
+/** The signed SOW's source on any stage row: when the billing record was made from it. */
+export function signedSource(items: readonly MoneyItem[]): MoneySource | undefined {
+  for (const item of items) {
+    const source = item.sources.find((s) => s.kind === 'agreement');
+    if (source) return source;
+  }
+  return undefined;
+}
