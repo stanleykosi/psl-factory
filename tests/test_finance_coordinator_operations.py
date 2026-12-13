@@ -25,7 +25,7 @@ from . import recognition_helpers as recognition
 from . import usage_intake_helpers as usage
 from .billing_helpers import evidence
 from .helpers import rev, setup_case, signed
-from .native_station_helpers import assert_waiting, finish_station as verify_station, start_station
+from .native_station_helpers import KeepsHandoffs, assert_waiting, finish_station as verify_station, start_station
 from .settlement_helpers import receipt as report_cash
 from .test_contract_coverage import ContractCoverageFixture
 
@@ -38,7 +38,7 @@ def finish_station(test, work, expected, receiver=None):
     test.assertTrue(uses.exists(), f"{work.native_station.process} must be consumed by the receiving command")
 
 
-class FinanceHandoffStations(TransactionTestCase):
+class FinanceHandoffStations(KeepsHandoffs, TransactionTestCase):
     def test_f28_reconciled_usage_handoff_to_pricing(self):
         actor, case, coverages, source, controls = usage.fixture()
         received = usage.receive(actor, case, source, controls)
