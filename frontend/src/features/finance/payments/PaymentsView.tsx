@@ -112,6 +112,10 @@ function Reference({ row }: { row: InvoiceRow }) {
 /** Open the reminder, Record a payment, Review the payment: a plain link to the returned address, or its disabled form with the reason. */
 function Actions({ row }: { row: InvoiceRow }) {
   const reasonId = `payments-why-${row.invoice_id}`;
+  const history = linkOf(row.review_payment_url) ?? linkOf(row.record_payment_url);
+  if (row.status === 'paid' && history) {
+    return <span className="payments__actions"><a href={history}>View payment history</a></span>;
+  }
   const actions = [
     { key: 'reminder', label: 'Open the reminder', href: reminderLink(row), extra: row.has_reminder_draft ? 'Draft ready' : undefined },
     { key: 'record', label: 'Record a payment', href: linkOf(row.record_payment_url) },

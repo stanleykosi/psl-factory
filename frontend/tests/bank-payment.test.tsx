@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
+import { ToastProvider } from '@/components/Toast';
 import { PaymentRecord } from '@/features/finance/bank-payment/PaymentRecord';
 import { availableStage, proofLink, type Detail, type Options } from '@/features/finance/bank-payment/service';
 
@@ -61,7 +62,7 @@ beforeEach(() => {
 });
 afterEach(() => { setCsrfToken(null); vi.unstubAllGlobals(); });
 
-const open = () => render(<PaymentRecord caseId={caseId} issueId="6" />);
+const open = () => render(<ToastProvider><PaymentRecord caseId={caseId} issueId="6" /></ToastProvider>);
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const button = (name: string) => screen.findByRole('button', { name });
 const submit = (action: HTMLElement) => fireEvent.submit(action.closest('form')!);

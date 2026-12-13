@@ -6,5 +6,6 @@
 .bank-payment__stack input[type="file"] { max-width: 100%; height: auto; }
 .bank-payment__stack .psl-btn { white-space: normal; height: auto; min-height: var(--control-md); }
 @media (max-width: 719.98px) {
+  .bank-payment__back { display: none; }
   .bank-payment__grid { grid-template-columns: minmax(0, 1fr); }
 }

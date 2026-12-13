@@ -35,7 +35,14 @@ CASH_COVERAGE = obj({'month': MONTH, 'scope': choice('workspaces_in_results'), '
 
 
 def amount(number):
-    return str(number) if number is not None else None
+    # A balanced eight-place amount is Decimal('0E-8'). Decimal(0) can
+    # also be the initial aggregate. Neither is a missing balance.
+    if number is None:
+        return None
+    if number == 0:
+        return '0.00'
+    whole, _, fraction = format(number, 'f').partition('.')
+    return whole + '.' + fraction.rstrip('0').ljust(2, '0')
 
 
 def receipt_coverage(actor, rows, as_of):

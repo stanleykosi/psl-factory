@@ -34,6 +34,14 @@ def pdf_file(name, width=100):
 
 
 class BankReceiptCaptureTests(TestCase):
+    def test_payment_summary_serializes_exact_amounts_without_exponents(self):
+        from apps.core.factory_api.finance_operations import amount
+        self.assertIsNone(amount(None))
+        self.assertEqual(amount(Decimal('0E-8')), '0.00')
+        self.assertEqual(amount(Decimal(0)), '0.00')
+        self.assertEqual(amount(Decimal('32.25000000')), '32.25')
+        self.assertEqual(amount(Decimal('0.00000001')), '0.00000001')
+
     def setUp(self):
         self.actor,self.case,self.coverage,prep,proof=fixture()
         self.proofs=proof

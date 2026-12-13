@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { ApiError } from '@/api/errors';
-import { Button, Callout, Checkbox, formatDayTime, PageTitle, Panel, RadioGroup, TextArea, TextField } from '@/components';
+import { Button, Callout, Checkbox, formatDayTime, PageTitle, Panel, RadioGroup, TextArea, TextField, useToastWhen } from '@/components';
 import { validIds } from '@/features/finance/reminder/model';
 import { PAYMENTS_PATH, unpadAmount } from '@/features/finance/payments/model';
 import { usePhoneBack } from '@/shell/AppShell';
@@ -119,6 +119,7 @@ function PaymentPage({ path }: { path: InvoicePath }) {
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState('');
   const [notice, setNotice] = useState('');
+  useToastWhen(notice || null);
   const [check, setCheck] = useState('');
   const writing = useRef(false);
   const open = (id: number | null, message = '') => {
@@ -183,14 +184,15 @@ function PaymentPage({ path }: { path: InvoicePath }) {
         <span>Billed · {money(invoice.issue_amount, invoice.currency)} · {basis[invoice.basis]}</span>
         <strong>Still owed · {money(invoice.remaining_due, invoice.currency)}</strong>
       </Panel>
-      {notice && <Callout kind="success">{notice}</Callout>}
       {check ? (
         <Callout kind="warning">{check}{' '}<Button kind="link" onClick={() => open(selection.id)}>Check current records</Button></Callout>
       ) : (
         <div className="bank-payment__grid">
           <div className="bank-payment__stack">
             {receipt && <ReceiptFacts path={path} receipt={receipt} />}
-            {stage ? <PaymentForm invoice={invoice} receipt={receipt} stage={stage} busy={busy} issue={issue} onSave={submit} />
+            {!receipt && invoice.remaining_due != null && unpadAmount(invoice.remaining_due) === '0.00'
+              ? <Callout kind="info">This invoice has been paid in full. Open a payment to check its proof and allocation.</Callout>
+              : stage ? <PaymentForm invoice={invoice} receipt={receipt} stage={stage} busy={busy} issue={issue} onSave={submit} />
               : <Callout kind="info">{hold(invoice, receipt)}</Callout>}
           </div>
           <Panel head="Recent customer payments" headingLevel={2} bodyClassName="bank-payment__stack">
@@ -214,7 +216,7 @@ export function PaymentRecord({ caseId, issueId }: { caseId: string; issueId: st
   const path = useMemo(() => ({ case_id: caseId, issue_id: Number(issueId) }), [caseId, issueId]);
   return (
     <div className="bank-payment__stack">
-      <Link href={PAYMENTS_PATH}>← Payments</Link>
+      <Link className="bank-payment__back" href={PAYMENTS_PATH}>← Payments</Link>
       <PageTitle size={36} phoneSize={26}>Invoice payment</PageTitle>
       {validIds(caseId, issueId) ? <PaymentPage key={`${caseId}/${issueId}`} path={path} /> : <Callout kind="warning">This invoice is unavailable.</Callout>}
     </div>

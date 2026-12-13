@@ -34,7 +34,8 @@ export function knownAmountText(amount: string | null | undefined, currency: str
 /** "₦4,700,000.00 gross" for a strip figure; undefined when the amount is not known. */
 export function figureText(amount: string | null | undefined, currency: string, basis: string): string | undefined {
   const text = knownAmountText(amount, currency);
-  return text === undefined ? undefined : `${text} ${basis}`;
+  const label = basis === 'gross_including_tax' ? 'including tax' : basis === 'net_excluding_tax' ? 'excluding tax' : basis;
+  return text === undefined ? undefined : `${text} ${label}`;
 }
 
 export type StripValue = { key: string; text: string; unknown: boolean; note?: string };
