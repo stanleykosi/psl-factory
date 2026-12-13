@@ -43,8 +43,11 @@ OTHER = ['depreciation','amortisation','impairment','revaluation','tax','shared_
 COSTS = [v for v in NOTES.values() if v not in SALES+PAY]+OTHER
 DUE = ['opening','invoice','debit','credit','receipt','reversal','withholding','writeoff','void']
 SPECS = {
-    'sales': ('Sales earned','customer code product unit quantity rate activity',
-              'Use dated earned items. Give quantity and unit price or an accepted activity reference. Use 1 for a fixed fee.'),
+    'sales': ('Sales earned','customer code product unit quantity rate activity classification_ref',
+              'Use the reporting unit on the sales record. For a checked fee, enter its activity reference and '
+              'leave quantity and rate blank. If the service team and reporting unit differ, include the record '
+              'that explains the assignment in classification_ref. For other sales, give quantity and price. '
+              'Use 1 for a fixed fee. A sample row is 2026-04-03,SALE1,Example,baas,verification,BaaS,10,100,,'),
     'costs': ('Expenses and other income','account code unit amount',
               'Use signed expense amounts, positive for costs. Include depreciation, other income and tax. Use Company for company-only lines.'),
     'pay': ('Staff costs from HR','code unit amount',
@@ -135,7 +138,10 @@ def parse(source,period,file,raw):
     start = period_start(period)
     header = columns(source)
     records = read_rows(source,file,raw)
-    if not records or [v.strip().lower() for v in records[0]]!=header or not 2<=len(records)<=10001:
+    headings = [v.strip().lower() for v in records[0]] if records else []
+    # A blank trailing workbook cell and a short CSV header both occur in the original sales template.
+    legacy = source=='sales' and headings in (header[:-1],header[:-1]+[''])
+    if (not legacy and headings!=header) or not 2<=len(records)<=10001:
         raise ValidationError('Use the exact headings and 1 to 10,000 rows. For no activity use a dated none record.')
     seen = set()
     parsed = []
@@ -145,9 +151,13 @@ def parse(source,period,file,raw):
                 raise ValidationError(f'Row {n}. {message}')
         if 2<=len(row)<len(header) and row[1].strip().lower()=='none' and not any(row[2:]):
             row += ['']*(len(header)-len(row))
+        if source=='sales' and len(row)==len(header)-1:
+            row.append('')
         require(len(row)==len(header),'Check the column count.')
+        require(not legacy or not row[-1].strip(),'Add the classification_ref heading above the last column.')
         d = {k:v.strip() for k,v in zip(header,row)}
-        require(all(len(v)<=100 and not re.search(r'[\x00-\x1f]',v) for v in d.values()),'Use short, plain text.')
+        require(all(len(v)<=(120 if key=='customer' else 100) and not re.search(r'[\x00-\x1f]',v)
+                    for key,v in d.items()),'Use short, plain text.')
         try:
             day = date.fromisoformat(d['date'])
         except ValueError as exc:
@@ -177,7 +187,7 @@ def parse(source,period,file,raw):
         require(d['reference'] and ident not in seen,'Supply a unique record reference.')
         seen.add(ident)
         if not marker:
-            optional = {'sales':{'quantity','rate','activity'},'plan':{'customer','invoice','amount'}}.get(source,set())
+            optional = {'sales':{'quantity','rate','activity','classification_ref'},'plan':{'customer','invoice','amount'}}.get(source,set())
             if source=='bills' and d['type']=='factory':
                 optional = {'due','amount','tax'}
                 require(not any(d[k] for k in optional),'The Factory supplies the due date and gross amount.')
@@ -194,10 +204,15 @@ def parse(source,period,file,raw):
             if 'unit' in d:
                 company = d.get('code') in ('other_income','exchange_gain','revaluation','tax')
                 require(d['unit']=='Company' if company else d['unit'] in UNITS or
-                        (source in ('pay','costs') and re.fullmatch(r'@.{1,80}',d['unit'])), 'Check the unit or shared pool.')
+                        (source in ('pay','costs') and re.fullmatch(r'@.{1,80}',d['unit'])),
+                        'Use Company for this line.' if company else 'Choose a reporting unit from '+', '.join(UNITS)+'.')
             if source=='sales':
-                require(d['product'] in PRODUCTS and (bool(d['activity']) and not d['quantity'] and not d['rate']
-                        or not d['activity'] and d['quantity'] and d['rate']), 'Choose a product and either quantity with price or a checked activity.')
+                require(d['product'] in PRODUCTS, 'Choose a product listed for this report.')
+                if d['activity']:
+                    require(not d['quantity'] and not d['rate'],
+                            'Leave quantity and rate blank. The checked activity supplies both.')
+                else:
+                    require(d['quantity'] and d['rate'], 'Give quantity and price or link a checked activity.')
             if source=='split':
                 require(d['pool'].startswith('@'),'Use a pool name starting with @.')
             if source in ('bills','settlements'):
@@ -246,4 +261,6 @@ def replace(actor,case_id,period,source,file,prior):
     item = ReportInput.objects.create(case=case,period=period,source=source,actor=actor,key=key,
         version=before.version+1 if before else 1,sha256=sha,size=len(raw),records=records)
     event(actor,case,'finance.input_received',source=source,period=period,version=item.version,sha256=sha)
+    from .preparation import changed
+    changed(case,period,source)
     return item

@@ -394,6 +394,20 @@ describe('empty, search and failure (AC 13)', () => {
     cookies.psl_mock_invoices = 'empty';
     await open();
     expect(screen.getByText('No invoices to show yet.')).toBeTruthy();
+    expect(screen.queryByRole('button', {name:'Prepare an invoice'})).toBeNull();
+  });
+
+  it('offers the existing invoice route from an empty queue only when the live role can prepare invoices', async () => {
+    cookies.psl_mock_invoices = 'empty';
+    const saved = me.startable_lines;
+    try {
+      me.startable_lines = ['pmo-finance/v1'];
+      await open();
+      expect(screen.getByRole('button', {name:'Prepare an invoice'})).toBeTruthy();
+      expect(calls.some(c=>c.method === 'POST')).toBe(false);
+    } finally {
+      me.startable_lines = saved;
+    }
   });
 
   it('a filter with no rows: the search-and-filters message with Clear filters', async () => {

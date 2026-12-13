@@ -177,8 +177,16 @@ def act(actor,case_id,edition_id,body):
         payload['key'] = key
     if action in ('submitted','approved','returned'):
         payload.update(checks=view['checks'],activity=view['activity'],figures=view['figures'])
+    if action=='approved':
+        from .report_export import publish
+        payload['publication'] = publish(row,view)
     ReportAction.objects.create(edition=row,actor=actor,reason=note,action=action,payload=payload)
     event(actor,case,'finance.report_'+action,edition=row.pk,pin=view['pin'])
+    if action=='approved':
+        event(actor,case,'finance.report_published',edition=row.pk,pin=view['pin'],
+              sha256=payload['publication']['sha256'],audience='private_finance')
+    from .preparation import reviewed
+    reviewed(case,row,action)
     return read(actor,source(actor,case_id,edition_id))
 
 

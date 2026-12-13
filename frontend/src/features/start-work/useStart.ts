@@ -185,6 +185,10 @@ export function useStart(form: LineForm, onStarted: (workId: string) => void, on
           return setNotice({ kind: 'problem', message: RATE_LIMITED });
         case 'invalid': {
           setKey(newIdempotencyKey());
+          if (form.key === 'pmo-finance/v1' && values.mode === 'usage' &&
+            (apiError.code === 'setup_required' || apiError.code === 'configuration_needed') && !apiError.fields.length) {
+            return setNotice({ kind: 'problem', message: 'Ask Finance to confirm the service price, tax and rounding rules for this billing period before starting the invoice.' });
+          }
           if (refusal && apiError.fields.length === 0) {
             setAttempt((n) => n + 1);
             return setNotice({ kind: 'refused', refusal });

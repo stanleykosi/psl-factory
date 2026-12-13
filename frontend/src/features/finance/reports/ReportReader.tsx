@@ -39,6 +39,14 @@ export function ReportReader({ scope, edition, reload, replace }: Props) {
         {row.current && row.state!=='submitted' && <Button kind="secondary" onClick={() => replace(row.kind)}>Update records or workbook</Button>}
       </div>
     </header>
+    <ol className="fr-steps" aria-label="Finance review progress">
+      {['Draft','Independent review','Approved workbook'].map((label,i)=><li key={label}
+        aria-current={i===(row.state==='approved'?2:row.state==='submitted'?1:0)?'step':undefined}>{i+1}. {label}</li>)}
+    </ol>
+    <p>{row.state==='approved' ? 'Approved. Download the reviewed workbook above.' : row.state==='submitted'
+      ? 'Waiting for a Finance Lead who did not prepare the report or supply its inputs.'
+      : row.state==='returned' ? 'Returned for changes. Check the review note below before correcting the records.'
+      : 'Check the figures and send this version for independent Finance review.'}</p>
     <p>Private copy · {row.sheets.length} source sheets with saved values and a review tab. Check access before sharing.</p>
     {(!row.current || row.stale) && <p role="alert">There is a newer version or newer evidence. Check the current report before relying on these figures.</p>}
     <div className="fr-grid">

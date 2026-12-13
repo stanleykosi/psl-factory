@@ -17,13 +17,23 @@ from .models import InvoiceIssue, CashVerification, CashReversal
 from .report_calculations import money, period_start, period_after
 from .report_models import RevenueEntry, RevenueDecision
 
-DRIVERS = {
-    'BaaS': ['Verification','Account creation','QR code','Inward credit','Outward transfer','Lending share',
-             'POS commission','Bill payments','Direct debit'],
-    'SaaS': ['Development','Implementation','Subscription','Maintenance','Retainer','Engineering assignment'],
-    'IT Operations': ['Hardware','Licence','Mailbox','Installation','Support'],
-    'Security & Control': ['Assessment','Advisory','Training','Managed service'],
+# Match only the service names that identify a specific line on the product sheet.
+# None means a Finance classification is needed for this engagement. A team is
+# never a default cost centre, reporting unit, pricing rule or recognition rule.
+SERVICE_PRODUCTS = {
+    'BaaS': {
+        'Verification':'verification', 'Account creation':'account_creation', 'QR code':'qr',
+        'Inward credit':'inward', 'Outward transfer':'outward', 'Lending share':'lending',
+        'POS commission':'pos', 'Bill payments':'bill_payments', 'Direct debit':'direct_debit',
+    },
+    'SaaS': {
+        'Development':'development', 'Implementation':'implementation', 'Subscription':'subscription',
+        'Maintenance':'maintenance', 'Retainer':'retainer', 'Engineering assignment':'engineering',
+    },
+    'IT Operations': dict.fromkeys(['Hardware','Licence','Mailbox','Installation','Support']),
+    'Security & Control': dict.fromkeys(['Assessment','Advisory','Training','Managed service']),
 }
+DRIVERS = {team:list(services) for team,services in SERVICE_PRODUCTS.items()}
 ZONE = ZoneInfo('Africa/Lagos')
 
 
@@ -42,6 +52,32 @@ def amount(entry):
     with localcontext() as ctx:
         ctx.prec = 44
         return money(entry.quantity*entry.rate) if entry.rate is not None else None
+
+
+def link_problem(entry, sale):
+    """Resolve one dated, scoped activity against one version of a Finance sales row."""
+    if not entry:
+        return 'No matching activity in this workspace and reporting period. Check the reference and date.'
+    if entry.customer != sale['customer'] or entry.day.isoformat() != sale['date']:
+        return 'The customer or date differs from the activity. Check the original record.'
+    decision = getattr(entry,'decision',None)
+    if entry.rate is None:
+        return 'The activity has no price. Obtain pricing evidence and a reviewed, priced activity.'
+    if not decision:
+        return 'The activity is waiting for an independent fee review.'
+    if not decision.accepted:
+        return 'The activity was returned. Link a corrected, accepted fee.'
+    products = SERVICE_PRODUCTS.get(entry.unit,{})
+    if entry.service not in products:
+        return 'The service does not match the activity team. Check the activity record.'
+    product = products[entry.service]
+    if product and sale['product'] != product:
+        return f'The activity is {entry.service}. Check the sales product against {product}.'
+    if not product or entry.unit != sale['unit']:
+        if sale.get('classification_ref','').casefold() in ('','none','unknown','n/a','-'):
+            return (f'{entry.unit} supplied {entry.service}. Give the Finance reference for '
+                    f'{sale["product"]} under {sale["unit"]} in classification_ref.')
+    return ''
 
 
 def fields(entry, actor, lead):
@@ -71,6 +107,8 @@ def capture(actor,case_id,body):
     data['rate'] = Decimal(data['rate']) if data['rate'] is not None else None
     if data['quantity'] <= 0:
         raise ValidationError('Supply a positive billable quantity.')
+    if data['rate'] is not None and data['rate'] < 0:
+        raise ValidationError('Supply a non-negative unit price or leave the price blank for review.')
     with connection.cursor() as cursor:
         cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',
                        [f"activity/{case.tenant}/{case.synthetic}/{data['reference']}"])
@@ -97,6 +135,8 @@ def decide(actor,case_id,entry_id,body):
         raise ValidationError('Give a reason. Unpriced activity must be returned for pricing.')
     RevenueDecision.objects.create(actor=actor,entry=row,accepted=body['accept'],reason=body['reason'].strip())
     event(actor,case,'finance.activity_reviewed',entry=row.pk,accepted=body['accept'])
+    from .preparation import wake
+    wake(case,row.day.strftime('%Y-%m'),['accounts','units'],'activity_review')
     return fields(RevenueEntry.objects.get(pk=row.pk),actor,False)
 
 

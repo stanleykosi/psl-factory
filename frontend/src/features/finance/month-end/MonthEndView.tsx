@@ -4,6 +4,7 @@
 // access, counts, labels, states and which rows exist (INV-ACCESS). The page shows what is returned and adds nothing up.
 import type { ComponentProps } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import type { MouseEvent } from 'react';
 
 import { Button, EmptyState, formatDayTime, PageTitle, Table, Tag, Unknown, PageGate } from '@/components';
@@ -170,7 +171,8 @@ function Board({ body, more, onMore }: { body: MonthEnd; more: 'idle' | 'loading
       <div className="monthend-row">
         {empty ? (
           <EmptyState className="monthend-empty" title="Nothing to close this month">
-            Tasks appear here when month-end work you can see starts.
+            Tasks appear here when month-end work you can see starts.{' '}
+            <Link href={'/finance/reports?period='+body.month}>Prepare or review this month’s reports</Link>
           </EmptyState>
         ) : (
           <TaskTable tasks={body.work} />

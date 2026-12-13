@@ -15,6 +15,8 @@ from .report_calculations import money, period_start, period_after, TITLES
 from .report_layout import Layout
 from .report_models import ReportEdition, RevenueEntry
 
+ACTIVITY_RULES = 'service-sales/v2'
+
 
 def label(code):
     return code.replace('_',' ').capitalize()
@@ -38,7 +40,7 @@ def prior_debt(case, period):
     return None
 
 
-def sources(case,period,kind):
+def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES):
     if kind not in TITLES or not 2000<=period_start(period).year<=2099:
         raise ValidationError('Select a supported month and report.')
     batches = inputs.current(case,period)
@@ -53,6 +55,8 @@ def sources(case,period,kind):
         checked = {r.reference:r for r in RevenueEntry.objects.filter(case=case,day__gte=period[:4]+'-01-01',
                    day__lt=period_after(period_start(period),1)+'-01').select_related('decision').order_by('pk')}
         links['activity'] = [[r.pk,getattr(getattr(r,'decision',None),'pk',None)] for r in checked.values()]
+        if activity_rules and any(r['activity'] for r in records(active['sales'])):
+            links['activity_rules'] = activity_rules
     if kind=='forecast' and any(r['invoice'] for r in records(batches.get('plan'))):
         debt = prior_debt(case,period)
         links['approved_debt'] = debt.pk if debt else None
@@ -67,7 +71,16 @@ def sources(case,period,kind):
 
 
 def outdated(row):
-    return bool(row.result.get('source_pin') and row.result['source_pin']!=sources(row.case,row.period,row.kind)[3])
+    if not row.result.get('source_pin'):
+        return False
+    rules = ACTIVITY_RULES
+    if row.kind in ('accounts','units') and 'activity_rules' not in row.result:
+        # Existing sign-offs keep their original evidence. Old working drafts
+        # with linked activity must be prepared again under the stricter checks.
+        from .reports import status
+        if status(row)=='approved':
+            rules = None
+    return row.result['source_pin']!=sources(row.case,row.period,row.kind,activity_rules=rules)[3]
 
 
 class Run:
@@ -84,6 +97,19 @@ class Run:
         self.coverage = {}
         self.result = dict(figures=[],checks=[],generated={},source_pin=self.pin,native=protected,
                            input_ids={s:b.pk for s,b in self.batches.items() if b})
+        self.fee_links = []
+        if kind in ('accounts','units'):
+            self.result['activity_rules'] = ACTIVITY_RULES
+            if self.activity and not self.batches.get('sales'):
+                # Checked fees can supply a price. They cannot attest that the
+                # sale was earned or that the full period is covered.
+                available = [entry.reference for entry in self.activity.values()
+                             if getattr(getattr(entry,'decision',None),'accepted',False)]
+                if available:
+                    refs = ', '.join(available[:3])
+                    count = 'one checked fee' if len(available)==1 else f'{len(available)} checked fees'
+                    self.need('sales',f'Found {count} through {period}, including {refs}. '
+                              'Supply the sales record showing which fees were earned and in which reporting unit.')
         self.layout = Layout()
         if native:
             bills,events,problems = native
@@ -163,8 +189,20 @@ class Run:
                     sheet = 'Source '+s+(' '+str(page+1) if page else '')
                     self.layout.row(sheet,1,[inputs.SPECS[s][0],f'v{b.version}',b.sha256],True)
                     self.layout.row(sheet,2,names,True)
-                self.layout.row(sheet,n,[Decimal(r[k]) if r[k] and k in ('amount','tax','quantity','rate','received','weight')
-                                         else r[k] for k in names])
+                self.layout.row(sheet,n,[Decimal(r[k]) if r.get(k) and k in ('amount','tax','quantity','rate','received','weight')
+                                         else r.get(k,'') for k in names])
+        # The linked amount is already included in sales. Keep its calculation
+        # and the two classifications on a supporting sheet for the reviewer.
+        for index,(sale,entry,amount) in enumerate(self.fee_links):
+            page,offset = divmod(index,5000)
+            sheet = 'Service checks'+(' '+str(page+1) if page else '')
+            if not offset:
+                self.layout.row(sheet,1,['Sale','Activity','Team','Service','Quantity','Unit price',
+                                         'Included in sales (NGN)','Fee review','Reporting unit','Product',
+                                         'Classification reference'],True)
+            self.layout.row(sheet,offset+2,[sale['reference'],entry.reference,entry.unit,entry.service,
+                entry.quantity,format(entry.rate,'f'),amount,str(entry.decision.pk),sale['unit'],sale['product'],
+                sale.get('classification_ref','')])
         self.result['sheets'] = list(self.layout.sheets)
         return self.layout.render()
 
@@ -200,5 +238,11 @@ def generate(actor,case_id,period,kind,body):
         name=TITLES[kind]+' '+period+'.xlsx',version=old.version+1 if old else 1,
         key=key,sha256=sha,size=len(raw),result=run.result)
     event(actor,case,'finance.report_generated',edition=report.pk,kind=kind,period=period,
-          sources=run.result['input_ids'],pin=run.pin,sha256=sha)
+          sources=run.result['input_ids'],pin=run.pin,sha256=sha,linked_fees=len(run.fee_links),
+          activity_rules=run.result.get('activity_rules'))
+    # Keep an explicit partial preview attached so later inputs can replace it,
+    # but never subscribe a different person's manual draft to this request.
+    from .report_models import ReportPreparation
+    ReportPreparation.objects.filter(case=case,period=period,kind=kind,actor=actor,
+        state__in=['queued','waiting','draft','returned']).update(edition=report)
     return report

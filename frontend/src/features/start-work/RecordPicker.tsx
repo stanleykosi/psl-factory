@@ -113,6 +113,24 @@ export function RecordPicker({ lineKey, field, parent, value, onChange, disabled
     if (open) popupRef.current?.querySelector<HTMLElement>('input[type="search"]')?.focus();
   }, [open]);
 
+  // Closing a previous list must not steal focus from the next control or dismiss the drawer.
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Node) || buttonRef.current?.contains(target) || popupRef.current?.contains(target)) return;
+      setOpen(false);
+      setQ('');
+      setQuery('');
+    };
+    document.addEventListener('focusin', dismiss);
+    document.addEventListener('pointerdown', dismiss);
+    return () => {
+      document.removeEventListener('focusin', dismiss);
+      document.removeEventListener('pointerdown', dismiss);
+    };
+  }, [open]);
+
   function close() {
     setOpen(false);
     setQ('');
@@ -150,6 +168,7 @@ export function RecordPicker({ lineKey, field, parent, value, onChange, disabled
   function popupKeys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'Escape') return;
     // Esc closes the listbox only; the drawer stays open.
+    event.preventDefault();
     event.stopPropagation();
     close();
   }
@@ -172,6 +191,13 @@ export function RecordPicker({ lineKey, field, parent, value, onChange, disabled
         aria-required={field.required}
         aria-invalid={invalid || undefined}
         disabled={disabled}
+        onKeyDown={event => {
+          if (open && event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+          }
+        }}
         onClick={() => (open ? close() : setOpen(true))}
       >
         <span className="sw-picker__value">{shown || placeholder}</span>
@@ -201,7 +227,7 @@ export function RecordPicker({ lineKey, field, parent, value, onChange, disabled
               </Button>
             </p>
           )}
-          {list.status === 'ready' && list.items.length === 0 && !allowsNew(field) && <p className="psl-hint sw-picker__empty">{emptyText ?? 'Nothing to choose from.'}</p>}
+          {list.status === 'ready' && list.items.length === 0 && !allowsNew(field) && <p className="psl-hint sw-picker__empty">{query ? 'No matches. Clear the search to see all available records.' : emptyText ?? 'Nothing to choose from.'}</p>}
           {(list.items.length > 0 || (list.status === 'ready' && allowsNew(field))) && (
             <ul ref={listRef} className="psl-listbox" role="listbox" aria-labelledby={labelId} aria-multiselectable={multiple || undefined}>
               {rows.map((option) => {

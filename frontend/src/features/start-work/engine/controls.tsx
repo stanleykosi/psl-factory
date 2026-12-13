@@ -106,7 +106,7 @@ export function RecordControl({ field, caseId, lineKey, parentId, value, onChang
     <Field name={field.name}>
       <SourcePicker
         // A new parent is a new list.
-        key={parentId ?? 'none'}
+        key={caseId + '/' + (parentId ?? 'none')}
         caseId={caseId}
         lineKey={lineKey}
         field={field.source?.kind === 'sources' ? field.source.field : undefined}

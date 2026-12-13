@@ -1,5 +1,7 @@
 """Create a private, passive workbook snapshot without re-executing user formulae."""
 from decimal import Decimal
+from hashlib import sha256
+from types import SimpleNamespace
 from io import BytesIO
 import re
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -139,7 +141,35 @@ def build(data, view):
 
 
 def snapshot(row,view):
+    if view['state']=='approved':
+        for approval in row.actions.all():
+            if approval.action=='approved' and 'publication' in approval.payload:
+                return verified_copy(approval.payload['publication'])
     try:
         return build(case_uploads.read(row),dict(view,generated=row.result.get('generated',{})))
     except (DefusedXmlException,ET.ParseError,KeyError,ValueError) as exc:
         raise ValidationError('This workbook cannot be safely exported. Check the workbook structure.') from exc
+
+
+def verified_copy(receipt):
+    data = case_uploads.read(SimpleNamespace(**receipt))
+    if len(data)!=receipt['size'] or sha256(data).hexdigest()!=receipt['sha256']:
+        raise ValidationError('The approved workbook could not be verified. Contact the administrator.')
+    return data
+
+
+def publish(row,view):
+    """Seal and read back the approved private workbook before committing its approval."""
+    from apps.documents.contracts import digest
+    try:
+        data = snapshot(row,dict(view,state='approved'))
+        if len(data)>case_uploads.LIMIT:
+            raise ValidationError('The reviewed workbook exceeds private file storage limits.')
+        checksum = sha256(data).hexdigest()
+        key = digest(['finance-publication/v1',str(row.case_id),row.pk,view['pin'],checksum])
+        receipt = dict(key=key,sha256=checksum,size=len(data))
+        case_uploads.put(key,data)
+        verified_copy(receipt)
+        return receipt
+    except OSError as exc:
+        raise ValidationError('Approval paused. The private workbook could not be saved and verified. Retry this version.') from exc

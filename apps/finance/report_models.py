@@ -4,6 +4,23 @@ from django.db import models
 from apps.core.models import AppendOnly
 
 
+class ReportPreparation(models.Model):
+    """One active subscription to source changes per workspace, report and period."""
+    case = models.ForeignKey('core.Case', on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=20)
+    period = models.CharField(max_length=7)
+    state = models.CharField(max_length=16)
+    edition = models.ForeignKey('ReportEdition', null=True, on_delete=models.PROTECT)
+    available = models.DateTimeField()
+    revision = models.PositiveIntegerField(default=1)
+    findings = models.JSONField(default=dict)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['case','period','kind'], name='finance_preparation_scope')]
+        indexes = [models.Index(fields=['state','available'], name='finance_preparation_due')]
+
+
 class ReportInput(AppendOnly):
     """One attested, replaceable set of records. Old versions remain reproducible."""
     case = models.ForeignKey('core.Case', on_delete=models.PROTECT)

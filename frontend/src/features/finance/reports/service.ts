@@ -15,6 +15,12 @@ export type Options = Awaited<ReturnType<typeof options>>;
 export type Month = Awaited<ReturnType<typeof month>>;
 export type Report = Awaited<ReturnType<typeof report>>;
 export type Kind = Report['kind'];
+const preparationPath = '/api/v1/finance/reports/{case_id}/month/{period}/coordinate/{kind}';
+export const coordinate = (case_id: string, period: string, kind: Kind) =>
+  call(liveApi.POST(preparationPath, { params: { path: { case_id, period, kind }, ...csrfHeader }, body: {} }));
+export const progress = (case_id: string, period: string, kind: Kind) =>
+  call(liveApi.GET(preparationPath, { params: { path: { case_id, period, kind } } }));
+export type Preparation = Awaited<ReturnType<typeof progress>>;
 export const readiness = (case_id: string, period: string, kind: Kind) =>
   call(liveApi.GET('/api/v1/finance/reports/{case_id}/month/{period}/generate/{kind}', {
     params: { path: { case_id, period, kind } },

@@ -33,6 +33,7 @@ ROUTES = (
     ('finance/reports/<uuid:case_id>/month/<str:period>', finance_reports.month, finance_reports.prepare),
     ('finance/reports/<uuid:case_id>/month/<str:period>/inputs', finance_reports.receive),
     ('finance/reports/<uuid:case_id>/month/<str:period>/generate/<str:kind>', finance_reports.readiness, finance_reports.generate),
+    ('finance/reports/<uuid:case_id>/month/<str:period>/coordinate/<str:kind>', finance_reports.progress, finance_reports.coordinate),
     ('finance/reports/<uuid:case_id>/edition/<int:edition_id>', finance_reports.report, finance_reports.review),
     ('finance/reports/<uuid:case_id>/edition/<int:edition_id>/explain', finance_reports.explain),
     ('finance/reports/<uuid:case_id>/edition/<int:edition_id>/file', finance_reports.export),

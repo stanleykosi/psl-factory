@@ -3,7 +3,8 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 
 from apps.agents.report_answers import reply
-from apps.finance import reports, revenue, generation, report_inputs
+from apps.finance import reports, revenue, generation, report_inputs, preparation
+from apps.core.services import event
 from apps.finance.report_calculations import TITLES
 from .http import BOOLEAN, ID, TEXT, UUID, DATETIME, array, choice, endpoint, nullable, obj
 
@@ -34,6 +35,21 @@ TRACKER = obj(dict(day=DATE,approved_sales=nullable(SALES),generated=AMOUNT,acce
                    unpriced={'type':'integer'},units=array(UNIT),entries=array(ENTRY)))
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 COUNT = {'type':'integer','minimum':0}
+PREPARATION = obj(dict(state=choice('idle','queued','running','waiting','failed','draft','submitted','approved','returned'),
+                       revision=COUNT,edition=nullable(ID),message=TEXT,priority=array(TEXT)))
+
+
+@endpoint(response=PREPARATION,summary='Track Finance preparation without creating work')
+def progress(request,case_id,period,kind):
+    return preparation.check(request.user,case_id,period,kind)
+
+
+@endpoint(method='POST',request=obj({}),response=PREPARATION,
+          summary='Prepare a report once and resume on new evidence or open the current review')
+def coordinate(request,case_id,period,kind,*,body):
+    return preparation.request_run(request.user,case_id,period,kind)
+
+
 PRIOR = {'type':'string','pattern':'^[0-9]+$'}
 REQUIREMENT = obj(dict(source=choice(*report_inputs.SPECS),title=TEXT,help=TEXT,columns=array(TEXT),
                        prior=PRIOR,version=COUNT,count=COUNT,status=choice('missing','incomplete','received'),gaps=array(TEXT)))
@@ -102,7 +118,10 @@ def review(request,case_id,edition_id,*,body):
           response=obj(dict(answer=TEXT)),summary='Ask Chidi for a cited explanation of one report or figure')
 def explain(request,case_id,edition_id,*,body):
     view = reports.read(request.user,reports.source(request.user,case_id,edition_id))
-    return {'answer':reply(view,body['question'],body.get('key',''))}
+    answer = reply(view,body['question'],body.get('key',''))
+    event(request.user,reports.source(request.user,case_id,edition_id).case,'finance.report_explained',
+          edition=edition_id,pin=view['pin'],figure=body.get('key',''))
+    return {'answer':answer}
 
 
 @endpoint(response={'type':'string','format':'binary'},media_type=XLSX,summary='Download a private Finance snapshot in the supplied workbook layout')
@@ -115,6 +134,7 @@ def export(request,case_id,edition_id):
     except OSError as exc:
         raise ValidationError('Private file storage is unavailable. Retry this version.') from exc
     response = HttpResponse(data,content_type=XLSX)
+    event(request.user,row.case,'finance.report_exported',edition=row.pk,pin=view['pin'],state=view['state'])
     response['Content-Disposition'] = f'attachment; filename="{row.kind}-{row.period}-v{row.version}-{view["state"]}.xlsx"'
     return response
 

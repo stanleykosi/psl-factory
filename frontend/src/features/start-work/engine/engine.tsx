@@ -31,7 +31,13 @@ function Fields({ plan, values, setValue, errors, readOnly, caseId, project, onR
   function control(field: EngineField) {
     const error = errors[field.name];
     if (field.kind === 'choice') {
-      return <ChoiceControl key={field.name} field={field} value={typeof values[field.name] === 'string' ? (values[field.name] as string) : undefined} onChange={(v) => setValue(field.name, v)} disabled={readOnly} error={error} />;
+      return <ChoiceControl key={field.name} field={field} value={typeof values[field.name] === 'string' ? (values[field.name] as string) : undefined} onChange={(v) => {
+        if (field.name === 'mode' && values.mode !== v) {
+          // A due date can have different meaning and validation in each branch.
+          for (const other of activeFields(plan, values)) if (other.mode) setValue(other.name, undefined);
+        }
+        setValue(field.name, v);
+      }} disabled={readOnly} error={error} />;
     }
     if (field.kind === 'text') {
       return <TextControl key={field.name} name={field.name} label={field.label} required={field.required} maxLength={field.maxLength} date={field.date} multiline={field.multiline} value={textOf(values[field.name])} onChange={(v) => setValue(field.name, v)} disabled={readOnly} error={error} />;
@@ -80,7 +86,7 @@ export function engineForm(config: EngineConfig): LineForm {
     startLabel: config.startLabel,
     drawerTitle: config.drawerTitle,
     // What belongs to one project: the record choices and the file.
-    projectBound: [...Object.keys(config.sources), ...(config.upload ? [config.upload.name] : [])],
+    projectBound: [...Object.keys(config.sources), ...(config.upload ? [config.upload.name] : []), ...(config.projectBound ?? [])],
     available: (line) => planFor(config, line) !== 'unsupported',
     Form(props) {
       const plan = planFor(config, props.line);

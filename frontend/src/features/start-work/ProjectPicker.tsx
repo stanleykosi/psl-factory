@@ -57,7 +57,9 @@ export function ProjectPicker({ lineKey, value, onChange, disabled, error }: Pro
         describedBy={error ? errorId : undefined}
         invalid={error !== undefined}
         source={source}
-        emptyText={NO_PROJECTS}
+        emptyText={lineKey === 'pmo-finance/v1'
+          ? 'No billing project is available to you. Ask your Finance Lead or administrator to check your project assignment.'
+          : NO_PROJECTS}
       />
       {error && (
         <span className="psl-error" id={errorId}>

@@ -71,14 +71,19 @@ def transactions(run):
                 if r['activity']:
                     ref = r['activity'].upper()
                     entry = run.activity.get(ref)
-                    if (not entry or ref in linked or not getattr(getattr(entry,'decision',None),'accepted',False)
-                            or entry.customer!=r['customer'] or entry.day.isoformat()!=r['date']):
-                        run.need(s,'Check the customer, date, approval and unique activity reference for '+r['reference']+'.')
+                    issue = ('This activity is already counted. Use it once.' if ref in linked
+                             else revenue.link_problem(entry,r))
+                    if issue:
+                        run.need(s,f"{r['reference']} · activity {ref}. {issue}")
                         run.coverage[s].discard(m)
                         continue
                     linked.add(ref)
                     value = Decimal(revenue.amount(entry))
-                    why = f"{entry.reference} · {entry.service} · {entry.quantity} × {entry.rate}"
+                    run.fee_links.append((r,entry,value))
+                    assignment = f"{entry.unit} · {entry.service} → {r['unit']} · {r['product']}"
+                    if r.get('classification_ref'):
+                        assignment += ' · '+r['classification_ref']
+                    why = f"{entry.reference} · {assignment} · {entry.quantity} × {entry.rate}"
                 else:
                     value = Decimal(money(Decimal(r['quantity'])*Decimal(r['rate'])))
                     why = r['customer']+' · '+r['quantity']+' × '+r['rate']
@@ -265,7 +270,9 @@ def units(run,tx):
             run.need('split','Supply exact shares for '+unit+' in '+month+' including any rounding difference.')
             continue
         for u,value in split.items():
-            assigned[month,u].append((r['code'],value,(ref[0],f'{money(amount)} × {shares[u]} / {total} = {money(value)}')))
+            # Retain the activity and Finance classification on direct sales.
+            trace = ref if r.get('activity') else (ref[0],f'{money(amount)} × {shares[u]} / {total} = {money(value)}')
+            assigned[month,u].append((r['code'],value,trace))
         layout.row('Sheet2',n,[r['reference'],*[split.get(u) for u in UNITS],amount,month,unit])
     layout.row('Sheet2',1,['Source',*UNITS,'Total','Month','Original unit or pool'],True)
     totals = defaultdict(list)

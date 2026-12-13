@@ -77,7 +77,9 @@ LEAD_ACTIONS = {
         # 2 Dec 2026: the management-accounts agent step (agent.finance) and drafting a milestone invoice
         # (finance.invoice.draft; migration 0107 lets the database guard accept the role for it). Invoice review, issue
         # and delivery, Finance review and publishing stay with their own authority.
-        'agent.finance', 'finance.invoice.draft',
+        # Investigation of accepted service usage uses the native billing agent.
+        # This grants neither usage acceptance nor invoice review, issue or delivery.
+        'agent.finance', 'agent.billing', 'finance.invoice.draft',
         # 3 Dec 2026: the Finance Lead confirms the costing price check (oracle) as her role, still only as the rule's
         # named oracle owner and independent of its preparer and owner.
         'costing.oracle.review',

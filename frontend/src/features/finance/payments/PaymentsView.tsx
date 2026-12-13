@@ -25,6 +25,7 @@ import {
   type Column,
  PageGate } from '@/components';
 import { tagTone } from '@/features/workspace/labels';
+import { PrepareInvoiceButton } from '@/features/start-work/PrepareInvoiceButton';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { usePhoneBack } from '@/shell/AppShell';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
@@ -343,7 +344,9 @@ function PaymentsViewBody() {
         Nothing matches your search and filters.
       </EmptyState>
     ) : (
-      <EmptyState title="No invoices">No invoices to show yet.</EmptyState>
+      <EmptyState title="No invoices" action={<PrepareInvoiceButton />}>
+        <span>No invoices to show yet.</span> Issued invoices appear here for payment checks and follow-up.
+      </EmptyState>
     );
   } else {
     list = (

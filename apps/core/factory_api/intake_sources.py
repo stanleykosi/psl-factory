@@ -145,6 +145,16 @@ def source_choices(actor, case, line, parent_id):
         choices['inputs.outcome_id'] = (EmergencyOutcome.objects.filter(profile__in=selected), ('implemented_at',),
                                         lambda made: f'Implemented {day(made)}')
     if line == 'pmo-finance/v1':
+        from apps.workflows.factory_invoice_intake import usage_candidates
+
+        choices['usage_id'] = (
+            usage_candidates(actor, case),
+            ('coverage__customer', 'coverage__service', 'coverage__contract',
+             'collective_acceptance__source__period', 'collective_acceptance__source__report_ref',
+             'collective_acceptance__source__version'),
+            lambda customer, service, contract, month, report, version:
+                f'{customer} · {service} · {month} · {contract} · {report} v{version}',
+        )
         coverage = BillingCoverage.objects.filter(case=case)
         current = coverage.exclude(Exists(coverage.filter(reference=OuterRef('reference'), version__gt=OuterRef('version'))))
         choices['coverage_id'] = (current, ('reference', 'version'), version_text)

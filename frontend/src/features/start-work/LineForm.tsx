@@ -141,6 +141,9 @@ export function LineDrawer({ form, line, lineKey, onBack, onClose, onStarted, pa
           <Callout kind="warning">{NOT_CONFIRMED}</Callout>
         </div>
       )}
+      {lineKey === 'pmo-finance/v1' && (
+        <p className="psl-hint">Choose the project and the record that supports the bill. Finance will check the amount before the invoice is issued.</p>
+      )}
       <ProjectPicker lineKey={lineKey} value={start.project} onChange={start.chooseProject} disabled={readOnly} error={start.errors.project} />
       <form.Form values={start.values} setValue={start.setValue} errors={start.errors} readOnly={readOnly} caseId={start.project?.case_id ?? null} line={line} project={start.project} onRevision={start.setRevision} />
       {notice?.kind === 'invalid' && notice.unmatched.map((problem, at) => <ProblemBox key={`${problem.name}-${at}`} problem={problem} />)}

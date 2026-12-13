@@ -55,9 +55,10 @@ def me(request):
     from django.conf import settings
     from apps.core import client_directory
     from apps.identity.role_work import workspace_positions
-    from .intake import report_choices
+    from .intake import menu_lines, report_choices
 
     actor = request.user
+    reports = report_choices(actor)
     positions = workspace_positions(actor)
     personas = [name for name in PERSONAS if cases_for(actor, name).exists()]
     destinations = (
@@ -81,8 +82,8 @@ def me(request):
                           'django_url': reverse(route) + ('?kind=project' if key == 'projects' else '')
                           if settings.PSL_DJANGO_UI else url}
                          for key, label, route, url, available in destinations],
-        'startable_lines': [line['definition'] for line in intake_options(actor)] + [
-            'finance-report-'+r['kind']+'/v1' for r in report_choices(actor)],
+        'startable_lines': [line['definition'] for line in menu_lines(intake_options(actor),reports)] + [
+            'finance-report-'+r['kind']+'/v1' for r in reports] + (['finance-payments/v1'] if reports else []),
         'csrf_token': get_token(request), 'assistant_agents': personas,
         # A person placed in several workspaces for one position (the PMO Lead on each escalation) shows it once.
         'positions': list({position['name']: position for position in reversed(positions)}.values())[::-1],
