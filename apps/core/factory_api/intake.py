@@ -5,6 +5,7 @@ from django import forms
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
@@ -23,6 +24,7 @@ from apps.workflows import (
 
 from apps.finance.settlement_models import Invoice
 from apps.pmo.models import Meeting, MeetingVersion
+from apps.pmo.rfp_models import RFPCase
 from apps.pmo.project_reference import project_reference
 from apps.workflows import reference_rule
 
@@ -304,11 +306,13 @@ def projects(request):
         raise Problem(422, 'invalid_filter', 'Choose a Start work type and a shorter project search.')
     cases = start_projects(request.user, line).order_by('title', 'pk')
     if search.strip():
-        cases = cases.filter(title__icontains=search.strip())
+        cases = cases.filter(Q(title__icontains=search.strip()) | Q(rfpcase__reference__icontains=search.strip()))
     page = Paginator(cases, 25).get_page(page_number(request))
     resource = WORKFLOW_INTAKE.get(line)
+    # two projects can share a name: the bid's reference tells them apart ("Ogun Fresh Farms · order and delivery app · OFF-RFP-2026-11-B")
+    bids = dict(RFPCase.objects.filter(case__in=list(page)).values_list('case_id', 'reference'))
     return {'items': [{
-        'case_id': case.pk, 'title': workspace_name(case), 'case_revision': case.revision, 'sample': case.synthetic,
+        'case_id': case.pk, 'title': ' · '.join(filter(None, [workspace_name(case), bids.get(case.pk)])), 'case_revision': case.revision, 'sample': case.synthetic,
         'django_url': reverse('factory_create', query={'case': case.pk, 'definition': line}),
         'source_options_url': f'/api/v1/projects/{case.pk}/intake-sources?line={line}',
         'workflow_intake_url': f'/api/v1/projects/{case.pk}/{resource}' if resource else None,

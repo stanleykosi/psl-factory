@@ -325,7 +325,9 @@ describe('the Costing station', () => {
     expect(screen.getByText('AUTOMATIC · WAITING', { selector: '.work-state' })).toBeTruthy();
     cleanup();
     await open(4733);
-    await waitFor(() => expect(within(screen.getByLabelText('Receipt')).getByRole('status').textContent).toBe('Calculating the cost from PSL’s costing rule. Nothing is needed from you now.'));
+    await waitFor(() => expect(within(screen.getByLabelText('Receipt')).getByRole('status').textContent).toBe('Calculating · usually takes about a minute'));
+    expect(screen.getByText('Calculating the cost from PSL’s costing rule. Nothing is needed from you now.')).toBeTruthy();
+    expect(screen.getByLabelText('Calculating the cost').tagName).toBe('PROGRESS');
     expect(document.querySelectorAll('.sl-block')[2].textContent).toContain('Calculating');
   });
 });

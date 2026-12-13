@@ -1116,7 +1116,8 @@ class PslLineTests(TestCase):
         f['work'].refresh_from_db()
         outcome = self.client.get(f'/api/v1/work/{f["work"].pk}/sow').json()['bid_outcome']
         self.assertEqual((outcome['can_record'], outcome['recorded']), (True, None))
-        self.assertEqual({row['role'] for row in outcome['approved_by']}, set(commercial.ROLES) - {'PM'})
+        # finding 59: every approver, the PM too, in the order the approvals run
+        self.assertEqual([row['role'] for row in outcome['approved_by']], list(commercial.ROLES))
         upload, data = self.award_letter(f)
         future = self.record_outcome_http(f, 'won', '', upload, data, decided_on=timezone.localdate() + timedelta(days=1))
         self.assertEqual(future.status_code, 422, future.content)

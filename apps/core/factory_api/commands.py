@@ -1,5 +1,7 @@
 import json
 
+from django import forms
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import Http404
 from django.urls import reverse
@@ -67,6 +69,25 @@ def record_minutes_answer(request, work_id, *, body):
     work = require_line(request.user, work_id, factory_minutes.DEFINITION)
     factory_minutes.record_client_answer(request.user, work.pk, body['expected_revision'], body['case_revision'],
                                          body['answer'], parse_date(body['answered_on']))
+    work.refresh_from_db(fields=['status', 'revision', 'lease_until'])
+    return result(work)
+
+
+class RenewNotesForm(forms.Form):
+    expected_revision = forms.IntegerField(min_value=1, max_value=REVISION['maximum'])
+    case_revision = forms.IntegerField(min_value=1, max_value=REVISION['maximum'])
+    notes_file = forms.FileField()
+
+
+@endpoint(method='POST', multipart=True, request=obj({**VERSIONS, 'notes_file': {'type': 'string', 'format': 'binary'}}), response=WORK_RESULT,
+          summary='Add the meeting notes again when the notes on file are too old to draft the minutes from')
+def renew_minutes_notes(request, work_id):
+    work = require_line(request.user, work_id, factory_minutes.DEFINITION)
+    form = RenewNotesForm(request.POST, request.FILES)
+    if not form.is_valid():
+        raise ValidationError('Choose the meeting notes file.')
+    data = form.cleaned_data
+    factory_minutes.renew_notes(request.user, work.pk, data['expected_revision'], data['case_revision'], data['notes_file'])
     work.refresh_from_db(fields=['status', 'revision', 'lease_until'])
     return result(work)
 

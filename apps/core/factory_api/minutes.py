@@ -53,12 +53,14 @@ def meeting_facts(meeting, grants):
             'decisions': [row['text'] for row in v.decisions]}
 
 
-def notes_facts(notes):
-    """Where the minutes came from: an uploaded file (its name) or typed notes, and who added them when."""
+def notes_facts(notes, too_old=False, can_replace=False):
+    """Where the minutes came from: an uploaded file (its name) or typed notes, and who added them when. `too_old`: the notes are past
+    the line's age limit, so Tola cannot draft from them (13 Dec 2026, finding 67); `can_replace`: this reader may add them again."""
     upload = None
     if notes.source.startswith(factory_minutes.UPLOADED_NOTES) and notes.source[len(factory_minutes.UPLOADED_NOTES):].isdigit():
         upload = CaseUpload.objects.filter(case=notes.case, pk=int(notes.source[len(factory_minutes.UPLOADED_NOTES):])).first()
-    return {'source': 'upload' if upload else 'typed', 'filename': upload.name if upload else None, 'added_by': name(notes.created_by), 'added_at': notes.created_at}
+    return {'source': 'upload' if upload else 'typed', 'filename': upload.name if upload else None, 'added_by': name(notes.created_by), 'added_at': notes.created_at,
+            'too_old': too_old, 'can_replace': can_replace}
 
 
 def context(work, actor, grants, confirmation, data, binding):
@@ -135,7 +137,8 @@ def context(work, actor, grants, confirmation, data, binding):
     'meeting': nullable(obj({'kind': TEXT, 'held_at': DATETIME, 'purpose': TEXT, 'summary': {'type': 'string'}, 'attendees': array(obj({
         'name': TEXT, 'side': choice('psl', 'client'), 'role': nullable(TEXT)}), limit=100),
         'decisions': array({'type': 'string'}, limit=50)})),
-    'notes': obj({'source': choice('upload', 'typed'), 'filename': nullable(TEXT), 'added_by': TEXT, 'added_at': DATETIME}),
+    'notes': obj({'source': choice('upload', 'typed'), 'filename': nullable(TEXT), 'added_by': TEXT, 'added_at': DATETIME,
+                  'too_old': BOOLEAN, 'can_replace': BOOLEAN}),
     'earlier': nullable(obj({'kind': TEXT, 'occurred_at': DATETIME, 'purpose': TEXT, 'summary': TEXT, 'participant_ids': array(ID), 'client_attendee_keys': array(TEXT),
                              'decisions': array(TEXT)})),
 }), summary='Read current minutes citations, confirmation, exact document and original recipient receipts')
@@ -150,6 +153,7 @@ def detail(request, work_id):
         extraction = factory_minutes.extraction(work)
         confirmation = factory_minutes.confirmation(work)
         active = not work.cancel_requested and work.status not in ('cancelled', 'followup_needed')
+        old = work.status != 'verified' and factory_minutes.notes_too_old(work, notes)
         answer = {'expected_revision': work.revision, 'case_revision': work.case.revision,
                   'source_head_id': work.source_head_id, 'notes_evidence_id': notes.pk,
                   'predecessor_id': data['meeting_version_id'], 'extraction_id': extraction.pk if extraction else None,
@@ -161,7 +165,7 @@ def detail(request, work_id):
                                    'proposed_client_owner': row['item'].get('client_owner') or None,
                                    'proposed_due_on': row['item'].get('due_on'),
                                    'evidence_id': notes.pk} for row in suggestion_rows(extraction, notes.pk)],
-                  'tola': tola_reading(work, extraction), 'notes': notes_facts(notes),
+                  'tola': tola_reading(work, extraction), 'notes': notes_facts(notes, old, bool(old and active and {'factory.manage', 'evidence.add'} <= grants)),
                   'document': None, 'delivery': None}
         binding = None
         if 'document.read' in grants:
@@ -170,6 +174,8 @@ def detail(request, work_id):
             except (PermissionDenied, ValidationError):
                 binding = None
         answer.update(context(work, actor, grants, confirmation, data, binding))
+        if binding is not None:   # a draft already exists, so the age of the notes no longer holds anything back
+            answer['notes'].update(too_old=False, can_replace=False)
         if binding is None:
             return answer
         version = binding.version
