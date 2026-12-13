@@ -99,3 +99,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 19:20 #362 (fix group B) merged on green. #361 + #362 deployed to production 19:16 (API, worker, app all SUCCESS, sign-in 200). Backup quota full (10/10), so per the design engineer's standing choice this relies on today's 04:22 daily backup. Note: the backend developer also deployed API/worker at 19:00.
 - 19:42 #363 (local tool copy_policy_snapshot) merged on green. Dev-only tool, nothing to deploy.
 - 19:43 Design engineer decided: remove the hidden reviews from ALL Finance steps (hand-off reviews on the 28 remaining F processes, and any in-work source review on Finance). Finance people's own visible decisions stay the check.
+- 21:58 #365 opened: no hidden reviews on any Finance step (39 tests OK locally; 13 specialist-loop failures pre-exist on main). #364 (invoicing backend) merged main, checks running. Both merge on green, then deploy together.
