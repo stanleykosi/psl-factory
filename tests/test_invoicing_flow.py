@@ -362,3 +362,40 @@ class InvoicingFlowTests(SignedSow, TransactionTestCase):
         # Only the stage billed on signing is ready; "Designs approved" bills nothing and tells Finance nothing.
         self.assertEqual([row['detail'] for row in self.alert_rows(f, 'invoice_ready')],
                          ['The SOW is signed. Invoice ₦6,237,000 for Contract signed is ready to prepare.'])
+
+    def test_the_project_page_sends_the_money_totals_and_the_record_facts(self):
+        from apps.core.factory_api import invoice_states
+        from apps.core.models import ClientContactRevision
+        from apps.core.project_journey import finance_facts
+
+        today = timezone.localdate()
+        f, coverage = self.ready(today + timedelta(days=7 - today.weekday()))
+        a, c = f['actor'], f['case']
+        ClientContactRevision.objects.create(case=c, purpose='billing', customer=coverage.customer, client_name='Client', name='Adaora Nwosu',
+                                             email='adaora@example.test', role='Operations Director', number=1, actor=a,
+                                             evidence=evidence(a, c, 'policy_decision', 'Synthetic contact proof (test data)'))
+        # Contract signed is sent and paid in full; UAT passed is sent and unpaid; Go-live is not invoiced.
+        signing = self.send(f, self.invoice(f, coverage, None, 'INV-SIGNING'))
+        paid(f, signing, coverage, '6237000.00', 'tx-signing')
+        complete_milestone(a, c.pk, 'UAT passed', evidence(a, c, 'completion', 'Client signed off UAT.').pk, rev(c))
+        run_once(case_id=c.pk)
+        self.send(f, self.invoice(f, coverage, Handoff.objects.get(case=c), 'INV-UAT'))
+
+        facts = finance_facts(a, c)
+        record = invoice_states.record(facts['record'])
+        value = signed_billing.terms(coverage)
+        self.assertEqual({key: record[key] for key in ('contract', 'invoiced', 'paid', 'left_to_invoice')},
+                         {'contract': '20790000.00', 'invoiced': '14553000.00', 'paid': '6237000.00', 'left_to_invoice': '6237000.00'})
+        self.assertEqual((record['reference'], record['version'], record['signed_on'], record['currency']),
+                         (value['reference'], value['document_number'], today, 'NGN'))
+        self.assertEqual((record['recorded_by'], record['contact'], record['plan_version']),
+                         (a.get_full_name() or a.get_username(), {'name': 'Adaora Nwosu', 'role': 'Operations Director'}, None))
+        self.assertEqual(record['approvers'], ['PM', 'PMO Lead', 'Finance Lead', 'CEO'])
+        stages = invoice_states.stages(facts['billing'])
+        self.assertEqual([(s['sent_on'], s['paid_on']) for s in stages], [(today, today), (today, None), (None, None)])
+        self.assertEqual([s['state']['code'] for s in stages], ['paid', 'sent', 'ready'])
+
+        # A reader who only completes milestones sees no amount and no contact, and no figure turns into 0.
+        limited = finance_facts(a, c, milestones_only=True)['record']
+        self.assertEqual([limited[key] for key in ('contract', 'invoiced', 'paid', 'left_to_invoice', 'contact')], [None] * 5)
+        self.assertEqual(limited['reference'], value['reference'])

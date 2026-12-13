@@ -123,7 +123,8 @@ COUNTS = {'type': 'integer', 'minimum': 0}
 TAB_LINK = obj({**LINK['properties'], 'api_url': TEXT})
 JOURNEY_FACTS = obj({'total': COUNTS, 'waiting': COUNTS, 'stopped': COUNTS,
     'finance': nullable(obj({'stages': nullable(COUNTS), 'delivered': nullable(COUNTS),
-        'next': nullable(TEXT), 'limited': BOOLEAN, 'billing': invoice_states.STAGES}, optional=('billing',))),
+        'next': nullable(TEXT), 'limited': BOOLEAN, 'billing': invoice_states.STAGES,
+        'record': nullable(invoice_states.RECORD)}, optional=('billing', 'record'))),
     'engagement': nullable(obj({'route': TEXT, 'reference': TEXT, 'manager': nullable(TEXT)}))})
 
 
@@ -153,7 +154,8 @@ def project(request, case_id):
         'facts': {**{key: journey[key] for key in ('total', 'waiting', 'stopped')},
                   'finance': {**{key: finance.get(key) for key in ('stages', 'delivered', 'next')},
                               'limited': finance.get('limited', False),
-                              'billing': invoice_states.stages(finance.get('billing', []))} if finance is not None else None,
+                              'billing': invoice_states.stages(finance.get('billing', [])),
+                              'record': invoice_states.record(finance.get('record'))} if finance is not None else None,
                   'engagement': {**engagement, 'manager': engagement.get('manager')} if engagement else None},
         'assistant': [{'agent': key, 'scope': 'project', 'api_url': '/api/v1/assistant/conversations'}
                       for key in PERSONAS if cases_for(request.user, key).filter(pk=case.pk).exists()]}

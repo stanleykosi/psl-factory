@@ -7,6 +7,7 @@ Ready to prepare · Draft · Sent (with its due date) · Overdue (with the days)
 yet is Not due yet; a balance that cannot be read is Awaiting verification (unknown is never zero). An invoice is due on its date,
 or on the day it was sent when that is later, and is overdue from the next day while it is unpaid; there is no payment window.
 """
+from datetime import date
 from decimal import Decimal
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -103,21 +104,96 @@ def of_stage(row, invoice, currency, as_of=None, *, budget=None, amounts=True):
     return state('waiting', detail=detail, due_date=row['plan_date'])
 
 
-def stage_list(case, *, amounts=True, as_of=None):
-    """Each billing stage of the project's signed SOW with its plain state, in the SOW's order ([] without a signed record)."""
+def _stage_rows(case, amounts, as_of):
+    """(coverage, terms, [(stage row, its current invoice, the stage as sent)]) of the signed record, or (None, None, [])."""
     coverage, value = signed_billing.record(case)
     if coverage is None:
-        return []
+        return None, None, []
     by_stage = signed_billing.invoices_by_stage(coverage, signed_billing.latest_invoices(coverage))
     out = []
     for row in signed_billing.stages(coverage, value):
         invoice = current(by_stage.get(row['position'], []))
-        out.append({'position': row['position'] + 1, 'name': row['name'], 'percent': row['percent'], 'on_signing': row['on_signing'],
-                    'milestone': row['planned'].name if row['planned'] else None,
-                    'amount': row['amount'] if amounts else None, 'currency': value['currency'],
-                    'invoice_reference': invoice.reference if invoice else None,
-                    'state': of_stage(row, invoice, value['currency'], as_of, amounts=amounts)})
-    return out
+        out.append((row, invoice, {
+            'position': row['position'] + 1, 'name': row['name'], 'percent': row['percent'], 'on_signing': row['on_signing'],
+            'milestone': row['planned'].name if row['planned'] else None,
+            'amount': row['amount'] if amounts else None, 'currency': value['currency'],
+            'invoice_reference': invoice.reference if invoice else None,
+            'state': of_stage(row, invoice, value['currency'], as_of, amounts=amounts)}))
+    return coverage, value, out
+
+
+def _sent_paid(invoice, stage):
+    """The day the invoice was sent, and the day of the last cash allocated to it once it is paid in full."""
+    from . import cash
+
+    issue = getattr(invoice, 'invoiceissue', None) if invoice else None
+    if issue is None:
+        return None, None
+    paid = None
+    if stage['state']['code'] == 'paid':
+        last = cash.allocations(issue=issue).order_by('-created_at').values_list('created_at', flat=True).first()
+        paid = timezone.localdate(last) if last else None
+    return timezone.localdate(issue.created_at), paid
+
+
+def stage_list(case, *, amounts=True, as_of=None):
+    """Each billing stage of the project's signed SOW with its plain state, in the SOW's order ([] without a signed record)."""
+    return [stage for _, _, stage in _stage_rows(case, amounts, as_of)[2]]
+
+
+APPROVERS = {'PM': 'PM', 'PMO Lead': 'PMO Lead', 'Head of PMO': 'PMO Lead', 'Finance': 'Finance Lead', 'CEO': 'CEO'}
+
+
+def _approvers(value):
+    """Who approved the price and split at Costing, in the order of the approval chain, from the approvals on the signed proposal."""
+    from apps.pmo.commercial import ROLES, latest_decisions
+    from apps.pmo.commercial_models import ClientResponse
+
+    response = ClientResponse.objects.select_related('revision').filter(pk=value['response']).first()
+    if response is None:
+        return []
+    given = {APPROVERS.get(role, role) for role, d in latest_decisions(response.revision).items() if d.verdict == 'approve'}
+    return [APPROVERS.get(role, role) for role in ROLES if APPROVERS.get(role, role) in given]
+
+
+def _facts(case, coverage, value, rows, amounts):
+    """The signed record's own facts and totals for the Money tab. Amounts and the billing contact need Finance read."""
+    from apps.core.models import ClientContactRevision
+    from apps.pmo.commercial_models import ClientResponse
+    from apps.pmo.plan_revision_models import PlanRevision
+
+    response = ClientResponse.objects.select_related('actor').filter(pk=value['response']).first()
+    plan = PlanRevision.objects.filter(case=case).order_by('-packet_id', '-number').values_list('number', flat=True).first()
+    contact = (ClientContactRevision.objects.filter(case=case, purpose='billing', customer=coverage.customer).order_by('-number').first()
+               if amounts else None)
+    totals = {'contract': None, 'invoiced': None, 'paid': None, 'left_to_invoice': None}
+    if amounts:
+        sent = [(invoice, stage) for _, invoice, stage in rows
+                if invoice is not None and stage['state']['code'] in ('sent', 'overdue', 'part_paid', 'paid', 'unknown')]
+        cents = lambda amount: amount.quantize(Decimal('0.01'))
+        contract = Decimal(value['total'])
+        invoiced = cents(sum((invoice.amount for invoice, _ in sent), Decimal(0)))
+        unreadable = any(stage['state']['code'] == 'unknown' or stage['state']['paid'] is None for _, stage in sent)
+        totals = {'contract': contract, 'invoiced': invoiced, 'left_to_invoice': contract - invoiced,
+                  'paid': None if unreadable else cents(sum((stage['state']['paid'] for _, stage in sent), Decimal(0)))}
+    return {'reference': value['reference'], 'version': value['document_number'], 'signed_on': date.fromisoformat(value['signed_on']),
+            'recorded_by': (response.actor.get_full_name() or response.actor.get_username()) if response else None,
+            'contact': {'name': contact.name, 'role': contact.role or None} if contact else None,
+            'approvers': _approvers(value), 'plan_version': plan, 'currency': value['currency'],
+            'basis': 'fixed price, billed by milestone', **totals}
+
+
+def billing(case, *, amounts=True, as_of=None):
+    """(stages, record facts) for the project page: each stage with its state and sent and paid days, and the signed record's totals.
+    ([], None) without a signed record."""
+    coverage, value, rows = _stage_rows(case, amounts, as_of)
+    if coverage is None:
+        return [], None
+    stages = []
+    for _, invoice, stage in rows:
+        sent, paid = _sent_paid(invoice, stage)
+        stages.append({**stage, 'sent_on': sent, 'paid_on': paid})
+    return stages, _facts(case, coverage, value, rows, amounts)
 
 
 def alerts(actor):
