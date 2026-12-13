@@ -56,11 +56,17 @@ class PmLinesHaveNoHandoffTests(TestCase):
     def test_every_pm_line_is_exempt_and_finance_and_documents_are_not(self):
         exempt = native_stations.no_handoff_processes()
         self.assertEqual(exempt, {row['id'] for row in json.loads(Path('contracts/process-map.json').read_text())['rows']
-                                  if row['department'] == 'PMO' and row['id'] in native_stations.PROCESSES})
-        self.assertEqual(len(exempt), 34)
+                                  if row['department'] == 'PMO' and row['id'] in native_stations.PROCESSES} | {'F34'})
+        self.assertEqual(len(exempt), 35)
         self.assertTrue({'P01', 'P02', 'P08', 'P09', 'P19', 'P22', 'P45', 'P63'} <= exempt)
         self.assertTrue({'P04', 'P05', 'P10', 'P11', 'P12', 'P13', 'P15', 'P20', 'P52', 'P53'} <= exempt)  # 12 Dec: whole PMO department
         self.assertFalse({'F02', 'F40'} & exempt)
+
+    def test_the_milestone_hand_off_to_finance_has_no_review(self):
+        # 13 Dec 2026 (finding 68): a completed milestone goes straight to Finance; other Finance processes keep theirs.
+        self.policy_lists('F34', 'F02')
+        self.assertFalse(native_stations.enabled_for(self.case, 'F34'))
+        self.assertTrue(native_stations.enabled_for(self.case, 'F02'))
 
     def test_the_sow_step_makes_no_handoff_and_does_not_block(self):
         self.policy_lists('P08', 'P09', 'P11')
