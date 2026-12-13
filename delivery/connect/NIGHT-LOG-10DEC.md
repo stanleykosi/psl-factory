@@ -85,3 +85,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 04:45 Design engineer approved deleting backups pre-347 and pre-348 (Railway 10-backup limit); both deleted. #354 merged; one backup and deploy will cover #354 and #355 together.
 - 13 Dec 13:05 Design engineer: deploy main using Railway's 04:22 daily backup (backup limit full again). #354 and #355 merged and deployed (API, worker); app unchanged (deployed 12:20 by someone else). Railway CLI broke during self-update; reinstalled. Production: identity 0024 and workflows 0135 applied; PMO Member may complete milestones on Ogun; minutes work 12 woken (ready).
 - 13:50 Production: PM completed Designs approved (no billing stage, so nothing to Finance). Minutes blocked by the 24-hour notes limit (finding 67).
+- 14:05 Production: PM completed UAT passed. Finance hand-offs (works 13, 14, F34) stuck on an unverified hidden review; no invoice (finding 68). Held for the design engineer: Finance.

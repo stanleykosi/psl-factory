@@ -1,6 +1,7 @@
 """Production end-to-end test kit (fictional client Ogun Fresh Farms). Synthetic data, every page marked DEMO.
 Usage:
   make_kit.py                      -> RFP, award letter, kickoff transcript, design sign-off (milestone evidence)
+  make_kit.py uat                  -> UAT sign-off (evidence for the UAT passed milestone)
   make_kit.py sow PRICE S1 S2 S3   -> signed SOW with the price and three billing-stage shares (percent) from Costing
 """
 import sys
@@ -62,6 +63,16 @@ def kit():
         p(f'Approved by {CONTACT}, for {CLIENT} (fictional), 9 December 2026.'),
     ])
 
+def uat():
+    build('ogun-uat-signoff.pdf', 'User acceptance testing · milestone sign-off', [
+        p(f'{CLIENT} · 12 December 2026 · Reference {REF}'), Spacer(1, 10),
+        p('Five of our retailers tested the retailer app and our staff tested the back office from 9 to 11 December 2026 '
+          '(ordering, delivery tracking, order confirmation, route planning and the daily report).'),
+        p('All agreed test cases passed. The two small issues found (a typo on the order screen and a slow report filter) were fixed '
+          'and re-tested on 11 December. We accept the system as tested.'), Spacer(1, 10),
+        p(f'Accepted by {CONTACT}, for {CLIENT} (fictional), 12 December 2026.'),
+    ])
+
 def sow(price, shares):
     price = Decimal(price); shares = [Decimal(s) for s in shares]
     names = ['Contract signed', 'UAT passed', 'Full rollout']
@@ -77,4 +88,5 @@ def sow(price, shares):
 
 if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == 'sow': sow(sys.argv[2], sys.argv[3:6])
+    elif len(sys.argv) > 1 and sys.argv[1] == 'uat': uat()
     else: kit()
