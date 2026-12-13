@@ -40,6 +40,9 @@ def describe(job):
         'draft':'The draft is ready for your review.',
         'failed':'Preparation stopped. Check access and the latest inputs, then retry.',
     }
+    if state == 'failed' and job.findings.get('provider_status') in (401,403):
+        messages['failed'] = ('The AI provider refused access. Your source records are saved. '
+                              'Ask an administrator to restore access, then retry preparation.')
     return dict(state=state,edition=job.edition_id if visible else None,
                 message=messages[state],revision=job.revision,
                 priority=[x['source'] for x in job.findings.get('gaps',[])])
@@ -158,6 +161,14 @@ def finish(claimed,pin,routing):
     log(job,'checked',route=routing,tools=result['tools'],sources=run.result['input_ids'],
         missing=[x['source'] for x in result['gaps']],differences=len(result['differences']),
         passed=result['passed'],checks=result['checks'])
+    if routing.get('provider_status') in (401,403):
+        # Keep the calculation and source checks available. A rejected live
+        # request is never an automatic draft or a completed model review.
+        job.state = 'failed'
+        job.findings = {'provider_status': routing['provider_status']}
+        job.save(update_fields=['state','findings'])
+        log(job,'failed',error='provider_access',provider_status=routing['provider_status'])
+        return
     job.findings = {'gaps':[{'source':x['source']} for x in result['gaps']]}
     job.state = 'waiting'
     if not result['gaps'] and any(run.batches.values()):
