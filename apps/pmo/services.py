@@ -146,9 +146,14 @@ def complete_milestone(actor, case_id, name, evidence_id, expected):
     evidence = guard_complete(actor,case,name,evidence_id)
     milestone = Milestone.objects.create(case=case, name=name, evidence=evidence, completed_by=actor)
     key = f'milestone:{milestone.pk}:finance:v1'
-    # Deliberately narrow Finance projection, no entire project payload or automatic invoice.
-    Outbox.objects.create(case=case, milestone=milestone, actor=actor, operation_key=key,
-        payload={'milestone_id': milestone.pk, 'name': name, 'evidence_id': evidence.pk, 'evidence_sha256': evidence.sha256})
+    # 13 Dec 2026 (design engineer): only a milestone that bills reaches Finance; one with no billing stage opens no hand-off.
+    from apps.finance.signed_billing import bills
+    if bills(case, name):
+        # Deliberately narrow Finance projection, no entire project payload or automatic invoice.
+        Outbox.objects.create(case=case, milestone=milestone, actor=actor, operation_key=key,
+            payload={'milestone_id': milestone.pk, 'name': name, 'evidence_id': evidence.pk, 'evidence_sha256': evidence.sha256})
+    else:
+        key = None
     event(actor, case, 'milestone.completed', milestone=milestone.pk, operation_key=key)
     bump(case)
     return milestone
