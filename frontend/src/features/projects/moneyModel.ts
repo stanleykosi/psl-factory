@@ -90,6 +90,8 @@ export const stageLabel = (item: Pick<MoneyItem, 'label' | 'stage_position'>) =>
 export type InvoiceState = NonNullable<MoneyItem['state']>;
 type BillingFacts = NonNullable<Journey['facts']['finance']>;
 export type BillingStage = NonNullable<BillingFacts['billing']>[number];
+/** The signed record's own facts and totals, when the project read sends them (null amounts stay Unknown, never 0). */
+export type BillingRecord = NonNullable<BillingFacts['record']>;
 
 export type StageRow = {
   position: number;
@@ -104,6 +106,8 @@ export type StageRow = {
   state: InvoiceState;
   due: string | null;
   completedAt: string | null;
+  sentOn: string | null;
+  paidOn: string | null;
 };
 
 /** The project read's billing stages, each with the planned due date, completion and printable invoice the money read adds. */
@@ -124,6 +128,8 @@ export function stageRows(billing: readonly BillingStage[], items: readonly Mone
       state: stage.state,
       due: item?.due_date ?? stage.state.due_date,
       completedAt: item?.completed_at ?? null,
+      sentOn: stage.sent_on ?? null,
+      paidOn: stage.paid_on ?? null,
     };
   });
 }
@@ -133,9 +139,10 @@ export type StateTone = 'ready' | 'draft' | 'sent' | 'overdue' | 'paid' | 'waiti
 const TONES: Record<InvoiceState['code'], StateTone> = { waiting: 'waiting', ready: 'ready', draft: 'draft', sent: 'sent', overdue: 'overdue', part_paid: 'sent', paid: 'paid', voided: 'waiting', unknown: 'waiting' };
 
 /** The tag for an invoice state: the API's own label, with the due date on a sent invoice and the days on an overdue one. */
-export function stateTag(state: InvoiceState): { tone: StateTone; text: string } {
+export function stateTag(state: InvoiceState, paidOn?: string | null): { tone: StateTone; text: string } {
   const tone = TONES[state.code];
   const days = state.days_overdue;
+  if (state.code === 'paid' && paidOn) return { tone, text: `${state.label} · ${formatDayMonth(paidOn)}` };
   if (state.code === 'overdue' && days !== null) return { tone, text: `${state.label} · ${days} ${days === 1 ? 'day' : 'days'}` };
   if ((state.code === 'sent' || state.code === 'part_paid') && state.due_date) return { tone, text: `${state.label} · due ${formatDayMonth(state.due_date)}` };
   return { tone, text: state.label };
@@ -157,6 +164,17 @@ export function stageAmount(amount: string | null, currency: string): string | u
   if (digits === UNKNOWN) return undefined;
   const whole = digits.endsWith('.00') ? digits.slice(0, -3) : digits;
   return currency === 'NGN' ? `₦${whole}` : `${currency} ${whole}`;
+}
+
+const CURRENCY_NAMES: Record<string, string> = { NGN: 'Naira', USD: 'US dollars', EUR: 'Euro', GBP: 'Pounds' };
+
+/** "Naira · fixed price, billed by milestone": the currency's name (its code when unnamed) and the API's basis. */
+export const contractBasis = (record: Pick<BillingRecord, 'currency' | 'basis'>) => `${CURRENCY_NAMES[record.currency] ?? record.currency} · ${record.basis}`;
+
+/** "the PM, PMO Lead, Finance Lead and CEO": the approvers in the order sent. */
+export function approverList(approvers: readonly string[]): string {
+  const named = approvers.map((a, i) => (i === 0 ? `the ${a}` : a));
+  return named.length < 2 ? named.join('') : `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`;
 }
 
 /** The signed SOW's source on any stage row: when the billing record was made from it. */

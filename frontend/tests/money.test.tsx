@@ -167,12 +167,12 @@ const ITEMS = [
 ];
 
 /** The mock's project and money reads with the billing stages and money items this test names. */
-function serve(billing: unknown[] | null, items: unknown[] | 'mock' = ITEMS) {
+function serve(billing: unknown[] | null, items: unknown[] | 'mock' = ITEMS, record?: unknown) {
   respond = (url) => {
     const real = fromMock(url, persona);
     if (url.pathname.endsWith('/money') && items !== 'mock' && real.status === 200) return real.clone().json().then((body: Body) => json(200, { ...body, items, as_of: '2027-04-19T08:10:00Z' }));
     if (/\/projects\/[^/]+$/.test(url.pathname) && billing && real.status === 200) {
-      return real.clone().json().then((body: { facts: Body }) => json(200, { ...body, facts: { ...body.facts, finance: { stages: billing.length, delivered: 0, next: null, limited: false, billing } } }));
+      return real.clone().json().then((body: { facts: Body }) => json(200, { ...body, facts: { ...body.facts, finance: { stages: billing.length, delivered: 0, next: null, limited: false, billing, ...(record === undefined ? {} : { record }) } } }));
     }
     return real;
   };
@@ -249,6 +249,67 @@ describe('the billing record', () => {
     expect(summary.textContent).toContain('16 May');
     expect(summary.textContent).toContain('Updated 19 Apr 09:10');
     expect(text()).not.toMatch(/total|₦6,000,000|₦3,000,000\.00/i);
+  });
+});
+
+const RECORD = {
+  reference: 'LH-SOW-2026-014',
+  version: 1,
+  signed_on: '2026-12-07',
+  recorded_by: 'Camala Chelsea',
+  contact: { name: 'Adaora Nwosu', role: 'Operations Director' },
+  approvers: ['PM', 'PMO Lead', 'Finance Lead', 'CEO'],
+  plan_version: 1,
+  currency: 'NGN',
+  basis: 'fixed price, billed by milestone',
+  contract: '28600000.00',
+  invoiced: '20020000.00',
+  paid: '8580000.00',
+  left_to_invoice: '8580000.00',
+};
+const SENT = BILLING.map((s, i) => ({ ...s, sent_on: i === 0 ? '2026-12-14' : i === 1 ? '2027-04-15' : null, paid_on: i === 0 ? '2026-12-19' : null }));
+
+describe('the totals and facts the API sends', () => {
+  it('shows the contract value, the Total row and every summary amount the record carries', async () => {
+    serve(SENT, ITEMS, RECORD);
+    await open();
+    const summary = screen.getByRole('complementary', { name: 'Summary' });
+    expect(summary.textContent).toContain('ContractSigned SOW LH-SOW-2026-014₦28,600,000');
+    expect(summary.textContent).toContain('Invoiced so far2 of 3 stages₦20,020,000');
+    expect(summary.textContent).toContain('Paid so farContract signed · paid 19 Dec 2026₦8,580,000');
+    expect(summary.textContent).toContain('Left to invoiceFull rollout₦8,580,000');
+    expect(summary.textContent).toContain('REFERENCESigned SOWPlan version 1Costing approval');
+    const rows = [...panel().querySelectorAll('.money__row')].map((r) => r.textContent);
+    expect(rows).toContain('Contract value₦28,600,000Naira · fixed price, billed by milestone');
+    expect(panel().querySelector('.money__total')!.textContent).toBe('Total · 3 stages₦28,600,000The signed SOW’s total fee');
+  });
+
+  it('shows the signed SOW reference, who recorded it, the invoice contact and who approved at Costing', async () => {
+    serve(SENT, ITEMS, RECORD);
+    await open();
+    expect(text()).toContain('approved at Costing by the PM, PMO Lead, Finance Lead and CEO, so nothing');
+    expect(text()).toContain('Contact for invoices: Adaora Nwosu, Operations Director');
+    expect(text()).toContain('Signed SOW LH-SOW-2026-014Signed Mon 7 Dec 2026 · recorded by Camala Chelsea');
+  });
+
+  it('writes Paid with its day and "sent" with its day under the invoice reference', async () => {
+    serve(SENT, ITEMS, RECORD);
+    await open();
+    const [first, second] = stages();
+    expect(first.querySelector('.money__invoice .money__tag')!.textContent).toBe('Paid · 19 Dec');
+    expect(first.textContent).toContain('INV-0001 · sent 14 Dec');
+    expect(second.querySelector('.money__invoice .money__tag')!.textContent).toBe('Overdue · 3 days');
+    expect(second.textContent).toContain('INV-0002 · sent 15 Apr');
+  });
+
+  it('a total the API sends as null shows no amount (never 0), and no record keeps today\'s record with no value rows', async () => {
+    serve(BILLING, ITEMS, { ...RECORD, contract: null, invoiced: null, paid: null, left_to_invoice: null, contact: null, approvers: [], plan_version: null });
+    await open();
+    const summary = screen.getByRole('complementary', { name: 'Summary' });
+    expect(summary.textContent).toContain('Invoiced so far2 of 3 stages');
+    expect(summary.textContent).not.toMatch(/₦28|₦20,020|₦8,580|Signed SOW LH/);
+    expect(text()).not.toMatch(/Contract value|Total ·|Contact for invoices|Costing approval|Plan version/);
+    expect(text()).toContain('approved at Costing, so nothing');
   });
 });
 
