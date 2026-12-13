@@ -55,6 +55,7 @@ def me(request):
     from django.conf import settings
     from apps.core import client_directory
     from apps.identity.role_work import workspace_positions
+    from .intake import report_choices
 
     actor = request.user
     positions = workspace_positions(actor)
@@ -69,6 +70,10 @@ def me(request):
          client_directory.active_links(client_directory.visible_links(actor)).exists()),
         ('assistant', 'Assistant', 'design_agents', '/assistant', True),
     )
+    if any(p['role'] == 'finance-lead' for p in positions):
+        destinations += (('finance_reports','Finance','home','/finance/reports',True),)
+    if any(p['role']=='ceo' or p['role']=='admin' and p['mode'] in ('lead','administrator') for p in positions):
+        destinations += (('revenue','Revenue','home','/finance/revenue',True),)
     return {
         'name': actor.get_full_name() or actor.get_username(),
         'work_desk_url': reverse('connected_factory_work') if settings.PSL_DJANGO_UI else '/my-work',
@@ -76,7 +81,8 @@ def me(request):
                           'django_url': reverse(route) + ('?kind=project' if key == 'projects' else '')
                           if settings.PSL_DJANGO_UI else url}
                          for key, label, route, url, available in destinations],
-        'startable_lines': [line['definition'] for line in intake_options(actor)],
+        'startable_lines': [line['definition'] for line in intake_options(actor)] + [
+            'finance-report-'+r['kind']+'/v1' for r in report_choices(actor)],
         'csrf_token': get_token(request), 'assistant_agents': personas,
         # A person placed in several workspaces for one position (the PMO Lead on each escalation) shows it once.
         'positions': list({position['name']: position for position in reversed(positions)}.values())[::-1],

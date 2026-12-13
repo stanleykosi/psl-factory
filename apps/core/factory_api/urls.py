@@ -7,7 +7,7 @@ from django.http import JsonResponse
 from django.urls import path, re_path
 from django.views.decorators.http import require_safe
 
-from . import bid_review, finance_readings, intuit, support_contract
+from . import bid_review, finance_readings, finance_reports, intuit, support_contract
 from . import (
     accounting, accounting_work, accounts, agents, archive_files, assets, assistant_drafts, authority_recovery,
     bank_payments, bid_assignments, bid_delivery, bid_pricing, bid_requirements, bid_responses, bid_submission, business_units, changes,
@@ -29,6 +29,14 @@ from .refusal_codes import START_REFUSAL_CODES
 
 PREFIX = '/api/v1/'
 ROUTES = (
+    ('finance/reports', finance_reports.options),
+    ('finance/reports/<uuid:case_id>/month/<str:period>', finance_reports.month, finance_reports.prepare),
+    ('finance/reports/<uuid:case_id>/edition/<int:edition_id>', finance_reports.report, finance_reports.review),
+    ('finance/reports/<uuid:case_id>/edition/<int:edition_id>/explain', finance_reports.explain),
+    ('finance/reports/<uuid:case_id>/edition/<int:edition_id>/file', finance_reports.export),
+    ('finance/reports/<uuid:case_id>/activity', finance_reports.capture),
+    ('finance/reports/<uuid:case_id>/activity/<int:entry_id>', finance_reports.decide),
+    ('finance/revenue/<uuid:case_id>/<str:day>', finance_reports.tracker),
     ('setup/accounting-connection', intuit.status),
     ('setup/accounting-connection/authorize', intuit.start),
     ('setup/accounting-connection/disconnect', intuit.disconnect),
@@ -471,7 +479,7 @@ def contract():
                               'headers': {'Location': {'schema': TEXT}}}},
     }}
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.112.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.113.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

@@ -9,6 +9,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Callout, Loading } from '@/components';
 
 import { DrawerFrame } from './DrawerFrame';
+import { FinanceReportDrawer } from '@/features/finance/reports/FinanceReportDrawer';
+import { today, type Kind } from '@/features/finance/reports/service';
 import { isStartable, LineChooser } from './LineChooser';
 import { LineDrawer } from './LineForm';
 import { lineFormFor, ownLineFor } from './lines';
@@ -19,7 +21,7 @@ import './start-work.css';
 
 export type StartEntry = 'default' | 'chooser';
 
-type Step = { kind: 'entry' } | { kind: 'chooser' } | { kind: 'line'; line: Line; project?: Project };
+type Step = { kind: 'entry' } | { kind: 'chooser' } | { kind: 'report'; format: Kind; title: string } | { kind: 'line'; line: Line; project?: Project };
 
 export function StartWorkDrawer({ onClose, prefill, caseId, onStarted: started, onConflict }: {
   /** Every entry opens the chooser; kept so callers need not change. */
@@ -112,6 +114,8 @@ export function StartWorkDrawer({ onClose, prefill, caseId, onStarted: started, 
     },
   };
   const own = view.kind === 'line' ? ownLineFor(view.line.key) : undefined;
+  if (view.kind === 'report') return <FinanceReportDrawer kind={view.format} title={view.title}
+    onBack={() => setStep({ kind: 'chooser' })} onClose={onClose} />;
   if (view.kind === 'line' && own) {
     return <own.Own key={own.key} onBack={() => setStep({ kind: 'chooser' })} onClose={onClose} pathname={pathname} />;
   }
@@ -138,6 +142,12 @@ export function StartWorkDrawer({ onClose, prefill, caseId, onStarted: started, 
       state={state}
       onRetry={() => void reload()}
       onNext={(line) => setStep({ kind: 'line', line })}
+      onReport={(format,title) => {
+        if (format==='payments' || format==='activity' || format==='close') {
+          onClose();
+          router.push(format==='payments' ? '/finance/payments' : format==='activity' ? '/finance/reports?activity=1#activity' : '/finance/month-end?period='+today().slice(0,7));
+        } else setStep({ kind: 'report',format,title });
+      }}
       onClose={onClose}
       pathname={pathname}
     />

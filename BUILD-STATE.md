@@ -1,5 +1,15 @@
 # PSL Operations Factory build state
 
+## 12 December 2026 · Finance work and daily revenue
+
+Released in #353. Four report layouts passed anonymised Railway rehearsals. Production visual checks covered both Finance roles and both executive tracker roles. The billing and payroll evidence still needs business confirmation.
+
+Implemented four report formats, preserved project invoice preparation and Finance lines, added payment, service activity and month-end navigation, reviewed fee entry, private Excel copies, Chidi citations and separate CEO/Admin tracking. The reader checks selected workbook totals and fills supported missing outputs with complete inputs. Saved figures and generated amounts remain distinct. Live source coverage and payroll amounts are still pending. These checks do not constitute an approved close.
+
+## 12 December 2026 · Finance work and daily revenue
+
+Implemented four report formats, preserved project invoice preparation and Finance lines, added payment, service activity and month-end navigation, reviewed fee entry, private Excel copies, Chidi citations and separate CEO/Admin tracking. The reader checks selected workbook totals and fills supported missing outputs with complete inputs. Saved figures and generated amounts remain distinct. Live source coverage and payroll amounts are still pending. These checks do not constitute an approved close.
+
 ## 11 December 2026 · QuickBooks Online connection in Admin Setup
 
 The Admin can start consent, verify the configured company, reconnect and revoke access. The Finance invoice reader consumes the managed grant and handles token rotation. Both environments have separate company configuration. A live connection requires that environment’s Intuit client ID, client secret, company ID and company administrator consent.

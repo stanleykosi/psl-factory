@@ -1,5 +1,17 @@
 # Actual test execution ledger
 
+## 12 December 2026 · Finance reporting on Railway
+
+PR #353 passed 6,177 frontend and 131 backend tests on GitHub. The final isolated Railway rerun passed 16 report and contract tests, then 67 focused frontend tests with the layout change. Anonymised full-layout rehearsals reopened exports with 34 management, 4 unit, 81 receivables and 1 forecast source tabs, plus one review tab per file. Mapped figure counts were 104, 51, 43 and 57. Structural checks do not certify every source formula.
+
+Release 29ceb3f38e13 reached SUCCESS on all six Railway services. The local and deployed OpenAPI files matched. Both databases showed Finance 0093 and workflows 0135 applied. Codex in-app production checks with temporary synthetic users covered 7 member and 13 lead entry points, invoice evidence selection, payments, the month-end empty state, activity review and the CEO/Admin daily tracker. One accepted fee showed separately from unknown collections. Unpriced activity had no enabled acceptance action. Inspected desktop, tablet and phone layouts. No production invoice, real payroll upload or live provider request. All temporary login sets were disabled and the isolated test service removed.
+
+In the Codex browser on design-acceptance, a synthetic Finance member opened all four saved formats through Start work, asked Chidi for a summary with cell references and submitted a forecast. A separate Finance Lead saw 13 permitted choices including invoice preparation and approved that forecast. The approval appeared beside the submission. The member had no approval action. Temporary sign-ins were disabled. Desktop and narrow layouts were checked and an empty cell at intermediate widths prompted a grid correction. Production verification is separate from this evidence.
+
+The isolated design service ran PostgreSQL 16 migrations and 16/16 report and contract tests, including admission, line visibility, review separation, source changes, Chidi and workbook export. Object storage used test doubles. Four reduced layouts with original aggregate figures and anonymised records reproduced the April profit match and the sales and June balance differences. Five layout tests included filling blank totals without overriding entered amounts. No source workbook was committed or posted into production.
+
+The mixed 80-test run passed 64 initially. Fifteen tests required the retired Django pages enabled and one required the design CSVs in the test archive. All fifteen passed on rerun with the legacy switch, including an isolated retry after concurrent test database cleanup deadlocked. Contract checks passed with both CSVs. Frontend initially had ten failures plus the missing design fixture. Fixed shared title regressions, isolated report upload from bid intake and used the existing design tokens. The affected 360 tests passed on Railway. Two Git-history tests require a checkout with history in CI.
+
 ## 11 December 2026 · QuickBooks Online company connection
 
 Railway ran the tests in an isolated service with PostgreSQL 16, synthetic staff and a simulated Intuit transport. The first run passed all seven new consent and managed invoice-read tests. Three archived ledger-page tests used production's retired routes and one API inventory test lacked its tracked CSV in the disposable image. The repeat uses the archived URL configuration only for those three tests and includes the inventory and its replay plan.

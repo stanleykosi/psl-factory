@@ -1,0 +1,58 @@
+from django.conf import settings
+from django.db import models
+
+from apps.core.models import AppendOnly
+
+
+class ReportEdition(AppendOnly):
+    """One immutable calculation. Corrections append a new edition under the case lock."""
+    case = models.ForeignKey('core.Case', on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    period = models.CharField(max_length=7)
+    kind = models.CharField(max_length=20)
+    version = models.PositiveIntegerField()
+    name = models.CharField(max_length=160)
+    key = models.CharField(max_length=64)
+    sha256 = models.CharField(max_length=64)
+    size = models.PositiveIntegerField()
+    result = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['case','period','kind','version'], name='finance_report_edition')]
+
+
+class ReportAction(AppendOnly):
+    edition = models.ForeignKey(ReportEdition, on_delete=models.PROTECT, related_name='actions')
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    action = models.CharField(max_length=20)
+    reason = models.TextField()
+    payload = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class RevenueEntry(AppendOnly):
+    """Events are distinct from issued invoices and verified payment allocations."""
+    case = models.ForeignKey('core.Case', on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    day = models.DateField()
+    unit = models.CharField(max_length=30)
+    service = models.CharField(max_length=60)
+    reference = models.CharField(max_length=100)
+    customer = models.CharField(max_length=120)
+    evidence = models.CharField(max_length=400)
+    quantity = models.DecimalField(max_digits=20, decimal_places=4)
+    rate = models.DecimalField(max_digits=22, decimal_places=6, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['case','reference'], name='finance_revenue_source')]
+        indexes = [models.Index(fields=['case','day'],name='revenue_scope_date')]
+
+
+class RevenueDecision(AppendOnly):
+    entry = models.OneToOneField(RevenueEntry, on_delete=models.PROTECT, related_name='decision')
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    accepted = models.BooleanField()
+    reason = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
