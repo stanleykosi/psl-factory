@@ -154,8 +154,11 @@ function MyWorkBody({ finance }: { finance: boolean }) {
   // page does not open it again; the list reads itself again after a write
   const closeAssign = () => router.replace(`/my-work${viewSearch({ ...viewRef.current, assign: undefined })}`, { scroll: false });
 
-  if (list.status === 'error' && !unassigned && list.error.kind === 'unauthenticated') return <SignedOutState pathname="/my-work" />;
-  if (countsState.status === 'error' && countsState.error.kind === 'unauthenticated') return <SignedOutState pathname="/my-work" />;
+  const signedOut = (list.status === 'error' && !unassigned && list.error.kind === 'unauthenticated')
+    || (countsState.status === 'error' && countsState.error.kind === 'unauthenticated');
+  const asOf = ready?.asOf ?? counts?.as_of;
+  const reviews = useFinanceInbox(finance && !signedOut, asOf);
+  if (signedOut) return <SignedOutState pathname="/my-work" />;
 
   const shownTabs = QUEUES.filter((x) => x.key !== 'unassigned' || showUnassigned(counts, view.queue));
   const current = QUEUES.find((x) => x.key === view.queue)!;
@@ -165,8 +168,6 @@ function MyWorkBody({ finance }: { finance: boolean }) {
   const startedTab = tabCount(counts, 'mine');
   // SCR-01-*-empty: an empty Needs me shows the caught-up view without the search bar.
   const caughtUp = ready !== undefined && ready.items.length === 0 && ready.more === 'done' && !narrowed && view.queue === 'needs_me';
-  const asOf = ready?.asOf ?? counts?.as_of;
-  const reviews = useFinanceInbox(finance, asOf);
   const records = finance ? undefined : recordsText(counts);
   const refreshFailed = failedView === viewSearch(view);
 

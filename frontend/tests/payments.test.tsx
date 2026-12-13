@@ -120,6 +120,9 @@ describe('model', () => {
   it('knownAmountText: only a two-decimal string is an amount; null and malformed are never 0', () => {
     expect(knownAmountText('3500000.00', 'NGN')).toBe('₦3,500,000.00');
     expect(knownAmountText('12000.00', 'USD')).toBe('USD 12,000.00');
+    expect(knownAmountText('32.25000000', 'NGN')).toBe('₦32.25');
+    expect(knownAmountText('0.00000000', 'NGN')).toBe('₦0.00');
+    expect(knownAmountText('32.25010000', 'NGN')).toBeUndefined();
     for (const bad of [null, undefined, '', 'abc', '12', '1.5', '1,000.00', '-']) expect(knownAmountText(bad as string, 'NGN')).toBeUndefined();
     expect(figureText(null, 'NGN', 'gross')).toBeUndefined();
     expect(figureText('0.00', 'NGN', 'gross')).toBe('₦0.00 gross');
@@ -341,10 +344,11 @@ describe('action links follow the API (AC 11)', () => {
   it('links to the scoped payment screen and never opens the retired payment form', async () => {
     const project = '00000000-0000-4000-8000-000000000032';
     const href = `/finance/payments/${project}/invoices/6/record`;
-    serve(withRow({ record_payment_url: href, review_payment_url: `/cases/${project}/finance/invoices/6/payments/new/` }));
+    serve(withRow({ case_id: project, issue_id: 6, records_url: `/cases/${project}/finance/settlement/#invoice-6`, record_payment_url: href, review_payment_url: `/cases/${project}/finance/invoices/6/payments/new/` }));
     await open();
     const row = rowOf('INV-0398');
     expect(row.getByRole('link', { name: 'Record a payment' }).getAttribute('href')).toBe(href);
+    expect(row.getByRole('link', { name: 'INV-0398' }).getAttribute('href')).toBe(href);
     expect(row.queryByRole('link', { name: 'Review the payment' })).toBeNull();
   });
 });

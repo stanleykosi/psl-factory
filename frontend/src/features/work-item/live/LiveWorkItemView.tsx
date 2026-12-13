@@ -446,7 +446,7 @@ function AgentCard({ item, tracking }: { item: LiveWorkItem; tracking: LiveTrack
           )}
           {last && (
             <p className="work-note">
-              Last activity: {words(last.kind)} · {words(last.status)} · <time dateTime={last.at}>{formatDayTime(last.at)}</time>
+              Last activity: {last.kind === 'ACT03' ? 'Coordinator' : words(last.kind)} · {words(last.status)} · <time dateTime={last.at}>{formatDayTime(last.at)}</time>
             </p>
           )}
         </div>
@@ -585,7 +585,7 @@ function Overview({
         {item.tasks.length > 0 && (
           <section className="psl-panel" aria-labelledby="live-decisions">
             <h2 id="live-decisions" className="psl-panel__head">
-              Decisions waiting
+              {item.tasks.some(task => task.status === 'open') ? 'Decisions waiting' : 'Decision history'}
             </h2>
             <div className="psl-panel__body ws-section__body">
               <ul className="ws-rows">
@@ -594,7 +594,7 @@ function Overview({
                 return (
                   <li key={task.id} className="ws-row">
                     <span>
-                      {words(task.kind)} · {task.role} · {words(task.status)}
+                      {task.kind === 'factory_review' ? 'Review' : words(task.kind)} · {task.role} · {words(task.status)}
                     </span>{' '}
                     {href && (
                       <Link className="psl-link cmp-target" href={href}>

@@ -28,7 +28,8 @@ async function read(ref: { key: string; url: string }): Promise<InvoiceReadback>
 }
 
 /** The server's own string with its currency; null stays Unknown. */
-const money = (currency: string, value: string | null) => (value === null ? UNKNOWN : `${currency} ${value}`);
+const money = (currency: string, value: string | null) =>
+  value === null ? UNKNOWN : `${currency} ${value.replace(/(\.\d{2}\d*?)0+$/, '$1')}`;
 
 function sections(invoice: InvoiceReadback): Section[] {
   if (!invoice) return [];

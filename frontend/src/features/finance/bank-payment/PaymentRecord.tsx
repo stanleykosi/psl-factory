@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '@/api/errors';
 import { Button, Callout, Checkbox, formatDayTime, PageTitle, Panel, RadioGroup, TextArea, TextField } from '@/components';
 import { validIds } from '@/features/finance/reminder/model';
-import { PAYMENTS_PATH } from '@/features/finance/payments/model';
+import { PAYMENTS_PATH, unpadAmount } from '@/features/finance/payments/model';
 import { usePhoneBack } from '@/shell/AppShell';
 import { SignedOutState } from '@/shell/FrameStates';
 
@@ -21,7 +21,7 @@ const saved = {
   allocate: 'Payment applied. Check the updated invoice balance.',
 };
 const basis = { gross_including_tax: 'including tax', net_excluding_tax: 'excluding tax', unknown: 'tax basis unknown' };
-const money = (amount: string | null, currency: string) => amount == null ? 'Unknown' : `${currency} ${amount}`;
+const money = (amount: string | null, currency: string) => amount == null ? 'Unknown' : `${currency} ${unpadAmount(amount)}`;
 type Read = { invoice: Options; receipt: Detail | null } | { error: string; signedOut: boolean };
 
 function hold(invoice: Options, receipt: Detail | null) {

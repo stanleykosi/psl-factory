@@ -9,6 +9,8 @@ import type { InvoiceList, InvoiceQuery, InvoiceRow, InvoiceTotal } from './type
 
 export { UNKNOWN };
 export const PAYMENTS_PATH = '/finance/payments';
+// The ledger preserves up to eight decimal places. Remove padding only, never round a fraction away.
+export const unpadAmount = (amount: string) => amount.replace(/(\.\d{2}\d*?)0+$/, '$1');
 const DECIMAL = /^-?\d+\.\d{2}$/;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -23,8 +25,10 @@ export const STATES = [
 
 /** A known amount in full (two decimals, never rounded; another currency with its code), or undefined when it is not known. */
 export function knownAmountText(amount: string | null | undefined, currency: string): string | undefined {
-  if (typeof amount !== 'string' || !DECIMAL.test(amount)) return undefined;
-  return currency === 'NGN' ? formatAmount(amount) : `${currency} ${groupDigits(amount)}`;
+  if (typeof amount !== 'string') return undefined;
+  const value = unpadAmount(amount);
+  if (!DECIMAL.test(value)) return undefined;
+  return currency === 'NGN' ? formatAmount(value) : `${currency} ${groupDigits(value)}`;
 }
 
 /** "₦4,700,000.00 gross" for a strip figure; undefined when the amount is not known. */
@@ -110,15 +114,16 @@ export const STATUS_TONE: Record<InvoiceRow['status'], string> = {
   unknown: 'neutral',
 };
 
-const RETIRED_DJANGO_PATH = /^\/(?:cases\/[^/]+\/(?:settlement|payments|finance\/invoices)(?:\/|$)|factory\/)/;
+const RETIRED_DJANGO_PATH = /^\/(?:cases\/[^/]+\/(?:(?:finance\/)?settlement|payments|finance\/invoices)(?:\/|$)|factory\/)/;
 
 /** A returned link when it is a live path on this site (never a retired Django page); otherwise the action is not offered. */
 export const linkOf = (url: string | null | undefined): string | undefined =>
   typeof url === 'string' && /^\/(?![/\\])/.test(url) && !RETIRED_DJANGO_PATH.test(url) ? url : undefined;
 
 /** The invoice's project/records link: keeps live paths and maps retired Django settlement links to the Next.js project workspace. */
-export function recordsLink(row: Pick<InvoiceRow, 'records_url' | 'case_id'>): string | undefined {
-  if (typeof row.records_url === 'string' && /^\/cases\/[^/]+\/settlement(?:\/|$)/.test(row.records_url) && typeof row.case_id === 'string' && row.case_id !== '') {
+export function recordsLink(row: Pick<InvoiceRow, 'records_url' | 'case_id' | 'record_payment_url' | 'issue_id'>): string | undefined {
+  if (typeof row.records_url === 'string' && /^\/cases\/[^/]+\/(?:finance\/)?settlement(?:\/|$)/.test(row.records_url) && typeof row.case_id === 'string' && /^[\w-]+$/.test(row.case_id)) {
+    if (Number.isInteger(row.issue_id) && row.record_payment_url === `${PAYMENTS_PATH}/${row.case_id}/invoices/${row.issue_id}/record`) return row.record_payment_url;
     return `/projects/${row.case_id}`;
   }
   return linkOf(row.records_url);
