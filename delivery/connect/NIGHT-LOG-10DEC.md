@@ -104,3 +104,11 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 22:30 #364 (invoicing backend: billing record at signing, due dates from the plan, plain invoice state, alerts, no P34 source review) merged on green and deployed with #365 (no hidden reviews on any Finance step): API, worker, app SUCCESS, sign-in 200. Quota full, daily backup relied on.
 - 22:32 Production backfill: create_signed_billing_records made 1 record (Ogun Fresh Farms, from signature response 2); re-run makes 0. Ogun stages now read: Contract signed ₦3,871,800 Ready to prepare; UAT passed ₦5,162,400 Ready to prepare (due 29 Dec); Full rollout ₦3,871,800 Not due yet (due 5 Jan).
 - PSL invoice rules production still needs (from the builder): who approves invoices, how invoices are sent (method, recipient, duplicates/corrections), invoice numbering, recording and matching payments, invoice line owners (F30), and tax on top of "net of taxes" stage amounts.
+- 14 Dec, design engineer gave PSL's invoice rules (PSL delegated numbering to us):
+  - Approver: the Finance Lead approves invoices.
+  - Sending: from PSL Factory by email straight to the client, or Download PDF and send it by hand, then record the send.
+  - Numbering: ours to decide. I chose PSL-INV-<year>-<4-digit running number>, e.g. PSL-INV-2026-0001: one series for all clients, never reused. A correction gets a new number that names the invoice it replaces; the original stays in history as Voided.
+  - Payments: Finance records them (paid, not paid, part paid with the balance left). QuickBooks payment updates come in too once connected, but Finance marking it is the main path.
+  - Invoice line owner: Finance, from the moment the PM marks the milestone complete.
+  - Tax: leave for now. Invoices bill the signed stage amount with no tax line.
+  - No test values needed: these are the real rules for every project.
