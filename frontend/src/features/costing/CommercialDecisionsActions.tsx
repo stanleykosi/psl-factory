@@ -24,6 +24,8 @@ const VERDICTS: Verdict[] = ['approve', 'return', 'reject'];
 const REVIEW_WORDS: Partial<Record<Verdict, string>> = { approve: 'Approve for the client', return: 'Return with notes' };
 const REVIEW_APPROVED_NOTE = 'Approved for the client.';
 const APPROVED_NOTE = 'Approved.';
+// the role as the other stations name it in a sentence: "the PM", "the PMO Lead", "Finance", "the CEO"
+const roleWords = (role: string) => (role === 'Finance' ? role : `the ${role}`);
 
 export function CommercialDecisionsActions({ readback: d, ctx, commands, reload, onAccessLost }: LineActionsProps<Decisions>) {
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
@@ -124,7 +126,7 @@ export function CommercialDecisionsActions({ readback: d, ctx, commands, reload,
           receipt={
             <Receipt title={`Approvals${turn ? ` · ${turn.role} · your turn` : ''}`} reference={<ReferenceRow keys={['estimate', 'rule']} />} action={first} more={rest} note={command ? 'Records your name and the time. Return and Refuse need your reason in the note.' : undefined}>
               {turn && <p className="sl-banner">{`Your approval is needed.${nextAfter ? ` Next after you: ${nextAfter.role}.` : ''}`}</p>}
-              {!turn && waiting && <p className="sl-banner sl-banner--quiet">{`Waiting for the ${waiting.role} to approve the price and billing split.`}</p>}
+              {!turn && waiting && <p className="sl-banner sl-banner--quiet">{`Waiting for ${roleWords(waiting.role)} to approve the price and billing split.`}</p>}
               <ol className="sl-chain" aria-label="Approvals in turn">
                 {d.approvals.map((row, n) => (
                   <li key={row.role} className={row.can_decide ? 'sl-chain__row sl-chain__row--you' : 'sl-chain__row'}>

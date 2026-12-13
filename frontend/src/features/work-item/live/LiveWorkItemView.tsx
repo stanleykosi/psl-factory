@@ -248,6 +248,9 @@ function Header({ item, tracking, base, tab, controls, turn, automatic = null }:
 /** One panel through its adapter; a key with no adapter has nothing to draw and is left out.
  *  A failed re-read keeps the last good readback on screen with a warning above it: the line's `Actions` stays mounted, so a
  *  command lock it holds (an uncertain result at this revision) survives the failed read and Try again. */
+/** The panels of the Costing line that only back the drawer: the rates, the discount and the client's response. */
+const REFERENCE_ONLY = new Set(['project-rates', 'proposal-discount', 'commercial-response']);
+
 function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, onFail, pending = false, lead = false }: { panel: PanelRef; ctx: LineContext; version: string; reloadItem: () => Promise<LiveWorkItem | null>; onAccessLost: (error: ApiError) => void; onRead?: (key: string, readback: unknown) => void; /** The panel's read failed or is not this reader's. */ onFail?: (key: string) => void; /** 7 Dec 2026: the Costing line's page before its SOW read says which layout it is in: nothing is drawn on the page yet (no card, no skeleton card). */ pending?: boolean; lead?: boolean }) {
   const adapter = adapterFor(panel.key);
   const ref = useReference();
@@ -259,35 +262,59 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, onFa
   const [attempt, setAttempt] = useState(0);
   const { workId, caseId, revision, caseRevision, state: itemState } = ctx;
   const commands = useMemo(() => (adapter && ready ? (adapter.commands?.(ready.readback, ctx) ?? []) : []), [adapter, ready, ctx]);
-  const reloadPanel = useCallback(() => {
-    setAttempt((n) => n + 1);
-    return reloadItem();
-  }, [reloadItem]);
+  // Each read gets a number. An answer is kept unless a newer read has already been kept, so a slow answer is never thrown away
+  // by the next read starting (a poll, the press's own re-read); the newest answer asked for wins.
+  const asked = useRef(0);
+  const kept = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const readPanel = useCallback(async () => {
+    if (!adapter) return;
+    const n = ++asked.current;
+    const here = { workId, caseId, revision, caseRevision, state: itemState };
+    try {
+      const readback = await adapter.read(panel, here);
+      if (!mounted.current || n < kept.current) return;
+      kept.current = n;
+      setReady({ sections: adapter.sections(readback, here), readback });
+      onRead?.(panel.key, readback);
+      setFailed(false);
+      setNotYours(false);
+    } catch (error: unknown) {
+      if (!mounted.current || n < kept.current) return;
+      const kind = (error as Partial<ApiError> | null)?.kind;
+      if (kind === 'not_found' || kind === 'forbidden') setNotYours(true);
+      else setFailed(true);
+      onFail?.(panel.key);
+    }
+  }, [adapter, panel, workId, caseId, revision, caseRevision, itemState, onRead, onFail]);
+  // after a press the item and this panel are read again together, and the press is told done only once both have landed
+  const reloadPanel = useCallback(async () => {
+    const [fresh] = await Promise.all([reloadItem(), readPanel()]);
+    return fresh;
+  }, [reloadItem, readPanel]);
+
+  // 13 Dec 2026 (finding 59): a reference panel (the drawer's records) that fails to read is tried once more by itself and, if it still
+  // fails, left out; the reader never sees "We couldn’t load this part of the page" for a record they only look things up in.
+  const reference = REFERENCE_ONLY.has(panel.key);
+  const retried = useRef(false);
+  useEffect(() => {
+    if (!failed || !reference || retried.current) return;
+    retried.current = true;
+    const timer = setTimeout(() => void readPanel(), 3000);
+    return () => clearTimeout(timer);
+  }, [failed, reference, readPanel]);
 
   useEffect(() => {
-    if (!adapter) return;
-    let active = true;
-    adapter
-      .read(panel, { workId, caseId, revision, caseRevision, state: itemState })
-      .then((readback) => {
-        if (!active) return;
-        setReady({ sections: adapter.sections(readback, { workId, caseId, revision, caseRevision, state: itemState }), readback });
-        onRead?.(panel.key, readback);
-        setFailed(false);
-        setNotYours(false);
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        const kind = (error as Partial<ApiError> | null)?.kind;
-        if (kind === 'not_found' || kind === 'forbidden') setNotYours(true);
-        else setFailed(true);
-        onFail?.(panel.key);
-      });
-    return () => {
-      active = false;
-    };
     // a new item revision (poll) or a Try again reads the panel again
-  }, [adapter, panel, workId, caseId, revision, caseRevision, itemState, version, attempt, onRead, onFail]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void readPanel();
+  }, [readPanel, version, attempt]);
 
   if (!adapter) return null;
   const { Actions } = adapter;
@@ -325,7 +352,7 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, onFa
     const onPage = panel.key === 'sow' || panel.key === 'commercial-decisions';
     // the client's response form draws on the Client signs station when it is on screen; its records stay in the drawer
     const slot = panel.key === 'commercial-response' ? (ref.target('signs-form') ?? null) : null;
-    const notice = failed && (
+    const notice = failed && !reference && (
       <Callout kind="warning">
         We couldn’t load this part of the page.{' '}
         <Button kind="secondary" size="sm" onClick={() => { setFailed(false); setAttempt((n) => n + 1); }}>
@@ -345,7 +372,7 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, onFa
   return (
     // the panel's own box, so a line's Next step button can take the reader to it (6 Dec 2026)
     <div id={stationFormId(panel.key)} className="work-panel">
-      {failed && (
+      {failed && !reference && (
         <Callout kind="warning">
           We couldn’t load this part of the page.{' '}
           <Button
