@@ -218,7 +218,7 @@ function DetailsStation({ model, commands, reference }: { model: Model; commands
     else if (d) void model.press(d, details);
   });
 
-  const filled = [e.project_name, contact?.client_name, total, ref, start].filter(Boolean).length;
+  const filled = [e.project_name, e.client_name, total, ref, start].filter(Boolean).length;
   const lines: ReceiptLine[] = [
     { key: 'value', label: 'Contract value', value: total ?? NOT_RECORDED },
     ...(e.billing_stage_count !== null ? [{ key: 'stages', label: 'Billing stages', sub: 'From the SOW split', value: e.billing_stage_count }] : []),
@@ -239,7 +239,7 @@ function DetailsStation({ model, commands, reference }: { model: Model; commands
             <RowText label="Project name">{e.project_name}</RowText>
           </FieldRow>
           <FieldRow label="Client" why="The client named on the project’s contact record.">
-            <RowText label="Client">{(typedContact ? cClient : contact?.client_name) || NOT_RECORDED}</RowText>
+            <RowText label="Client">{(typedContact ? cClient : e.client_name) || NOT_RECORDED}</RowText>
           </FieldRow>
           <FieldRow label="Contract value" why="This is the total fee in the signed SOW, not the Costing price before negotiation. It is read from the SOW and cannot be changed here.">
             <RowText label="Contract value">{total ?? NOT_RECORDED}</RowText>

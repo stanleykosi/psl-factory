@@ -3540,6 +3540,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/minutes/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add the meeting notes again when the notes on file are too old to draft the minutes from */
+        post: operations["commands_renew_minutes_notes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/minutes/sent": {
         parameters: {
             query?: never;
@@ -26317,6 +26334,8 @@ export interface operations {
                             added_by: string;
                             /** Format: date-time */
                             added_at: string;
+                            too_old: boolean;
+                            can_replace: boolean;
                         };
                         earlier: {
                             kind: string;
@@ -28275,6 +28294,7 @@ export interface operations {
                             client_contact: boolean;
                         };
                         project_name: string;
+                        client_name: string | null;
                         contact: {
                             id: number;
                             name: string;
@@ -29059,6 +29079,65 @@ export interface operations {
                     expected_revision: number;
                     case_revision: number;
                     version_id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    commands_renew_minutes_notes: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    expected_revision: number;
+                    case_revision: number;
+                    /** Format: binary */
+                    notes_file: string;
                 };
             };
         };

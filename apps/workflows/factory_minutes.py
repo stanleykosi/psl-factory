@@ -503,6 +503,49 @@ def correct(actor,work_id,expected,case_expected,data,reason):
     before=w.source_head_id;w.source_head=capture(actor,w.case,data,'factory.minutes_source');w.status='ready';w.finding='';w.revision+=1;w.save()
     event(actor,w.case,'factory.minutes_corrected',work=w.pk,previous=before,current=w.source_head_id,reason=reason);return w
 
+def notes_too_old(work,note):
+    """True when the meeting notes are older than the line's limit (a PSL setting, one day by default), so Tola cannot draft from them."""
+    from .factory import profile
+    try:_,v=profile(work,recovery=True)
+    except (ValidationError,PermissionDenied):return False
+    return note.created_at<timezone.now()-timedelta(seconds=v['max_age_seconds'])
+
+@transaction.atomic
+def renew_notes(actor,work_id,expected,case_expected,file):
+    """13 Dec 2026 (finding 67): the PM adds the meeting notes again when the ones on file are too old to draft from.
+
+    The new file is stored as new notes (the same file again included, so its age starts now) and becomes the work's source. When the
+    minutes were already confirmed the meeting stands as the earlier version and the PM confirms the decisions and actions again,
+    as after a returned draft; nothing already recorded is changed."""
+    from pathlib import PurePath
+    from xml.etree.ElementTree import ParseError
+    from zipfile import BadZipFile
+    from pypdf.errors import PdfReadError
+    from adapters import case_uploads,upload_text
+    from apps.agents.upload_views import upload_file
+    from .factory_progress import wake_waiting
+    w=human_work(actor,work_id,expected,case_expected);require(actor,w.case,'factory.manage');require(actor,w.case,'evidence.add')
+    if w.status=='verified':raise ValidationError('These minutes are complete; there is nothing to replace.')
+    data,old,_=source(w,actor,False)
+    if not notes_too_old(w,old):raise ValidationError('These notes are still current; there is nothing to replace.')
+    if file is None or not 0<file.size<=case_uploads.LIMIT or PurePath(file.name).suffix.lower() not in ('.txt','.docx','.pdf','.xlsx'):
+        raise ValidationError('Choose a readable text, Word, Excel or PDF file up to 5 MiB.')
+    file_bytes=file.read(case_uploads.LIMIT+1);file.seek(0)
+    if len(file_bytes)!=file.size:raise ValidationError('The file changed while it was read. Choose it again.')
+    try:text=upload_text.extract(file.name,file_bytes)
+    except (BadZipFile,ParseError,PdfReadError,ValueError,IndexError) as exc:raise ValidationError('The file could not be read as meeting notes. Choose another copy.') from exc
+    try:upload=upload_file(actor,w.case,file)
+    except OSError as exc:raise ValidationError('Private storage is unavailable. Try again later.') from exc
+    if upload.sha256!=hashlib.sha256(file_bytes).hexdigest():raise ValidationError('The file changed during upload. Choose it again.')
+    note=add_evidence(actor,w.case.pk,'meeting_notes',text,UPLOADED_NOTES+str(upload.pk))
+    event(actor,w.case,UPLOADED_NOTES_AUDIT,evidence=note.pk,notes_sha256=note.sha256,upload=upload.pk,file_sha256=upload.sha256)
+    meeting=Meeting.objects.filter(case=w.case,reference=w.request['reference']).first()
+    new={**data,'evidence_id':note.pk,'meeting_version_id':meeting.current_id if meeting else None}
+    selection(actor,w.case,new);meeting_intent(w.case,w.request['reference'],new)
+    before=w.source_head_id;w.source_head=capture(actor,w.case,new,'factory.minutes_source');w.status='ready';w.finding='';w.revision+=1;w.save()
+    event(actor,w.case,'factory.minutes_corrected',work=w.pk,previous=before,current=w.source_head_id,reason='The meeting notes were added again because the earlier copy was too old to draft from.')
+    wake_waiting(w.pk);return w
+
 @transaction.atomic
 def restart(actor,work_id,expected,case_expected,reason):
     from .factory import access

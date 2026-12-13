@@ -62,6 +62,7 @@ const engagement = (id, patch) => ({
   registration_needs: { planned_start: true, brief: true, client_contact: true },
   // 10 Dec 2026 (API 1.97.0): what the L04 station boards show
   project_name: 'Kora Logistics · fleet tracker',
+  client_name: 'Kora Logistics',
   contact: { id: 12, name: 'Adaora Nwosu', role: 'Operations Director', client_name: 'Kora Logistics Ltd', email: 'adaora@example.invalid' },
   contract_total: '28600000.00',
   contract_currency: 'NGN',

@@ -347,7 +347,20 @@ def load_template(actor, case, evidence=None):
     return register_template(actor, case.pk, TEMPLATE_NAME, DEFINITION, evidence.pk, case.revision)
 
 
-def signed_price(actor, case):
+def client_of(case):
+    """The client's name before any contact is recorded: the client in the project's title ("Client · product"), else the bid's
+    prospect name; None when neither is recorded."""
+    from .rfp_models import RFPIntakeSourceContext
+
+    client, separator, _ = case.title.partition(' · ')
+    if separator and client.strip():
+        return client.strip()
+    seen = (RFPIntakeSourceContext.objects.filter(intake__rfp__case=case).exclude(prospect_name__isnull=True).exclude(prospect_name='')
+            .order_by('-pk').values_list('prospect_name', flat=True).first())
+    return seen.strip() if seen else None
+
+
+def signed_price(actor, case, action='finance.read'):
     """The price of the proposal behind the current signed baseline, for the people who may read the project's money; or None.
 
     The signed SOW's total is the approved proposal's price after any client discount. This reads the proposal itself, so it holds
@@ -356,7 +369,7 @@ def signed_price(actor, case):
     from .commercial_models import BaselineAdoption
     from .models import Baseline
 
-    require(actor, case, 'finance.read')
+    require(actor, case, action)
     baseline = Baseline.objects.filter(case=case).first()
     if baseline is None or baseline.signed_id is None:
         return None
