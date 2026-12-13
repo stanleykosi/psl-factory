@@ -7,14 +7,14 @@
 // review and send. Owners are picked from the project's people or its client contacts, dates are plain date fields, the action reference is
 // automatic. Which station is on screen is the work page's (useViewedStation); which control is drawn is only what the read lists, the
 // server decides who may act. Nothing is said as done from the answer to a press: the stations change only when the re-read shows it.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 
 import { call, liveApi } from '@/api/client';
-import { AgentAvatar, Button, Callout, formatDate, formatDateTime, formatDayTime, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
+import { AgentAvatar, Button, Callout, FileUpload, formatDate, formatDateTime, formatDayTime, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
 import { ChoiceGroup, ColHead, FieldRow, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
-import type { LineActionsProps } from '@/features/workspace/adapter';
+import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
 import { SectionView } from '@/features/workspace/Sections';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type ReceiptLine } from '@/features/work-item/live/StationLayout';
@@ -36,6 +36,7 @@ import {
   kept,
   KINDS,
   minutesSections,
+  NOTES_TOO_OLD,
   NOTE_LIMIT,
   openingRows,
   REPEATS,
@@ -80,12 +81,46 @@ const Side = ({ side }: { side: 'psl' | 'client' }) => (
 /** Who the minutes name as owning a client action: the server writes "Name (client)". */
 const clientOwnerName = (owner: string | null) => (owner && owner.endsWith(CLIENT_SUFFIX) ? owner.slice(0, -CLIENT_SUFFIX.length) : null);
 
+type Attendance = { present: number[]; setPresent: Dispatch<SetStateAction<number[]>>; clientPresent: string[]; setClientPresent: Dispatch<SetStateAction<string[]>> };
+
 export function MinutesActions(props: LineActionsProps<Readback>) {
+  // Who was there is the PM's own mark, kept here so the form can open again from Tola's suggestions (below) without losing it (finding 65).
+  const earlier = props.readback.earlier;
+  const [present, setPresent] = useState<number[]>(earlier?.participant_ids ?? []);
+  const [clientPresent, setClientPresent] = useState<string[]>(earlier?.client_attendee_keys ?? []);
   // the form opens again from Tola's suggestions when a new reading arrives
-  return <MinutesPage key={props.readback.extraction_id ?? 'typed'} {...props} />;
+  return <MinutesPage key={props.readback.extraction_id ?? 'typed'} {...props} attendance={{ present, setPresent, clientPresent, setClientPresent }} />;
 }
 
-function MinutesPage({ readback, ctx, commands, reload, onAccessLost }: LineActionsProps<Readback>) {
+/** Notes older than the line's limit: said plainly, with the upload on the step so the PM can add them again and carry on. */
+function NotesAgain({ command, allowed, busy, pending, held, onSend }: { command: CommandDescriptor | undefined; allowed: boolean; busy: boolean; pending: boolean; held: string | null | undefined; onSend: (file: File) => Promise<unknown> }) {
+  const [file, setFile] = useState<File | null>(null);
+  const reason = !allowed ? 'You can’t add notes to this work.' : (held ?? null);
+  return (
+    <Callout kind="warning">
+      <p>{NOTES_TOO_OLD}</p>
+      {command && allowed && (
+        <>
+          <FileUpload
+            label="Meeting notes"
+            accept={['.txt', '.docx', '.pdf', '.xlsx']}
+            maxBytes={5 * 1024 * 1024}
+            state={file ? { status: 'uploaded', name: file.name, size: file.size } : { status: 'empty' }}
+            disabledReason={busy ? 'A change is being sent.' : undefined}
+            onFile={setFile}
+            onRetry={() => undefined}
+            onRemove={() => setFile(null)}
+          />
+          <Button kind="primary" disabled={file === null || busy} busy={pending} busyLabel="Working…" reason={file === null ? 'Choose the notes file first.' : reason} onClick={() => file && void onSend(file).then(() => setFile(null))}>
+            Upload the notes again
+          </Button>
+        </>
+      )}
+    </Callout>
+  );
+}
+
+function MinutesPage({ readback, ctx, commands, reload, onAccessLost, attendance }: LineActionsProps<Readback> & { attendance: Attendance }) {
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
   const viewed = useViewedStation();
   const phone = useIsPhone();
@@ -98,8 +133,7 @@ function MinutesPage({ readback, ctx, commands, reload, onAccessLost }: LineActi
   const [when, setWhen] = useState(tola.held_at ?? '');
   const [purpose, setPurpose] = useState(earlier?.purpose ?? tola.purpose ?? '');
   const [summary, setSummary] = useState(earlier?.summary ?? tola.summary ?? '');
-  const [present, setPresent] = useState<number[]>(earlier?.participant_ids ?? []);
-  const [clientPresent, setClientPresent] = useState<string[]>(earlier?.client_attendee_keys ?? []);
+  const { present, setPresent, clientPresent, setClientPresent } = attendance;
   const [decisions, setDecisions] = useState<DecisionRow[]>(opening.decisions);
   const [actions, setActions] = useState<ActionRow[]>(opening.actions);
   const [note, setNote] = useState('');
@@ -181,6 +215,16 @@ function MinutesPage({ readback, ctx, commands, reload, onAccessLost }: LineActi
               {failure.detail && <> {failure.detail}</>}
             </span>
           </Callout>
+        )}
+        {readback.notes.too_old && (station === 'actions' || station === 'draft') && (
+          <NotesAgain
+            command={cmd(IDS.notes)}
+            allowed={readback.notes.can_replace}
+            busy={send.busy}
+            pending={send.pending === IDS.notes}
+            held={cmd(IDS.notes)?.disabledReason ?? send.lockedReason(IDS.notes)}
+            onSend={(file) => send.run(cmd(IDS.notes)!, { notes_file: file })}
+          />
         )}
         {station === 'meeting' && (
           <MeetingStation
@@ -614,6 +658,7 @@ function ConfirmedActions({ readback }: { readback: Readback }) {
 
 function DraftStation({ readback, phone, reference, request }: Common & { request: Button3 | null }) {
   const doc = readback.document;
+  const tooOld = readback.notes.too_old && !doc;
   const meeting = readback.meeting;
   const client = readback.audience === 'client';
   // Owners and Deadlines only repeat the Actions list (10 Dec 2026)
@@ -629,8 +674,8 @@ function DraftStation({ readback, phone, reference, request }: Common & { reques
     <StationLayout
       id="station-draft"
       label="Draft minutes"
-      title={who(doc ? (phone ? <span><strong>Tola’s draft.</strong> Read only</span> : 'Tola’s draft minutes · read only') : 'Tola is drafting the minutes')}
-      badge={doc ? undefined : <Tag tone="agent">TOLA IS WORKING</Tag>}
+      title={who(doc ? (phone ? <span><strong>Tola’s draft.</strong> Read only</span> : 'Tola’s draft minutes · read only') : tooOld ? 'Tola can’t draft these notes' : 'Tola is drafting the minutes')}
+      badge={doc || tooOld ? undefined : <Tag tone="agent">TOLA IS WORKING</Tag>}
       work={
         doc ? (
           <>
@@ -666,7 +711,7 @@ function DraftStation({ readback, phone, reference, request }: Common & { reques
             <p className="st-foot">Changing the draft’s wording here is {PSL_TO_CONFIRM}. To change a decision or an action, go back to the decisions and actions.</p>
           </>
         ) : (
-          <p className="st-foot">{readback.next_step || 'Tola is drafting the minutes from the confirmed decisions and actions.'}</p>
+          <p className="st-foot">{tooOld ? NOTES_TOO_OLD : readback.next_step || 'Tola is drafting the minutes from the confirmed decisions and actions.'}</p>
         )
       }
       receipt={
@@ -675,7 +720,7 @@ function DraftStation({ readback, phone, reference, request }: Common & { reques
           lines={lines}
           card={phone}
           action={request ? action('Send for review', request) : undefined}
-          note={request ? <>Records you and the time when you send it. Nothing is sent to the client yet. Nothing to upload.</> : doc ? (client ? 'Waiting for the minutes to be sent for review.' : 'Internal minutes are filed with the project. Nothing is sent to the client.') : 'Tola is drafting the minutes. Nothing is needed from you now.'}
+          note={request ? <>Records you and the time when you send it. Nothing is sent to the client yet. Nothing to upload.</> : doc ? (client ? 'Waiting for the minutes to be sent for review.' : 'Internal minutes are filed with the project. Nothing is sent to the client.') : tooOld ? NOTES_TOO_OLD : 'Tola is drafting the minutes. Nothing is needed from you now.'}
           reference={reference}
         />
       }

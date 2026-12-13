@@ -366,3 +366,70 @@ class MinutesReadingPermissionTests(TestCase):
         self.command('apply_minutes_reading', '--apply')
         later = intake.create_case(self.ada, 'acme', 'ACME-NEW', 'Anchoria', 'project')
         self.assertEqual(self.provider(later), 'tola_notes_v1')
+
+
+class OldNotesTests(TestCase):
+    """Finding 67 (13 Dec 2026): notes past the line's age limit are said to be too old, and the PM adds them again from the step."""
+    start = test_factory_minutes.FactoryMinutesTests.start
+    advance = test_factory_minutes.FactoryMinutesTests.advance
+    fields = test_factory_minutes.FactoryMinutesTests.fields
+    setUp = TranscriptMinutesTests.setUp
+    allow = TranscriptMinutesTests.allow
+    reading = TranscriptMinutesTests.reading
+    start_with_transcript = TranscriptMinutesTests.start_with_transcript
+    api = TranscriptMinutesTests.api
+    read = TranscriptMinutesTests.read
+    post = TranscriptMinutesTests.post
+    minutes = TranscriptMinutesTests.minutes
+
+    def later(self):
+        """Two days on: the notes (immutable once recorded) are then older than the line's one-day limit."""
+        return patch('django.utils.timezone.now', return_value=timezone.now() + timedelta(days=2))
+
+    def again(self, expect=200):
+        read = self.read()
+        with patch('adapters.case_uploads.put'):
+            response = self.client.post(self.api('/notes'), {'expected_revision': read['expected_revision'], 'case_revision': read['case_revision'],
+                                                             'notes_file': SimpleUploadedFile('kickoff.pdf', TRANSCRIPT.read_bytes(), 'application/pdf')})
+        self.assertEqual(response.status_code, expect, response.content)
+        return response
+
+    def test_current_notes_are_not_too_old_and_cannot_be_replaced(self):
+        self.start_with_transcript()
+        notes = self.read()['notes']
+        self.assertEqual((notes['too_old'], notes['can_replace']), (False, False))
+        self.assertIn('still current', self.again(422).json()['message'])
+
+    def test_notes_over_a_day_old_are_said_so_and_adding_them_again_lets_the_work_carry_on(self):
+        self.start_with_transcript()
+        first = self.read()
+        self.post('/confirmation', {'minutes': self.minutes(first), 'extraction_id': first['extraction_id']})
+        confirmed = self.read()['confirmed_meeting_version_id']
+        meetings = Meeting.objects.count()
+        with self.later():
+            self.advance()
+            stuck = self.read()
+            self.assertEqual((stuck['stage'], stuck['notes']['too_old'], stuck['notes']['can_replace']), ('draft', True, True))
+            self.assertIsNone(stuck['document'])
+            self.again()
+            read = self.read()
+        self.assertNotEqual(read['notes_evidence_id'], first['notes_evidence_id'])
+        self.assertEqual((read['notes']['too_old'], read['notes']['can_replace']), (False, False))
+        # the meeting stands as its earlier version; the PM confirms the decisions and actions again, as after a returned draft
+        self.assertEqual(read['stage'], 'confirmation')
+        self.assertEqual(read['predecessor_id'], confirmed)
+        self.assertIsNotNone(read['earlier'])
+        self.assertEqual(Meeting.objects.count(), meetings)
+
+    def test_a_reader_without_the_right_to_manage_the_work_cannot_replace_the_notes(self):
+        from django.contrib.auth import get_user_model
+        self.start_with_transcript()
+        other = get_user_model().objects.create_user('someone-else', password='x')
+        self.client.force_login(other)
+        with self.later():
+            self.assertIn(self.again_status(), (403, 404))
+
+    def again_status(self):
+        with patch('adapters.case_uploads.put'):
+            return self.client.post(self.api('/notes'), {'expected_revision': 1, 'case_revision': 1,
+                                                         'notes_file': SimpleUploadedFile('k.pdf', TRANSCRIPT.read_bytes(), 'application/pdf')}).status_code
