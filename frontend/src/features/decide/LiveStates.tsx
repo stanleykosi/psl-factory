@@ -310,6 +310,7 @@ export function DoneView({ id, work, result, label, note, reloaded, history, ref
   const uncertain = result.work_state === 'effect_uncertain' || reloaded?.state === 'effect_uncertain';
   const confirmed = known && reloaded !== null && !uncertain;
   const approved = confirmed && result.verdict === 'approve';
+  const canSend = approved && reloaded?.actions.includes('release_invoice');
   useToastWhen(uncertain ? null : 'Your decision was recorded.');
   const decision = known ? (result.verdict === 'approve' ? 'Approve' : result.verdict === 'return' ? 'Return' : 'Reject') : 'Decision recorded';
   const youDecided = uncertain ? `${decision}, result not confirmed` : note ? `${decision}, with the note “${note}”` : known ? `${decision}, with no note` : decision;
@@ -360,18 +361,26 @@ export function DoneView({ id, work, result, label, note, reloaded, history, ref
               <h2 id="decide-next-head" className="decide-donepanel__head">
                 WHAT HAPPENS NEXT
               </h2>
+              {canSend && <p className="decide-plain">Your invoice is approved. Open it and confirm Send invoice to request delivery.</p>}
               <p className="decide-links">
+                {canSend && (
+                  <Link className={buttonClass('dark', 'lg')} href={workHref(id)}>
+                    Continue to sending
+                  </Link>
+                )}
                 {next && waiting && (
-                  <Link className={buttonClass('dark', 'lg')} href={workHref(next.id)}>
+                  <Link className={buttonClass(canSend ? 'secondary' : 'dark', 'lg')} href={workHref(next.id)}>
                     Next decision · 1 of {waiting.length}
                   </Link>
                 )}
-                <Link className={buttonClass('secondary', 'lg')} href={workHref(id)}>
-                  Open the work item
-                </Link>
+                {!canSend && (
+                  <Link className={buttonClass('secondary', 'lg')} href={workHref(id)}>
+                    Open the work item
+                  </Link>
+                )}
               </p>
             </aside>
-            {waiting && (
+            {waiting && (!canSend || waiting.length > 0) && (
               <section className="decide-still" aria-labelledby="decide-still-head">
                 <h2 id="decide-still-head" className="decide-still__head">
                   {waiting.length === 0 ? 'ALL CAUGHT UP' : `STILL WAITING ON YOU · ${waiting.length}`}

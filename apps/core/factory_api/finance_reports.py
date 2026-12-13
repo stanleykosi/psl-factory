@@ -109,7 +109,7 @@ def report(request,case_id,edition_id):
 
 @endpoint(method='POST',request=obj(dict(action=choice('support','submitted','approved','returned'),
           note=NOTE,pin=TEXT,key=TEXT),optional=('key',)),response=DETAIL,
-          summary='Attach a reference, submit, return or independently approve this Finance edition')
+          summary='Attach a reference, submit, return or approve this Finance edition as Finance Lead')
 def review(request,case_id,edition_id,*,body):
     return reports.act(request.user,case_id,edition_id,body)
 
@@ -145,7 +145,7 @@ def capture(request,case_id,*,body):
 
 
 @endpoint(method='POST',request=obj(dict(accept=BOOLEAN,reason=NOTE)),response=ENTRY,
-          summary='Accept or return an independently prepared service calculation')
+          summary='Accept or return a service calculation as Finance Lead')
 def decide(request,case_id,entry_id,*,body):
     return revenue.decide(request.user,case_id,entry_id,body)
 

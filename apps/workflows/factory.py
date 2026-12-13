@@ -21,6 +21,7 @@ from .factory_definitions import definition
 
 # preparer_needed: the work waits for its department to name who prepares it (factory_preparers); nothing runs as the starter.
 TERMINAL={'verified','cancelled','blocked','owner_needed','configuration_needed','followup_needed','preparer_needed'}
+AWAITING_INVOICE_SEND = 'Approved. A Finance Lead can now confirm sending this invoice.'
 
 def access(actor,case,action='factory.read',envelope='pmo-finance/v1'):
     if not get_user_model().objects.filter(pk=actor.pk,is_active=True).exists():raise PermissionDenied('Current active actor required')
@@ -354,7 +355,7 @@ def eligible(work,value,observed,latest,missing,stale,tasks,jobs):
         return (['ACT10'],'Resolve current ownership and Finance review') if prepared else (['ACT09'],'Prepare exact review packet')
     if task.status=='open':return [],'Awaiting Finance review'
     if task.status!='completed':return [],'Finance returned or rejected this packet'
-    invoices.reviewed(work.invoice)
+    approval = invoices.reviewed(work.invoice)
     if InvoiceDelivery.objects.filter(invoice=work.invoice).exists():return ['ACT13'],'Verify output and receipt'
     pending=next((j for j in jobs if j.status in ['pending','unknown','leased','held']),None)
     if pending:
@@ -365,6 +366,8 @@ def eligible(work,value,observed,latest,missing,stale,tasks,jobs):
         from apps.finance.obligations import current as identity_current
         try:identity_current(work.invoice)
         except (ValidationError,PermissionDenied) as exc:return [],'Invoice identity requires exact evidence/configuration: '+str(exc)
+        if approval.authority.get('invoice_finance_lead'):
+            return [], AWAITING_INVOICE_SEND
     return ['ACT11'],'Queue approved issuance or delivery'
 
 @transaction.atomic
@@ -538,9 +541,15 @@ def act(work,choice,value,latest,missing,tasks,jobs):
         return {'dispatch_job':original.pk,'lookup_only':True,'original_invoice':original.invoice_id}
     if kind=='ACT11':
         executor=value['executor_id']
+        pending=next((j for j in jobs if j.status in ['pending','unknown']),None)
+        # Carry the human's exact Send authorisation through delivery. A configured
+        # general executor must never replace a revoked Finance Lead.
+        lead_issue = next((j for j in jobs if j.invoice_id == work.invoice_id and j.kind == 'issue'
+                           and j.intent.get('issuer_authority', {}).get('invoice_finance_lead')), None)
+        if lead_issue:
+            executor = lead_issue.actor_id
         if executor is None:raise ValidationError('owner_needed: separate invoice executor is not configured')
         user=get_user_model().objects.get(pk=executor);access(user,case,'factory.execute')
-        pending=next((j for j in jobs if j.status in ['pending','unknown']),None)
         if pending:return {'dispatch_job':pending.pk,'executor':executor}
         effect='deliver' if InvoiceIssue.objects.filter(invoice=work.invoice).exists() else 'issue'
         job=invoices.reserve(user,case.pk,work.invoice_id,effect,'Finance',case.revision,factory_work_id=work.pk)

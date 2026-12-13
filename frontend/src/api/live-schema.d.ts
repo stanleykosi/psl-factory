@@ -102,7 +102,7 @@ export interface paths {
         /** Trace reported amounts to source cells, calculations and unresolved evidence */
         get: operations["finance_reports_report"];
         put?: never;
-        /** Attach a reference, submit, return or independently approve this Finance edition */
+        /** Attach a reference, submit, return or approve this Finance edition as Finance Lead */
         post: operations["finance_reports_review"];
         delete?: never;
         options?: never;
@@ -170,7 +170,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Accept or return an independently prepared service calculation */
+        /** Accept or return a service calculation as Finance Lead */
         post: operations["finance_reports_decide"];
         delete?: never;
         options?: never;
@@ -3708,6 +3708,23 @@ export interface paths {
         put?: never;
         /** Claim an exact current invoice or accounting review */
         post: operations["work_claim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks/{task_id}/invoice-identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm a unique billing reference and open the refreshed invoice decision */
+        post: operations["work_invoice_identity"];
         delete?: never;
         options?: never;
         head?: never;
@@ -29915,6 +29932,11 @@ export interface operations {
                             sha256: string;
                             amount: string;
                             currency: string;
+                            can_review_by_note?: boolean;
+                            reference?: string;
+                            billing_reference?: string | null;
+                            /** @enum {string} */
+                            identity_state?: "ready" | "needs_reference" | "setup_required" | "held";
                             recipient: string | null;
                             preparation_id: number;
                             basis: string;
@@ -30028,6 +30050,61 @@ export interface operations {
             };
         };
     };
+    work_invoice_identity: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_revision: number;
+                    reference: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        task_id: number;
+                        revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     work_decision: {
         parameters: {
             query?: never;
@@ -30045,7 +30122,7 @@ export interface operations {
                     expected_revision: number;
                     /** @enum {string} */
                     verdict: "approve" | "return" | "reject";
-                    evidence_id: number;
+                    evidence_id: number | null;
                     note: string;
                 };
             };

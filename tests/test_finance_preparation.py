@@ -64,6 +64,38 @@ class PreparationTests(TestCase):
         self.assertEqual(Audit.objects.filter(action='finance.report_exported').count(),4)
         self.assertEqual(Audit.objects.filter(action='finance.report_published').count(),4)
 
+    @patch.dict('os.environ',{'PSL_OPENROUTER_COORDINATION':'0'})
+    def test_scoped_lead_can_approve_own_sources_and_version_after_submission(self):
+        from apps.finance.report_models import ReportAction
+        self.client.force_login(self.lead)
+        self.bills()
+        self.start('receivables')
+        self.assertTrue(preparation.process())
+        url = self.base+'/edition/'+str(self.view('receivables')['edition'])
+        pin = self.client.get(url).json()['pin']
+        self.assertEqual(self.post(url,action='approved',note='Skip submission',pin=pin).status_code,403)
+        self.assertIn('approved',self.post(url,action='submitted',note='Checked receipts',pin=pin).json()['allowed'])
+        self.client.force_login(self.member)
+        self.assertEqual(self.post(url,action='approved',note='Member',pin=pin).status_code,403)
+        self.client.force_login(self.lead)
+        self.assertEqual(self.post(url,action='approved',note='Ledger reconciled',pin=pin).json()['state'],'approved')
+        audit = ReportAction.objects.get(action='approved',actor=self.lead).payload
+        self.assertTrue(audit['prepared_by_approver'])
+        self.assertTrue(audit['inputs_by_approver'])
+        self.assertEqual(self.post(url,action='approved',note='Again',pin=pin).status_code,403)
+
+    def test_lead_reviews_own_service_record_with_pricing(self):
+        self.client.force_login(self.lead)
+        url = self.base+'/activity'
+        entry = dict(day='2026-01-09',unit='BaaS',service='Verification',customer='Sample',
+                     reference='rate',evidence='Example rate sheet',quantity='12',rate='2.50')
+        for ref,price,expected in [('priced','2.50',200),('unpriced',None,422)]:
+            saved = self.post(url,**dict(entry,reference=ref,rate=price)).json()
+            self.assertTrue(saved['can_review'])
+            response = self.post(url+'/'+str(saved['id']),accept=True,reason='Reviewed fees')
+            self.assertEqual(response.status_code,expected,response.content[:200])
+        self.assertTrue(Audit.objects.get(action='finance.activity_reviewed').data['prepared_by_reviewer'])
+
     def test_publication_must_read_back_before_approval(self):
         self.bills()
         self.start('receivables')

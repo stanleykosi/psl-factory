@@ -93,7 +93,6 @@ def read(actor,row,*,rows=None):
     state = status(row)
     pin = digest([row.sha256,pins,evidence])
     from .generation import outdated
-    generated = 'source_pin' in row.result
     stale = bool(submitted and submitted.payload['pin']!=pin) or outdated(row)
     frozen = next((a for a in reversed(events) if a.action in ('approved','returned') and 'checks' in a.payload),None)
     if frozen:
@@ -102,17 +101,17 @@ def read(actor,row,*,rows=None):
         activity = frozen.payload['activity']
         missing = [f for f in figures if f['gap'] and (not f['support'] or f['amount'] is None)]
     editor = row.actor_id == actor.pk
-    reviewer = not editor and revenue.finance_cases(actor,True).filter(pk=row.case_id).exists()
+    # A current Finance Lead can sign off their own work. Submission and
+    # approval remain distinct decisions on the exact same checked version.
+    reviewer = revenue.finance_cases(actor,True).filter(pk=row.case_id).exists()
     actions = []
-    if current and state=='draft' and editor and not stale:
+    if current and state=='draft' and (editor or reviewer) and not stale:
         actions = ['support','submitted']
     elif current and state=='submitted' and reviewer:
         actions = ['returned']
-        from .report_models import ReportInput
-        prepared_inputs = generated and ReportInput.objects.filter(pk__in=row.result['input_ids'].values(),actor=actor).exists()
-        if not stale and not missing and not prepared_inputs and all(c['passed'] for c in checks):
+        if not stale and not missing and all(c['passed'] for c in checks):
             actions.append('approved')
-    if current and state=='submitted' and editor:
+    elif current and state=='submitted' and editor:
         actions = ['returned']
     return dict(**heading(row),case_id=str(row.case_id),current=current,stale=stale,
                 figures=figures,checks=checks,sheets=row.result['sheets'],activity=activity,
@@ -179,6 +178,10 @@ def act(actor,case_id,edition_id,body):
         payload.update(checks=view['checks'],activity=view['activity'],figures=view['figures'])
     if action=='approved':
         from .report_export import publish
+        from .report_models import ReportInput
+        payload['prepared_by_approver'] = row.actor_id == actor.pk
+        payload['inputs_by_approver'] = ReportInput.objects.filter(
+            pk__in=row.result.get('input_ids',{}).values(),actor=actor).exists()
         payload['publication'] = publish(row,view)
     ReportAction.objects.create(edition=row,actor=actor,reason=note,action=action,payload=payload)
     event(actor,case,'finance.report_'+action,edition=row.pk,pin=view['pin'])

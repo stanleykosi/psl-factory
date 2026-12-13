@@ -21,7 +21,7 @@ export function workItemCommands(item: Item): CommandDescriptor[] {
     out.push(makeCommand({ id: 'work.reconcile', label: 'Check what happened', url: `${base}/actions`, tokens, successStatuses: [202], ...hold }));
   }
   if (item.actions.includes('release_invoice')) {
-    out.push(makeCommand({ id: 'invoice.release', label: 'Release invoice', url: `${base}/actions`, tokens, action: 'release_invoice', successStatuses: [202], ...hold }));
+    out.push(makeCommand({ id: 'invoice.release', label: 'Send invoice', url: `${base}/actions`, tokens, action: 'release_invoice', successStatuses: [202], ...hold }));
   }
   for (const [action, label] of [['resume', 'Resume'], ['cancel', 'Cancel']] as const) {
     if (item.available_control.includes(action)) out.push(makeCommand({ id: `work.${action}`, label, url: `${base}/control`, tokens, successStatuses: [200], ...hold }));

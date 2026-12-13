@@ -42,13 +42,26 @@ def capture_source(actor,case_id,batch_id,entity,accounting_basis,extracted_at,c
         completeness=completeness,control_total=amount,evidence=subject(case,evidence_id,'finance_source'),actor=actor)
     event(actor,case,'finance.source_context',source=s.pk,batch=batch.pk);bump(case);return s
 
+def invoice_lead(actor, case):
+    """Pin the actual active lead assignment, including its tenant and data boundary."""
+    from apps.identity.team_models import StaffMembership
+    if case.kind != 'project' or not actor.is_active:
+        return None
+    return StaffMembership.objects.filter(
+        user=actor, user__is_active=True, role='finance-lead', mode='lead', active=True,
+        case__kind='project', case__tenant=case.tenant, case__synthetic=case.synthetic,
+    ).order_by('pk').values_list('pk', flat=True).first()
+
+
 def review_authority(actor,case,purpose,role,verdict,preparer_id,*,delegated=False,invoice=None):
     if type(delegated) is not bool:raise ValidationError('Delegated Finance authority mode must be boolean')
     matrix=active_component('D05.decision_action_matrix',case)
     matches=[x for x in reference_values(matrix)[0].get('finance',[]) if x['purpose']==purpose and x['role']==role and verdict in x['actions']]
     if len(matches)!=1:raise PermissionDenied('Configure Finance review authority for '+purpose+' / '+verdict)
     entry=matches[0]
-    if actor.pk==preparer_id and not entry['allow_preparer_review']:raise PermissionDenied('Current Finance policy requires a different reviewer')
+    lead = (invoice_lead(actor, case) if purpose == 'invoice' and role == 'Finance' and not delegated
+            and invoice is not None and invoice.case_id == case.pk and invoice.actor_id == preparer_id else None)
+    if actor.pk==preparer_id and not lead and not entry['allow_preparer_review']:raise PermissionDenied('Current Finance policy requires a different reviewer')
     context=None
     if delegated:
         if purpose!='invoice' or invoice is None or invoice.case_id!=case.pk or invoice.actor_id!=preparer_id:
@@ -57,7 +70,11 @@ def review_authority(actor,case,purpose,role,verdict,preparer_id,*,delegated=Fal
         current(invoice)
         context={'decision_type':'finance.invoice.review','case_ref':str(case.pk),'action':verdict,
             'currency':invoice.currency,'amount':invoice.payload['amount']}
-    authority=dict(decision_authority(actor,case,role,delegated=delegated,delegation_context=context),**{matrix.component:matrix.pk,'finance_review_rule':entry})
+    # A current Finance Lead is a direct invoice decision maker, including for their own draft.
+    # Other principals continue through the assigned or delegated Finance rules.
+    authority = ({'invoice_finance_lead': lead, 'self_review': actor.pk == preparer_id}
+                 if lead else decision_authority(actor,case,role,delegated=delegated,delegation_context=context))
+    authority.update({matrix.component:matrix.pk,'finance_review_rule':entry})
     if purpose=='invoice' and invoice is not None:
         from apps.workflows.factory_routing import availability_authority
         availability=availability_authority(invoice,actor)

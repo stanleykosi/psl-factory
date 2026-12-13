@@ -18,7 +18,7 @@ from apps.workflows.models import HumanTask
 
 from . import intake, teams
 from .services import require, subject_actions
-from .team_models import StaffAssignment, StaffFactoryReviewUse, StaffReviewUse
+from .team_models import StaffAssignment, StaffFactoryReviewUse, StaffMembership, StaffReviewUse
 
 
 LABELS = {'invoice':'Invoice review','accounting':'Accounting review','document':'Document review',
@@ -244,8 +244,12 @@ def assigned_reviewers(work, kind, target, accounting=None):
 def review_candidates(work, kind, target, accounting=None):
     scoped = assigned_reviewers(work,kind,target,accounting)
     grant = 'finance.invoice.review' if kind=='invoice' else 'finance.review'
-    users = get_user_model().objects.filter(is_active=True).filter(
-        Q(grant__case=work.case,grant__active=True,grant__action=grant) | Q(pk__in=scoped)).distinct().order_by('pk')
+    candidates = Q(grant__case=work.case,grant__active=True,grant__action=grant) | Q(pk__in=scoped)
+    if kind == 'invoice' and work.case.kind == 'project':
+        leads = StaffMembership.objects.filter(active=True, role='finance-lead', mode='lead',
+            case__kind='project', case__tenant=work.case.tenant, case__synthetic=work.case.synthetic)
+        candidates |= Q(pk__in=leads.values('user_id'))
+    users = get_user_model().objects.filter(is_active=True).filter(candidates).distinct().order_by('pk')
     return users, scoped
 
 

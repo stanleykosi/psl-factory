@@ -15,8 +15,8 @@ import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { heldMark, readMark, useReleaseMark, writeMark } from './releaseMark';
 
 const RELEASE = 'invoice.release';
-const RELEASE_REQUESTED = 'Release requested. The invoice is being sent; this page will update.';
-const RELEASE_WAITING = 'Release requested. Waiting for the server.';
+const RELEASE_REQUESTED = 'Sending requested. Check the invoice for delivery confirmation.';
+const RELEASE_WAITING = 'Sending requested. Waiting for confirmation.';
 const RELEASE_CHECK = 'Check the page before trying again.';
 const ENGINE = new Set(['work.resume', 'work.cancel', 'work.background.pause', 'work.background.continue']);
 // the background job's own states (the API's `progress.status`): running while it is queued, running or waiting, paused when it is paused
@@ -34,7 +34,7 @@ export function ItemControls({ item, reload, onAccessLost, iconMore = false }: {
   const commands = useMemo(() => workItemCommands(item), [item]);
   const send = useWorkCommand({ item, reload, onAccessLost });
   const [confirming, setConfirming] = useState(false);
-  const [confirmingRelease, setConfirmingRelease] = useState(false);
+  const [confirmingRelease, setConfirmingRelease] = useState<number | null>(null);
   const [lastId, setLastId] = useState<string | null>(null);
   const releasing = useRef(false);
   // the release the page sent, kept across a reload (releaseMark.ts); it holds the button while the server still offers the action
@@ -64,7 +64,7 @@ export function ItemControls({ item, reload, onAccessLost, iconMore = false }: {
 
   // Nothing is sent from here until the person confirms; the mark is written first and cleared only by an answer that says it did not happen.
   const confirmRelease = async () => {
-    if (!release || release.disabledReason || item.revision === null || send.busy || releasing.current || heldMark(item)) return;
+    if (!release || release.disabledReason || item.revision === null || confirmingRelease !== item.revision || send.busy || releasing.current || heldMark(item)) return;
     releasing.current = true;
     setLastId(RELEASE);
     writeMark(item.id, { revision: item.revision, kind: 'uncertain' });
@@ -74,7 +74,7 @@ export function ItemControls({ item, reload, onAccessLost, iconMore = false }: {
       else if (outcome !== 'unknown') writeMark(item.id, null);
     } finally {
       releasing.current = false;
-      setConfirmingRelease(false);
+      setConfirmingRelease(null);
     }
   };
 
@@ -95,7 +95,7 @@ export function ItemControls({ item, reload, onAccessLost, iconMore = false }: {
                   busy={send.pending === command.id && lockedReason === null}
                   busyLabel="Working…"
                   reason={reason}
-                  onClick={() => (command.id === RELEASE ? setConfirmingRelease(true) : void send.run(command))}
+                  onClick={() => (command.id === RELEASE ? setConfirmingRelease(item.revision) : void send.run(command))}
                 >
                   {command.label}
                 </Button>
@@ -128,17 +128,20 @@ export function ItemControls({ item, reload, onAccessLost, iconMore = false }: {
           {send.notice.detail && <> {send.notice.detail}</>}
         </Callout>
       )}
-      {confirmingRelease && release && (
+      {confirmingRelease !== null && release && confirmingRelease !== item.revision && (
+        <Callout kind="warning">The invoice changed. Review the current details before sending.</Callout>
+      )}
+      {confirmingRelease !== null && release && confirmingRelease === item.revision && (
         <Dialog
-          title="Release this invoice?"
-          actionLabel="Release invoice"
+          title="Send this invoice?"
+          actionLabel="Send invoice"
           cancelLabel="Keep it"
           busy={send.pending === release.id}
           busyLabel="Working…"
-          onCancel={() => setConfirmingRelease(false)}
+          onCancel={() => setConfirmingRelease(null)}
           onAction={() => void confirmRelease()}
         >
-          <p>This sends the invoice onward and can’t be undone from here.</p>
+          <p>This requests delivery to the approved recipient. You can’t undo it here.</p>
         </Dialog>
       )}
       {confirming && cancel && (

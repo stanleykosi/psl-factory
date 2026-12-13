@@ -10,7 +10,7 @@ from django.utils import timezone
 from apps.agents import factory_coordinator
 from apps.core.services import event
 from apps.documents.models import PublicationJob
-from apps.finance.models import InvoiceIssue
+from apps.finance.models import InvoiceIssue, InvoiceJob
 from apps.pmo.approval_models import ApprovalRouteJob
 
 from . import factory
@@ -65,6 +65,11 @@ def set_progress(actor, work_id, expected, enabled, *, initial=False):
     require_control(actor, work)
     if work.revision != expected:
         raise ValidationError('The work item changed. Open the current item and try again.')
+    return _enrol(actor, work, enabled, initial=initial)
+
+
+def _enrol(actor, work, enabled, *, initial=False):
+    """Caller owns the locked work and has checked the specific requested action."""
     job = FactoryProgress.objects.select_for_update().filter(work=work).first()
     if initial and job:
         return job
@@ -87,8 +92,8 @@ def set_progress(actor, work_id, expected, enabled, *, initial=False):
     return job
 
 
-def invoice_release_ready(work):
-    if (work.definition != 'pmo-finance/v1' or not work.invoice_id or work.status != 'ready'
+def invoice_release_ready(work, actor=None):
+    if (work.definition != 'pmo-finance/v1' or not work.invoice_id or work.status not in ('ready', 'waiting')
             or work.cancel_requested or work.lease_until and work.lease_until > timezone.now()):
         return False
     _, profile = factory.profile(work)
@@ -96,17 +101,39 @@ def invoice_release_ready(work):
     jobs = current[-1]
     if jobs or InvoiceIssue.objects.filter(invoice_id=work.invoice_id).exists():
         return False
-    actions, _ = factory.eligible(work, profile, *current)
-    return actions == ['ACT11']
+    actions, finding = factory.eligible(work, profile, *current)
+    if not actions and finding == factory.AWAITING_INVOICE_SEND:
+        if actor is None:
+            return False
+        if not factory.invoices.invoice_lead(actor, work.case):
+            raise PermissionDenied('Only a Finance Lead can confirm sending this invoice.')
+        factory.access(actor, work.case, 'factory.execute')
+        return True
+    return actions == ['ACT11'] and work.status == 'ready'
 
 
 @transaction.atomic
 def queue_invoice_release(actor, work_id, expected):
     work = FactoryWork.objects.select_for_update(of=('self',)).select_related('case', 'invoice').get(pk=work_id)
-    require_control(actor, work)
-    if work.revision != expected or not invoice_release_ready(work):
+    lead = work.definition == 'pmo-finance/v1' and factory.invoices.invoice_lead(actor, work.case)
+    if not lead:
+        require_control(actor, work)
+    if work.revision != expected or not invoice_release_ready(work, actor):
         raise ValidationError('The invoice is not ready to issue. Review the current sources and Finance approval.')
-    job = set_progress(actor, work.pk, expected, True)
+    if lead:
+        # The reservation, not a generic background toggle, is the explicit Send command.
+        # Its unique operation key and exact review pin survive retries and worker restarts.
+        reservation = factory.invoices.reserve(actor, work.case_id, work.invoice_id, 'issue', 'Finance',
+                                              work.case.revision, factory_work_id=work.pk)
+        work.revision += 1
+        work.status = 'ready'
+        work.finding = ''
+        work.save(update_fields=['revision', 'status', 'finding'])
+        event(actor, work.case, 'factory.invoice_send_authorised', work=work.pk, invoice=work.invoice_id,
+              review=reservation.intent['review'], job=reservation.pk)
+        job = _enrol(actor, work, True)
+    else:
+        job = set_progress(actor, work.pk, expected, True)
     wake_waiting(work.pk)
     return job
 
@@ -150,7 +177,17 @@ def inspect(work):
 
 def run_job(job):
     work = FactoryWork.objects.select_related('case', 'actor').get(pk=job.work_id)
-    require_control(job.requested_by, work)
+    try:
+        require_control(job.requested_by, work)
+    except PermissionDenied:
+        # A lead may continue only the invoice whose issue they explicitly reserved.
+        # This confers no cancel, pause or general control over another person's work.
+        if (work.definition != 'pmo-finance/v1' or not work.invoice_id
+                or not (lead := factory.invoices.invoice_lead(job.requested_by, work.case))
+                or not InvoiceJob.objects.filter(invoice_id=work.invoice_id, kind='issue', actor=job.requested_by,
+                    intent__factory_execution__work=work.pk, intent__issuer_authority__invoice_finance_lead=lead).exists()):
+            raise
+        factory.access(job.requested_by, work.case, 'factory.execute')
     if work.definition == 'pmo-issues/v1':
         from .factory_issues import sync_owner
         if sync_owner(work.pk):

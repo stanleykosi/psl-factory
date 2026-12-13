@@ -243,6 +243,7 @@ ROUTES = (
     ('work/<int:work_id>/rfp-outcome', commands.bid_outcome),
     ('tasks/<int:task_id>', work.task),
     ('tasks/<int:task_id>/claim', work.claim),
+    ('tasks/<int:task_id>/invoice-identity', work.invoice_identity),
     ('tasks/<int:task_id>/decision', work.decision),
     ('tasks/<int:task_id>/comments', corrections.invoice_comment),
     ('overview', workspaces.overview),

@@ -12,14 +12,14 @@ from adapters.factory_invoices import MockFactoryInvoiceAdapter
 from apps.agents.models import AgentRun
 from apps.core.models import Audit, Case
 from apps.finance import cash, report_invoices, revenue, usage_intake
-from apps.finance.models import BillingPreparation, InvoiceDelivery, InvoiceIssue, InvoiceReview
+from apps.finance.models import BillingPreparation, InvoiceDelivery, InvoiceIssue, InvoiceJob, InvoiceReview
 from apps.identity.models import Grant
 from apps.identity.services import can
-from apps.workflows import factory
-from apps.workflows.models import FactoryWork
+from apps.workflows import factory, factory_progress
+from apps.workflows.models import FactoryWork, HumanTask
 from tests.billing_helpers import evidence
 from tests.helpers import admit_department, rev
-from tests.obligation_helpers import factory_approve_identified
+from tests.obligation_helpers import configure, factory_approve_identified
 from tests.settlement_helpers import allocate, assign, configured
 from tests.test_factory_invoice_intake import configuration
 from tests.usage_intake_helpers import fixture, prices, receive
@@ -127,15 +127,17 @@ class ServiceInvoiceJourney(TransactionTestCase):
         self.assertFalse(FactoryWork.objects.exists())
         self.assertFalse(InvoiceIssue.objects.exists())
 
-    def test_invited_lead_can_investigate_but_not_authorise_or_cross_organisations(self):
+    def test_invited_lead_investigates_and_approves_own_usage_invoice_then_explicitly_sends(self):
         lead, member = admit_department(self.owner, self.case, 'finance-lead', member=True)
         elsewhere = Case.objects.create(tenant='other-sample', kind='project', title='Different', synthetic=True)
         self.assertTrue(can(lead, self.case, 'agent.billing'))
         self.assertFalse(can(member, self.case, 'agent.billing'))
         self.assertFalse(can(lead, elsewhere, 'agent.billing'))
-        for action in ('finance.billing.capture', 'finance.invoice.review',
-                       'finance.invoice.issue', 'finance.invoice.deliver'):
-            self.assertFalse(can(lead, self.case, action))
+        for action in ('finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver'):
+            self.assertTrue(can(lead, self.case, action))
+            self.assertFalse(can(member, self.case, action))
+            self.assertFalse(can(lead, elsewhere, action))
+        self.assertFalse(can(lead, self.case, 'finance.billing.capture'))
         usage = self.accept()
         prices(self.owner, self.case, self.coverages)
         configured(self.owner, self.case)
@@ -152,3 +154,89 @@ class ServiceInvoiceJourney(TransactionTestCase):
             provider='deterministic-billing-investigation-v1').exists())
         self.assertEqual(work.invoice.actor, lead)
         self.assertFalse(InvoiceIssue.objects.exists())
+        self.approve_and_send(lead, member, self.owner, work)
+
+    def post(self, path, body, expected=200):
+        response = self.client.post('/api/v1' + path, body, content_type='application/json')
+        self.assertEqual(response.status_code, expected, response.content[:500])
+        return response.json()
+
+    def approve_and_send(self, lead, member, owner, work):
+        self.client.force_login(lead)
+        work.refresh_from_db()
+        task = HumanTask.objects.get(case=work.case, status='open', kind='factory_review', context__work=work.pk)
+        url = f'/tasks/{task.pk}'
+        initial = self.client.get('/api/v1' + url).json()['invoice_packet']
+        self.assertTrue(initial['can_review_by_note'])
+        self.assertEqual(initial['identity_state'], 'setup_required')
+        configure(owner, work.case)
+        claimed = self.post(url + '/claim', {'expected_revision': task.revision})
+        identity = {'expected_revision': claimed['revision'], 'reference': 'SOURCE-INVOICE-141'}
+        decision = {'expected_revision': claimed['revision'], 'evidence_id': None,
+                    'note': 'Checked the billed amounts and agreed due date.', 'verdict': 'approve'}
+        self.post(url + '/decision', decision, expected=422)
+        self.assertFalse(InvoiceReview.objects.filter(invoice=work.invoice).exists())
+        fresh = self.post(url + '/invoice-identity', identity)
+        self.assertNotEqual(fresh['task_id'], task.pk)
+        self.post(url + '/invoice-identity', identity, expected=409)
+        url = f"/tasks/{fresh['task_id']}"
+        packet = self.client.get('/api/v1' + url).json()['invoice_packet']
+        self.assertEqual(packet['identity_state'], 'ready')
+        self.assertEqual(packet['billing_reference'], identity['reference'])
+        self.post(url + '/decision', dict(decision, expected_revision=fresh['revision']))
+        review = InvoiceReview.objects.get(invoice=work.invoice)
+        self.assertEqual(review.actor_id, lead.pk)
+        self.assertEqual(review.authority['self_review'], work.invoice.actor_id == lead.pk)
+        self.assertEqual(json.loads(review.evidence.body)['invoice'], work.invoice_id)
+        # A worker may resume on approval, but cannot issue before an explicit Send.
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'waiting', work.finding)
+        self.assertFalse(InvoiceJob.objects.filter(invoice=work.invoice).exists())
+        detail = f'/work/{work.pk}'
+        self.assertIn('release_invoice', self.client.get('/api/v1' + detail).json()['actions'])
+        queue = self.client.get('/api/v1/work?queue=needs_me&line=pmo-finance%2Fv1').json()
+        self.assertIn(work.pk, [item['id'] for item in queue['items']])
+        send = {'action': 'release_invoice', 'expected_revision': work.revision}
+        self.client.force_login(member)
+        refused = self.client.post('/api/v1' + detail + '/actions', send, content_type='application/json')
+        self.assertIn(refused.status_code, (403, 404), refused.content[:500])
+        self.client.force_login(lead)
+        self.post(detail + '/actions', send, expected=202)
+        self.post(detail + '/actions', send, expected=409)
+        with tempfile.TemporaryDirectory() as directory, self.settings(
+                FACTORY_ADAPTERS={str(work.case_id): MockFactoryInvoiceAdapter(directory)}):
+            for _ in range(12):
+                factory_progress.run_once(work_id=work.pk)
+                work.refresh_from_db()
+                if work.status == 'verified':
+                    break
+        self.assertEqual(work.status, 'verified', work.finding)
+        self.assertEqual(InvoiceIssue.objects.get(invoice=work.invoice).job.actor_id, lead.pk)
+        self.assertEqual(InvoiceDelivery.objects.get(invoice=work.invoice).job.actor_id, lead.pk)
+        self.assertEqual(InvoiceJob.objects.filter(invoice=work.invoice).count(), 2)
+        self.assertEqual(Audit.objects.filter(case=work.case, action='factory.invoice_send_authorised').count(), 1)
+        self.assertNotIn('release_invoice', self.client.get('/api/v1' + detail).json()['actions'])
+
+    def test_invited_lead_approves_and_sends_an_assigned_team_members_milestone_invoice(self):
+        from apps.identity.team_models import StaffMembership
+        from tests.factory_helpers import fixture as milestone
+        from tests.process_role_helpers import role_accounts
+
+        data = milestone(username='team-billing-owner', start=False)
+        case = data['case']
+        users = role_accounts(case)
+        lead, member = users['finance_head'], users['finance_member']
+        self.client.force_login(users['pmo_head'])
+        started = self.post('/work', {'line': 'pmo-finance/v1', 'case_id': str(case.pk),
+            'case_revision': rev(case), 'background': True, 'idempotency_key': 'team-invoice-1',
+            'intake': {'mode': 'completion', 'coverage_id': data['coverage'].pk, 'handoff_id': data['handoff'].pk}})
+        work = FactoryWork.objects.get(pk=started['work_id'])
+        self.client.force_login(lead)
+        self.post(f'/work/{work.pk}/preparer', {'expected_revision': work.revision,
+            'membership_id': StaffMembership.objects.get(user=member, active=True).pk})
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.invoice.actor, member)
+        self.assertFalse(can(lead, case, 'factory.manage'))
+        self.approve_and_send(lead, member, data['actor'], work)

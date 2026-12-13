@@ -12,9 +12,10 @@ import { formatAmount } from '@/features/decide/liveFormat';
 import { AppShell } from '@/shell/AppShell';
 import { bellFeed, isBellFeed, isRoleDashboard, roleDashboard } from './bell-feed';
 
+const navigate = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({
   usePathname: () => '/work/17/decide',
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }),
+  useRouter: () => ({ replace: navigate, push: vi.fn(), prefetch: vi.fn() }),
 }));
 
 const fixtures = join(__dirname, '../mock/fixtures');
@@ -97,7 +98,7 @@ const workOf = (tasks: LiveTask[] = [task()], over: Partial<LiveWork> = {}): Liv
 type Call = { method: string; path: string; query: string; body: unknown; csrf: string | null };
 type Answer = (n: number, call: Call) => Response | Promise<Response>;
 let calls: Call[];
-let answers: { stations: Answer; work: Answer; task: Answer; claim: Answer; decide: Answer; comment: Answer; history: Answer; queue: Answer };
+let answers: { stations: Answer; work: Answer; task: Answer; claim: Answer; identity: Answer; decide: Answer; comment: Answer; history: Answer; queue: Answer };
 
 const only = (suffix: string) => calls.filter((c) => c.method === 'POST' && c.path.endsWith(suffix));
 const counts = () => ({
@@ -113,10 +114,12 @@ const claimed = () => readOf({ claimed_by_you: true, can_claim: false, can_decid
 
 beforeEach(() => {
   calls = [];
+  navigate.mockClear();
   answers = {
     stations: () => json(404, { code: 'not_found', message: 'We could not find that record.' }),
     work: () => json(200, workOf()),
     task: () => json(200, readOf()),
+    identity: () => json(200, { task_id: 43, revision: 2 }),
     claim: (_, c) => json(200, { task_id: 41, revision: (c.body as { expected_revision: number }).expected_revision, claimed_by: 'Ada Okafor' }),
     decide: () => json(200, { task_id: 41, review_id: 12, verdict: 'approve', work_state: 'waiting' }),
     comment: () => json(200, { comment_id: 5 }),
@@ -138,6 +141,7 @@ beforeEach(() => {
       if (url.pathname.endsWith('/accounting')) return answers.stations(0, c);
       if (url.pathname.endsWith('/history')) return answers.history(n.history++, c);
       if (url.pathname.endsWith('/claim')) return answers.claim(n.claim++, c);
+      if (url.pathname.endsWith('/invoice-identity')) return answers.identity(0, c);
       if (url.pathname.endsWith('/decision')) return answers.decide(n.decide++, c);
       if (url.pathname.endsWith('/comments')) return answers.comment(n.comment++, c);
       if (url.pathname.startsWith('/api/v1/tasks/')) return answers.task(n.task++, c);
@@ -303,6 +307,68 @@ describe('evidence and the decision body (criteria 2 and 3)', () => {
     await act(async () => release());
     await screen.findByText(/Decision recorded on|is approved/);
     expect(counts().decides).toHaveLength(1);
+  });
+});
+
+describe('Finance Lead invoice decisions', () => {
+  function invoice(state: 'ready' | 'needs_reference' | 'setup_required' | 'held') {
+    const read = claimed();
+    answers.task = () => json(200, {
+      ...read, review_evidence: [],
+      invoice_packet: { ...read.invoice_packet, reference: 'INV-457', can_review_by_note: true, identity_state: state },
+    });
+  }
+
+  it('confirms the exact source reference and opens the successor task without approving', async () => {
+    invoice('needs_reference');
+    await openReady();
+    const field = screen.getByLabelText('Source billing reference');
+    expect((field as HTMLInputElement).value).toBe('');
+    expect(button('Approve v2').disabled).toBe(true);
+    fireEvent.change(field, { target: { value: 'not valid' } });
+    expect(button('Save reference and review').disabled).toBe(true);
+    fireEvent.change(field, { target: { value: 'MILESTONE-26' } });
+    fireEvent.click(button('Save reference and review'));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/work/17/decide?task=43'));
+    expect(only('/invoice-identity').map(c => c.body)).toEqual([{ expected_revision: 3, reference: 'MILESTONE-26' }]);
+    expect(counts().decides).toHaveLength(0);
+  });
+
+  it('holds every action when a reference write is uncertain', async () => {
+    invoice('needs_reference');
+    answers.identity = () => json(503, {});
+    await openReady();
+    fireEvent.change(screen.getByLabelText('Source billing reference'), { target: { value: 'MILESTONE-26' } });
+    fireEvent.click(button('Save reference and review'));
+    expect((await screen.findByRole('link', { name: 'Check the current invoice' })).getAttribute('href')).toBe('/work/17');
+    expect(screen.queryByRole('button', { name: 'Save reference and review' })).toBeNull();
+    expect(button('Approve v2').disabled).toBe(true);
+    expect(button('Return').disabled).toBe(true);
+    expect(only('/invoice-identity')).toHaveLength(1);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it.each(['setup_required', 'held'] as const)('allows a return while %s prevents approval', async state => {
+    invoice(state);
+    await openReady();
+    fireEvent.change(screen.getByLabelText(/^Note/), { target: { value: 'Confirm billing reference.' } });
+    expect(button('Approve v2').disabled).toBe(true);
+    expect(button('Return').disabled).toBe(false);
+    expect(screen.queryByLabelText('Source billing reference')).toBeNull();
+  });
+
+  it('uses a deliberate review note and offers sending only after fresh authorisation', async () => {
+    invoice('ready');
+    answers.work = (n) => json(200, workOf([task()], { actions: n > 0 ? ['release_invoice'] : [] }));
+    await openReady();
+    expect(screen.getByText('INV-457')).toBeTruthy();
+    expect(button('Approve v2').disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/^Note/), { target: { value: 'Confirmed amount and customer.' } });
+    fireEvent.click(button('Approve v2'));
+    expect((await screen.findByRole('link', { name: 'Continue to sending' })).getAttribute('href')).toBe('/work/17');
+    expect(counts().decides.map(c => c.body)).toEqual([{ expected_revision: 3, verdict: 'approve', evidence_id: null, note: 'Confirmed amount and customer.' }]);
+    expect(only('/actions')).toHaveLength(0);
+    expect(screen.queryByText('ALL CAUGHT UP')).toBeNull();
   });
 });
 

@@ -123,6 +123,8 @@ export function DecisionRows({ read }: { read: LiveTaskRead }) {
   const { current, earlier } = recipientOf(read);
   return (
     <dl className="decide-rows" aria-label="Decision">
+      {packet?.reference && <Row label="Invoice number">{packet.reference}</Row>}
+      {packet?.billing_reference && <Row label="Source billing reference">{packet.billing_reference}</Row>}
       <Row label="Amount">
         <AmountValue packet={packet} />
       </Row>

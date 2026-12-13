@@ -454,7 +454,8 @@ STATION_PANELS = {
     'finance-payroll/v1': ('payroll-operations', 'payroll-recovery'),
     'finance-bu/v1': ('business-units',),
     'finance-ledger/v1': ('incumbent-reference',),
-    FINANCE_INVOICE: ('invoice-milestone-proof', 'invoice-draft-stop', 'invoice-preparation'),
+    # Replacing a preparation is a POST-only recovery command, never a read panel.
+    FINANCE_INVOICE: ('invoice-milestone-proof', 'invoice-draft-stop'),
     ACCOUNTING: ('accounting',),
     'rfp-response/v1': ('bid-review', 'bid-answers', 'bid-pricing', 'bid-submission', 'bid-outcomes', 'security-estimate'),
 }
@@ -481,7 +482,10 @@ def panel_link(key, url):
 def panels_for(work, row):
     root = f'/api/v1/work/{work.pk}'
     case = f'/api/v1/projects/{work.case_id}'
-    panels = [{'key': key, 'url': f'{root}/{key}'} for key in STATION_PANELS.get(work.definition, ())]
+    keys = STATION_PANELS.get(work.definition, ())
+    if work.definition == FINANCE_INVOICE and type(work.request.get('handoff')) is not int:
+        keys = tuple(key for key in keys if key != 'invoice-milestone-proof')
+    panels = [{'key': key, 'url': f'{root}/{key}'} for key in keys]
     output_key = OUTPUT_PANEL.get(work.definition)
     output = f'{root}/{output_key}' if output_key else panels[0]['url'] if panels else None
     if work.definition == 'delivery-handover/v1' and type(work.request.get('dossier')) is int:
@@ -568,7 +572,9 @@ def detail(request, work_id):
     if work.definition in RECONCILE_LINES and row.get('can_reconcile'):
         actions.append('reconcile')
     progress = getattr(work, 'background_progress', None)
-    if (work.definition == FINANCE_INVOICE and row.get('can_advance') and not row['jobs']
+    if row.get('can_release_invoice'):
+        actions.append('release_invoice')
+    elif (work.definition == FINANCE_INVOICE and row.get('can_advance') and not row['jobs']
             and (not progress or progress.status not in factory_progress.ACTIVE)):
         try:
             if factory_progress.invoice_release_ready(work):
@@ -792,10 +798,12 @@ def review_task(actor, task_id):
 
 PACKET = obj({
     'invoice_id': ID, 'version': REVISION, 'sha256': TEXT, 'amount': TEXT, 'currency': TEXT,
+    'can_review_by_note': BOOLEAN, 'reference': TEXT, 'billing_reference': nullable(TEXT),
+    'identity_state': choice('ready', 'needs_reference', 'setup_required', 'held'),
     'recipient': nullable(TEXT), 'preparation_id': ID, 'basis': TEXT, 'prepared_by': TEXT,
     'prepared_at': DATETIME,
     'sources': array(obj({'id': ID, 'version': REVISION, 'kind': TEXT, 'sha256': TEXT})),
-})
+}, optional=('can_review_by_note', 'reference', 'identity_state', 'billing_reference'))
 
 
 @endpoint(response=obj({'task': TASK, 'work_id': ID, 'label': TEXT, 'invoice_packet': nullable(PACKET),
@@ -839,7 +847,16 @@ def task(request, task_id):
         else:
             exact = None
         if exact:
+            from apps.finance.analysis import invoice_lead
+            from apps.finance.obligations import latest
+            from apps.workflows.finance_lead_invoices import identity_state
+            lead = bool(invoice_lead(request.user, work.case))
+            binding = latest(exact) if lead else None
             fields = {'invoice_id': packet['invoice'], 'version': packet['version'], 'sha256': packet['payload_hash'],
+                      'can_review_by_note': lead,
+                      'billing_reference': (binding.alias.key if binding.alias_id else binding.local_key.claim.key)
+                                           if binding else None,
+                      'reference': exact.reference, 'identity_state': identity_state(exact),
                       'amount': packet['amount'], 'currency': packet['currency'], 'preparation_id': packet['preparation'],
                       'recipient': getattr(selected, 'recipient_name', None),
                       'basis': exact.amount_basis,
@@ -901,13 +918,29 @@ def claim(request, task_id, *, body):
             'claimed_by': request.user.get_full_name() or request.user.get_username()}
 
 
+@endpoint(method='POST', request=obj({'expected_revision': REVISION, 'reference': {
+    'type': 'string', 'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$', 'minLength': 1, 'maxLength': 100,
+}}), response=obj({'task_id': ID, 'revision': REVISION}),
+    summary='Confirm a unique billing reference and open the refreshed invoice decision')
+def invoice_identity(request, task_id, *, body):
+    from apps.workflows.finance_lead_invoices import confirm_reference
+
+    work, task = review_task(request.user, task_id)
+    if work.definition != FINANCE_INVOICE:
+        raise Http404
+    fresh = confirm_reference(request.user, work.pk, task.pk, body['expected_revision'], body['reference'])
+    return {'task_id': fresh.pk, 'revision': fresh.revision}
+
+
 @endpoint(method='POST', request=obj({
-    'expected_revision': REVISION, 'verdict': choice('approve', 'return', 'reject'), 'evidence_id': ID,
+    'expected_revision': REVISION, 'verdict': choice('approve', 'return', 'reject'), 'evidence_id': nullable(ID),
     'note': {'type': 'string', 'maxLength': 2000},
 }), response=obj({'task_id': ID, 'review_id': ID, 'verdict': TEXT, 'work_state': STATE}),
     summary='Record a decision on the currently claimed Finance subject')
 def decision(request, task_id, *, body):
     work, task = review_task(request.user, task_id)
+    if work.definition != FINANCE_INVOICE and body['evidence_id'] is None:
+        raise ValidationError('Choose the evidence supporting this decision.')
     service = factory_accounting if work.definition == ACCOUNTING else factory
     review = service.decide(request.user, task.pk, body['expected_revision'], body['verdict'],
                             body['evidence_id'], body['note'])

@@ -101,7 +101,7 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
       </div>
     </header>
     <p>{kind==='accounts'||kind==='units' ? 'Company and unit reports share sales, costs and staff totals. ' : ''}
-      Only supply missing or corrected records. Finance reviews the draft before independent approval.</p>
+      Only supply missing or corrected records. The Finance Lead checks and approves the figures.</p>
     {submitted && <p className="fr-notice">The current version is under review. Return it for changes before generating another draft.</p>}
     {message && <p role="status">{message}</p>}
     <div className="fr-source-grid">{data.inputs.map(s=>

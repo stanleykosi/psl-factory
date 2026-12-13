@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal, localcontext
 from zoneinfo import ZoneInfo
 
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db import connection
 from django.db.models import Q
@@ -64,7 +64,7 @@ def link_problem(entry, sale):
     if entry.rate is None:
         return 'The activity has no price. Obtain pricing evidence and a reviewed, priced activity.'
     if not decision:
-        return 'The activity is waiting for an independent fee review.'
+        return 'The activity is waiting for a Finance Lead to review the fee.'
     if not decision.accepted:
         return 'The activity was returned. Link a corrected, accepted fee.'
     products = SERVICE_PRODUCTS.get(entry.unit,{})
@@ -86,7 +86,7 @@ def fields(entry, actor, lead):
                 reference=entry.reference,customer=entry.customer,quantity=format(entry.quantity,'f'),
                 rate=format(entry.rate,'f') if entry.rate is not None else None,amount=amount(entry),
                 evidence=entry.evidence, state=('accepted' if decision.accepted else 'returned') if decision else 'pending',
-                reason=decision.reason if decision else '', can_review=lead and not decision and entry.actor_id != actor.pk)
+                reason=decision.reason if decision else '', can_review=lead and not decision)
 
 
 @transaction.atomic
@@ -116,25 +116,24 @@ def capture(actor,case_id,body):
                                             reference=data['reference']).first()
     if duplicate:
         if duplicate.case_id == case.pk and all(getattr(duplicate,k) == v for k,v in data.items()):
-            return fields(duplicate,actor,False)
+            return fields(duplicate,actor,finance_cases(actor,True).filter(pk=case.pk).exists())
         raise ValidationError('This source reference already exists. Reconcile the original before recording a correction.')
     row = RevenueEntry.objects.create(case=case,actor=actor,**data)
     event(actor,case,'finance.activity_received',entry=row.pk)
-    return fields(row,actor,False)
+    return fields(row,actor,finance_cases(actor,True).filter(pk=case.pk).exists())
 
 
 @transaction.atomic
 def decide(actor,case_id,entry_id,body):
     case = get_object_or_404(finance_cases(actor,True).select_for_update(),pk=case_id)
     row = get_object_or_404(RevenueEntry,pk=entry_id,case=case)
-    if row.actor_id==actor.pk:
-        raise PermissionDenied()
     if hasattr(row,'decision'):
         raise ValidationError('STALE_VERSION: Activity already reviewed.')
     if not body['reason'].strip() or (body['accept'] and row.rate is None):
         raise ValidationError('Give a reason. Unpriced activity must be returned for pricing.')
     RevenueDecision.objects.create(actor=actor,entry=row,accepted=body['accept'],reason=body['reason'].strip())
-    event(actor,case,'finance.activity_reviewed',entry=row.pk,accepted=body['accept'])
+    event(actor,case,'finance.activity_reviewed',entry=row.pk,accepted=body['accept'],
+          prepared_by_reviewer=row.actor_id==actor.pk)
     from .preparation import wake
     wake(case,row.day.strftime('%Y-%m'),['accounts','units'],'activity_review')
     return fields(RevenueEntry.objects.get(pk=row.pk),actor,False)

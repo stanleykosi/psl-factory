@@ -34,7 +34,7 @@ def describe(job):
         'queued':'I will check the records and prepare this report in the background.',
         'running':'I am checking coverage, calculations and differences. You can leave this page.',
         'waiting':'I will continue automatically when these records arrive.',
-        'submitted':'Waiting for an independent Finance Lead to review this version.',
+        'submitted':'Ready for the Finance Lead to review this version.',
         'approved':'Finance approved this version. The reviewed workbook is available.',
         'returned':'Review the return note and correct the records to prepare another version.',
         'draft':'The draft is ready for your review.',

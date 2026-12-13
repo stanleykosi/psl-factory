@@ -91,7 +91,7 @@ class ServiceLinkTests(TestCase):
         item = self.activity(accepted=None)
         self.supply('sales','2026-01-03,SALE,Example,baas,verification,BaaS,10,200,act',expect=422)
         self.sales('2026-01-03,SALE,Example,baas,verification,BaaS,,,act')
-        self.assertIn('independent fee review',self.gaps())
+        self.assertIn('Finance Lead to review the fee',self.gaps())
         revenue.decide(self.lead,self.case.pk,item['id'],dict(accept=False,reason='Check price'))
         self.assertIn('returned',self.gaps())
 

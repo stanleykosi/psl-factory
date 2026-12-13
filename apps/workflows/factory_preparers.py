@@ -10,8 +10,8 @@ When the starter does not hold the line's preparation actions on the project, th
 with an open `factory_preparation` task in the department's queue, and no agent step runs as the starter. A person who
 holds the preparation actions takes it (the Finance Lead; an HR person the payroll access rule names), or the
 department's team lead assigns it to a current member of their own team. From then on the work runs as that preparer
-(`execution_actor`); the starter keeps reading its progress. Reviews and approvals keep their own policy and
-independence checks, which refuse the preparer.
+(`execution_actor`); the starter keeps reading its progress. A preparation handoff grants no review or sending
+authority. A current Finance Lead can separately approve and send an invoice, including their own.
 
 A Finance team member the Finance Lead assigns holds the invoice preparation actions on that project while they stay
 in the Finance team (`assigned`; the database guard in workflows 0110 accepts the same). Engineering proposal, not

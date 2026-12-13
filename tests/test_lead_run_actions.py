@@ -32,13 +32,16 @@ class LeadRunActionTests(TestCase):
         for action in ('agent.meetings', 'agent.delivery', 'agent.issues', 'agent.bu', 'agent.payroll'):
             self.assertFalse(self.allowed('finance_head', action), action)
 
-    def test_hr_and_no_decision_actions_are_added(self):
+    def test_invoice_decisions_are_specific_to_the_finance_head(self):
         for action in ('agent.ledger', 'agent.meetings', 'agent.bu', 'agent.payroll'):
             self.assertFalse(self.allowed('hr', action), action)
         for who in ('pmo_head', 'finance_head'):
-            for action in ('delivery.closure_decide', 'finance.publish', 'document.publish',
-                           'finance.invoice.review', 'payment.exception.decide'):
+            for action in ('finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver'):
+                self.assertEqual(self.allowed(who, action), who == 'finance_head', (who, action))
+            for action in ('finance.publish', 'payment.exception.decide'):
                 self.assertFalse(self.allowed(who, action), (who, action))
+        for action in ('delivery.closure_decide', 'document.publish'):
+            self.assertFalse(self.allowed('finance_head', action), action)
 
     def test_project_managers_hold_the_agent_steps_of_their_lines_by_grant(self):
         self.assertTrue({'agent.meetings', 'agent.delivery', 'agent.issues'} <= set(PM_ACTIONS))

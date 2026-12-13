@@ -2182,7 +2182,7 @@
         }
       },
       "post": {
-        "summary": "Attach a reference, submit, return or independently approve this Finance edition",
+        "summary": "Attach a reference, submit, return or approve this Finance edition as Finance Lead",
         "operationId": "finance_reports_review",
         "parameters": [
           {
@@ -2996,7 +2996,7 @@
     },
     "/api/v1/finance/reports/{case_id}/activity/{entry_id}": {
       "post": {
-        "summary": "Accept or return an independently prepared service calculation",
+        "summary": "Accept or return a service calculation as Finance Lead",
         "operationId": "finance_reports_decide",
         "parameters": [
           {
@@ -86868,6 +86868,33 @@
                               "type": "string",
                               "minLength": 1
                             },
+                            "can_review_by_note": {
+                              "type": "boolean"
+                            },
+                            "reference": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "billing_reference": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "identity_state": {
+                              "type": "string",
+                              "enum": [
+                                "ready",
+                                "needs_reference",
+                                "setup_required",
+                                "held"
+                              ]
+                            },
                             "recipient": {
                               "anyOf": [
                                 {
@@ -87301,6 +87328,136 @@
         }
       }
     },
+    "/api/v1/tasks/{task_id}/invoice-identity": {
+      "post": {
+        "summary": "Confirm a unique billing reference and open the refreshed invoice decision",
+        "operationId": "work_invoice_identity",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task_id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    }
+                  },
+                  "required": [
+                    "task_id",
+                    "revision"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "reference": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "reference"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tasks/{task_id}/decision": {
       "post": {
         "summary": "Record a decision on the currently claimed Finance subject",
@@ -87444,9 +87601,16 @@
                     ]
                   },
                   "evidence_id": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9223372036854775807
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "note": {
                     "type": "string",

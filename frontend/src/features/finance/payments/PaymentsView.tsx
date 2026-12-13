@@ -25,7 +25,7 @@ import {
   type Column,
  PageGate } from '@/components';
 import { tagTone } from '@/features/workspace/labels';
-import { PrepareInvoiceButton } from '@/features/start-work/PrepareInvoiceButton';
+import { PrepareInvoiceButton } from '../PrepareInvoiceButton';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { usePhoneBack } from '@/shell/AppShell';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
@@ -55,6 +55,7 @@ import {
 } from './model';
 import type { InvoiceList, InvoiceQuery, InvoiceRow } from './types';
 import { usePayments } from './usePayments';
+import { InvoiceInbox } from './InvoiceInbox';
 
 import './payments.css';
 
@@ -304,6 +305,7 @@ function PaymentsViewBody() {
   };
 
   const items = state.status === 'ready' ? state.body.items : [];
+  const [showInbox, setShowInbox] = useState(false);
 
   useEffect(() => {
     if (focusRow.current !== null && state.status === 'ready' && items.length > focusRow.current) {
@@ -344,7 +346,7 @@ function PaymentsViewBody() {
         Nothing matches your search and filters.
       </EmptyState>
     ) : (
-      <EmptyState title="No invoices" action={<PrepareInvoiceButton />}>
+      <EmptyState title="No issued invoices" action={<PrepareInvoiceButton />}>
         <span>No invoices to show yet.</span> Issued invoices appear here for payment checks and follow-up.
       </EmptyState>
     );
@@ -370,7 +372,13 @@ function PaymentsViewBody() {
         <PageTitle size={36} phoneSize={26}>
           {phone ? 'Payments' : 'Payments and follow-up'}
         </PageTitle>
+        {body && (
+          <Button kind="secondary" aria-expanded={showInbox} onClick={() => setShowInbox(open => !open)}>
+            Review and send invoices
+          </Button>
+        )}
       </div>
+      {body && showInbox && <InvoiceInbox />}
       {body && <Strip body={body} />}
       {sentence && <p className="payments__coverage">{sentence}</p>}
       <div className="payments__row">

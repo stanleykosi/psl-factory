@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Button } from '@/components';
 import { useMe } from '@/shell/AppShell';
 
-import { StartWorkDrawer } from './StartWorkDrawer';
+import { StartWorkDrawer } from '@/features/start-work/StartWorkDrawer';
 
 /** A shortcut to the same authorised form as Start work. The drawer rechecks /lines before opening it. */
 export function PrepareInvoiceButton({ caseId }: { caseId?: string }) {

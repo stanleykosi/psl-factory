@@ -390,6 +390,25 @@ describe('what has no source is absent (AC 5)', () => {
 });
 
 describe('empty, search and failure (AC 13)', () => {
+  it('opens scoped invoice decisions and pending sends even before any invoices have been issued', async () => {
+    cookies.psl_mock_invoices = 'empty';
+    override = (call) => call.path === '/api/v1/work' ? json(200, {
+      items: [
+        { id: 47, title: 'Milestone', reference: 'INV-47', status_label: 'Needs your decision', sample: false },
+        { id: 52, title: 'Service', reference: 'INV-52', status_label: 'Ready to send', sample: false },
+      ],
+      deferred: [], page: 1, next_page: null, limited: false, evaluated: 2, lines: [], as_of: '2026-11-23T09:31:00Z',
+    }) : undefined;
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Review and send invoices' }));
+    expect((await screen.findByRole('link', { name: 'Milestone · INV-47' })).getAttribute('href')).toBe('/work/47');
+    expect(screen.getByRole('link', { name: 'Service · INV-52' }).getAttribute('href')).toBe('/work/52');
+    const query = calls.find(c => c.path === '/api/v1/work')?.params;
+    expect(query?.get('queue')).toBe('needs_me');
+    expect(query?.get('line')).toBe('pmo-finance/v1');
+    expect(calls.some(c => c.method !== 'GET')).toBe(false);
+  });
+
   it('no invoices and no filter: the plain empty state', async () => {
     cookies.psl_mock_invoices = 'empty';
     await open();
@@ -430,6 +449,7 @@ describe('empty, search and failure (AC 13)', () => {
     persona = 'pm';
     await open();
     expect(screen.getByText('NO ACCESS')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Review and send invoices' })).toBeNull();
     expect(screen.queryByText('INV-0398')).toBeNull();
   });
 

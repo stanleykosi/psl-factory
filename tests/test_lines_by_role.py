@@ -309,7 +309,9 @@ class RoleLineStartTests(TestCase):
         f = self.bu([ada])
         source = bu_helpers.source(f)
         self.client.force_login(ada)
-        self.assertIn('finance-bu/v1', {row['key'] for row in self.client.get('/api/v1/lines').json()['items']})
+        # The native source task still runs, but is no longer a duplicate Start work choice.
+        self.assertNotIn('finance-bu/v1', {row['key'] for row in self.client.get('/api/v1/lines').json()['items']})
+        self.assertIn('finance-report-units/v1',self.client.get('/api/v1/me').json()['startable_lines'])
         work = self.start(ada, f['case'], 'finance-bu/v1', self.event(source))
         factory.run_until_wait(work.pk)
         work.refresh_from_db()

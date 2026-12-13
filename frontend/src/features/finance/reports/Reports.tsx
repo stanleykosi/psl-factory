@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
 
-import { PrepareInvoiceButton } from '@/features/start-work/PrepareInvoiceButton';
+import { PrepareInvoiceButton } from '../PrepareInvoiceButton';
 
 import { ActivityForm } from './ActivityForm';
 import { ReportReader } from './ReportReader';
