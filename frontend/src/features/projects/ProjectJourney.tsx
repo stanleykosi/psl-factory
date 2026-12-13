@@ -164,7 +164,7 @@ export function ProjectTabBody() {
   ) : hasTabContent(tab) ? (
     <ProjectTabContent caseId={journey.case_id} journey={journey} base={base} tab={tab} />
   ) : (
-    <MoneyTab caseId={journey.case_id} base={base} />
+    <MoneyTab journey={journey} base={base} />
   );
 }
 
