@@ -110,7 +110,7 @@ export const STATUS_TONE: Record<InvoiceRow['status'], string> = {
   unknown: 'neutral',
 };
 
-const RETIRED_DJANGO_PATH = /^\/(?:cases\/[^/]+\/(?:settlement|payments)(?:\/|$)|factory\/)/;
+const RETIRED_DJANGO_PATH = /^\/(?:cases\/[^/]+\/(?:settlement|payments|finance\/invoices)(?:\/|$)|factory\/)/;
 
 /** A returned link when it is a live path on this site (never a retired Django page); otherwise the action is not offered. */
 export const linkOf = (url: string | null | undefined): string | undefined =>

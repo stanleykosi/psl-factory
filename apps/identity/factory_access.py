@@ -78,6 +78,9 @@ LEAD_ACTIONS = {
         # Usage acceptance, payment confirmation and the recipient are separate controls.
         'agent.finance', 'agent.billing', 'finance.invoice.draft',
         'finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver',
+        # Capturing a payment, checking the bank evidence and applying it to a bill
+        # remain separate events. D14 can require a different verifier or allocator.
+        'finance.cash.record', 'finance.cash.verify', 'finance.cash.assign', 'finance.cash.allocate',
         # 3 Dec 2026: the Finance Lead confirms the costing price check (oracle) as her role, still only as the rule's
         # named oracle owner and independent of its preparer and owner.
         'costing.oracle.review',
@@ -228,6 +231,15 @@ DEPARTMENT_READS = {
 def department_memberships(actor, role):
     return StaffMembership.objects.filter(user=actor, user__is_active=True, active=True, role=role,
                                           case__kind='project')
+
+
+def finance_lead_membership(actor, case):
+    """Pin an active Finance Lead to its organisation and data boundary for financial decisions."""
+    if case.kind != 'project' or not actor.is_active:
+        return None
+    return department_memberships(actor, 'finance-lead').filter(
+        mode='lead', case__tenant=case.tenant, case__synthetic=case.synthetic,
+    ).order_by('pk').values_list('pk', flat=True).first()
 
 
 def department_cases(actor, role, *, heads_only=False):

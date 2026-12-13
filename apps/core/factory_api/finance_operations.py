@@ -65,6 +65,10 @@ def receipt_coverage(actor, rows, as_of):
                        for key, value in sorted(totals.items())]}
 
 
+def payment_screen(row):
+    return f"/finance/payments/{row['case_id']}/invoices/{row['issue_id']}/record"
+
+
 @endpoint(response=obj({'as_of': DATES, 'items': array(PAYMENT, limit=25), 'totals': array(TOTAL, limit=25),
                         'received_this_month': CASH_COVERAGE,
                         'cursor': nullable(CURSOR), 'limited': BOOLEAN}),
@@ -81,7 +85,8 @@ def payments(http):
         **{name: row[name] for name in ('invoice_id', 'issue_id', 'case_id', 'reference', 'workspace',
                                         'customer', 'contract', 'currency', 'basis', 'age_days')},
         'status': row['key'], 'label': row['state'], 'records_url': row['records'],
-        'record_payment_url': row['record_payment'], 'review_payment_url': row.get('review_payment'),
+        'record_payment_url': payment_screen(row) if row['record_payment'] else None,
+        'review_payment_url': payment_screen(row) if row.get('review_payment') else None,
         'reminder_url': row.get('reminder'), 'reason': row.get('reason'),
         'has_reminder_draft': row.get('has_draft', False),
         **{name: amount(row[name]) for name in ('paid', 'owed', 'face')},

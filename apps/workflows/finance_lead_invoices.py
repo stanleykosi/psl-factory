@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from apps.core.services import add_evidence, lock_case
 from apps.finance import invoices, obligations
-from apps.finance.analysis import invoice_lead
+from apps.identity.factory_access import finance_lead_membership as invoice_lead
 from apps.finance.models import InvoiceIssue, InvoiceJob
 
 from . import factory, factory_routing

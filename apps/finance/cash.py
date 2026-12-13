@@ -51,10 +51,14 @@ def authority(actor,case,component,role,action,source_actor=None):
 
 
 def authority_facts(actor,case,component,role,action):
+    from apps.identity.factory_access import finance_lead_membership
     require(actor,case,action);config=active_component(component,case);values=reference_values(config)
     rule=values[0]
     if role not in rule['roles']:raise PermissionDenied('Role is not configured for this cash action')
-    auth=dict(decision_authority(actor,case,role),**{component:config.pk,'rule':rule})
+    lead = finance_lead_membership(actor, case) if role == 'Finance' and action in (
+        'finance.cash.verify', 'finance.cash.assign', 'finance.cash.allocate') else None
+    actor_authority = {'cash_finance_lead': lead} if lead else decision_authority(actor,case,role)
+    auth=dict(actor_authority, **{component:config.pk,'rule':rule})
     return rule,auth
 
 @transaction.atomic

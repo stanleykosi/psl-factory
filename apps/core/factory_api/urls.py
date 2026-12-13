@@ -287,6 +287,7 @@ ROUTES = (
     ('setup/<uuid:case_id>/payment-reminder-rules', reminders.rule_options, reminders.draft_rule),
     ('projects/<uuid:case_id>/invoices/<int:issue_id>/payments', bank_payments.options, bank_payments.report),
     ('projects/<uuid:case_id>/invoices/<int:issue_id>/payments/<int:receipt_id>', bank_payments.detail),
+    ('projects/<uuid:case_id>/invoices/<int:issue_id>/payments/<int:receipt_id>/proof/<str:kind>', bank_payments.proof),
     ('projects/<uuid:case_id>/invoices/<int:issue_id>/payments/<int:receipt_id>/reported-amount', bank_payments.supply_amount),
     ('projects/<uuid:case_id>/invoices/<int:issue_id>/payments/<int:receipt_id>/verification', bank_payments.verify),
     ('projects/<uuid:case_id>/invoices/<int:issue_id>/payments/<int:receipt_id>/allocations', bank_payments.allocate),

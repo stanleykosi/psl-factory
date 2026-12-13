@@ -847,7 +847,7 @@ def task(request, task_id):
         else:
             exact = None
         if exact:
-            from apps.finance.analysis import invoice_lead
+            from apps.identity.factory_access import finance_lead_membership as invoice_lead
             from apps.finance.obligations import latest
             from apps.workflows.finance_lead_invoices import identity_state
             lead = bool(invoice_lead(request.user, work.case))

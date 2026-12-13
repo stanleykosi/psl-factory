@@ -4477,6 +4477,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{case_id}/invoices/{issue_id}/payments/{receipt_id}/proof/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the exact authorised bank statement for a reported or verified payment */
+        get: operations["bank_payments_proof"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{case_id}/invoices/{issue_id}/payments/{receipt_id}/reported-amount": {
         parameters: {
             query?: never;
@@ -34456,6 +34473,10 @@ export interface operations {
                                 received_at: string;
                             };
                         }[];
+                        reference: string;
+                        issue_amount: string;
+                        remaining_due: string | null;
+                        reporting_hold: string | null;
                     };
                 };
             };
@@ -34590,7 +34611,52 @@ export interface operations {
                         allocation_roles: string[];
                         report_url: string | null;
                         verification_url: string | null;
+                        verification_hold: string | null;
+                        allocation_hold: string | null;
                     };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    bank_payments_proof: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                issue_id: number;
+                receipt_id: number;
+                kind: "report" | "reported-amount" | "verification";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
                 };
             };
             400: components["responses"]["Http400"];

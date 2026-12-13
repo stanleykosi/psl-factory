@@ -20,7 +20,7 @@ from . import ppe_helpers, schedule_helpers
 from .helpers import admit_department, rev
 
 MIGRATION = import_module('apps.workflows.migrations.0105_finance_lead_role_guards')
-LATEST = import_module('apps.workflows.migrations.0137_finance_lead_invoice_authority')
+LATEST = import_module('apps.workflows.migrations.0138_finance_lead_receipts')
 INVOICE = import_module('apps.workflows.migrations.0107_finance_lead_invoice_draft')
 APPS = Path(__file__).resolve().parent.parent / 'apps'
 CALL = re.compile(r'psl_(?:ppe|schedules)_grants\([^;]*?ARRAY\[([^\]]*)\]')
@@ -29,7 +29,8 @@ PREPARATION = ['case.read', 'finance.read', 'ppe.read', 'ppe.capture', 'ppe.prep
 REFUSED = ['ppe.review', 'schedules.review', 'finance.review', 'policy.configure', 'policy.activate', 'document.publish',
            'document.review_controlled', 'meeting.record', 'validation.accept', 'bu.publish', 'factory.manage',
            'finance.billing.capture', 'finance.publish']
-INVOICE_ACTIONS = ('finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver')
+INVOICE_ACTIONS = ('finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver',
+                   'finance.cash.record', 'finance.cash.verify', 'finance.cash.assign', 'finance.cash.allocate')
 
 
 def called_actions():
@@ -53,7 +54,7 @@ class FinanceLeadGuardListTests(TestCase):
 
     def test_the_list_holds_only_the_invoice_review_and_current_policy_reads(self):
         for action in LATEST.FINANCE_LEAD_ACTIONS:
-            if action in ('policy.read', 'finance.invoice.review'):
+            if action == 'policy.read' or action in INVOICE_ACTIONS:
                 continue
             self.assertNotRegex(action, r'review|policy|publish|approve|decide|accept|record|manage', action)
         self.assertFalse({'policy.configure', 'policy.activate'} & set(LATEST.FINANCE_LEAD_ACTIONS))
@@ -95,7 +96,8 @@ class FinanceLeadGuardTests(TestCase):
             require(self.lead, case, action)
             with self.assertRaises(PermissionDenied):
                 require(self.member, case, action)
-        for action in ('finance.review', 'finance.publish', 'finance.billing.capture'):
+        for action in ('finance.review', 'finance.publish', 'finance.billing.capture', 'finance.cash.reverse',
+                       'finance.cash.successor.request', 'finance.invoice.correct'):
             with self.assertRaises(PermissionDenied):
                 require(self.lead, case, action)
 
@@ -142,7 +144,7 @@ class FinanceLeadGuardTests(TestCase):
         self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.lead, ['finance.invoice.draft']))
         self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, ['ledger.capture']))
         with connection.schema_editor(atomic=False) as editor:
-            LATEST.forwards(None, editor)
+            LATEST.PRIOR.forwards(None, editor)
         self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, ['finance.invoice.draft']))
         with connection.schema_editor(atomic=False) as editor:
             MIGRATION.backwards(None, editor)

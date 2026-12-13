@@ -8,7 +8,8 @@ from apps.core.services import lock_case,event,bump
 from apps.identity.services import require
 from apps.policy.services import active_component,reference_values,decision_authority,resolve
 from apps.pmo.services import subject
-from .analysis import invoice_lead,note,review_authority
+from apps.identity.factory_access import finance_lead_membership as invoice_lead
+from .analysis import note,review_authority
 from .billing import exact,digest,ensure_current
 from .models import BillingPreparation,Invoice,InvoiceReview,InvoiceJob,InvoiceIssue
 
