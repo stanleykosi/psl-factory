@@ -2,6 +2,8 @@
 
 ## 13 December 2026
 
+Production end-to-end fixes, group B (findings 62, 63, 65, 67). Engagement shows the client from the project's title or bid when no contact is recorded, and shows the signed contract total to the project's engagement PM (new `client_name` field on the engagement read). The saved project details read back after a reload even when the contact was recorded again since. Minutes attendance marked while Tola reads is kept when her reading opens the form again. Notes older than the line's limit (unchanged, one day by default) are said to be too old on the minutes steps, with an upload that adds the notes again (`POST /work/{id}/minutes/notes`); a confirmed meeting stands and the PM confirms again, as after a returned draft.
+
 Follow-up to #357 covers signed net BaaS after deductions, settlement against a negative plan, named month questions before a draft exists and the display of one input record.
 
 Added source intake and generation for Finance, Chidi readiness, scoped invoice and activity links, and approved daily earnings. Published updated API schemas from the isolated Railway service. Incorporated the independent PM milestone change from #355 before deployment.
