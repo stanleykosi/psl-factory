@@ -198,6 +198,8 @@ describe('engagement writes (L04 boards)', () => {
     fireEvent.change(screen.getByLabelText('Planned start'), { target: { value: '2026-12-01' } });
     fireEvent.change(screen.getByLabelText('Project description'), { target: { value: 'Track the fleet' } });
     expect(screen.getByText('Add the primary client contact: name, title and email.')).toBeTruthy();
+    // finding 62: the client is read from the bid or SOW before any contact is recorded
+    expect(screen.getByText('Kora Logistics')).toBeTruthy();
     expect(screen.queryByText(/client record first/)).toBeNull();
     expect(screen.queryByLabelText(/Record that shows/)).toBeNull();
     fireEvent.change(screen.getByLabelText('Client name'), { target: { value: 'Kora Logistics Ltd' } });
