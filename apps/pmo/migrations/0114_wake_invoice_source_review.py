@@ -30,6 +30,8 @@ def wake(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    # The workflows state is the one the wake reads (as in workflows 0135); a workflows number would clash with open PR #360.
-    dependencies = [('agents', '0025_specialist_reading_provenance'), ('workflows', '0136_stop_finance_milestone_handoffs')]
+    # The workflows state is the one the wake reads (as in workflows 0135). It sits in PMO, whose line P34 is: a workflows number
+    # would clash with open PR #360, and an app ordered before identity would move workflows 0103 ahead of its staff table.
+    dependencies = [('pmo', '0113_planned_milestone'), ('agents', '0025_specialist_reading_provenance'),
+                    ('workflows', '0136_stop_finance_milestone_handoffs')]
     operations = [migrations.RunPython(wake, migrations.RunPython.noop)]
