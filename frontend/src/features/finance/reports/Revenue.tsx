@@ -40,6 +40,14 @@ function Day({ scope, day }: { scope: string; day: string }) {
       ['Expected fees', data.generated], ['Fees checked by Finance', data.accepted],
       ['Invoices issued', data.issued], ['Payments confirmed', data.verified],
     ].map(([name, value]) => <div className="fr-metric" key={name}><span>{name}</span><strong>{naira(value)}</strong></div>)}</div>
+    <section><h2>Sales in approved accounts</h2>
+      {data.approved_sales ? <>
+        <p>{data.approved_sales.workspace} · Report version {data.approved_sales.version}</p>
+        <h3>{data.approved_sales.amount===null ? 'No sales recorded for this day' : naira(data.approved_sales.amount)}</h3>
+        {data.approved_sales.units.map(unit=><p key={unit.name}>{unit.name} · {naira(unit.amount)}</p>)}
+        <p>These earnings belong to the selected workspace. The service fees above may cover the same work.</p>
+      </> : <p>No current approved sales breakdown for this workspace and month.</p>}
+    </section>
     <section><h2>Fees by business unit</h2>
       <p>Expected fees use the quantity and price supplied. Finance records earnings separately in the monthly accounts.</p>
       {data.units.map(u => <div className="fr-unit" key={u.unit}>

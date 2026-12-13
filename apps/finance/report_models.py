@@ -4,6 +4,23 @@ from django.db import models
 from apps.core.models import AppendOnly
 
 
+class ReportInput(AppendOnly):
+    """One attested, replaceable set of records. Old versions remain reproducible."""
+    case = models.ForeignKey('core.Case', on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    period = models.CharField(max_length=7)
+    source = models.CharField(max_length=24)
+    version = models.PositiveIntegerField()
+    key = models.CharField(max_length=64)
+    sha256 = models.CharField(max_length=64)
+    size = models.PositiveIntegerField()
+    records = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['case','period','source','version'], name='finance_input_version')]
+
+
 class ReportEdition(AppendOnly):
     """One immutable calculation. Corrections append a new edition under the case lock."""
     case = models.ForeignKey('core.Case', on_delete=models.PROTECT)

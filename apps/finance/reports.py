@@ -45,6 +45,10 @@ def cross_checks(rows):
                                         ('Unit profit less company profit',['X14'],'profit',1)]:
         values = [number(rows['units'],k) for k in keys]
         other = number(rows['accounts'],company)
+        if company=='overhead' and 'source_pin' in rows['units'].result:
+            # The unit report includes impairment and financing in operating expenses.
+            components = [other,number(rows['accounts'],'finance_cost'),number(rows['accounts'],'impairment')]
+            other = sum(components) if None not in components else None
         delta = money(sum(values)-sign*other) if None not in values and other is not None else None
         result.append(dict(label=label,difference=delta,passed=delta=='0.00',
                            action='Review both workbooks. Matching profit does not resolve differences in sales or costs.'))
@@ -52,6 +56,9 @@ def cross_checks(rows):
 
 
 def read(actor,row,*,rows=None):
+    if row.result.get('native'):
+        from .report_invoices import check_access
+        check_access(actor,row.case,True)
     rows = active(row.case,row.period) if rows is None else rows
     current = rows[row.kind].pk == row.pk
     relevant = row.kind in ('accounts','units')
@@ -78,13 +85,16 @@ def read(actor,row,*,rows=None):
     figures = [dict(f,support=evidence.get(f['key'],'')) for f in row.result['figures']]
     if activity is not None:
         target = next(f for f in figures if f['key']==('revenue' if row.kind=='accounts' else 'X4'))
-        target['gap'] = 'Confirm coverage of checked fees against sales for the month.'
+        if not row.result.get('matched_activity'):
+            target['gap'] = 'Confirm coverage of checked fees against sales for the month.'
         target['trace'] = [f'Checked fees {activity} NGN. Fees less recorded sales {difference or "unknown"} NGN. '
                            'These are overlapping sources and must not be added.'] + target['trace']
     missing = [f for f in figures if f['gap'] and (not f['support'] or f['amount'] is None)]
     state = status(row)
     pin = digest([row.sha256,pins,evidence])
-    stale = bool(submitted and submitted.payload['pin']!=pin)
+    from .generation import outdated
+    generated = 'source_pin' in row.result
+    stale = bool(submitted and submitted.payload['pin']!=pin) or outdated(row)
     frozen = next((a for a in reversed(events) if a.action in ('approved','returned') and 'checks' in a.payload),None)
     if frozen:
         checks = frozen.payload['checks']
@@ -94,11 +104,13 @@ def read(actor,row,*,rows=None):
     editor = row.actor_id == actor.pk
     reviewer = not editor and revenue.finance_cases(actor,True).filter(pk=row.case_id).exists()
     actions = []
-    if current and state=='draft' and editor:
+    if current and state=='draft' and editor and not stale:
         actions = ['support','submitted']
     elif current and state=='submitted' and reviewer:
         actions = ['returned']
-        if not stale and not missing and all(c['passed'] for c in checks):
+        from .report_models import ReportInput
+        prepared_inputs = generated and ReportInput.objects.filter(pk__in=row.result['input_ids'].values(),actor=actor).exists()
+        if not stale and not missing and not prepared_inputs and all(c['passed'] for c in checks):
             actions.append('approved')
     if current and state=='submitted' and editor:
         actions = ['returned']

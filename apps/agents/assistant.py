@@ -478,7 +478,7 @@ def message_context(conversation, focus, *, question='', cached=False):
 
 
 def turn_context(turn, *, pending=True, cached=False):
-    if turn.sources and turn.sources[0].get('record',{}).get('field') in ('report_edition','report_choice'):
+    if turn.sources and turn.sources[0].get('record',{}).get('field') in ('report_edition','report_choice','report_inputs'):
         from .report_answers import for_chat
         check(turn.conversation.actor, turn.conversation)
         result = for_chat(turn.conversation,turn.question)

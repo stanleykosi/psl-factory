@@ -1,0 +1,317 @@
+"""April management and unit layouts. Signed postings use positive natural amounts."""
+import calendar
+from collections import defaultdict
+from decimal import Decimal
+
+from .generation import sum_known, label
+from .report_inputs import NOTES, PRODUCTS, SALES, PAY, POSITION, CASH, UNITS
+from .report_layout import col
+from .report_calculations import money
+from . import revenue
+
+PL = 'Income statement'
+BU = 'Income stat'
+THOUSAND = Decimal(1000)
+LINES = {
+    7:('gross','Gross income'),9:('revenue','Core business revenue'),10:('direct_cost','Direct costs'),
+    12:('net','Net revenue'),13:('revaluation','Revaluation'),14:('other_income','Other income'),
+    15:('operating','Operating income'),17:('impairment','Impairment'),18:('after_provision','After provision'),
+    20:('staff','Staff costs'),21:('depreciation','Depreciation and amortisation'),
+    22:('expenses','Other operating expenses'),23:('overhead','Overheads'),25:('finance_cost','Finance charge'),
+    27:('profit','Profit before tax'),28:('tax','Tax'),29:('after_tax','Profit after tax'),
+}
+DIRECT = [NOTES[k] for k in range(18,22)]
+UNIT_ROWS = {4:'Revenue',5:'Cost of sales',6:'Net revenue',7:'Staff cost',8:'After staff costs',
+             9:'Other staff cost',10:'Shared services',11:'Operating expenses',12:'Unit profit before tax'}
+
+
+def terms(*codes):
+    return {k:1 for k in codes}
+
+
+def combine(*parts):
+    result = {}
+    for part in parts:
+        for k,s in part.items():
+            result[k] = result.get(k,0)+s
+    return result
+
+
+def negative(*codes):
+    return {k:-1 for k in codes}
+
+
+RULES = {9:terms(*SALES),10:negative(*DIRECT),13:terms('revaluation'),14:terms('other_income','exchange_gain'),
+         17:negative('impairment'),20:negative(*PAY),21:negative('depreciation','amortisation'),
+         22:negative(*(NOTES[k] for k in range(46,59)),'shared_services'),25:negative('finance_charge'),28:negative('tax')}
+STEPS = {7:(9,14),12:(9,10),15:(12,13,14),18:(15,17),23:(20,21,22),27:(18,23,25),29:(27,28)}
+for target,part in STEPS.items():
+    RULES[target] = combine(*(RULES[r] for r in part))
+
+
+def signed(value, sign):
+    return None if value is None else sign*value
+
+
+def source(code):
+    return 'sales' if code in SALES else 'pay' if code in PAY else 'costs'
+
+
+def op_total(values,rule):
+    return sum_known(signed(values[k],v) for k,v in rule.items())
+
+
+def transactions(run):
+    linked = set()
+    result = []
+    for s in ('sales','costs','pay'):
+        for r in run.rows[s]:
+            m = r['date'][:7]
+            if s=='sales':
+                if r['activity']:
+                    ref = r['activity'].upper()
+                    entry = run.activity.get(ref)
+                    if (not entry or ref in linked or not getattr(getattr(entry,'decision',None),'accepted',False)
+                            or entry.customer!=r['customer'] or entry.day.isoformat()!=r['date']):
+                        run.need(s,'Check the customer, date, approval and unique activity reference for '+r['reference']+'.')
+                        run.coverage[s].discard(m)
+                        continue
+                    linked.add(ref)
+                    value = Decimal(revenue.amount(entry))
+                    why = f"{entry.reference} · {entry.service} · {entry.quantity} × {entry.rate}"
+                else:
+                    value = Decimal(money(Decimal(r['quantity'])*Decimal(r['rate'])))
+                    why = r['customer']+' · '+r['quantity']+' × '+r['rate']
+            else:
+                value = Decimal(r['amount'])
+                why = r.get('account',r['unit'])
+            result.append((m,r,value,(r['reference'],f"{why} · {money(value)} NGN")))
+    run.result['matched_activity'] = bool(linked) and all(
+        entry.reference in linked for entry in run.activity.values()
+        if entry.day.isoformat()[:7]==run.period and getattr(getattr(entry,'decision',None),'accepted',False))
+    return result
+
+
+def bucket(rows,months,run,budget=False):
+    values = {code:Decimal(0) if set(months)<=run.coverage['budget' if budget else source(code)] else None
+              for code in RULES[29]}
+    refs = defaultdict(list)
+    for m,r,value,ref in rows:
+        if m in months:
+            if values[r['code']] is not None:
+                values[r['code']] += value
+            refs[r['code']].append(ref)
+    return values,refs
+
+
+def statements(run):
+    tx = transactions(run)
+    if run.kind=='units':
+        units(run,tx)
+        return
+    layout = run.layout
+    # Only a separately approved edition can surface these aggregates to leadership.
+    # A service occurrence may also appear in the tracker. Never sum the two measures.
+    daily = defaultdict(lambda:defaultdict(Decimal))
+    for month,item,amount,_ in tx:
+        if month==run.period and 'product' in item:
+            daily[item['date']][item['unit']] += amount
+    run.result['daily_sales'] = {d:{unit:money(v) for unit,v in entries.items()} for d,entries in daily.items()}
+    layout.row(PL,1,['PSL management accounts',run.period],True)
+    layout.row(PL,5,['NGN in thousands','Notes','Year budget','YTD budget','Year to date','YTD vs budget',
+                     'Month budget',run.period,'Month vs budget','Previous month','Change'],True)
+    plan = [(r['date'][:7],r,Decimal(r['amount']),(r['reference'],r['amount'])) for r in run.rows['budget']]
+    data = {}
+    for c,prefix,name,months in [('H','','Month',[run.period]),('E','ytd_','Year to date',run.months),
+                                 ('J','previous_','Previous month',run.months[-2:-1]),
+                                 ('C','annual_','Annual target',[run.period[:4]+f'-{m:02d}' for m in range(1,13)]),
+                                 ('D','plan_ytd_','Year to date target',run.months),
+                                 ('G','plan_','Month target',[run.period])]:
+        if not months:
+            continue
+        values,refs = bucket(plan if c in 'CDG' else tx,months,run,c in 'CDG')
+        totals = {r:op_total(values,rule) for r,rule in RULES.items()}
+        data[c] = totals,values
+        for n,(key,title) in LINES.items():
+            layout.set(PL,'A'+str(n),title)
+            why = ' + '.join(f'{LINES[r][1]} ({money(totals[r])})' for r in STEPS[n]) if n in STEPS else (
+                'Signed amounts from '+', '.join(label(k) for k in RULES[n])+'.')
+            run.figure(prefix+key,title,PL,c+str(n),totals[n],name,why,
+                       [ref for k in RULES[n] for ref in refs[k]],THOUSAND)
+        if c in 'HE':
+            tab = 'Notes 1-4'
+            nc = 'G' if c=='H' else 'E'
+            layout.set(tab,nc+'4',name)
+            for n,code in NOTES.items():
+                layout.set(tab,'B'+str(n),label(code))
+                run.figure(prefix+'note'+str(n),label(code),tab,nc+str(n),values[code],name+' notes',
+                           'Sum by account classification.',refs[code],THOUSAND)
+            for n,target,sign in [(16,9,1),(22,10,-1),(25,12,1),(42,20,-1),(60,22,-1)]:
+                layout.set(tab,'B'+str(n),LINES[target][1])
+                layout.set(tab,nc+str(n),signed(totals[target],sign/THOUSAND))
+            layout.set(tab,'B59','Shared services')
+            layout.set(tab,nc+'59',signed(values['shared_services'],1/THOUSAND))
+    for dest,a,b in [('F','E','D'),('I','H','G'),('K','H','J')]:
+        if b not in data:
+            continue
+        for r in LINES:
+            first,base = data[a][0][r],data[b][0][r]
+            value = None if not base or first is None else (first/base-(1 if dest=='K' else 0))*100
+            layout.set(PL,dest+str(r),'n.a.' if value is None else f'{value:.2f}%')
+    variance = 'Variance Analyses (P&L)'
+    layout.row(variance,1,['NGN','Actual','Target','Difference','Year to date','Target to date','Difference'],True)
+    for r,(_,title) in LINES.items():
+        a,b,c,d = (data[k][0][r] for k in 'HGED')
+        layout.row(variance,r,[title,a,b,sum_known([a,signed(b,-1)]),c,d,sum_known([c,signed(d,-1)])])
+    layout.row('INCOME LINE',2,['','Income lines'],True)
+    for i,m in enumerate(run.months):
+        c = col(43-len(run.months)+i+1)
+        layout.set('INCOME LINE',c+'2',m)
+        total = []
+        for j,product in enumerate(PRODUCTS):
+            r = j+3 if j<12 else j+4
+            rows = [(v,ref) for month,item,v,ref in tx if month==m and item.get('product')==product]
+            value = sum_known(v for v,_ in rows) if m in run.coverage['sales'] else None
+            total.append(value)
+            layout.set('INCOME LINE','B'+str(r),label(product))
+            if m==run.period:
+                run.figure('driver'+str(r),label(product),'INCOME LINE',c+str(r),value,'Products',
+                           'Sum of earned fees for this service.',[ref for _,ref in rows])
+            else:
+                layout.set('INCOME LINE',c+str(r),value)
+        layout.set('INCOME LINE','B15','All products')
+        layout.set('INCOME LINE',c+'15',sum_known(total))
+        if m==run.period:
+            run.check('Products less company revenue',sum_known(total),data['H'][0][9],'Check the product assigned to each sale.')
+    position(run,data['E'][0],data['E'][1])
+
+
+def position(run,ytd,values):
+    layout = run.layout
+    sheet = 'BalanceSheet'
+    layout.row(sheet,5,['NGN in thousands','','Closing','Opening','Change'],True)
+    positions = {}
+    for basis,column in [('opening','D'),('closing','C')]:
+        rows = [r for r in run.rows['position'] if r['basis']==basis]
+        complete = bool(rows and any(r['code']=='bank' for r in rows))
+        if not complete:
+            run.need('position','Provide '+basis+' balances including an explicit bank balance.')
+        def amount(code):
+            return sum_known(Decimal(r['amount']) for r in rows if r['code']==code) if complete else None
+        p = {i:amount(code) for i,code in POSITION.items()}
+        p[8] = sum_known([amount('bank'),amount('placements')])
+        p[29] = ytd[29] if basis=='closing' else Decimal(0)
+        for n,parts in ((16,range(8,15)),(23,[20,21]),(33,range(26,32)),(35,[23,33])):
+            p[n] = sum_known(p[k] for k in parts)
+        names = POSITION|{8:'cash_and_placements',16:'total_assets',23:'total_liabilities',29:'year_profit_after_tax',
+                          33:'total_equity',35:'liabilities_and_equity'}
+        for n,value in p.items():
+            layout.set(sheet,'A'+str(n),label(names[n]))
+            if basis=='closing':
+                run.figure('balance'+str(n),label(names[n]),sheet,column+str(n),value,'Financial position',
+                           'Year to date profit after tax.' if n==29 else 'Closing accounts and applicable subtotals.',
+                           [(r['account'],r['reference']) for r in rows if POSITION.get(n)==r['code']],THOUSAND)
+            else:
+                layout.set(sheet,column+str(n),signed(value,1/THOUSAND))
+        run.check(basis.title()+' assets less liabilities and equity',p[16],p[35],'Check the trial balance, equity and profit for this year.')
+        positions[basis] = p
+    change = {k:sum_known([v,signed(positions['opening'][k],-1)]) for k,v in positions['closing'].items()}
+    for k,v in change.items():
+        layout.set(sheet,'E'+str(k),signed(v,1/THOUSAND))
+    sheet = 'Statement of Cashflows'
+    layout.row(sheet,4,['Year to date in NGN thousands','',run.period],True)
+    cf = {k:sum_known(Decimal(r['amount']) for r in run.rows['cash'] if r['code']==code)
+          if run.batches['cash'] else None for k,code in CASH.items()}
+    cf.update({6:ytd[29],7:signed(ytd[28],-1),12:values['depreciation'],14:values['amortisation'],
+               18:signed(change[9],-1),19:change[21],37:change[26],38:change[27],
+               44:positions['opening'][8],48:amount('bank'),49:amount('placements')})
+    rules = {8:[6,7],16:[8,11,12,13,14],21:[16,18,19],25:[21,23],34:[28,29,30,31,32],41:[37,38,39],
+             43:[25,34,41],45:[43,44],51:[48,49]}
+    for k,parts in rules.items():
+        cf[k] = sum_known(cf[r] for r in parts)
+    names = CASH|{6:'profit_after_tax',7:'tax_expense',8:'profit_before_tax',12:'depreciation',14:'amortisation',
+                  16:'adjusted_profit',18:'decrease_in_other_assets',19:'increase_in_liabilities',21:'before_tax_paid',
+                  25:'operating_cash',34:'investing_cash',37:'capital',38:'premium',41:'financing_cash',
+                  43:'cash_change',44:'opening_cash',45:'closing_cash',48:'bank',49:'placements',51:'cash_components'}
+    for n,v in cf.items():
+        layout.set(sheet,'A'+str(n),label(names[n]))
+        run.figure('cash'+str(n),label(names[n]),sheet,'C'+str(n),v,'Historical cash',
+                   ' + '.join(label(names[i]) for i in rules[n]) if n in rules else 'From year earnings, balance changes or dated cash details.',
+                   [(r['reference'],r['amount']) for r in run.rows['cash'] if r['code']==CASH.get(n)],THOUSAND)
+    run.check('Historical closing cash less bank and placements',cf[45],cf[51],
+              'Reconcile opening balances, tax, asset purchases and financing to closing bank records.')
+
+
+def units(run,tx):
+    layout = run.layout
+    layout.row(BU,1,['PSL unit financials in NGN',run.period],True)
+    weights = defaultdict(dict)
+    for r in run.rows.get('split',[]):
+        key = r['date'][:7],r['pool']
+        if r['unit'] in weights[key]:
+            run.need('split','Remove duplicate weights for '+r['pool']+' '+key[0]+'.')
+        weights[key][r['unit']] = Decimal(r['weight'])
+    assigned = defaultdict(list)
+    gaps = set()
+    for n,(month,r,amount,ref) in enumerate(tx,2):
+        unit = r['unit']
+        if unit=='Company':
+            continue
+        shares = weights[month,unit] if unit.startswith('@') else {unit:Decimal(1)}
+        total = sum_known(shares.values())
+        split = {u:Decimal(money(amount*w/total)) for u,w in shares.items()}
+        if not total or sum_known(split.values())!=amount:
+            gaps.add(month)
+            run.need('split','Supply exact shares for '+unit+' in '+month+' including any rounding difference.')
+            continue
+        for u,value in split.items():
+            assigned[month,u].append((r['code'],value,(ref[0],f'{money(amount)} × {shares[u]} / {total} = {money(value)}')))
+        layout.row('Sheet2',n,[r['reference'],*[split.get(u) for u in UNITS],amount,month,unit])
+    layout.row('Sheet2',1,['Source',*UNITS,'Total','Month','Original unit or pool'],True)
+    totals = defaultdict(list)
+    for idx,m in enumerate(run.months):
+        # Preserve the four-column April presentation, extending each block for longer years.
+        width = max(4,len(run.months))
+        by_unit = defaultdict(list)
+        for i,u in enumerate(UNITS):
+            c = col(2+i*(width+1)+idx)
+            layout.set(BU,col(2+i*(width+1))+'2',u)
+            layout.set(BU,c+'3',calendar.month_abbr[idx+1])
+            part = assigned[m,u]
+            vals = {code:sum_known(v for k,v,_ in part if k==code)
+                    if m in run.coverage[source(code)] and m not in gaps else None for code in RULES[29]}
+            rules = {4:terms(*SALES),5:terms(*DIRECT),7:terms(*PAY[:4]),9:terms('allowances'),10:terms('shared_services'),
+                     11:terms(*(NOTES[j] for j in range(46,59)),'depreciation','amortisation','finance_charge','impairment')}
+            for k,children in [(6,[4,5]),(8,[6,7]),(12,[8,9,10,11])]:
+                rules[k] = combine(rules[children[0]],*({code:-sign for code,sign in rules[child].items()} for child in children[1:]))
+            for k,rule in rules.items():
+                value = op_total(vals,rule)
+                by_unit[k].append(value)
+                layout.set(BU,'A'+str(k),UNIT_ROWS[k])
+                if m==run.period:
+                    run.figure('EJOT'[i]+str(k),u+' · '+UNIT_ROWS[k],BU,c+str(k),value,u,
+                               'See Sheet2 for direct and shared costs. '+', '.join(rule),
+                               [ref for code,_,ref in part if code in rule])
+                else:
+                    layout.set(BU,c+str(k),value)
+        company = {k:sum_known(v) for k,v in by_unit.items()}
+        values,refs = bucket(tx,[m],run)
+        company[13] = sum_known(values[k] for k in ('other_income','exchange_gain','revaluation'))
+        company[14] = sum_known([company[12],company[13]])
+        c = col(5*width+1+idx) if width==4 else col(4*width+5+idx)
+        layout.set(BU,c+'3','Total '+m)
+        for k,v in company.items():
+            totals[k].append(v)
+            name = (UNIT_ROWS|{13:'Company other income and revaluation',14:'Profit before tax'})[k]
+            layout.set(BU,'A'+str(k),name)
+            if m==run.period:
+                run.figure('X'+str(k),name,BU,c+str(k),v,'Company',
+                           'Sum of four business units.' if k<13 else 'Other income and revaluation counted once at company level.')
+            else:
+                layout.set(BU,c+str(k),v)
+        run.check(m+' unit profit less ledger profit',company[14],op_total(values,RULES[27]),'Trace unit assignments and expense splits.')
+    c = col(5*width+5)
+    layout.set(BU,c+'3','Year to date')
+    for k,items in totals.items():
+        run.figure('units_ytd_'+str(k),UNIT_ROWS.get(k,'Other income' if k==13 else 'Profit before tax'),BU,c+str(k),
+                   sum_known(items),'Year to date','Sum of company amounts from January through '+run.period+'.')

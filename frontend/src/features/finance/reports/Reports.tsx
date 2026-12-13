@@ -10,6 +10,7 @@ import { useMe } from '@/shell/AppShell';
 
 import { ActivityForm } from './ActivityForm';
 import { ReportReader } from './ReportReader';
+import { Generate } from './Generate';
 import { errorText, month, naira, options, today, upload, useData, type Kind, type Options } from './service';
 import './reports.css';
 
@@ -60,7 +61,8 @@ function Board({ scope, period, data, edition, open, changeMonth, reload }: Prop
   const me = useMe();
   const load = useCallback(() => month(scope,period), [scope,period]);
   const { data: board, error } = useData(load);
-  const [kind, setKind] = useState<Kind | null>(null);
+  const requested = useSearchParams().get('generate');
+  const [kind, setKind] = useState<Kind | null>(!edition && requested && Object.hasOwn(names,requested) ? requested as Kind : null);
   const [invoice, setInvoice] = useState(false);
   const [notice, setNotice] = useState('');
   const [file,setFile] = useState<File>();
@@ -73,7 +75,7 @@ function Board({ scope, period, data, edition, open, changeMonth, reload }: Prop
       const item = board.reports.find(r => r.kind===k);
       return <Button kind="bare" key={k} className="fr-tile" aria-pressed={item ? edition===item.id : kind===k}
         onClick={() => { setFile(undefined); setKind(item ? null : k); open(item?.id ?? 0); setNotice(''); }}>
-        <small>{item ? 'Version ' + item.version + ' / ' + item.state : 'Choose workbook'}</small>
+        <small>{item ? 'Version ' + item.version + ' / ' + item.state : 'Start from records'}</small>
         <strong>{names[k]}</strong><span>{summaries[k]}</span><b>{item ? 'Open report' : 'Generate report'} →</b>
       </Button>;
     })}</div>
@@ -90,7 +92,10 @@ function Board({ scope, period, data, edition, open, changeMonth, reload }: Prop
     {invoice && <StartWorkDrawer caseId={scope} prefill={{ line_key: 'pmo-finance/v1', intake: {} }} onClose={() => setInvoice(false)} />}
     {kind && <section key={kind}>
       <h2>{names[kind]}</h2>
-      <p>Select the Excel workbook with supporting figures for {period}. We keep the original and check its saved figures. {kind==='forecast' ? 'Use the first month shown on the sheet.' : ''}</p>
+      <Generate scope={scope} period={period} kind={kind} prior={existing?.id ?? 0} submitted={existing?.state==='submitted'}
+        open={id=>{setKind(null);open(id);reload();}} />
+      <details className="fr-import"><summary>Check a completed workbook instead</summary>
+      <p>Select the Excel workbook with supporting figures for {period}. We keep the original and check its saved figures.</p>
       <form className="fr-fields" onSubmit={async e => {
         e.preventDefault();
         if (!(file instanceof File)) return;
@@ -102,9 +107,10 @@ function Board({ scope, period, data, edition, open, changeMonth, reload }: Prop
       }}>
         <FileUpload label="Private workbook" accept={['.xlsx']} maxBytes={5242880} onFile={setFile} onRemove={()=>setFile(undefined)}
           state={file ? {status:'uploaded',name:file.name,size:file.size} : {status:'empty'}} pending={saving} />
-        <Button type="submit" kind="start" disabled={saving || !file}>{saving ? 'Checking figures…' : existing ? 'Prepare new version' : 'Generate draft'}</Button>
+        <Button type="submit" kind="start" disabled={saving || !file}>{saving ? 'Checking figures…' : 'Check workbook'}</Button>
       </form>
       {notice && <p role="alert">{notice}</p>}
+      </details>
     </section>}
     {!!edition && <ReportReader key={edition} scope={scope} edition={edition} reload={reload}
       replace={k => { open(0); setKind(k); }} />}

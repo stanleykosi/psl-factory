@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+## 13 December 2026 · Source-driven Finance generation
+
+An isolated Railway design service running PostgreSQL 16 passed 28 tests across tests.test_finance_generation, tests.test_report_editions and tests.test_factory_api.ContractTests after the migration drift check. Synthetic raw records generated all four drafts through independent approval and workbook reopening. Separate checks covered April monthly and cumulative results, stale inputs, price changes, absent payroll, explicit zero, linked customer collections, accepted activity, role separation, input questions before generation, a real synthetic issue and allocation, and the executive readback. The storage adapter was doubled during API tests. No live provider, production account records or historical workbook amounts were uploaded.
+
+Railway also passed frontend type checking, lint, production build and 51 tests covering generation, Start work, the daily tracker and asset schedules. The first runs exposed a missing CSRF fixture, raw controls, a short no-activity CSV row, a missing design inventory in the isolated container, a wording assertion and an old test fixture without invoice obligation identity. Reruns used the normal guards. These are scoped checks, not a replay of every factory screen.
+
 ## 12 December 2026 · Finance reporting on Railway
 
 PR #353 passed 6,177 frontend and 131 backend tests on GitHub. The final isolated Railway rerun passed 16 report and contract tests, then 67 focused frontend tests with the layout change. Anonymised full-layout rehearsals reopened exports with 34 management, 4 unit, 81 receivables and 1 forecast source tabs, plus one review tab per file. Mapped figure counts were 104, 51, 43 and 57. Structural checks do not certify every source formula.

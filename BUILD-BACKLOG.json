@@ -1,4 +1,10 @@
 {
+  "finance_generation_20261213": {
+    "implemented": "Four generated reports from classified records with independent approval, active source checks, Chidi and workspace earnings.",
+    "verified": "Railway PostgreSQL 16, 28 focused domain and API tests and 51 frontend tests. See BUILD-TESTS.md.",
+    "next": "Compare the first complete handover extracts with independently approved reports. Confirm how additional business units map and how to import QuickBooks accounts.",
+    "waiting_for_sources": "Approved sales, payroll, costs and weights, balances, targets, payments and corrections, and cash plans. See docs/lines/FINANCE-GENERATION.md."
+  },
   "finance_report_lines_20261212": {
     "implemented": "Workbook editions for management, units, receivables and cash forecast. Start work intake, cited Chidi explanations, independent review, revenue activity and CEO/Admin tracker.",
     "verified": "PR 353, all six Railway services, in-app Finance member, Finance Lead, CEO and Admin checks, plus anonymised 120-tab source rehearsal. See BUILD-TESTS for scope.",

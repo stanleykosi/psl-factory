@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 13 December 2026 · Generate Finance reports from records
+
+Start work and Finance reports now accept classified source extracts without a prefilled output workbook. The report engine prepares all four private Excel drafts. Approval depends on the selected input versions, issue and allocation evidence, report checks and a separate reviewer. See [Finance generation](docs/lines/FINANCE-GENERATION.md) for inputs and limitations. Source coverage is attested by the uploader. A live close and live accounting reads still need source access and Finance verification.
+
 ## 12 December 2026 · Finance work and daily revenue
 
 Released in #353. Four report layouts passed anonymised Railway rehearsals. Production visual checks covered both Finance roles and both executive tracker roles. The billing and payroll evidence still needs business confirmation.

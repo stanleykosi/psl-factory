@@ -1,5 +1,9 @@
 # Build decisions
 
+## 13 December 2026 · Separate the reporting run from the source records
+
+Use complete, dated and classified source extracts per Finance workspace and reporting run until live mappings are confirmed. Recognise only documented sales, including explicit links to checked activity. Keep role-scoped invoice reads and independent ledger controls distinct. Use one versioned input set for company and unit reporting. Keep the approved daily sales subtotal separate from service activity, billing and collections. The four historical outputs guide row locations, widths, emphasis, units and arithmetic. Replace private historical workings with dated schedules. No sample amount, tax rate, allocation or recurring customer is a default. This input format is an engineering design, not a new accounting policy.
+
 ## 12 December 2026 · Workbook evidence and service activity
 
 Use the four supplied layouts as version-one formats. Read cached values without executing macros or following external links. Blank amounts stay unknown unless every component of a supported total is present. Never infer pay from names or departments. A service calculation is evidence for sales, never an amount to add on top. Keep report preparation and independent review separate. Preserve older decisions and report copies. Hold daily tracking to CEO and Admin. These are engineering controls pending Finance confirmation of source coverage, billing periods and corrections.

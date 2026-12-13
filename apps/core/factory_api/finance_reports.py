@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 
 from apps.agents.report_answers import reply
-from apps.finance import reports, revenue
+from apps.finance import reports, revenue, generation, report_inputs
 from apps.finance.report_calculations import TITLES
 from .http import BOOLEAN, ID, TEXT, UUID, DATETIME, array, choice, endpoint, nullable, obj
 
@@ -29,9 +29,36 @@ INPUT = obj(dict(day=DATE,unit=choice(*revenue.DRIVERS),service={**TEXT,'maxLeng
                  rate=nullable({**TEXT,'pattern':r'^[0-9]{1,16}(\.[0-9]{1,6})?$'})))
 DRIVER = obj(dict(unit=TEXT,services=array(TEXT)))
 UNIT = obj(dict(unit=TEXT,total=AMOUNT,absent=array(TEXT)))
-TRACKER = obj(dict(day=DATE,generated=AMOUNT,accepted=AMOUNT,issued=AMOUNT,verified=AMOUNT,
+SALES = obj(dict(workspace=TEXT,version=ID,amount=AMOUNT,units=array(obj(dict(name=TEXT,amount=TEXT)))))
+TRACKER = obj(dict(day=DATE,approved_sales=nullable(SALES),generated=AMOUNT,accepted=AMOUNT,issued=AMOUNT,verified=AMOUNT,
                    unpriced={'type':'integer'},units=array(UNIT),entries=array(ENTRY)))
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+COUNT = {'type':'integer','minimum':0}
+PRIOR = {'type':'string','pattern':'^[0-9]+$'}
+REQUIREMENT = obj(dict(source=choice(*report_inputs.SPECS),title=TEXT,help=TEXT,columns=array(TEXT),
+                       prior=PRIOR,version=COUNT,count=COUNT,status=choice('missing','incomplete','received'),gaps=array(TEXT)))
+
+
+@endpoint(response=obj(dict(pin=TEXT,inputs=array(REQUIREMENT),checks=array(CHECK))),
+          summary='Find required input files, missing periods and unresolved checks before generation')
+def readiness(request,case_id,period,kind):
+    return generation.plan(request.user,case_id,period,kind)
+
+
+@endpoint(method='POST',multipart=True,request=obj(dict(file={'type':'string','format':'binary'},
+          source=choice(*report_inputs.SPECS),prior=PRIOR,coverage=choice('complete-for-listed-periods'))),
+          response=obj(dict(id=ID,version=ID,sha256=TEXT)),status=201,
+          summary='Supply or replace one complete source extract for the reporting run')
+def receive(request,case_id,period):
+    batch = report_inputs.replace(request.user,case_id,period,request.POST['source'],
+                                  request.FILES['file'],request.POST['prior'])
+    return dict(id=batch.pk,version=batch.version,sha256=batch.sha256)
+
+
+@endpoint(method='POST',request=obj(dict(pin=TEXT,prior=PRIOR)),response=DETAIL,status=201,
+          summary='Generate a private Finance draft from the selected versions of raw inputs')
+def generate(request,case_id,period,kind,*,body):
+    return reports.read(request.user,generation.generate(request.user,case_id,period,kind,body))
 
 
 def scopes(cases):

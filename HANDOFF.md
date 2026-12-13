@@ -1,3 +1,7 @@
+## 13 December 2026 · Generate Finance reports without a populated workbook
+
+Open [Finance generation](docs/lines/FINANCE-GENERATION.md). Apply finance 0094. Use Start work, select the report and choose Generate from records. The prior workbook route remains for historical comparisons. Review BUILD-TESTS for the synthetic evidence and limits. The company and unit reports share classified records. September collection links require approved August receivables. QuickBooks discovery and live source mapping remain outstanding. No completed live close is claimed.
+
 ## 12 December 2026 · Finance from Start work
 
 Release #353 passed the design and production walkthroughs recorded in BUILD-TESTS. The tracker follow-up covers the wording for zero, one or several unpriced entries. The staff tab supplies a roster only. HR will supply amounts later. Synthetic examples and their review history are isolated and their walkthrough credentials were revoked.

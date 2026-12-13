@@ -135,7 +135,15 @@ def tracker(actor,case_id,day):
     # A verification is dated by confirmation. Never treat an unverified receipt as cash.
     from .cash import lot_payload
     cash = [l.amount for l in lots.select_related('receipt','successor') if lot_payload(l).get('currency')=='NGN']
-    return dict(day=day,generated=total(r['amount'] for r in current),
+    from .reports import active, status
+    from .generation import outdated
+    company = active(anchor,day[:7]).get('accounts')
+    approved = None
+    if company and 'daily_sales' in company.result and status(company)=='approved' and not outdated(company):
+        parts = company.result['daily_sales'].get(day,{})
+        approved = dict(workspace=anchor.title,version=company.version,amount=total(parts.values()),
+                        units=[dict(name=k,amount=v) for k,v in sorted(parts.items())])
+    return dict(day=day,approved_sales=approved,generated=total(r['amount'] for r in current),
                 accepted=total(r['amount'] for r in current if r['state']=='accepted'),
                 issued=total(issues.values_list('invoice__amount',flat=True)), verified=total(cash),
                 unpriced=sum(r['amount'] is None for r in current), units=units, entries=items)

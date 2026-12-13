@@ -36,7 +36,7 @@ export function ReportReader({ scope, edition, reload, replace }: Props) {
     <header><div><span>{row.period} / Version {row.version} / {row.state}</span><h2>{row.name}</h2></div>
       <div className="fr-actions">
         <a download href={'/api/v1/finance/reports/'+scope+'/edition/'+edition+'/file'}>Download Finance copy</a>
-        {row.current && row.state!=='submitted' && <Button kind="secondary" onClick={() => replace(row.kind)}>Upload a revision</Button>}
+        {row.current && row.state!=='submitted' && <Button kind="secondary" onClick={() => replace(row.kind)}>Update records or workbook</Button>}
       </div>
     </header>
     <p>Private copy · {row.sheets.length} source sheets with saved values and a review tab. Check access before sharing.</p>

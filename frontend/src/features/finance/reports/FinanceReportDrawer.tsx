@@ -29,9 +29,8 @@ export function FinanceReportDrawer({ kind, title, onBack, onClose }: Props) {
         return;
       }
       const row = file ? await upload(id,period,kind,prior?.id ?? 0,file) : prior;
-      if (!row) { setNotice('No saved report for this month. Choose the Excel workbook to start.'); return; }
       onClose();
-      router.push('/finance/reports?case='+id+'&period='+period+'&report='+row.id);
+      router.push('/finance/reports?case='+id+'&period='+period+(row ? '&report='+row.id : '&generate='+kind));
     } catch (e) { setNotice(errorText(e)); } finally { setBusy(false); }
   };
   return <DrawerFrame eyebrow="START WORK" title={title} subline="Step 2 of 2" onClose={onClose} focusKey={kind}
@@ -45,9 +44,16 @@ export function FinanceReportDrawer({ kind, title, onBack, onClose }: Props) {
       <Select label="Finance workspace" placeholder="Choose a workspace" options={data.finance.map(s=>({value:s.id,label:s.name+(s.sample?' (sample)':'')}))}
         value={id} onChange={s=>{ setScope(s); setFile(undefined); setNotice(''); }} disabled={busy} />
       <TextField label={kind==='forecast' ? 'First month in the forecast' : 'Report month'} type="month" disabled={busy} value={period} onChange={e=>{ setPeriod(e.target.value); setNotice(''); }} />
-      <FileUpload label="Finance workbook" accept={['.xlsx']} maxBytes={5242880} hint="Use the saved report or choose the Excel file, up to 5 MB."
+      <Button kind="start" disabled={!period || !id || busy} onClick={() => {
+        onClose();
+        router.push('/finance/reports?case='+id+'&period='+period+'&generate='+kind);
+      }}>Generate from records</Button>
+      <p className="psl-hint">See which records you have and what is missing. You can prepare a draft while you wait for the rest.</p>
+      <details><summary>Check a completed workbook instead</summary>
+      <FileUpload label="Finance workbook" accept={['.xlsx']} maxBytes={5242880} hint="Choose an existing report, up to 5 MB."
         state={file ? {status:'uploaded',name:file.name,size:file.size} : {status:'empty'}} pending={busy}
         onFile={f=>{setFile(f); setNotice('');}} onRemove={()=>{setFile(undefined); setNotice('');}} />
+      </details>
       <p className="psl-hint">Chidi can explain the figures and flag missing records. Finance reviews the draft before approval.</p>
     </>}
   </DrawerFrame>;

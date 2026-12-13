@@ -39,6 +39,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/finance/reports/{case_id}/month/{period}/inputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Supply or replace one complete source extract for the reporting run */
+        post: operations["finance_reports_receive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}/generate/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find required input files, missing periods and unresolved checks before generation */
+        get: operations["finance_reports_readiness"];
+        put?: never;
+        /** Generate a private Finance draft from the selected versions of raw inputs */
+        post: operations["finance_reports_generate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/finance/reports/{case_id}/edition/{edition_id}": {
         parameters: {
             query?: never;
@@ -6472,6 +6507,230 @@ export interface operations {
             };
         };
     };
+    finance_reports_receive: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    /** @enum {string} */
+                    source: "sales" | "costs" | "pay" | "split" | "position" | "cash" | "budget" | "bills" | "settlements" | "control" | "banks" | "plan";
+                    prior: string;
+                    /** @enum {string} */
+                    coverage: "complete-for-listed-periods";
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        version: number;
+                        sha256: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_readiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                period: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        pin: string;
+                        inputs: {
+                            /** @enum {string} */
+                            source: "sales" | "costs" | "pay" | "split" | "position" | "cash" | "budget" | "bills" | "settlements" | "control" | "banks" | "plan";
+                            title: string;
+                            help: string;
+                            columns: string[];
+                            prior: string;
+                            version: number;
+                            count: number;
+                            /** @enum {string} */
+                            status: "missing" | "incomplete" | "received";
+                            gaps: string[];
+                        }[];
+                        checks: {
+                            label: string;
+                            difference: string | null;
+                            passed: boolean;
+                            action: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_generate: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    pin: string;
+                    prior: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @enum {string} */
+                        kind: "accounts" | "units" | "receivables" | "forecast";
+                        period: string;
+                        version: number;
+                        name: string;
+                        state: string;
+                        /** Format: date-time */
+                        created: string;
+                        sha256: string;
+                        /** Format: uuid */
+                        case_id: string;
+                        current: boolean;
+                        stale: boolean;
+                        figures: {
+                            key: string;
+                            label: string;
+                            section: string;
+                            amount: string | null;
+                            basis: string;
+                            source: string;
+                            trace: string[];
+                            gap: string;
+                            support: string;
+                        }[];
+                        checks: {
+                            label: string;
+                            difference: string | null;
+                            passed: boolean;
+                            action: string;
+                        }[];
+                        sheets: string[];
+                        activity: string | null;
+                        pending: number;
+                        allowed: string[];
+                        pin: string;
+                        history: {
+                            action: string;
+                            note: string;
+                            /** Format: date-time */
+                            at: string;
+                            key: string;
+                            actor: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     finance_reports_report: {
         parameters: {
             query?: never;
@@ -6919,6 +7178,15 @@ export interface operations {
                     "application/json": {
                         /** Format: date */
                         day: string;
+                        approved_sales: {
+                            workspace: string;
+                            version: number;
+                            amount: string | null;
+                            units: {
+                                name: string;
+                                amount: string;
+                            }[];
+                        } | null;
                         generated: string | null;
                         accepted: string | null;
                         issued: string | null;

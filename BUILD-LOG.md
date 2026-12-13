@@ -1,5 +1,9 @@
 # Build progress log
 
+## 13 December 2026
+
+Added source intake and generation for Finance, Chidi readiness, scoped invoice and activity links, and approved daily earnings. Published updated API schemas from the isolated Railway service. Incorporated the independent PM milestone change from #355 before deployment.
+
 ## 12 December 2026
 
 Deployed #353 and verified Finance member, Finance Lead, CEO and Admin in the production browser. Corrected the pricing reminder for one unpriced entry and added zero, one and multiple entry tests. The daily view explains why fees, invoices and receipts may overlap.

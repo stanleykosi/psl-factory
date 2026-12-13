@@ -15,6 +15,25 @@ export type Options = Awaited<ReturnType<typeof options>>;
 export type Month = Awaited<ReturnType<typeof month>>;
 export type Report = Awaited<ReturnType<typeof report>>;
 export type Kind = Report['kind'];
+export const readiness = (case_id: string, period: string, kind: Kind) =>
+  call(liveApi.GET('/api/v1/finance/reports/{case_id}/month/{period}/generate/{kind}', {
+    params: { path: { case_id, period, kind } },
+  }));
+export type Requirements = Awaited<ReturnType<typeof readiness>>;
+export type Source = Requirements['inputs'][number];
+export const generate = (case_id: string, period: string, kind: Kind, prior: number, pin: string) =>
+  call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/generate/{kind}', {
+    params: { path: { case_id, period, kind }, ...csrfHeader }, body: { prior: String(prior), pin },
+  }));
+export function receive(case_id: string, period: string, input: Source, file: File) {
+  const body = { source: input.source, prior: input.prior, coverage: 'complete-for-listed-periods' as const };
+  const form = new FormData();
+  Object.entries(body).forEach(([k,v]) => form.append(k,v));
+  form.append('file',file);
+  return call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/inputs', {
+    params: { path: { case_id, period }, ...csrfHeader }, body: { ...body, file: file.name }, bodySerializer: () => form,
+  }));
+}
 export type Activity = operations['finance_reports_capture']['requestBody']['content']['application/json'];
 type Review = operations['finance_reports_review']['requestBody']['content']['application/json'];
 

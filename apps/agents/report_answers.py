@@ -35,7 +35,7 @@ def reply(view,question,key=''):
         raise ValidationError('Select a figure from this report.')
     months = [i for i,m in enumerate(calendar.month_name) if m and m.lower() in q]
     if not focus and months and view['kind']=='forecast':
-        rows = [f for f in rows if int(f['section'][-2:]) in months]
+        rows = [f for f in rows if f['section'][-2:].isdecimal() and int(f['section'][-2:]) in months]
     if not focus:
         for pattern,keys in [(r'verification|kyc',['driver3']),('lending|loan income',['driver8']),
                              ('point.of.sale|pos commission',['driver9']),('api invoice',['due167']),
@@ -61,13 +61,27 @@ def reply(view,question,key=''):
     text = [f"{TITLES[view['kind']]} · {view['period']} · version {view['version']} · {view['state']}"]
     if not view['current'] or view['stale']:
         text.append('This version has changed or has newer evidence. Check the latest figures.')
+    failed = [c for c in view['checks'] if not c['passed']]
+    if not key and re.search(r'miss|need|gap|discrep|explain|differ|reconcile|wrong|problem|why',q):
+        unresolved = [f for f in rows if f['gap'] and not f['support']]
+        for check in failed[:12]:
+            delta = check['difference']
+            finding = 'Input needed' if delta is None else 'Difference '+display(delta)
+            text.append(f"{check['label']} — {finding}. {check['action']}")
+        if len(failed)>12:
+            text.append(f"Open the report for {len(failed)-12} more checks.")
+        if unresolved:
+            text.extend(dict.fromkeys(f"{f['section']} — {f['gap']}" for f in unresolved[:8]))
+        if not unresolved and not failed:
+            text.append('All listed checks pass for the records in this version.')
+        if failed or unresolved:
+            return '\n'.join(text)[:3900]
     for f in selected:
         text.append(f"{f['section']} · {f['label']} {display(f['amount'])} ({f['basis']}, {f['source']}).")
         if len(selected)==1:
             text.extend(f['trace'][:10])
         if f['gap']:
             text.append(('Finance attached a supporting reference for ' if f['support'] else 'Evidence needed for ') + f['gap'])
-    failed = [c for c in view['checks'] if not c['passed']]
     for c in failed[:5]:
         text.append(f"{c['label']} · {display(c['difference'])}. {c['action']}")
     if view['activity'] is not None:
@@ -105,6 +119,17 @@ def for_chat(conversation,question):
     rows = list(options.select_related('case').prefetch_related('actions').order_by('case','period','-version')
                 .distinct('case','period')[:2])
     if not rows:
+        if date and re.search('miss|need|input|supply|prepare',question.lower()) and cases.count()==1:
+            from apps.finance.generation import plan
+            case = cases.get()
+            month = date.group()
+            result = plan(conversation.actor,case.pk,month,kind)
+            lines = [f"{TITLES[kind]} · {month}. No draft yet."]
+            for item in result['inputs']:
+                lines.append(item['title']+' — '+(' '.join(item['gaps']) if item['gaps'] else 'received'))
+            return '\n'.join(lines)[:3900],[dict(label='Finance inputs',
+                url=f"/finance/reports?case={case.pk}&period={month}&generate={kind}",
+                record={'field':'report_inputs','pk':str(case.pk),'pin':result['pin']})]
         return None
     if len(rows)>1:
         return ('I found several matching reports. Choose a workspace and month in Finance reports.',
