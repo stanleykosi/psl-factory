@@ -409,6 +409,10 @@ def capture_response(actor, case_id, revision_id, receipt_id, kind, evidence_id,
         raise ValidationError('Response evidence already captured')
     response = ClientResponse.objects.create(revision=revision, receipt=receipt, sent=sent, kind=kind, evidence=evidence, note=note, actor=actor)
     event(actor, case, 'commercial.client_response', revision=revision.pk, response=response.pk, kind=kind)
+    if kind == 'signed':
+        # 13 Dec 2026 (design engineer): the project's billing record is made by itself from the signed SOW and its approved split.
+        from apps.finance.signed_billing import create as create_billing_record
+        create_billing_record(case, response)
     bump(case)
     return response
 

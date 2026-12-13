@@ -112,16 +112,15 @@ def _body(case, response, document):
     }
 
 
-def create(response):
+def create(case, response):
     """The project's billing record from this signed SOW: made once, by this service, with the PM who recorded the signature as its
     author. The record already on the project when there is one. None when the SOW is not PSL's structured SOW or has no split.
 
     Called with the case locked (commercial.capture_response, or the backfill command)."""
     from apps.pmo import sow_document
 
-    if response.kind != 'signed':
+    if response.kind != 'signed' or response.revision.dossier.case_id != case.pk:
         return None
-    case = response.revision.dossier.case
     existing = BillingCoverage.objects.filter(case=case).order_by('pk').first()
     if existing:
         return existing
@@ -171,8 +170,7 @@ def backfill(apply):
             continue
         if apply:
             with transaction.atomic():
-                Case.objects.select_for_update().get(pk=case.pk)
-                if create(response) is None:
+                if create(Case.objects.select_for_update().get(pk=case.pk), response) is None:
                     continue
         out.append((case, response))
     return out
