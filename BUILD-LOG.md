@@ -4,6 +4,8 @@
 
 Added source intake and generation for Finance, Chidi readiness, scoped invoice and activity links, and approved daily earnings. Published updated API schemas from the isolated Railway service. Incorporated the independent PM milestone change from #355 before deployment.
 
+The first design deployment exposed an existing workspace where a named project manager also held staff membership. The 0024 backfill attempted to create grants that the assignment guard correctly refused. The common grant writer now excludes exact staff workspaces, including former memberships. Separate managed projects retain the milestone path. Added a repeatable mixed-workspace migration test and the PM project suite to CI.
+
 ## 12 December 2026
 
 Deployed #353 and verified Finance member, Finance Lead, CEO and Admin in the production browser. Corrected the pricing reminder for one unpriced entry and added zero, one and multiple entry tests. The daily view explains why fees, invoices and receipts may overlap.

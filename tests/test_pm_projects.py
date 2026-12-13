@@ -41,6 +41,7 @@ class ManagedProjectTests(TestCase):
     def setUpTestData(cls):
         users = get_user_model().objects
         cls.root, cls.admin, home = organisation('pm-projects')
+        cls.home = home
         team = teams.create_team(cls.admin, home.pk, 'pmo-lead', 'Project management')
         cls.managed = intake.create_case(cls.admin, 'pm-projects', 'PM-MANAGED', 'Synthetic managed project', 'project')
         cls.other = intake.create_case(cls.admin, 'pm-projects', 'PM-OTHER', 'Synthetic other project', 'project')
@@ -85,6 +86,25 @@ class ManagedProjectTests(TestCase):
     def test_the_pm_completes_milestones_on_the_project_they_manage_only(self):
         self.assertTrue(self.allowed(self.pm, self.managed, 'milestone.complete'))
         self.assertFalse(self.allowed(self.pm, self.other, 'milestone.complete'))
+
+    def test_backfill_preserves_exact_staff_scope_and_completes_separate_project(self):
+        from importlib import import_module
+        from apps.identity.pm_projects import managed_cases, store_missing_grants
+
+        name_roles(self.admin, self.home, [{'role': 'PM', 'user_id': self.pm.pk}])
+        pm = self.fresh(self.pm)
+        self.assertIn(self.home.pk, managed_cases(pm))
+        grants = Grant.objects.filter(user=pm, case=self.home, active=True)
+        self.assertFalse(grants.exists())
+        project = intake.create_case(self.admin, 'pm-projects', 'PM-NEW', 'Separate project', 'project')
+        name_roles(self.admin, project, [{'role': 'PM', 'user_id': pm.pk}])
+        migrate = import_module('apps.identity.migrations.0024_pm_milestone_completion_grants').store
+        migrate(None, None)
+        migrate(None, None)
+        self.assertEqual(store_missing_grants(self.home, pm), [])
+        self.assertFalse(grants.exists())
+        self.assertEqual(Grant.objects.filter(case=project, user=pm, action='milestone.complete', active=True).count(), 1)
+        self.assertFalse(self.allowed(pm, project, 'finance.invoice.issue'))
 
     def test_grants_on_a_project_they_do_not_manage_stay_off(self):
         for action in ('case.read', 'factory.start', 'issue.manage'):

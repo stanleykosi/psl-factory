@@ -136,6 +136,11 @@ def store_missing_grants(case, actor):
 
     if case.pk not in managed_cases(actor):
         return []
+    # The organisation's staff workspace can itself carry a PM designation.
+    # Its exact assignments (including revoked membership history) must never
+    # be converted into general grants, even during a project grant backfill.
+    if StaffMembership.objects.filter(case=case, user=actor).exists():
+        return []
     held = dict(Grant.objects.filter(case=case, user=actor, action__in=PM_PROJECT_ACTIONS).values_list('action', 'active'))
     missing = sorted(PM_PROJECT_ACTIONS - set(held))
     revive = sorted(action for action, on in held.items() if not on)

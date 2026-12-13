@@ -78,6 +78,7 @@ jobs:
           tests.test_finance_lead_guards
           tests.test_report_editions
           tests.test_finance_generation
+          tests.test_pm_projects
           tests.test_intuit_connection
           tests.test_lines_11_to_18_e2e
 
