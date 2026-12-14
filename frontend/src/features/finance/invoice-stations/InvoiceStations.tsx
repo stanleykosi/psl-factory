@@ -219,7 +219,7 @@ function PrepareStation({ r, phone, reference, approve }: Common & { approve?: P
   const lines: ReceiptLine[] = inv
     ? [
         { key: 'pay', label: <ReceiptLabel text="To pay" sub={`${inv.stage?.name ?? inv.line} · ${inv.tax}`} />, value: <strong className="inv-big">{naira(inv.amount, inv.currency)}</strong> },
-        { key: 'due', label: <ReceiptLabel text="Due" sub="or the day it’s sent, if that’s later" />, value: longDay(inv.due_date) },
+        { key: 'due', label: <ReceiptLabel text="Due" sub={inv.stage ? 'or the day it’s issued, if later' : undefined} />, value: longDay(inv.due_date) },
       ]
     : [];
   const contract = contractBlock(r, inv);
@@ -245,8 +245,8 @@ function PrepareStation({ r, phone, reference, approve }: Common & { approve?: P
             )
           )}
           {drafted && inv && p.state === 'ready' && <ChidiNote r={r} inv={inv} />}
-          {inv ? <InvoiceRows r={r} inv={inv} /> : <p className="inv-empty">The invoice appears here once Chidi has filled it in from the signed SOW and the plan.</p>}
-          <p className="st-foot">The PM completes the milestone; from then Finance owns the invoice line: prepares, approves, sends and records payment. Nothing goes to {client} on this station.</p>
+          {inv ? <InvoiceRows r={r} inv={inv} /> : <p className="inv-empty">The invoice will appear when Chidi finishes checking the billing records.</p>}
+          <p className="st-foot">Finance reviews and issues the invoice here. The next step lets you send a copy to {client} or record a delivery.</p>
         </>
       }
       receipt={
@@ -306,6 +306,11 @@ function ChidiNote({ r, inv }: { r: Readback; inv: Invoice }) {
             </strong>{' '}
             Finance was alerted at once, and Chidi filled this invoice in from the signed SOW and the plan. Check it, then approve.
           </>
+        ) : !inv.stage ? (
+          <>
+            <strong>{inv.billing?.amounts.basis==='itemised' ? 'Check usage and rates.' : 'Check the billing record.'}</strong>{' '}
+            {inv.why.amount}
+          </>
         ) : (
           <>
             <strong>{inv.stage?.name ?? 'This stage'} is billed on signing.</strong> Chidi filled this invoice in from the signed SOW. Check it, then approve.
@@ -321,7 +326,7 @@ function InvoiceRows({ r, inv }: { r: Readback; inv: Invoice }) {
   const c = r.contract?.record;
   return (
     <>
-      <ColHead title="Bill to" note="From the signed SOW" />
+      <ColHead title="Bill to" note={inv.stage ? 'From the signed SOW' : 'From the billing record'} />
       <FieldRow label="Client" why={w.client}>
         <RowText label="Client">{inv.client ?? 'Not recorded'}</RowText>
       </FieldRow>
@@ -329,15 +334,15 @@ function InvoiceRows({ r, inv }: { r: Readback; inv: Invoice }) {
         <RowText label="Contact">
           {inv.contact ? (
             <>
-              <strong>{[inv.contact.name, inv.contact.role].filter(Boolean).join(' · ')}</strong> <small className="inv-aside">Named in the signed SOW for invoices and notices</small>
+              <strong>{[inv.contact.name, inv.contact.role].filter(Boolean).join(' · ')}</strong> <small className="inv-aside">Billing contact</small>
             </>
           ) : (
-            'No client contact on the signed SOW yet'
+            'No billing contact on file'
           )}
         </RowText>
       </FieldRow>
-      <ColHead title="What it’s for" note="From the billing record and the plan" />
-      <FieldRow label="Stage" why={w.stage}>
+      <ColHead title="What it’s for" note={inv.stage ? 'From the billing record and the plan' : inv.contract ?? undefined} />
+      {inv.stage && <FieldRow label="Stage" why={w.stage}>
         <RowText label="Stage">
           {inv.stage ? (
             <>
@@ -347,7 +352,18 @@ function InvoiceRows({ r, inv }: { r: Readback; inv: Invoice }) {
             'Not recorded'
           )}
         </RowText>
-      </FieldRow>
+      </FieldRow>}
+      {!!inv.billing?.charges.length && <FieldRow label="Usage and rates" why={w.amount}>
+        <RowText label="Usage and rates">
+          <span className="inv-stack">{inv.billing.charges.map((charge,i)=>
+            <span key={i}>{charge.period} · {charge.quantity} {charge.unit} × {charge.rate} · {naira(charge.total,inv.currency)} including tax</span>)}</span>
+        </RowText>
+      </FieldRow>}
+      {inv.billing?.check && <details>
+        <summary>How Chidi checked this bill</summary>
+        {inv.billing.check.steps.map((s,i)=><p key={i}>{s.assessment}</p>)}
+        {inv.billing.check.findings.map((f,i)=><p key={i}><strong>{f.issue}</strong> · {f.evidence}</p>)}
+      </details>}
       {(inv.milestone || w.milestone) && (
         <FieldRow label="Milestone" why={w.milestone}>
           <RowText label="Milestone">
@@ -382,12 +398,13 @@ function InvoiceRows({ r, inv }: { r: Readback; inv: Invoice }) {
       </FieldRow>
       <FieldRow label="Tax">
         <RowText label="Tax">
-          <strong>{inv.tax}</strong> <small className="inv-aside">No tax is added to the amount.</small>
+          <strong>{inv.tax}</strong>{inv.stage && <small className="inv-aside"> No tax is added to the amount.</small>}
+          {inv.billing?.amounts.net && !inv.stage && <small className="inv-aside"> Before tax · {naira(inv.billing.amounts.net,inv.currency)}</small>}
         </RowText>
       </FieldRow>
       <FieldRow label="Due date" why={w.due}>
         <RowText label="Due date">
-          <strong>{longDay(inv.due_date)}</strong> <small className="inv-aside">or the day it’s sent, if that’s later</small>
+          <strong>{longDay(inv.due_date)}</strong>{inv.stage && <small className="inv-aside"> or the day it’s issued, if later</small>}
         </RowText>
       </FieldRow>
       <FieldRow label="Invoice number" why={w.number}>
@@ -436,7 +453,7 @@ function SendStation({ r, phone, reference, send, cmdOf, action }: Common & { se
     ? [
         { key: 'invoice', label: <ReceiptLabel text="Invoice" sub={stageText(inv)} />, value: inv.number ?? 'Draft' },
         { key: 'amount', label: 'Amount', value: naira(inv.amount, inv.currency) },
-        { key: 'to', label: <ReceiptLabel text="Goes to" sub="Contact on the signed SOW" />, value: s.email.to?.name ?? inv.contact?.name ?? 'Not recorded' },
+        { key: 'to', label: <ReceiptLabel text="Goes to" sub="Billing contact" />, value: s.email.to?.name ?? inv.contact?.name ?? 'Not recorded' },
         ...(r.prepare.approved ? [{ key: 'approved', label: <ReceiptLabel text="Approved" sub={`by ${r.prepare.approved.by}, Finance Lead`} />, value: formatDayTime(r.prepare.approved.at) }] : []),
         { key: 'due', label: <ReceiptLabel text="Due" sub={dueWords(inv)} />, value: <strong className="inv-big">{due ?? 'Not recorded'}</strong> },
       ]
@@ -515,7 +532,7 @@ function SendStation({ r, phone, reference, send, cmdOf, action }: Common & { se
               </FieldRow>
               <FieldRow label="Sent to">
                 <RowInput label="Sent to" value={to} onChange={setTo} maxLength={160} />
-                {!phone && <small className="inv-aside">The contact named in the signed SOW. Change it if it went to someone else.</small>}
+                {!phone && <small className="inv-aside">Use the name of the person who received it.</small>}
               </FieldRow>
               <FieldRow label="Sent on">
                 <RowInput label="Sent on" type="date" value={on} onChange={setOn} />

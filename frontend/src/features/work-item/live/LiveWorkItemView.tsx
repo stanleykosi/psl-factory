@@ -549,6 +549,8 @@ function Overview({
   const first = costing ? panelFor(costing, picked) : (page?.next.target ?? null);
   const panels = first ? [...item.panels.filter((p) => p.key === first), ...item.panels.filter((p) => p.key !== first)] : item.panels;
   const controls = <ItemControls item={item} reload={reload} onAccessLost={lose} />;
+  const invoiceReview = item.line===INVOICE_LINE && item.tasks.find(t=>t.kind==='factory_review' && t.status==='open');
+  const reviewHref = invoiceReview ? decisionHref(item.id,invoiceReview) : null;
   if (engage) {
     // 10 Dec 2026 (L04 boards): the station bar, then the one station on screen (the engagement panel draws it); the engagement's records are behind Reference
     return (
@@ -563,6 +565,14 @@ function Overview({
               {item.line === WEEKLY_LINE ? <strong>On hold.</strong> : <strong>Why it is stuck.</strong>} {plainBlocker(item.blocker)}
             </Callout>
           )}
+          {sourceCheck && <InvoiceSourceReview key={`${item.id}-${item.revision}-${item.invoice_check}`} id={item.id}
+            paused={item.invoice_check === 'paused'} reload={reload} />}
+          {!correcting && reviewHref && <Link className="psl-link cmp-target" href={reviewHref}>
+            Review the billing reference, return or reject this invoice
+          </Link>}
+          {!correcting && item.line===INVOICE_LINE && outputHref && <Link className="psl-link cmp-target" href={outputHref}>
+            Open issued invoice and delivery history
+          </Link>}
           <StationViewContext.Provider value={engageViewing}>
             {item.panels.map((panel) => (
               <PanelView key={panel.key} panel={panel} ctx={ctx} version={`${item.updated_at}#${pass}`} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={false} />

@@ -31,6 +31,7 @@ from adapters import invoice_email
 
 from .commands import require_line
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, Problem, array, choice, endpoint, nullable, obj
+from . import invoice_dispatch
 from .invoice_states import RECORD, STAGES, STATE, payload, record, stages as stage_rows
 from .work import FINANCE_INVOICE, observed_work
 
@@ -52,8 +53,8 @@ INVOICE = obj({
     'line': TEXT, 'amount': AMOUNT, 'currency': TEXT, 'due_date': nullable(DAY),
     'due_basis': nullable(choice('signing', 'planned_end', 'sent')), 'planned_milestone': nullable(TEXT), 'plan_date': nullable(DAY),
     'tax': TEXT, 'payment_instructions': TEXT, 'drafted_by': TEXT, 'drafted_at': DATETIME, 'pdf_url': nullable(TEXT),
-    'why': obj(dict.fromkeys(WHY_KEYS, nullable(TEXT))),
-})
+    'why': obj(dict.fromkeys(WHY_KEYS, nullable(TEXT))), 'billing': invoice_dispatch.REVIEW,
+}, optional=('billing',))
 PREPARE = obj({
     'state': choice('drafting', 'held', 'ready', 'approved', 'issued'), 'doing': nullable(TEXT),
     'held': nullable(obj({'reason': TEXT, 'todo': TEXT, 'mine': BOOLEAN})),
@@ -70,6 +71,7 @@ SEND = obj({
                   'note': nullable(TEXT), 'attachment': nullable(TEXT)}),
     'can_email': BOOLEAN, 'email_reason': nullable(TEXT), 'can_record': BOOLEAN, 'record_reason': nullable(TEXT),
     'how': array(obj({'value': TEXT, 'label': TEXT}), limit=10), 'sends': array(SEND_ROW, limit=20), 'last_send_id': nullable(ID),
+    'delivery_revision': nullable(invoice_dispatch.PIN),
 })
 PAYMENT = obj({
     'id': ID, 'amount': TEXT, 'currency': TEXT, 'received_on': nullable(DAY), 'how': nullable(TEXT), 'reference': nullable(TEXT),
@@ -133,7 +135,8 @@ def _contact(invoice):
     if found is None:
         return None
     name, email = found
-    billing = ClientContactRevision.objects.filter(case=invoice.case, purpose='billing', name=name).order_by('-number').first()
+    billing = ClientContactRevision.objects.filter(case=invoice.case, purpose='billing', name=name,
+        customer=invoice.preparation.coverage.customer, email=email).order_by('-number').first()
     return {'name': name, 'email': email, 'role': (billing.role or None) if billing else None}
 
 
@@ -144,13 +147,22 @@ def _proof(milestone):
     return (shown.strip().splitlines()[0][:160] or None) if shown else None
 
 
-def _invoice(work, invoice, issue, value, stage, finance):
+def _tax(invoice):
+    values = invoice_sends.amounts(invoice)
+    if values['basis']=='not_applied':
+        return TAX
+    if values['basis']=='unitemised':
+        return 'Tax breakdown needs confirmation'
+    return 'Tax included · ' + _money(invoice.currency, values['tax'])
+
+
+def _invoice(work, invoice, issue, value, stage, finance, *, printable, billing):
     prep = invoice.preparation
     snapshot = prep.snapshot or {}
     milestone = stations._milestone(work) if invoice.pk == work.invoice_id else None
     number = of_issue(issue) if issue else None
     replaced = stations.chain(work.invoice)[-2] if invoice.pk != work.invoice_id else None
-    contact = _contact(invoice) if value else None
+    contact = _contact(invoice)
     stages = value['stages'] if value else []
     currency = invoice.currency
     amount = _money(currency, invoice.amount) if finance else None
@@ -181,7 +193,21 @@ def _invoice(work, invoice, issue, value, stage, finance):
                     else f'Replaces {replaced and of_invoice(replaced) or "the voided invoice"}.' if replaced else
                     'Given when the invoice was issued: PSL-INV, the year and the running number.'),
             payment_instructions='PSL’s bank details for client payments are not set yet. They print as PSL to confirm.')
-    return {'id': invoice.pk, 'issue_id': issue.pk if issue else None, 'number': number.number if number else None, 'draft_reference': invoice.reference,
+    elif billing:
+        line = billing['service']
+        parts = billing['amounts']
+        if parts['basis']=='itemised':
+            periods = ', '.join(invoice_sends.billed_periods(invoice))
+            line = f'{line} · {periods}'
+            why['amount'] = (f'Accepted usage at the reviewed rates gives {_money(currency, parts["net"])} '
+                             f'before tax. Tax of {_money(currency, parts["tax"])} is included once.')
+        else:
+            why['amount'] = 'Check the amount and tax against the approved billing evidence before sending.'
+        why.update(client='Customer on the billing record.', contact='The billing contact for this customer.',
+                   line='Service and period from the approved billing records.',
+                   due='The due date on the billing record.', number='Assigned when the invoice is issued.')
+    return {'billing': billing, 'id': invoice.pk, 'issue_id': issue.pk if issue else None,
+            'number': number.number if number else None, 'draft_reference': invoice.reference,
             'replaces': of_invoice(replaced) if replaced else None,
             'project': value['project'] if value else invoice.case.title, 'client': value['client'] if value else prep.coverage.customer,
             'contract': value['reference'] if value else prep.coverage.contract, 'contract_total': _text(value['total']) if value and finance else None,
@@ -192,9 +218,9 @@ def _invoice(work, invoice, issue, value, stage, finance):
                            'proof': _proof(milestone)} if milestone else None),
             'line': line, 'amount': _text(invoice.amount) if finance else None, 'currency': currency,
             'due_date': due.isoformat() if due else None, 'due_basis': basis if basis in ('signing', 'planned_end', 'sent') else None,
-            'planned_milestone': planned, 'plan_date': snapshot.get('plan_date'), 'tax': TAX, 'payment_instructions': BANK_DETAILS,
+            'planned_milestone': planned, 'plan_date': snapshot.get('plan_date'), 'tax': _tax(invoice), 'payment_instructions': BANK_DETAILS,
             'drafted_by': 'Chidi' if invoice.pk == work.invoice_id else _name(invoice.actor), 'drafted_at': invoice.created_at,
-            'pdf_url': f'/api/v1/work/{work.pk}/invoice-stations/pdf' if number else None, 'why': why}
+            'pdf_url': f'/api/v1/work/{work.pk}/invoice-stations/pdf' if printable['pdf'] else None, 'why': why}
 
 
 def _approved(invoice):
@@ -205,14 +231,15 @@ def _approved(invoice):
 def _send_row(row):
     how = dict(InvoiceSend.HOW).get(row.how, row.how)
     return {'id': row.pk, 'kind': row.kind, 'how': row.how, 'how_label': how, 'sent_to': row.sent_to, 'address': row.address or None,
-            'sent_on': row.sent_on.isoformat(), 'at': row.created_at, 'status': row.status,
-            'status_label': dict(InvoiceSend.STATUSES)[row.status], 'copy': row.copy, 'by': _name(row.actor),
+            'sent_on': row.sent_on.isoformat(), 'at': row.created_at, 'status': invoice_sends._status(row),
+            'status_label': dict(InvoiceSend.STATUSES)[invoice_sends._status(row)], 'copy': row.copy, 'by': _name(row.actor),
             'note': row.error or None}
 
 
-def _send(actor, case, issue, invoice):
+def _send(actor, case, issue, invoice, printable):
     sends = list(InvoiceSend.objects.filter(issue=issue).select_related('actor').order_by('-pk')[:20]) if issue else []
-    contact = invoice_sends.contact(issue) if issue else None
+    delivery = printable and printable['delivery']
+    contact = (delivery['recipient'],delivery['address']) if delivery and delivery['address'] else None
     set_up = invoice_email.configured()
     allowed = stations.holds(actor, case, stations.SEND_ACTIONS)
     voided = bool(issue) and invoice_state.of_invoice(invoice)['code'] == 'voided'
@@ -220,12 +247,13 @@ def _send(actor, case, issue, invoice):
     subject = note = attachment = None
     if issue and contact:
         subject, note, attachment = invoice_sends.message(issue, contact[0], invoice_sends.sent_before(issue))
-    issued_reason = 'The invoice is sent once it is approved and has its number.' if issue is None else None
+    issued_reason = ('Issue the invoice before sending a client copy.' if issue is None else
+                     printable['hold'] or ('An earlier email needs checking. Check the mailbox before trying again.'
+                                           if unsettled else None))
     email_reason = (issued_reason or ('This invoice was voided by a correction; send its replacement instead.' if voided else None)
                     or (None if allowed else 'Only Finance sends invoices.')
                     or (None if set_up else invoice_email.NOT_SET_UP)
-                    or (None if contact else 'The signed SOW has no client email to send to. Add the client’s billing contact '
-                                             'email, or download the PDF and record how you sent it.')
+                     or (None if contact else 'Add an email address for this customer or download the PDF and record how you sent it.')
                     or ('An earlier email of this invoice is not settled yet. Check the mailbox and settle it before sending again.'
                         if unsettled else None))
     record_reason = (issued_reason or ('This invoice was voided by a correction; send its replacement instead.' if voided else None)
@@ -234,7 +262,8 @@ def _send(actor, case, issue, invoice):
                       'note': note, 'attachment': attachment},
             'can_email': email_reason is None, 'email_reason': email_reason, 'can_record': record_reason is None,
             'record_reason': record_reason, 'how': HOW, 'sends': [_send_row(row) for row in sends],
-            'last_send_id': sends[0].pk if sends else None}
+            'last_send_id': sends[0].pk if sends else None,
+            'delivery_revision': delivery['revision'] if delivery else None}
 
 
 PAID_DETAIL = re.compile(r'received on (?P<on>\d{2} \w{3} \d{4}), paid by (?P<how>.+), bank reference (?P<reference>.+?)\. '
@@ -307,6 +336,8 @@ def _correction(actor, work, case, invoice, issue, state):
             pending = {'reason': correction.reason, 'by': _name(correction.actor), 'at': correction.created_at, 'can_approve': allowed,
                        'approve_reason': None if allowed else 'Only the Finance Lead approves corrections.'}
     reason = (('The invoice can be corrected once it is approved and has its number.' if issue is None else None)
+              or ('For usage and other charges, open the invoice to record a correction against its original charge.'
+                  if invoice and invoice.preparation.kind != signed_billing.KIND else None)
               or ('This invoice is already voided.' if voided else None)
               or ('A correction is already waiting for the Finance Lead.' if pending else None)
               or ('Payments are recorded against this invoice. PSL to confirm how a payment is reversed before it can be voided.'
@@ -335,7 +366,7 @@ def _events(work, invoice, issue, value, stage, approved, sends, payments, state
     if issue:
         number = of_issue(issue)
         rows.append({'key': 'issued', 'label': f'Issued as {number.number}' if number else 'Issued', 'tone': 'done',
-                     'at': issue.created_at, 'on': None, 'detail': 'Tax: not applied'})
+                     'at': issue.created_at, 'on': None, 'detail': _tax(invoice)})
     for row in reversed(sends):
         if row['status'] != 'sent':
             continue
@@ -417,14 +448,23 @@ def read(request, work_id):
     step = line_stations.invoice_step(work, row)
     ready = invoice is not None and (invoice.pk != work.invoice_id or getattr(step, 'key', None) == 'review')
     prepare_state = 'issued' if issue else 'approved' if approved else 'held' if held else 'ready' if ready else 'drafting'
-    send = _send(actor, case, issue, invoice)
+    printable = invoice_dispatch.printable(actor,invoice,issue) if invoice else None
+    billing = invoice_sends.review_details(invoice) if invoice else None
+    if billing and invoice.pk == work.invoice_id and not row.get('review_needs_update'):
+        from apps.agents.usage_invoice_review import coordinator_check
+        from apps.identity.factory_access import finance_lead_membership
+        if finance_lead_membership(actor,case) and invoice.preparation.kind=='usage':
+            check = coordinator_check(work,actor)
+            if check:
+                billing['check'] = check
+    send = _send(actor, case, issue, invoice, printable)
     payments = _payments(issue) if issue else []
     paid_reason = (('Payments are recorded once the invoice is sent.' if issue is None else None)
                    or ('This invoice was voided by a correction; record the payment against its replacement.'
                        if state and state['code'] == 'voided' else None)
                    or ('Nothing is owed on this invoice.' if state and state['code'] == 'paid' else None)
                    or (None if stations.holds(actor, case, stations.PAYMENT_ACTIONS) else 'Only Finance records payments.'))
-    billing_stages, facts = invoice_state.billing(case)
+    billing_stages, facts = invoice_state.billing(case) if stage or not invoice else ([],None)
     routing = row.get('routing') or {}
     from django.contrib.auth import get_user_model
 
@@ -439,7 +479,8 @@ def read(request, work_id):
     return {
         'revision': work.revision, 'case_revision': case.revision, 'station': station, 'texts': _texts(station, flags, state, send['sends']),
         'tag': tag, 'finance_lead': _name(lead),
-        'invoice': _invoice(work, invoice, issue, value, stage, True) if invoice is not None else None,
+        'invoice': _invoice(work, invoice, issue, value, stage, True,
+                            printable=printable,billing=billing) if invoice is not None else None,
         'prepare': {'state': prepare_state, 'doing': stations.step_text(work, row) if invoice is None or invoice.pk == work.invoice_id else None,
                     'held': held, 'can_approve': can_approve and held is None, 'approve_reason': (held['reason'] if held else approve_reason),
                     'replacement': invoice is not None and invoice.pk != work.invoice_id, 'approved': approved,
@@ -460,6 +501,10 @@ def read(request, work_id):
 def _current(actor, work_id):
     work = require_line(actor, work_id, FINANCE_INVOICE)
     invoice = stations.following(work)
+    if invoice:
+        from apps.finance.fixed_charge import preparation_access
+        require(actor, work.case, 'finance.read')
+        preparation_access(actor,invoice.preparation)
     return work, invoice, stations.issue_of(invoice)
 
 
@@ -482,8 +527,10 @@ def approve(request, work_id, *, body):
     for action in ('finance.read', 'finance.invoice.review', 'evidence.add'):
         if not can(actor, work.case, action):
             raise Problem(403, 'forbidden', 'Only the Finance Lead approves invoices.')
-    statement = (f'{_name(actor)} approved invoice {invoice.reference} ({_money(invoice.currency, invoice.amount)}) on the invoice '
-                 f'page after checking the billing details.')
+    proof_basis = ('accepted usage and its reviewed charge lines' if invoice.preparation.kind=='usage' else
+                   'the signed billing stage' if invoice.preparation.kind==signed_billing.KIND else 'the billing evidence')
+    statement = (f'{_name(actor)} approved invoice {invoice.reference} ({_money(invoice.currency,invoice.amount)}) '
+                 f'against {proof_basis}. Invoice version {invoice.version}, record {invoice.sha256}.')
     if invoice.pk != work.invoice_id:
         return _approve_replacement(actor, work, invoice, statement, body['case_revision'])
     with transaction.atomic():
@@ -532,7 +579,8 @@ def _approve_replacement(actor, work, invoice, statement, expected):
     return {'work_id': work.pk, 'invoice_id': invoice.pk, 'approved_by': _name(actor), 'issued': True}
 
 
-@endpoint(method='POST', request=obj({'last_send_id': nullable(ID)}), response=SENT, status=201,
+@endpoint(method='POST', request=obj({'last_send_id': nullable(ID), 'delivery_revision': invoice_dispatch.PIN}),
+          response=SENT, status=201,
           summary='Send the issued invoice by email from PSL Factory to the client contact on the signed SOW, with its PDF')
 def email(request, work_id, *, body):
     actor = request.user
@@ -541,11 +589,11 @@ def email(request, work_id, *, body):
     for action in stations.SEND_ACTIONS:
         if not can(actor, work.case, action):
             raise Problem(403, 'forbidden', 'Only Finance sends invoices.')
-    expected = _fresh_sends(issue, body['last_send_id'])
+    _fresh_sends(issue, body['last_send_id'], body['delivery_revision'])
     if not invoice_email.configured():
         raise Problem(422, 'email_not_set_up', invoice_email.NOT_SET_UP)
     try:
-        row = invoice_sends.send_email(actor, work.case_id, issue.pk, expected=expected)
+        row = invoice_sends.send_email(actor, work.case_id, issue.pk, expected=body['delivery_revision'])
     except PermissionDenied:
         raise Problem(403, 'forbidden', 'Only Finance sends invoices.') from None
     if row.status == 'failed':
@@ -553,15 +601,15 @@ def email(request, work_id, *, body):
     return {'send': _send_row(row)}
 
 
-def _fresh_sends(issue, last):
-    reading = invoice_sends.delivery_state(issue)
+def _fresh_sends(issue, last, expected):
     newest = InvoiceSend.objects.filter(issue=issue).order_by('-pk').values_list('pk', flat=True).first()
-    if newest != last:
-        raise Problem(409, 'stale_version', 'The invoice was sent again since you opened it. Check its sends before sending another copy.')
-    return reading['revision']
+    if (newest != last or not of_issue(issue)
+            or invoice_sends.delivery_state(issue)['revision'] != expected):
+        raise Problem(409, 'stale_version', 'The document, recipient or delivery changed. Review it again.')
 
 
 @endpoint(method='POST', request=obj({'how': choice(*dict(InvoiceSend.HOW)), 'sent_to': {**TEXT, 'maxLength': 160},
+                                      'delivery_revision': invoice_dispatch.PIN,
                                       'sent_on': DAY, 'address': {'type': 'string', 'maxLength': 300}, 'last_send_id': nullable(ID)},
                                      optional=('address',)),
           response=SENT, status=201, summary='Record that Finance sent the issued invoice by hand: how, to whom and when')
@@ -572,10 +620,10 @@ def record_sent(request, work_id, *, body):
     for action in stations.SEND_ACTIONS:
         if not can(actor, work.case, action):
             raise Problem(403, 'forbidden', 'Only Finance records how an invoice was sent.')
-    expected = _fresh_sends(issue, body['last_send_id'])
+    _fresh_sends(issue, body['last_send_id'], body['delivery_revision'])
     try:
         row = invoice_sends.record_sent(actor, work.case_id, issue.pk, body['how'], body['sent_to'], parse_date(body['sent_on']),
-                                        body.get('address', ''), expected=expected)
+                                        body.get('address', ''), expected=body['delivery_revision'])
     except PermissionDenied:
         raise Problem(403, 'forbidden', 'Only Finance records how an invoice was sent.') from None
     return {'send': _send_row(row)}
