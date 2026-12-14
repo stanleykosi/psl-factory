@@ -19,6 +19,11 @@ def observation_scope():
     finally:_frame.reset(token)
 
 
+def is_observing():
+    """True only while a single read-only observation is in progress."""
+    return _frame.get() is not None
+
+
 def read_observation(fn):
     @wraps(fn)
     def observe(*args,**kwargs):

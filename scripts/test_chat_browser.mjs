@@ -204,6 +204,11 @@ try {
       assert(/active accounts/i.test(inventory.answer) && inventory.reply.result.metrics.length===4);
       assert(/26 QuickBooks record types/i.test(inventory.answer));
       output('inventory coverage',{complete:true,types:26});
+      const cached=await ask('inventory cached','What can you see in QuickBooks?',/record types|chart has/i,'books');
+      assert.match(cached.reply.result.status,/Cached/);
+      assert(!/Partial|Unavailable/i.test(cached.reply.result.status));
+      assert.deepEqual(cached.reply.result.metrics,inventory.reply.result.metrics);
+      assert.equal(polls,0, 'complete cached inventory waited for a worker');
       await ask('files','Show QuickBooks files',/attachment|file details/i,'books');
       const files=await ask('inspect files','Inspect QuickBooks files',/readable content/i,'books');
       assert(files.reply.result.metrics.some(m=>m.label==='Readable files' && !m.value.startsWith('0 of')));
@@ -232,6 +237,8 @@ try {
       await ask('expenses','Show my biggest expenses in QuickBooks for last month',/expenses/i,'books');
       const repeat=await ask('cache','Summarise QuickBooks for last month',/income|expenses/i,'books');
       assert(repeat.reply.result.status.includes('Cached'), 'cache did not hit');
+      assert.deepEqual(repeat.reply.result.metrics,summary.reply.result.metrics);
+      assert.equal(polls,0, 'complete cached summary waited for a worker');
     }
     if(running('reports','spot')){
       await ask('report choices','Can you generate a report for me?',/which report/i,'reports');
