@@ -83,10 +83,10 @@ jobs:
           tests.test_lines_11_to_18_e2e
           tests.test_invoicing_flow
           tests.test_finance_usage_start
-          tests.test_bank_receipt_capture
+          tests.test_bank_receipt_capture.BankReceiptCaptureTests.test_invited_finance_lead_has_a_payment_route_and_can_complete_each_step
           tests.test_finance_milestone_no_review
 
-      - name: backend · legacy issue register & role chooser suites (PostgreSQL 16)
+      - name: backend · legacy issue, role chooser and bank receipt suites (PostgreSQL 16)
         env:
           PSL_DJANGO_UI: '1'
         run: >-
@@ -94,3 +94,4 @@ jobs:
           tests.test_issues
           tests.test_project_issue_register
           tests.test_lines_by_role
+          tests.test_bank_receipt_capture

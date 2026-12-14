@@ -96,6 +96,7 @@ export const SCHEMAS = {
     'pmo-finance/v1',
     {
       oneOf: [
+        obj({ mode: { const: 'signing' }, coverage_id: ID }),
         obj({ mode: { const: 'completion' }, coverage_id: ID, handoff_id: ID }),
         obj({ mode: { const: 'preparation' }, preparation_id: ID, due_date: { anyOf: [{ type: 'string', format: 'date' }, { type: 'null' }] }, invoice_id: NID }),
         obj({ mode: { const: 'usage' }, usage_id: ID, due_date: { type: 'string', format: 'date' } }),
