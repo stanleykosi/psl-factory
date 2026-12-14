@@ -1,5 +1,6 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { useState, type ComponentType, type KeyboardEvent } from 'react';
 
 import { AgentAvatar, Button, Callout, EmptyState, ErrorState, formatDayTime, Link, Loading, PageTitle, Segmented, Tag, useIsPhone, VisuallyHidden, When, PageGate } from '@/components';
@@ -12,6 +13,8 @@ import { LoadingState, NotOpenState, SignedOutState } from '@/shell/FrameStates'
 
 import { LINE_IDENTITY } from './lines';
 import { coverageText, figure, floorsOf, monthLabel, totalsOf, workLink, type Floor, type Station } from './model';
+import { CoverageBar, Headline, PeriodPicker, periodOf, SectionHead, Sources } from './RevenueSections';
+import { weekdayDate } from './revenue';
 import type { WorkCounts } from './types';
 import { useMedia } from './useMedia';
 import { useOverview } from './useOverview';
@@ -24,13 +27,6 @@ const VIEWS: { value: View; label: string }[] = [
   { value: 'flat', label: 'Flat' },
   { value: '3d', label: '3D floor' },
 ];
-
-const TOTALS = [
-  { key: 'inProgress', label: 'IN PROGRESS' },
-  { key: 'needPerson', label: 'NEED A PERSON' },
-  { key: 'stopped', label: 'STOPPED' },
-  { key: 'verifiedThisMonth', label: 'VERIFIED THIS MONTH' },
-] as const;
 
 // No read supplies a line's status, so the tag stays neutral rather than guessing one (D-182 Q3, D-187 Q8).
 const NO_TAG = 'Not available yet';
@@ -155,28 +151,86 @@ function FloorRows({ floors, phone, interactive = false }: { floors: readonly Fl
 
 const sceneLines = (floors: readonly Floor[]): SceneLine[] => floors.flatMap((f) => f.lines.map((l) => ({ key: l.key, title: l.title, note: NO_TAG, stations: l.stations ?? [] })));
 
-function Totals({ counts }: { counts: WorkCounts | null }) {
-  if (!counts) return <p className="psl-hint overview__unavailable">{UNAVAILABLE}</p>;
-  const totals = totalsOf(counts);
+const asOfLine = (iso: string) => <When value={iso} show="daytime" />;
+
+/** Work in progress: the four totals /work/counts observed, with the coverage of the sample. */
+function WorkCard({ counts, asOf }: { counts: WorkCounts | null; asOf: string }) {
+  const totals = counts ? totalsOf(counts) : null;
+  const tiles = counts && totals
+    ? [
+        { label: 'IN PROGRESS', value: figure(totals.inProgress, counts.limited), note: 'work you can see' },
+        { label: 'NEED A PERSON', value: figure(totals.needPerson, counts.limited), note: 'waiting on staff' },
+        { label: 'STOPPED', value: figure(totals.stopped, counts.limited), note: 'work that has stopped' },
+        { label: 'VERIFIED', value: figure(totals.verifiedThisMonth, counts.limited), note: `outputs checked, ${monthLabel(counts.verified_month)}`, good: true },
+      ]
+    : [];
   return (
-    <>
-      <dl className="overview__totals">
-        {TOTALS.map((t) => (
-          <div key={t.key} className="overview__total">
-            <dt>{t.label}</dt>
-            <dd>{figure(totals[t.key], counts.limited)}</dd>
-            {t.key === 'verifiedThisMonth' && <small>{monthLabel(counts.verified_month)}</small>}
-          </div>
-        ))}
-      </dl>
-      <p className="psl-hint overview__coverage">{coverageText(counts)}</p>
-    </>
+    <section aria-label="Work in progress" className="ov-card">
+      <SectionHead title="Work in progress" note="PM and Finance stations" />
+      {counts ? (
+        <dl className="ov-work overview__totals">
+          {tiles.map((t) => (
+            <div key={t.label} className="ov-work__tile overview__total">
+              <dt className="ov-label">{t.label}</dt>
+              <dd className={t.good ? 'ov-work__value ov-work__value--good' : 'ov-work__value'}>{t.value}</dd>
+              <span className="ov-muted">{t.note}</span>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="ov-pad ov-muted">{UNAVAILABLE}</p>
+      )}
+      <div className="ov-foot ov-foot--plain">
+        {counts && <span>{coverageText(counts)}</span>}
+        {counts ? ' · as of ' : 'As of '}
+        {asOfLine(asOf)} WAT
+      </div>
+    </section>
+  );
+}
+
+function DecisionsCard({ counts, asOf }: { counts: WorkCounts | null; asOf: string }) {
+  const waiting = counts ? figure(totalsOf(counts).needPerson, counts.limited) : null;
+  return (
+    <section aria-label="Decisions waiting" className="ov-card">
+      <SectionHead title="Decisions waiting" note="people, not agents" aside={waiting === null ? undefined : `${waiting}`} />
+      <div className="ov-pad">
+        <p className="ov-lead">{waiting === null ? 'Not available yet' : `${waiting} waiting on a person`}</p>
+        <p className="ov-muted">Approvals and checks only a person can make. Yours are in My work · Needs me.</p>
+        <Link href="/my-work" prefetch={false}>
+          Open My work
+        </Link>
+      </div>
+      <div className="ov-foot ov-foot--plain">As of {asOfLine(asOf)} WAT</div>
+    </section>
+  );
+}
+
+function ExceptionsCard({ asOf }: { asOf: string }) {
+  return (
+    <section aria-labelledby="overview-exceptions-title" className="ov-card overview-exceptions">
+      <SectionHead title="Exceptions" note="needs attention" />
+      <div className="ov-pad">
+        <h2 id="overview-exceptions-title" className="ov-lead">All exceptions · everyone&rsquo;s</h2>
+        <p className="ov-muted">Your own exceptions also appear in My work · Needs me, marked Fix.</p>
+        <Link href="/exceptions" prefetch={false}>
+          See all exceptions
+        </Link>
+      </div>
+      <div className="ov-foot ov-foot--plain">As of {asOfLine(asOf)} WAT</div>
+    </section>
   );
 }
 
 /** SCR-06: the lines GET /overview lists, with the figures GET /work/counts observed, flat or as the 3D floor. */
 function FactoryFloor() {
-  const { state, retry } = useOverview();
+  const params = useSearchParams();
+  const period = periodOf(params.get('period'));
+  const from = period === 'custom' ? (params.get('from') ?? undefined) : undefined;
+  const to = period === 'custom' ? (params.get('to') ?? undefined) : undefined;
+  // A custom period waits for both days; until then the last 30 days are read.
+  const asked = period === 'custom' && !(from && to) ? '30d' : period;
+  const { state, retry } = useOverview(asked, from, to);
   const phone = useIsPhone();
   const reduced = useMedia(REDUCED_QUERY);
   const [webgl] = useState(() => webglAvailable());
@@ -195,7 +249,7 @@ function FactoryFloor() {
       import('@/features/floor/Floor3D').then((m) => setFloor(() => m.default), fail);
     }
   };
-  const title = <PageTitle>Factory floor</PageTitle>;
+  const title = <PageTitle>Overview</PageTitle>;
 
   if (state.status === 'loading') {
     return (
@@ -238,43 +292,39 @@ function FactoryFloor() {
   const show3d = hasLines && view === '3d' && can3d;
   const hint = phone ? null : reduced ? 'Motion is turned down on this device, so the floor is shown flat.' : !webgl ? 'This device can’t show the 3D floor, so it’s shown flat.' : null;
 
-  const eyebrow = (
-    <p className="overview__eyebrow">
-      FACTORY FLOOR · UPDATED <When value={data.as_of} show="daytime" /> WAT
-    </p>
-  );
+  const revenue = data.revenue ?? null;
   const viewSwitch = hasLines && can3d && <Segmented label="View" options={VIEWS} value={view} onChange={choose} />;
 
   return (
     <div className="overview">
-      {phone ? (
-        <>
-          {eyebrow}
+      <header className="ov-title">
+        <div className="ov-title__text">
           {title}
-          {hasLines &&
-            (counts ? (
-              <>
-                <p className="overview__summary">
-                  <strong>{figure(totalsOf(counts).inProgress, counts.limited)}</strong> in progress ·{' '}
-                  <strong className="overview__need">{figure(totalsOf(counts).needPerson, counts.limited)}</strong> need a person
-                </p>
-                <p className="psl-hint overview__coverage">{coverageText(counts)}</p>
-              </>
-            ) : (
-              <p className="psl-hint overview__unavailable">{UNAVAILABLE}</p>
-            ))}
+          <p className="ov-sub">
+            {phone ? 'Every revenue source' : 'Leadership and Finance · every revenue source'} · {revenue ? weekdayDate(revenue.period.to) : <When value={data.as_of} show="date" />}
+          </p>
+        </div>
+        {revenue && <PeriodPicker period={period} from={from} to={to} />}
+      </header>
+      {revenue ? (
+        <>
+          <CoverageBar revenue={revenue} phone={phone} />
+          <Headline revenue={revenue} phone={phone} />
+          <Sources revenue={revenue} />
         </>
       ) : (
-        <>
-          {eyebrow}
-          <div className="overview__head">
-            {title}
-            {viewSwitch}
-          </div>
-          {hint && <p className="psl-hint overview__hint">{hint}</p>}
-          {hasLines && <Totals counts={counts} />}
-        </>
+        <p className="psl-hint overview__unavailable">Revenue figures are open to leadership and Finance.</p>
       )}
+      <div className="ov-trio">
+        {hasLines && <WorkCard counts={counts} asOf={data.as_of} />}
+        <DecisionsCard counts={counts} asOf={data.as_of} />
+        <ExceptionsCard asOf={data.as_of} />
+      </div>
+      <div className="overview__head">
+        <h2 className="overview__section">Lines</h2>
+        {viewSwitch}
+      </div>
+      {hint && <p className="psl-hint overview__hint">{hint}</p>}
 
       {failed && (
         <Callout kind="warning">We couldn&rsquo;t show the 3D floor, so it&rsquo;s shown flat.</Callout>
@@ -300,16 +350,6 @@ function FactoryFloor() {
       ) : (
         <EmptyState title="No lines to show yet.">Lines appear here when work you can see starts.</EmptyState>
       )}
-
-      <section className="overview-exceptions" aria-labelledby="overview-exceptions-title">
-        <div className="overview-exceptions__head">
-          <h2 id="overview-exceptions-title">All exceptions · everyone&rsquo;s</h2>
-          <Link href="/exceptions" prefetch={false}>
-            See all exceptions
-          </Link>
-        </div>
-        <p>Your own exceptions also appear in My work · Needs me, marked Fix.</p>
-      </section>
 
       {hasLines && (
         <p className="psl-hint overview__legend">

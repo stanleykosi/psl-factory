@@ -13,15 +13,13 @@ export type FigureKey = 'received' | 'invoiced' | 'still_owed' | 'signed';
 export const NOT_AVAILABLE = 'Not available';
 
 export const PERIOD_TABS = [
-  { key: '7d', label: '7 days' },
   { key: 'today', label: 'Today' },
+  { key: '7d', label: '7 days' },
   { key: '30d', label: '30 days' },
   { key: 'quarter', label: 'This quarter' },
   { key: 'year', label: 'This year' },
   { key: 'custom', label: 'Custom' },
 ] as const;
-// The board's order: Today first.
-export const TABS = [PERIOD_TABS[1], PERIOD_TABS[0], ...PERIOD_TABS.slice(2)];
 export type PeriodKey = (typeof PERIOD_TABS)[number]['key'];
 export const isPeriod = (value: string | null): value is PeriodKey => PERIOD_TABS.some((t) => t.key === value);
 
