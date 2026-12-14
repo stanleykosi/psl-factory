@@ -8,7 +8,7 @@
 import { useState, type ReactNode } from 'react';
 
 import { Callout, formatDayTime, Tag, useIsPhone } from '@/components';
-import { AddLineRow, focusWhen } from '@/features/stations/rows';
+import { AddLineRow } from '@/features/stations/rows';
 import { ChoiceGroup, ColHead, FieldRow, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
@@ -37,7 +37,6 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
   const savedChart = r.saved.chart;
   const initial = (savedChart?.values.points as string[] | undefined) ?? (result ? chidiPoints(result.units, nairaOrNull) : []);
   const [points, setPoints] = useState<string[]>(initial);
-  const [fresh, setFresh] = useState(-1);
   const [draft, setDraft] = useState<string | null>((r.saved.ytd?.values.draft as string | undefined) ?? null);
   const [scope, setScope] = useState({ kind: (r.saved.scope?.values.kind as string | undefined) ?? null, past: (r.saved.scope?.values.past as string | undefined) ?? null, name: (r.saved.scope?.values.name as string | undefined) ?? '', from: (r.saved.scope?.values.effective_from as string | undefined) ?? '' });
   const reference = useReference([
@@ -244,10 +243,10 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
         <ColHead title="Commentary" note="Each point is tied to a figure · no causes it can’t prove" />
         {points.map((p, i) => (
           <FieldRow key={i} bare label={`Point ${i + 1}`} why="Chidi gives no cause. The figures don’t show one." removeLabel={`Remove point ${i + 1}`} onRemove={canSave ? () => setPoints(points.filter((_, j) => j !== i)) : undefined}>
-            <input className="psl-input st-input" aria-label={`Point ${i + 1}`} maxLength={400} value={p} readOnly={!canSave} ref={focusWhen(fresh === i)} onChange={(e) => setPoints(points.map((q, j) => (j === i ? e.target.value : q)))} />
+            <RowInput label={`Point ${i + 1}`} maxLength={400} value={p} readOnly={!canSave} onChange={(v) => setPoints(points.map((q, j) => (j === i ? v : q)))} />
           </FieldRow>
         ))}
-        {canSave && <AddLineRow group="the commentary" onAdd={() => { setPoints([...points, '']); setFresh(points.length); }} />}
+        {canSave && <AddLineRow group="the commentary" onAdd={() => setPoints([...points, ''])} />}
         <FieldRow label="Profit before tax" why="Profit before tax isn’t defined for business units. It is left out, not guessed."><RowText label="Profit before tax">Not shown</RowText><PslMark /></FieldRow>
         <Plain>Chidi drafts only. The BU reviewer reviews the report and the BU publisher publishes it.</Plain>
       </>,

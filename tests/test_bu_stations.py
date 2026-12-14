@@ -110,7 +110,7 @@ class BUStationTests(TestCase):
         self.act(preparer, {'action': 'review_report', 'verdict': 'approve'}, 403)     # the chart's own saver never reviews it
         # the policy lets the same person review the totals, but not their own chart: a second reviewer is needed
         reviewer = get_user_model().objects.create_user('bu-report-reviewer')
-        for action in ('case.read', 'factory.read', 'bu.review', 'evidence.add'):
+        for action in ('case.read', 'factory.read', 'bu.read', 'bu.review', 'evidence.add'):
             Grant.objects.get_or_create(case=f['case'], user=reviewer, action=action)
         self.act(reviewer, {'action': 'review_report', 'verdict': 'return', 'note': ''}, 422)
         self.act(reviewer, {'action': 'review_report', 'verdict': 'approve'})
@@ -123,18 +123,18 @@ class BUStationTests(TestCase):
         self.assertEqual(self.work.status, 'verified')
         # Scope change is never decided here
         saved = self.act(preparer, {'action': 'save', 'station': 'scope', 'values': {'kind': 'business_unit', 'past': 'restate', 'name': 'Gamma'}})
-        self.assertIn('id', saved) if isinstance(saved, dict) else None
+        self.assertIn('record_id', saved)
         self.assertEqual(self.read(preparer)['saved']['scope']['values']['decision'], 'asked')
 
-    def test_a_reader_without_private_bu_access_gets_no_figures(self):
+    def test_a_reader_who_is_not_a_named_source_reader_or_recipient_gets_no_page_and_no_figures(self):
         self.start()
         self.settle()
         self.act(self.f['preparer'], {'action': 'approve_sources'})
         self.settle()
-        page = self.read(self.outsider)
-        self.assertIsNone(page['result'])
-        self.assertFalse(page['viewer']['can_see_figures'])
-        self.assertNotIn('1000', json.dumps(page))
+        self.read(self.outsider, 404)          # the BU work is restricted to its named readers: nothing, not even counts
+        self.client.force_login(self.outsider)
+        response = self.client.get(f'/api/v1/work/{self.work.pk}')
+        self.assertNotIn('1000', response.content.decode())
 
     def test_the_refusal_family(self):
         self.start()

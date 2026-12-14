@@ -3,9 +3,9 @@
 // 14 Dec 2026 (FL6 Payroll costs and FL7 Business-unit report boards): the pieces both Finance lines' stations share on top of the
 // Costing station layout: Chidi's title, the working steps, the amounts, the "PSL to confirm" mark, the decide block (what was decided,
 // then the reason and Approve or Return) and the press that sends one command and says what could not be done.
-import { useId, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
-import { AgentAvatar, Button, Callout, formatAmount, UNKNOWN } from '@/components';
+import { AgentAvatar, Callout, formatAmount, TextArea, UNKNOWN } from '@/components';
 import type { CommandDescriptor, LineContext } from '@/features/workspace/adapter';
 import type { LiveWorkItem } from '@/api/types';
 import type { ApiError } from '@/api/errors';
@@ -100,13 +100,9 @@ export function press(send: ReturnType<typeof useWorkCommand>, command: CommandD
 
 /** The reason box and the person's own words for a return; Approve and Return are the receipt's buttons. */
 export function ReasonBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
-  const id = useId();
   return (
     <div className="fs-reason">
-      <label htmlFor={id} className="sl-label">
-        Reason, needed only if you send it back
-      </label>
-      <textarea id={id} className="psl-input fs-reason__box" rows={3} maxLength={NOTE_LIMIT} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+      <TextArea label="Reason, needed only if you send it back" rows={3} limit={NOTE_LIMIT} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
     </div>
   );
 }
