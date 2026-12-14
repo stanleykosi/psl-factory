@@ -48,9 +48,9 @@ def _digest(value):
 
 
 def matrix_entries():
-    """Rule 1: the Finance Lead (role Finance) approves, returns or rejects invoices and their corrections. She does not
-    approve one she prepared herself (the platform's independence default; PSL to confirm if she may)."""
-    return [{'purpose': purpose, 'role': FINANCE, 'actions': ['approve', 'return', 'reject'], 'allow_preparer_review': False}
+    """Rule 1: the Finance Lead (role Finance) approves, returns or rejects invoices and their corrections, including ones
+    she prepared or asked for herself (design engineer decided 14 Dec 2026, on PSL's behalf)."""
+    return [{'purpose': purpose, 'role': FINANCE, 'actions': ['approve', 'return', 'reject'], 'allow_preparer_review': True}
             for purpose in REVIEWED]
 
 
@@ -151,11 +151,11 @@ def compare(case, component, wanted, source=None):
     if current is None:
         return 'set'
     if component == MATRIX:
-        reviewed = sorted((e for e in _matrix_record(current).content.get('finance', []) if e.get('purpose') in REVIEWED),
-                          key=lambda e: e['purpose'])
-        if not reviewed:
-            return 'set'
-        return 'same' if reviewed == matrix_entries() else 'differs'
+        ours = {entry['purpose']: entry for entry in matrix_entries()}
+        theirs = [e for e in _matrix_record(current).content.get('finance', []) if e.get('purpose') in REVIEWED]
+        if any(entry != ours[entry['purpose']] for entry in theirs):
+            return 'differs'
+        return 'same' if len(theirs) == len(ours) else 'set'
     if component == NAMESPACE:
         return 'same' if _content(current) == wanted and _linked(current, source) else 'differs'
     return 'same' if _content(current) == wanted else 'differs'
@@ -164,7 +164,8 @@ def compare(case, component, wanted, source=None):
 def summary(component, wanted):
     """One plain line for the command's listing."""
     if component == MATRIX:
-        return 'Finance Lead (role Finance) approves, returns or rejects invoices and corrections; not her own'
+        return ('Finance Lead (role Finance) approves, returns or rejects invoices and corrections, her own too (design '
+                'engineer decided 14 Dec 2026)')
     if component == RESPONSIBILITY:
         return 'invoice line owners: the project\'s Finance Lead, by role at each run'
     return ', '.join(f'{k}={v}' for k, v in (wanted.items() if isinstance(wanted, dict) else
@@ -271,7 +272,6 @@ def apply_rules(tenant, synthetic=False, *, replace=False, dry_run=False):
     """Put PSL's invoice rules in force for the organisation. Returns rows (place, component, outcome, summary), where
     outcome is set, same, replaced or refused (another value is in force; give replace to change it)."""
     from apps.policy import organisation_rules, scopes
-    from apps.policy.services import transition
 
     rule_set = organisation_rules.current_set(tenant, synthetic)
     if rule_set is None:
@@ -285,8 +285,9 @@ def apply_rules(tenant, synthetic=False, *, replace=False, dry_run=False):
             organisation_rules._grant(applier, case)
             _grant_receive(applier, case)
         decision = add_evidence(applier, home.pk, 'policy_decision',
-                                f'{DECIDED}: the Finance Lead approves invoices; invoices are sent by email from PSL Factory '
-                                'or by hand and recorded; numbers PSL-INV-<year>-<running number>, assigned on issue, never '
+                                f'{DECIDED}: the Finance Lead approves invoices and corrections, including ones she prepared '
+                                'or asked for herself (design engineer decided 14 Dec 2026); invoices are sent by '
+                                'email from PSL Factory or by hand and recorded; numbers PSL-INV-<year>-<running number>, assigned on issue, never '
                                 'reused, a correction voids the original and takes a new number naming it; Finance records '
                                 'payments, part payments allowed; Finance owns the invoice line from the completed billing '
                                 'milestone; no tax. Roles only; no person is named.', f'psl-invoice-rules:{tenant}')
@@ -315,11 +316,17 @@ def apply_rules(tenant, synthetic=False, *, replace=False, dry_run=False):
                         case.refresh_from_db(fields=['revision'])
                         proof = add_evidence(applier, case.pk, 'policy_decision', f'{DECIDED}, applied to this project by the '
                                              'organisation set-up account.', f'psl-invoice-rules:{tenant}')
-                    if component == NAMESPACE:
-                        config = scopes.apply(applier, sources[NAMESPACE].pk, case.pk, proof.pk, [])
+                    # A project running the organisation's matrix (a copy, not its own) takes the organisation's new
+                    # version, so later organisation changes still reach it (pre-sale catch-up, 6 Dec 2026).
+                    follows = (component == MATRIX and case.pk != home.pk and _active(MATRIX, case) is not None
+                               and not organisation_rules._drafted(case, MATRIX)
+                               and _source_matches(sources[MATRIX], MATRIX, None))
+                    if follows:
+                        organisation_rules.copy(applier, sources[MATRIX], case, proof)
+                    elif component == NAMESPACE:
+                        _in_force(applier, case, scopes.apply(applier, sources[NAMESPACE].pk, case.pk, proof.pk, []))
                     else:
-                        config = draft(applier, case, component, wanted.get(component), proof)
-                    _in_force(applier, case, config)
+                        _in_force(applier, case, draft(applier, case, component, wanted.get(component), proof))
                 rows.append((place, component, outcome, summary(component, wanted.get(component))))
         event(applier, home, 'policy.psl_invoice_rules_applied', dry_run=dry_run, replace=replace,
               outcomes=[[place, component, outcome] for place, component, outcome, _ in rows])

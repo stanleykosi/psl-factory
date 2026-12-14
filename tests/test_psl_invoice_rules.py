@@ -5,8 +5,9 @@ does. `manage.py apply_psl_invoice_rules` puts PSL's rules in force; then: the c
 PMO completes the billing milestone → a Finance member prepares the invoice → the Finance Lead approves it → it is issued as
 PSL-INV-<year>-0001 → (a) emailed to the client contact on the signed SOW (Django's in-memory mail backend stands in for the
 provider) and (b) downloaded and recorded as sent by hand, as a copy → part payment (balance shown) → the rest → Paid.
-A second invoice gets 0002; its correction voids it and the replacement gets 0003 naming 0002. Nothing on the path holds
-for a missing rule, and a person without Finance permission cannot record a payment.
+A second invoice gets 0002; its correction voids it and the replacement gets 0003 naming 0002. The Finance Lead approves an
+invoice and a correction of her own (design engineer decided 14 Dec 2026): 0004, voided, replaced by 0005. Nothing on the
+path holds for a missing rule, and a person without Finance permission cannot record a payment.
 """
 from datetime import timedelta
 from decimal import Decimal
@@ -90,13 +91,12 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         f['tester'].is_active = False
         f['tester'].save(update_fields=['is_active'])
 
-    def organisation(self, f):
+    def organisation(self, tenant):
         """The organisation's home workspace and set-up account, as start_organisation makes them (test data)."""
         from apps.identity import intake
         from apps.identity.actions import ACTIONS
         from apps.policy import organisation_rules
 
-        tenant = f['case'].tenant
         users = get_user_model().objects
         root = users.create_superuser(f'{tenant}-root')
         setup = users.create_user(f'{tenant}-setup', first_name='Organisation set-up')
@@ -162,7 +162,7 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         self.assertEqual({name: resolve(name, c).status for name in RULES}, {name: 'MISSING' for name in RULES})
         matrix = resolve(psl_invoice_rules.MATRIX, c)
         self.assertFalse([e for e in reference_values(matrix.configuration)[0].get('finance', [])] if matrix.status == 'ACTIVE' else [])
-        home, setup = self.organisation(f)
+        home, setup = self.organisation(c.tenant)
 
         # A dry run validates and saves nothing.
         before = Configuration.objects.count()
@@ -179,6 +179,9 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         self.assertEqual(reference_values(resolve('D08.adapter_contract_ref', c).configuration)[0]['recipient_id'], setup.pk)
         self.assertEqual(reference_values(resolve('D14.recorder_authority_ref', c).configuration)[0],
                          {'roles': ['Finance'], 'allow_reporter_verify': True})
+        review_rules = {e['purpose']: e['allow_preparer_review']
+                        for e in reference_values(resolve(psl_invoice_rules.MATRIX, c).configuration)[0]['finance']}
+        self.assertEqual(review_rules, {'invoice': True, 'invoice_correction': True})
         obligations.contract(c)                                              # linked to the organisation's identity rule
         # Idempotent: a second run changes nothing.
         count = Configuration.objects.count()
@@ -269,6 +272,26 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         with self.assertRaisesMessage(ValidationError, 'voided'):
             invoice_sends.record_sent(lead, c.pk, second.pk, 'by_hand', 'Client', today)
 
+        # Design engineer decided 14 Dec 2026: the Finance Lead may approve an invoice she prepared herself, and a correction
+        # she asked for herself. Each issues with the next number; the replacement names the voided one.
+        complete_milestone(lead, c.pk, 'Go-live', evidence(lead, c, 'completion', 'The system went live.').pk, rev(c))
+        run_once(case_id=c.pk)
+        own = self.prepare(lead, f, coverage, Handoff.objects.get(case=c, milestone__name='Go-live'), 'INV-GO-LIVE')
+        self.assertEqual(own.invoice.actor, lead)
+        fourth = self.approve(lead, own)
+        self.assertEqual(of_invoice(fourth.invoice), f'PSL-INV-{year}-0004')
+        mine = invoice_replacements.request_void(lead, c.pk, fourth.pk, 'The wrong client office', rev(c))
+        financial_reviews.review(lead, c.pk, 'invoice', mine.pk, 'Finance', 'approve',
+                                 evidence(lead, c, 'financial_correction_review', 'Own void').pk, 'Own void approved', rev(c))
+        invoice_replacements.void(lead, c.pk, mine.pk, rev(c))
+        self.assertEqual(invoice_state.of_invoice(fourth.invoice)['code'], 'voided')
+        redo = invoice_replacements.prepare_replacement(lead, c.pk, fourth.pk, 'INV-GO-LIVE-R1', rev(c))
+        invoices.review(lead, c.pk, redo.pk, 'Finance', 'approve', evidence(lead, c, 'invoice_review', 'Checked').pk,
+                        'Checked my own replacement', rev(c))
+        fifth = InvoiceNumber.objects.get(issue=invoice_replacements.issue(lead, c.pk, redo.pk))
+        self.assertEqual((fifth.number, fifth.replaces.number), (f'PSL-INV-{year}-0005', f'PSL-INV-{year}-0004'))
+        self.assertEqual(invoice_state.stage_list(c)[2]['invoice_reference'], fifth.number)
+
         # Nothing on the path waited for a missing rule or an owner.
         self.assertFalse(HumanTask.objects.filter(case=c, kind='factory_governance').exists())
 
@@ -288,6 +311,27 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         self.assertEqual({name: resolve(name, later).status for name in psl_invoice_rules.COMPONENTS},
                          {name: 'ACTIVE' for name in psl_invoice_rules.COMPONENTS})
         obligations.contract(later)
+
+    def test_a_project_running_the_organisation_matrix_takes_its_new_version(self):
+        """A project that copied the organisation's decision matrix (not its own version) gets the organisation's new
+        version as a copy, so later organisation changes still reach it."""
+        from apps.identity import intake
+        from apps.policy import organisation_rules
+
+        home, setup = self.organisation('test-tenant')
+        earlier = [dict(e, allow_preparer_review=False) for e in psl_invoice_rules.matrix_entries()]
+        with mock.patch.object(psl_invoice_rules, 'matrix_entries', lambda: earlier):
+            self.command()
+        project = intake.create_case(setup, 'test-tenant', 'P-1', 'A project', 'project')
+        self.assertFalse(organisation_rules._drafted(project, psl_invoice_rules.MATRIX))
+        self.assertIn(psl_invoice_rules.MATRIX + ': NOT CHANGED', self.command())
+        self.assertIn(psl_invoice_rules.MATRIX + ': replaced', self.command('--replace'))
+        matrix = resolve(psl_invoice_rules.MATRIX, project).configuration
+        entries = [e for e in reference_values(matrix)[0]['finance'] if e['purpose'] in psl_invoice_rules.REVIEWED]
+        self.assertEqual(entries, psl_invoice_rules.matrix_entries())
+        self.assertFalse(organisation_rules._drafted(project, psl_invoice_rules.MATRIX))
+        self.assertEqual(organisation_rules.report(project)[psl_invoice_rules.MATRIX],
+                         psl_invoice_rules._source('test-tenant', True, psl_invoice_rules.MATRIX).revision)
 
     def test_a_demo_organisation_without_a_home_is_refused_and_nothing_changes(self):
         from django.core.management.base import CommandError
