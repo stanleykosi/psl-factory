@@ -76,6 +76,11 @@ def _require(actor, case, action):
         # And a project a PMO member manages (pm_projects), for PMO work, with the grant stored.
         if within([action]) and case.pk in managed_cases(actor) and cases_with_grant.exists():
             return
+        from . import finance_projects
+
+        # And a project whose Finance Lead this is (finance_projects), for the invoice line, with the grant stored.
+        if finance_projects.within([action]) and case.pk in finance_projects.finance_cases(actor) and cases_with_grant.exists():
+            return
         from apps.workflows.factory_preparers import assigned
 
         # And an invoice the Finance Lead assigned this Finance team member to prepare (3 Dec 2026).
@@ -93,9 +98,11 @@ def legacy_projects(actor, cases, actions=()):
     """The cases where the person's stored grants count.
 
     A project's grants stop counting once the person holds a staff membership, except under a standalone or admin
-    role, and except on a project a PMO member manages when every action is one of the PMO's (`pm_projects`).
-    `actions=None` leaves out the managed projects; the caller then limits their actions itself.
+    role, except on a project a PMO member manages when every action is one of the PMO's (`pm_projects`), and except
+    on a project a Finance Lead runs the invoice line on when every action is one of its (`finance_projects`).
+    `actions=None` leaves out the managed and Finance projects; the caller then limits their actions itself.
     """
+    from . import finance_projects
     from .pm_projects import managed_cases, within
     from .team_models import StaffMembership
 
@@ -106,11 +113,17 @@ def legacy_projects(actor, cases, actions=()):
         managed = managed_cases(actor)
         if managed:
             scope |= Q(pk__in=managed)
+    if actions is not None and finance_projects.within(actions):
+        finance = finance_projects.finance_cases(actor)
+        if finance:
+            scope |= Q(pk__in=finance)
     return cases.filter(scope)
 
 
 def counted_grants(actor, case_ids, *, actions=None):
-    """Current (case, action) pairs that still count (`legacy_projects`), managed projects for PMO actions only."""
+    """Current (case, action) pairs that still count (`legacy_projects`), managed projects for PMO actions only and
+    Finance Lead projects for the invoice line's actions only."""
+    from . import finance_projects
     from .pm_projects import managed_cases, within
 
     pairs = active_case_grants(actor, case_ids, actions=actions)
@@ -121,8 +134,9 @@ def counted_grants(actor, case_ids, *, actions=None):
     if all(pk in full for pk, _ in pairs):
         return pairs
     managed = set(managed_cases(actor))
+    finance = set(finance_projects.finance_cases(actor))
     return {(pk, action) for pk, action in pairs
-            if pk in full or pk in managed and within([action])}
+            if pk in full or pk in managed and within([action]) or pk in finance and finance_projects.within([action])}
 
 
 def active_case_grants(actor, case_ids, *, actions=None):
