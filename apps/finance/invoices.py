@@ -33,7 +33,7 @@ def obligation(prep):
         return fixed_obligation(prep.fixed_charge)
     if prep.kind == "sow_stage":
         from .signed_billing import obligation as stage_obligation
-        return stage_obligation(prep.case_id, prep.coverage, prep.snapshot['stage'])
+        return stage_obligation(prep.case_id, prep.coverage, prep.snapshot['stage'], prep.snapshot.get('replaces'))
     cov=prep.coverage
     identity={'case':str(prep.case_id),'customer':cov.customer,'contract':cov.contract,'kind':prep.kind}
     identity['usage']=prep.usage_id if prep.kind=='usage' else None

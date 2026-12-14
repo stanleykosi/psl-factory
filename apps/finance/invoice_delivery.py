@@ -79,6 +79,9 @@ def _record_reserved_receipt(job,value):
         existing=InvoiceIssue.objects.filter(obligation_key=i.obligation_key).first()
         if existing and existing.invoice_id!=i.pk:raise ValidationError('Canonical obligation was already issued with another document; correction required')
         receipt,created=InvoiceIssue.objects.get_or_create(invoice=i,defaults={'obligation_key':i.obligation_key,'job':job,'operation_key':'obligation:'+i.obligation_key,'payload':i.payload,'sha256':i.sha256})
+        # PSL's client-facing number, once, when the invoice is first issued (apps/finance/invoice_numbers.py).
+        from .invoice_numbers import assign
+        assign(receipt)
     else:
         receipt,created=InvoiceDelivery.objects.get_or_create(invoice=i,defaults={'job':job,'recipient_id':value['recipient'],'payload':invoices.delivery_payload(i),'sha256':value['delivery_hash']})
         if receipt.recipient_id!=value['recipient']:raise ValidationError('Invoice already delivered to a different reserved principal')

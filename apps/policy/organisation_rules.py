@@ -102,6 +102,15 @@ def copy(applier, source, case, decision):
     from .services import register_reference, save_draft, transition
 
     original = source.configuration
+    if original.component == 'D08.obligation_namespace':
+        # Invoice identity is one organisation-wide series (14 Dec 2026): every project links to the organisation's rule
+        # (apps/finance/obligations.contract refuses an independent copy).
+        config = scopes.apply(applier, source.pk, case.pk, decision.pk, [])
+        transition(applier, config.pk, 'validated')
+        transition(applier, config.pk, 'active')
+        event(applier, case, 'policy.organisation_rule_copied', configuration=config.pk, component=original.component,
+              source=source.pk, source_revision=source.revision, source_configuration=original.pk)
+        return config
     if original.component == COSTING:
         # The costing rule, its price check and their reviews live on the home workspace; a project pins the
         # organisation's reviewed calculator through the existing studio link instead of copying record ids.
@@ -115,6 +124,10 @@ def copy(applier, source, case, decision):
         event(applier, case, 'policy.organisation_rule_copied', configuration=config.pk, component=original.component,
               source=source.pk, source_revision=source.revision, source_configuration=original.pk)
         return config
+    if original.component == 'D08.adapter_contract_ref':
+        # PSL's invoice rules (14 Dec 2026): the set-up account keeps the internal invoice register the copy names.
+        from apps.finance.psl_invoice_rules import grant_register
+        grant_register(applier, case, original)
     envelope = dict(original.envelope, subject_scope={'kind': 'project', 'ref': str(case.pk)},
                     evidence_refs=[f'evidence:{decision.pk}'], human_decision_ref=f'evidence:{decision.pk}')
     from .registry import PROJECT_USE_COMPONENTS

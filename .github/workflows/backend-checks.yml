@@ -88,6 +88,7 @@ jobs:
           tests.test_finance_usage_start
           tests.test_bank_receipt_capture.BankReceiptCaptureTests.test_invited_finance_lead_has_a_payment_route_and_can_complete_each_step
           tests.test_finance_milestone_no_review
+          tests.test_psl_invoice_rules
 
       - name: backend · legacy issue, role chooser and bank receipt suites (PostgreSQL 16)
         env:

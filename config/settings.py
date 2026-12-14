@@ -67,6 +67,15 @@ LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = '/accounts/login/'
 from .contact_runtime import load as load_contact_runtime
 CONTACT_DELIVERY = load_contact_runtime()
+# 14 Dec 2026: sending issued invoices to clients by email (adapters/invoice_email.py). Unset until the deployment has a
+# mail provider; then Finance downloads the PDF and records how it was sent.
+INVOICE_EMAIL_FROM = os.getenv('PSL_INVOICE_EMAIL_FROM', '')
+EMAIL_HOST = os.getenv('PSL_EMAIL_HOST', '')
+EMAIL_PORT = int(os.getenv('PSL_EMAIL_PORT', '587'))
+EMAIL_HOST_USER = os.getenv('PSL_EMAIL_USER', '')
+EMAIL_HOST_PASSWORD = os.getenv('PSL_EMAIL_PASSWORD', '')
+EMAIL_USE_TLS = True
+EMAIL_TIMEOUT = 20
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
