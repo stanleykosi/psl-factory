@@ -22,7 +22,7 @@ const ID = 9301;
 const CASE = '5b0c2f8e-3c1d-4e55-9a51-1c2d3e4f5a60';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const me = { name: 'Ada Okafor', destinations: [], startable_lines: [], csrf_token: 't', assistant_agents: [] };
-const NOT_ISSUED = 'The invoice is sent once it is approved and has its number.';
+const NOT_ISSUED = 'The invoice can be sent once it is approved and has its number.';
 const HOW = [
   { value: 'email', label: 'Email' },
   { value: 'portal', label: 'Client portal' },
@@ -312,7 +312,7 @@ describe('Prepare', () => {
   it('ready: Chidi’s invoice, each value with its reason, no tax line, and Approve sends the two revisions', async () => {
     await open(ready(), 'Bill to');
     expect(screen.getByRole('group', { name: 'Client' }).textContent).toBe('Harbourline Fresh Foods Ltd');
-    expect(screen.getByRole('group', { name: 'Contact' }).textContent).toBe('Adaora Nwosu · Operations Director Named in the signed SOW for invoices and notices');
+    expect(screen.getByRole('group', { name: 'Contact' }).textContent).toBe('Adaora Nwosu · Operations Director Billing contact');
     expect(screen.getByRole('group', { name: 'Tax' }).textContent).toContain('Tax: not applied');
     expect(screen.queryByText(/₦0\b|Tax: ₦/)).toBeNull();
     expect(screen.getByRole('group', { name: 'Invoice number' }).textContent).toContain('Draft · number assigned on issue');
@@ -346,6 +346,13 @@ describe('Prepare', () => {
 });
 
 describe('Send', () => {
+  it('shows the reviewed usage tax on the PDF card when sending a service bill', async () => {
+    const r = issued();
+    await open({ ...r, invoice: { ...r.invoice!, stage: null, tax: 'Tax included · ₦150' } }, 'The email');
+    expect(screen.getByText('Invoice PDF · Tax included · ₦150')).toBeTruthy();
+    expect(screen.queryByText('Invoice PDF · Tax: not applied')).toBeNull();
+  });
+
   it('email set up: Send it from PSL Factory is chosen, shows Chidi’s email and the PDF, and Send invoice sends once', async () => {
     await open(issued(), 'The email');
     expect(screen.getByRole('radio', { name: /Send it from PSL Factory/ }).getAttribute('aria-checked')).toBe('true');

@@ -204,7 +204,7 @@ function FileCard({ inv, link }: { inv: Invoice; link: string }) {
       <Icon name="doc" />
       <span className="inv-file__text">
         <strong>{inv.number ? `${inv.number}.pdf` : 'Invoice PDF'}</strong>
-        <small>Invoice PDF · Tax: not applied</small>
+        <small>Invoice PDF · {inv.tax}</small>
       </span>
       {inv.pdf_url && (
         <a className="inv-file__link" href={inv.pdf_url} download>
@@ -280,10 +280,10 @@ function PrepareStation({ r, phone, reference, approve }: Common & { approve?: P
               : p.can_refresh
                 ? 'Chidi puts the approval request together again under the current rules, then you approve it here. Nothing is approved or sent by this.'
                 : mine
-                  ? 'Your approval is recorded with the evidence and time. Confirm issue separately to assign a number.'
-                : p.state === 'approved'
-                  ? (p.doing ?? 'Approved. The Finance Lead can now choose Issue invoice above to assign its number.')
-                  : `The Finance Lead${r.finance_lead ? `, ${r.finance_lead},` : ''} approves the invoice.`
+                  ? 'Approval records your name and the time. The invoice gets its number when issued. Client delivery is a separate step.'
+                  : p.state === 'approved'
+                    ? p.doing || 'Approval recorded. Check the invoice status before issuing it.'
+                    : `The Finance Lead${r.finance_lead ? `, ${r.finance_lead},` : ''} approves the invoice. Its number is assigned on issue.`
           }
           reference={reference}
         >

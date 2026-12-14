@@ -2,7 +2,7 @@
 // POST /work/{id}/actions (release_invoice and reconcile) and GET /projects/{case_id}/billing-invoices/{invoice_id}.
 // Integer ids 4140 to 4144 only (4120 to 4123 are F-87's); every other id falls through to work-live.mjs. Sample data; no business rules.
 // 4140 ready to release (revision 9): a release answers 202 and the item is processing at revision 10 for two reads, then verified
-//   at revision 11 with the invoice issued and delivered; 4141 the release answers 202 but the item still lists the action at
+//   at revision 11 with the invoice issued to the internal PSL register; 4141 the release answers 202 but the item still lists the action at
 //   revision 9; 4142 a null revision with the action listed; 4143 the action is not listed, paid and owed unknown; 4144 awaiting
 //   reconciliation with reconcile and release_invoice listed (a reconcile moves it on to revision 10, ready, nothing listed).
 // A scenario that is a status answers every route here with it. Release-only scenarios (the reconcile is not touched): w403, w403csrf
@@ -86,6 +86,9 @@ function itemOf(id) {
     revision: s.revision,
     case_revision: null,
     actions: s.actions,
+    ...(id === 4140 && s.actions.includes('release_invoice') ? {
+      invoice_release: { reference: 'INV-0412', customer: 'Lagoon Health', currency: 'NGN', amount: '1250000.00' },
+    } : {}),
     available_control: [],
     panels: [{ key: 'invoice', url: `/api/v1/projects/${caseOf(id)}/billing-invoices/${INVOICE_OF[id]}`, contract_path: '/api/v1/projects/{case_id}/billing-invoices/{invoice_id}' }],
   };

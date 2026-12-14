@@ -10,7 +10,7 @@ import type { Section } from './labels';
 
 export const UNKNOWN = 'Unknown';
 const NOT_ISSUED = 'Not issued yet';
-const NOT_DELIVERED = 'No delivery recorded';
+const NOT_DELIVERED = 'Not in the register yet';
 
 /** The panel is omitted when its url is not the invoice route, or the server answers 404 or 403 for it. */
 export type InvoiceReadback = LiveInvoice | null;
@@ -51,7 +51,7 @@ function sections(invoice: InvoiceReadback): Section[] {
         ] : []),
         { id: 'amount', label: 'Amount', value: money(invoice.currency, invoice.amount) },
         { id: 'issued', label: 'Issued', value: invoice.issued_at ? formatDayTime(invoice.issued_at) : NOT_ISSUED },
-        { id: 'delivered', label: invoice.printable ? 'PSL register' : 'Delivered', value: invoice.delivered_at ? formatDayTime(invoice.delivered_at) : NOT_DELIVERED },
+        { id: 'delivered', label: 'PSL register', value: invoice.delivered_at ? formatDayTime(invoice.delivered_at) : NOT_DELIVERED },
         ...(invoice.printable?.delivery ? [{id:'client',label:'Client delivery',
           value: invoice.printable.delivery.latest ? ({sent:'Sent',pending:'Sending',unknown:'Check mailbox',failed:'Not sent'}[invoice.printable.delivery.latest.status]) : 'No send recorded'}] : []),
         { id: 'paid', label: 'Paid', value: money(invoice.currency, invoice.paid) },
