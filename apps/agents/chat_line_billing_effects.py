@@ -11,6 +11,7 @@ from adapters import invoice_email
 from apps.finance import cash, corrections, invoice_sends, invoice_state, payment_records
 from apps.finance.models import InvoiceSend
 from apps.finance.psl_invoice_rules import FINANCE, RECEIPT_SOURCE
+from apps.identity.services import can
 from apps.policy.services import active_component, reference_values
 
 from .chat_line_billing import money, receipt
@@ -198,9 +199,12 @@ def _payment(f, issue):
     except ValidationError as exc:
         raise Unavailable('Finance didn’t record a new payment. Check for an existing bank reference, '
                           'a changed balance or a verification requirement before retrying.') from exc
+    suggestions = ['Check invoice status', 'Show billing stages']
+    if result['owed'] > 0 and can(f.actor, f.case, 'finance.short_payment.read'):
+        suggestions.insert(1, 'Check short payment')
     return receipt(f, issue, f'I applied {money(currency, amount)} to {issue.number.number}. '
                    f'The remaining balance is {money(currency, result["owed"])}.',
-                   'Paid' if result['owed'] == 0 else 'Part paid', ['Check invoice status', 'Show billing stages'],
+                   'Paid' if result['owed'] == 0 else 'Part paid', suggestions,
                    [metric('Total paid', money(currency, result['paid'])), metric('Balance', money(currency, result['owed']))],
                    receipt_id=result['receipt'].pk)
 

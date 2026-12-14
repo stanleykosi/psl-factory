@@ -16,6 +16,7 @@ from apps.finance.report_calculations import TITLES, period_after, period_start
 from apps.finance.report_models import ReportAction, ReportEdition, ReportInput, ReportPreparation
 from apps.policy.organisation_rules import current_set
 
+from . import chat_report_pack as pack
 from . import chat_report_analysis as analysis, chat_report_book as workbook, chat_report_intents as language
 from . import chat_report_corrections as corrections, chat_template_check as template_check
 from . import chat_report_history as history, chat_report_ledger as ledger_review, chat_report_uploads as uploads
@@ -41,7 +42,7 @@ def matches(conversation, question, previous=None):
     previous = previous or {}
     if conversation.persona != 'chidi':
         return False
-    if (previous.get('attachments') or corrections.command(question, previous) or template_check.matches(question, previous)
+    if (previous.get('attachments') or pack.matches(question, previous) or corrections.command(question, previous) or template_check.matches(question, previous)
             or sources_guide.matches(question, previous) or ledger_review.matches(question, previous)
             or history.matches(question, previous) or language.matches(question, previous)):
         return True
@@ -69,6 +70,8 @@ def needs_worker(conversation, question, previous, *, hint=None):
     previous = previous or {}
     if previous.get('attachments'):
         return True
+    if pack.matches(question, previous):
+        return False
     if template_check.follow_up(question, previous):
         return False
     if template_check.matches(question, previous):
@@ -359,6 +362,8 @@ def current(conversation, state):
                 return False
         if state.get('case_id'):
             case = _workspace(conversation, state['case_id'])
+            if state.get('stage') == 'pack':
+                return pack.current(conversation, case, state)
             if state.get('stage') == template_check.ACTION and not template_check.current(conversation, case, state):
                 return False
             if state.get('stage') in (corrections.PROMPT, corrections.PENDING):
@@ -1077,6 +1082,8 @@ def handle(conversation, question, previous, key, *, hint=None, cache_only=False
     actor = conversation.actor
     if not _cases(conversation).filter(pk=conversation.case_id).exists():
         raise PermissionDenied
+    if not hint and not previous.get('attachments') and pack.matches(question, previous):
+        return None if cache_only else pack.handle(conversation, question, previous, key)
     if previous.get('stage') == corrections.PENDING and text(question) in (
             'check report status', 'status', 'check status', 'any update', 'is it ready'):
         if not current(conversation, previous):

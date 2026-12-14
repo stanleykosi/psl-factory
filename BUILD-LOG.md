@@ -1,5 +1,9 @@
 # Build progress log
 
+## 16 December 2026 · Finance conversations and month-end preparation
+
+Added bounded tool calls, conversation recall, report status and input reads, arithmetic, matched account changes, grouped preparation and short payment review. The model can open an empty form. Only a later user turn can confirm an operation.
+
 ## 16 December 2026 · Move retired page tests to current services
 
 Converted named staff routes in test methods and shared setup. The tests exposed stale bid role handling and missing access checks for draft bodies, closure notes, prior schedules and impact assessments. Workflow migration 0141 restores the existing change assurance and workbook source predicates lost when migration 0088 rebuilt the identity trigger. It checks each expected clause and marks its own repairs for rollback. Payroll readbacks now retain access checks without entering the command path. Milestone details use the same project scope as the list. Tola rechecks the selected bid for a Security estimate and leaves it out of ordinary chat context.
