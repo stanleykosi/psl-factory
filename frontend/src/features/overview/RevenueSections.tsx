@@ -6,7 +6,7 @@ import NextLink from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 
-import { useIsPhone } from '@/components';
+import { Button, DateField, useIsPhone } from '@/components';
 
 import {
   asOfText, changeLabel, changeOf, changeTone, connectedSources, dayMonth, isPeriod, leftOut, listNames, naira, nairaShort, niceAxis, NOT_AVAILABLE,
@@ -58,15 +58,11 @@ export function PeriodPicker({ period, from, to }: { period: PeriodKey; from?: s
       </div>
       {period === 'custom' && (
         <form className="ov-custom" onSubmit={submit}>
-          <label>
-            From <input type="date" value={first} max={last || undefined} onChange={(e) => setFirst(e.target.value)} required />
-          </label>
-          <label>
-            To <input type="date" value={last} min={first || undefined} onChange={(e) => setLast(e.target.value)} required />
-          </label>
-          <button type="submit" className="ov-apply">
+          <DateField label="From" value={first} onChange={setFirst} unavailable={(iso) => (last && iso > last ? 'The first day cannot be after the last day.' : undefined)} />
+          <DateField label="To" value={last} onChange={setLast} unavailable={(iso) => (first && iso < first ? 'The last day cannot be before the first day.' : undefined)} />
+          <Button type="submit" kind="secondary" disabled={!first || !last}>
             Show
-          </button>
+          </Button>
         </form>
       )}
     </div>

@@ -90,10 +90,7 @@
 .ov-tab { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; box-sizing: border-box; padding: 0 16px; font-weight: 600; font-size: 15px; white-space: nowrap; text-decoration: none; background: var(--surface); color: var(--ink); }
 .ov-tab[aria-selected='true'] { background: var(--ink); color: #fff; }
 .ov-tab:not([aria-selected='true']):hover { background: var(--surface-subtle); color: var(--ink); }
-.ov-custom { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
-.ov-custom label { display: inline-flex; gap: 6px; align-items: center; }
-.ov-custom input { min-height: 36px; box-sizing: border-box; padding: 0 8px; border: 2px solid var(--ink); background: var(--surface); font: inherit; }
-.ov-apply { min-height: 36px; padding: 0 14px; border: 0; border-radius: 2px; background: var(--ink); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.ov-custom { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 .ov-coverage { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; background: var(--surface); border: 2px solid var(--ink); font-size: 13px; }
 .ov-muted { font-size: 12px; color: var(--ink-muted); line-height: 1.4; }
 .ov-coverage .ov-muted { font-size: 13px; }
