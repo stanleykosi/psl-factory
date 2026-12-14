@@ -36,10 +36,10 @@ from apps.identity.team_models import StaffMembership
 from apps.workflows.models import FactoryActivity, FactoryProgress, FactoryWork
 from tests.billing_helpers import evidence
 from tests.helpers import rev
-from tests.test_invoicing_flow import InvoicingFlowTests, SignedSow
+from tests import test_invoicing_flow, test_psl_invoice_rules
+from tests.test_invoicing_flow import SignedSow
 from tests.test_lines_by_role import place
 from tests.test_pm_projects import name_roles
-from tests.test_psl_invoice_rules import PslInvoiceRulesTests
 
 # Independently listed from PSL's invoice rules (#368) and the line's run path, not read from FINANCE_PROJECT_ACTIONS.
 INVOICE_LINE = {'agent.billing', 'finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver',
@@ -65,11 +65,12 @@ def governed_investigation(act):
 
 
 class FinanceLeadInvoiceLine(SignedSow):
-    adopt = InvoicingFlowTests.adopt
-    ready = PslInvoiceRulesTests.ready
-    one_finance_lead = PslInvoiceRulesTests.one_finance_lead
-    organisation = PslInvoiceRulesTests.organisation
-    approve = PslInvoiceRulesTests.approve
+    # Module attributes, not imported names, so their own tests are not collected here again.
+    adopt = test_invoicing_flow.InvoicingFlowTests.adopt
+    ready = test_psl_invoice_rules.PslInvoiceRulesTests.ready
+    one_finance_lead = test_psl_invoice_rules.PslInvoiceRulesTests.one_finance_lead
+    organisation = test_psl_invoice_rules.PslInvoiceRulesTests.organisation
+    approve = test_psl_invoice_rules.PslInvoiceRulesTests.approve
 
     def setUp(self):
         from apps.workflows import factory
