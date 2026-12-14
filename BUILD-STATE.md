@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Explain the age of a QuickBooks answer
+
+When a reading expires during a conversation, Chidi checks that input again. The chat and Excel download now show how many readings were reused and the earliest reading time. A missing result still has its own warning. Refresh requests a new observation for every input in the selected view.
+
 ## 15 December 2026 · Private drafts after matching the books
 
 Chidi can finish a follow-up comparison or an incomplete report directly from the encrypted QuickBooks cache. The same workspace, dates, report, source selection and current Finance authority must still apply. An explicit refresh or a missing entry goes to the worker. The time in a cached reading belongs to its source. Each staff server process also loads the API routes before taking its first request.

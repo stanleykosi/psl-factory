@@ -1,3 +1,7 @@
+## 15 December 2026 · Demonstrate Finance chat
+
+Use the [six-question rehearsal](docs/runbooks/agent-chat-demo.md) with the Finance Lead. Prepare dictation on the presenting laptop. A partly cached answer reports the number of reused readings and the oldest time. If complete freshness matters, ask Chidi to refresh the selected view. Check the missing inputs on the private workbook before presenting figures. Keep real decisions and communications out of the rehearsal.
+
 ## 15 December 2026 · Follow a difference to the customer schedule
 
 Use **Start work → Generate receivables report** in the organisation workspace. As Finance Lead, refresh a closed month, select the accounts used to check customer debt and confirm the invoice and settlement sources. In the generated draft, ask Chidi “Which bill references need checking?” and compare the marked rows on GL against the bill numbers. See [the guide](docs/lines/FINANCE-GENERATION.md#compare-invoices-and-payments) for repeated amounts, incomplete coverage and corrections.

@@ -122,6 +122,17 @@ def _as_of(snapshot):
     return datetime.fromisoformat(snapshot['as_of']).astimezone(ZONE).strftime('%d %b %Y, %H:%M WAT')
 
 
+def _reading_origin(snapshot):
+    """Each requested input expires separately. The observation time is the earliest input."""
+    reused = snapshot['cached']
+    if not reused:
+        return '', ''
+    total = len(snapshot['data']) + len(snapshot['errors'])
+    if reused < total:
+        return 'Partly cached', f'I reused {reused} of {total} readings and rechecked the rest with QuickBooks.'
+    return 'Cached reading', ''
+
+
 def _money(number, currency='NGN'):
     if number is None:
         return 'Not reported'
@@ -161,7 +172,9 @@ def _facts(report):
 def _missing(observation):
     warnings = []
     if observation['errors']:
-        names = [qb.REPORTS.get(key, qb.ENTITIES.get(key, key)) for key in observation['errors']]
+        # Two months can fail for the same report. Combine labels without discarding either result.
+        names = list(dict.fromkeys(qb.REPORTS.get(key.split('_', 1)[0], qb.ENTITIES.get(key, key))
+                                   for key in observation['errors']))
         warnings.append('I couldn’t verify ' + ', '.join(names[:6]) + (' and other sources' if len(names) > 6 else '') + '.')
         errors = set(observation['errors'].values())
         if 'reconnect' in errors:
@@ -240,8 +253,13 @@ def report_evidence(conversation, kind, period, *, cutoff='', fresh=False, cache
         gaps.insert(0, 'QuickBooks left ' + ', '.join(f['label'].lower() for f in figures if f['amount'] is None)[:160] +
                     ' blank. I’ve left those figures unknown.')
     gaps.append(GAPS[kind])
-    stamp = ('Cached reading · ' if cache_only else '') + _as_of(result)
+    origin, detail = _reading_origin(result)
+    stamp = _as_of(result)
+    if origin:
+        stamp = ('Oldest reading' if detail else origin) + ' · ' + stamp
     note = ('Sandbox' if result['sample'] else 'QuickBooks') + ' · ' + _label(start, end) + ' · ' + stamp + '.'
+    if detail:
+        note += ' ' + detail
     return dict(available=any(f['amount'] is not None for f in figures), pin=result['pin'], as_of=_as_of(result),
                 note=note, figures=figures, gaps=gaps, start=start, end=end,
                 accounts=ledger_accounts(data.get('TrialBalance')) if kind == 'accounts' else {},
@@ -340,17 +358,21 @@ def _snapshot(conversation, requests, fresh, cache_only):
 def _reply(observation, key, state, title, lines, metrics, suggestions, *, comparison=None):
     stamp = _as_of(observation)
     state.update(pin=observation['pin'], as_of=stamp, sample=observation['sample'])
+    origin, detail = _reading_origin(observation)
+    if detail:
+        state['reading_note'] = detail
     warnings = _missing(observation)
     status = 'Sandbox' if observation['sample'] else 'QuickBooks Online'
     if warnings:
         status += ' · Partial' if observation['data'] else ' · Unavailable'
-    if observation['cached']:
-        status += ' · Cached reading'
+    if origin:
+        status += ' · ' + origin
     errors = set(observation['errors'].values())
     if errors and errors <= {'timeout', 'transient', 'unavailable'} and state.get('view') == 'inventory':
         suggestions = ['Try QuickBooks inventory again', *suggestions[:3]]
     lines += warnings
-    lines.append(f'QuickBooks · {stamp}. ' + ('Say “Refresh” for a new reading.' if observation['cached'] else 'Read only.'))
+    source = f'{detail} Oldest reading · {stamp}.' if detail else f'QuickBooks · {stamp}.'
+    lines.append(source + (' Say “Refresh” for a new reading.' if origin else ' Read only.'))
     url = f'/api/v1/assistant/turns/{key}/download'
     export = [link('Download Excel', url, True)] if observation['data'] else []
     sources = [dict(label=f'{title} · {stamp}', url=url, record={'field': 'qbo_observation', 'pk': key})] if export else []
@@ -905,7 +927,6 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
         if not has(ADVICE, q):
             suggestions.insert(1, 'What stands out in these numbers?')
         lines.append('These are the company’s accounting reports. Finance has not verified a PSL close through this chat.')
-    result['errors'] = {qb.REPORTS.get(k.split('_')[0], k): v for k, v in result['errors'].items()}
     return _reply(result, key, state, status_title, lines, metrics, suggestions, comparison=chart)
 
 
@@ -963,7 +984,9 @@ def download(conversation, state):
     sheet = 'QuickBooks'
     layout.row(sheet, 1, ['PSL Finance', 'Sandbox' if state['sample'] else 'QuickBooks Online',
                           'Private accounting observation'], True)
-    layout.row(sheet, 2, ['Read on', state['as_of'], 'Figures are not an approved PSL report.'])
+    note = state.get('reading_note', '')
+    layout.row(sheet, 2, ['Oldest reading' if note else 'Read on', state['as_of'],
+                          'Figures are not an approved PSL report.', *([note] if note else [])])
     layout.row(sheet, 3, ['Coverage', 'Blank cells mean unknown. No amounts have been inferred.'])
     start, end = state.get('start'), state.get('end')
     if start and 'dated_counts' not in state:

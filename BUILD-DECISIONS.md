@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Distinguish freshness from coverage
+
+Partial coverage means at least one requested result is unavailable. A partly cached answer can still contain every required result. Count individual reads before combining repeated report names in a warning. Retain the oldest reading time in the private copy and keep the same current-role, consent, company and two-minute expiry checks. Never lengthen the cache to pass a speed test.
+
 ## 15 December 2026 · Keep the private draft on the same evidence
 
 Use the existing two-minute encrypted cache for read-only follow-ups to a template match. A request for a fresh read, a different workspace or another cutoff cannot take that shortcut. Never contact Intuit or renew a token while the conversation is locked. A miss leaves the original turn queued for a fresh access and source check. Do not infer a monthly statement from a year-to-date account match. An incomplete copy cannot replace a saved report or authorise a review.

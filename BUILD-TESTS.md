@@ -1,5 +1,13 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Joint release and per-input expiry
+
+The merged application at 2cf32b0e3 matched both Railway deployments across the API, worker and frontend. The 19 checked portraits and voice assets matched. Retired staff page URLs returned JSON 404s. Both assistant routes opened and the recovery templates were unavailable from staff settings. The isolated Railway source comparison covered 3,602 files with no differences. PostgreSQL runs of 141, 76 and 241 tests passed, covering 420 distinct chat tests across 55 modules.
+
+In production the six-question Finance rehearsal at 1280 × 720 verified the comparison, copy and private workbook. The fresh comparison took 8.18 seconds and the private draft took 1.04 seconds. A desktop check of a repeated summary hit the two-minute boundary. The read audit confirmed three of seven inputs were refreshed and the figures matched. With a fresh baseline the full 72-turn desktop run passed with a 714 ms median. The initial summary took 2,723 ms and its repeat took 471 ms. The browser verified two synthetic dictations, role rechecks and sign-out across tabs. Mobile Finance passed 14 report and eight template prompts. PMO passed 18 turns on each viewport. Each assistant wrote a private note, shortened it without losing the requested phrase and returned to personal work. No approval, posting or outbound message was part of those production rehearsals.
+
+The next change ran 137 tests on isolated Railway PostgreSQL, then 13 overlapping focused checks including the new two-month warning. They verify the oldest reading and reused count in the private workbook, replacement of expired inputs, complete inline reuse, explicit refresh and preservation of distinct failure reasons. External responses were fixtures. The browser script passed Node syntax checking on Railway.
+
 ## 15 December 2026 · Production Finance rehearsal and cache checks
 
 PR 380 at b1788bcc5 passed all 11 GitHub jobs and merged at c06a96fc9. The API and worker source hashes matched across both Railway environments. Both frontends matched as well. The production Finance Lead completed 72 desktop turns with a 685 ms median visible reply, 14 mobile report turns, eight mobile template turns, nine additional Finance questions and the six-question demo. The PMO Lead completed 18 phone turns with a 494 ms median. The desktop run exercised two synthetic microphone captures, private copy, Excel download, history and session change. The demo checked the dates and gaps, a private 14-sheet workbook and the separate template comparison. The cold template comparison took 7.8 seconds and the following private draft took 2.8 seconds. These are browser timings for that release.

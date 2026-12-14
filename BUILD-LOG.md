@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Reproduce a mixed QuickBooks reading
+
+During a production rehearsal three of seven summary inputs expired while the presenter explored other questions. The worker rechecked those three. The visible figures matched, but the browser test had incorrectly required an instant reply. Updated the test to request a fresh baseline before measuring reuse. Added separate checks for a single expired input, a missing response, workbook notes and different failures for the same report in two months.
+
 ## 15 December 2026 · Verify the template-to-draft handoff
 
 Rehearsed the six questions through copy and Excel download using the production Finance Lead. The slow handoff after the template comparison was queuing a worker even with a complete statement cache. Added a read-only path for the same comparison and private preview, along with expiry and reconnection tests. Made the same six-turn presentation available in the repository browser rehearsal. Moved URL loading into each staff server process, preserving the independent recovery application. Checked that the staff service cannot load the retired login, work, invoice or upload screens.
