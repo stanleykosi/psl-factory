@@ -158,8 +158,6 @@ def pdf(actor, case_id, issue_id):
     for action in ('case.read', 'finance.read'):
         require(actor, case, action)
     issue = _issue(case, issue_id)
-    if values['kind'] == 'recorded' and values['sent_on'] < timezone.localdate(issue.created_at):
-        raise ValidationError('The send date cannot be before this invoice was issued.')
     copy = sent_before(issue)
     number = of_issue(issue).number
     return f'{number}{"-copy" if copy else ""}.pdf', invoice_pdf.render(document(issue), copy=copy)
@@ -194,6 +192,8 @@ def _reserve(actor, case_id, issue_id, values, *, expected=None, operation_key=N
     require(actor, case, 'case.read')
     require(actor, case, 'finance.read')
     issue = _issue(case, issue_id)
+    if values['kind'] == 'recorded' and values['sent_on'] < timezone.localdate(issue.created_at):
+        raise ValidationError('The send date cannot be before this invoice was issued.')
     if operation_key is not None:
         if not isinstance(operation_key, uuid.UUID) or InvoiceSend.objects.filter(operation_key=operation_key).exists():
             raise ValidationError('This send request was already recorded. Check the original delivery record.')
