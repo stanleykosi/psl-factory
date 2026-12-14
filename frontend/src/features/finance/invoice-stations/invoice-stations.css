@@ -41,7 +41,8 @@
 .inv-way[aria-checked='true'] { background: var(--ink); color: var(--on-strong); }
 .inv-way[aria-checked='true'] i { box-shadow: inset 0 0 0 2px currentColor, inset 0 0 0 5px var(--ink), inset 0 0 0 9px currentColor; }
 .inv-way:disabled { cursor: not-allowed; color: var(--ink-muted); box-shadow: inset 0 0 0 2px var(--ink-muted); }
-.inv-way:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.inv-way:focus-visible { box-shadow: inset 0 0 0 3px var(--focus); }
+.inv-way[aria-checked='true']:focus-visible { box-shadow: inset 0 0 0 4px var(--focus-on-strong); }
 .inv-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; background: var(--surface-subtle); border-bottom: 1px solid var(--rule-soft); font-size: 13px; color: var(--ink-muted); }
 .inv-strip strong { margin-right: 8px; font-size: 16px; color: var(--ink); }
 
