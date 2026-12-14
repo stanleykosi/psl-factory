@@ -68,9 +68,10 @@ DETAIL = obj({
     'available_control': array(choice('resume', 'cancel', 'adopt_profile')),
     'profile_adoption': obj({'configuration_id': ID, 'version': REVISION}),
     'current_activity': obj({'label': TEXT, 'watching': BOOLEAN}),
+    'invoice_check': choice('checking', 'review', 'paused'),
     'tracking_url': nullable(TEXT), 'proofs_url': nullable(TEXT),
     'project': nullable(obj({'title': TEXT, 'client': nullable(TEXT), 'pm': nullable(TEXT)})),
-}, optional=('department_handoff_url', 'profile_adoption', 'current_activity', 'project'))
+}, optional=('department_handoff_url', 'profile_adoption', 'current_activity', 'project', 'invoice_check'))
 # Optional: steps staff record for roles with no login (change, go-live, handover lines only).
 STAFF_RECORD_STEPS = array(obj({'key': TEXT, 'for_role': TEXT, 'label': TEXT, 'can_record': BOOLEAN,
     'recorders': array(TEXT, limit=20), 'held_reason': nullable(TEXT), 'url': TEXT}), limit=10)
@@ -594,6 +595,10 @@ def detail(request, work_id):
     activity = next((row[key]['progress'] for key in (
         'accounting', 'bu', 'escalation', 'forecast', 'ledger', 'ppe', 'reporting', 'schedules',
     ) if row.get(key) and row[key].get('progress')), None)
+    from apps.workflows.line_stations import invoice_check
+    check = invoice_check(work)
+    if check == 'checking':
+        activity = {'label': 'Checking billing evidence', 'watching': bool(progress and progress.status in factory_progress.ACTIVE)}
     return {
         **summary(row), 'revision': work.revision, 'case_revision': work.case.revision,
         'tracking_url': f'/api/v1/work/{work.pk}/tracking',
@@ -610,6 +615,7 @@ def detail(request, work_id):
                     for key in SCREENS.get(work.definition, {})],
         'progress': {'status': progress.status, 'updated_at': progress.updated_at} if progress else None,
         **({'current_activity': activity} if activity else {}),
+        **({'invoice_check': check} if check else {}),
         **staff_record_steps(request.user, work),
         **preparation(request.user, work),
     }

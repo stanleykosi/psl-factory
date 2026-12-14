@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.116.0",
+    "version": "1.117.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -10207,7 +10207,7 @@
     },
     "/api/v1/work/{work_id}/coordination/{check_id}/retry": {
       "post": {
-        "summary": "Retry an exact coordinator check within the work allowance",
+        "summary": "Request one fresh coordinator check against the same evidence",
         "operationId": "handoffs_retry",
         "parameters": [
           {
@@ -23631,6 +23631,14 @@
                       ],
                       "additionalProperties": false
                     },
+                    "invoice_check": {
+                      "type": "string",
+                      "enum": [
+                        "checking",
+                        "review",
+                        "paused"
+                      ]
+                    },
                     "tracking_url": {
                       "anyOf": [
                         {
@@ -25017,6 +25025,35 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "coordinator_retry": {
+                      "type": "object",
+                      "properties": {
+                        "check_id": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "uncertain": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "check_id",
+                        "revision",
+                        "uncertain",
+                        "reason"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [

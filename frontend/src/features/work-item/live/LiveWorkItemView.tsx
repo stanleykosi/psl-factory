@@ -523,7 +523,8 @@ function Overview({
   const viewing = costing ? (picked ?? costing.current ?? costing.stations[costing.stations.length - 1]?.key ?? null) : null;
   // the Costing line draws its More actions button in the header
   const inHeader = item.line === COSTING_LINE;
-  const sourceCheck = item.line === 'pmo-finance/v1' && item.blocker?.includes('source findings');
+  const sourceCheck = item.line === 'pmo-finance/v1' && (item.invoice_check === 'review' ||
+    item.invoice_check === 'paused' || (!item.invoice_check && item.blocker?.includes('source findings')));
   // the SOW read says whether this Costing line is in PSL's layout; until it answers (or fails) nothing else is drawn on the page
   const [sowFailed, setSowFailed] = useState(false);
   const onFail = useCallback((key: string) => key === 'sow' && setSowFailed(true), []);
@@ -596,7 +597,8 @@ function Overview({
     <div className="work-columns work-columns--lone">
       <div className="work-column">
         {costing ? <PslStationBar page={costing} viewing={viewing} onSelect={setPicked} /> : page ? <LineStationBar page={page} /> : <TrackingBlock item={item} tracking={tracking} error={trackingError} onRetry={retryTracking} />}
-        {sourceCheck && <InvoiceSourceReview key={item.updated_at} id={item.id} reload={reload} />}
+        {sourceCheck && <InvoiceSourceReview key={`${item.id}-${item.revision}-${item.invoice_check}`} id={item.id}
+          paused={item.invoice_check === 'paused'} reload={reload} />}
         {sourceCheck && controls}
         {!sourceCheck && page && !(costing?.next.for_you) && <LineNextStep page={costing ? { ...costing, next: { ...costing.next, target: null, button: null } } : page} more={inHeader ? undefined : controls} />}
         {costing && sowBid && <ReplaceBidDocument doc={sowBid} reload={reload} />}

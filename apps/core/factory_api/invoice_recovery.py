@@ -32,7 +32,10 @@ FINDINGS = obj({'packet_id': ID, 'digest': TEXT, 'reports': array(obj({
     'assessment': TEXT, 'text': TEXT, 'source': ID})), 'questions': array(TEXT)})
 
 
-@endpoint(response=obj({'review': nullable(FINDINGS)}),
+RETRY = obj({'check_id': ID, 'revision': REVISION, 'uncertain': BOOLEAN, 'reason': TEXT})
+
+
+@endpoint(response=obj({'review': nullable(FINDINGS), 'coordinator_retry': RETRY}, optional=('coordinator_retry',)),
           summary='Inspect the current private invoice source findings as the authorised reviewer')
 def source_findings(request, work_id):
     from adapters import case_uploads
@@ -41,6 +44,17 @@ def source_findings(request, work_id):
     work = require_line(request.user, work_id, FINANCE_INVOICE)
     review = specialist_packets.review_for(work, request.user)
     if not review:
+        from apps.agents.specialist_coordination import retry_candidate
+        from apps.identity.services import can
+        from apps.workflows.factory_execution import can_control
+        from apps.workflows.line_stations import invoice_check
+        if (invoice_check(work) == 'paused' and can_control(request.user, work)
+                and can(request.user, work.case, 'finance.read')):
+            retry = retry_candidate(work)
+            if retry:
+                return {'review': None, 'coordinator_retry': {
+                    'check_id': retry.pk, 'revision': work.revision, 'uncertain': retry.status == 'uncertain',
+                    'reason': retry.finding or 'The previous check could not be verified.'}}
         return {'review': None}
     tasks = [row['task'] for row in review['contributions']]
     items = SpecialistReading.objects.filter(work=work, pk__in=tasks, status='ready').in_bulk()

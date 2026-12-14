@@ -75,7 +75,7 @@ class CoordinatorBoundaries(TestCase):
 
     @patch.object(native_stations, "no_handoff_processes", new=lambda: frozenset())   # bid intake no longer hands off (11 Dec 2026); the mechanics are process-independent
     @patch.dict("os.environ", {"PSL_OPENROUTER_COORDINATION": "1"})
-    def test_uncertain_dispatch_waits_for_current_owner_and_charges_one_explicit_retry(self):
+    def test_uncertain_dispatch_waits_for_current_owner_and_allows_one_explicit_retry(self):
         from django.utils import timezone
         from apps.identity.models import Grant
         from django.contrib.auth import get_user_model
@@ -110,7 +110,9 @@ class CoordinatorBoundaries(TestCase):
         work.refresh_from_db()
         self.assertEqual(job.status, "ready", job.finding)
         self.assertEqual(job.attempts, 2)
-        self.assertEqual(work.budget_used - spent, job.packet.members.first().token_limit)
+        self.assertEqual(work.budget_used, spent)
+        self.assertIsNone(job.packet.coordinator_token_limit)
+        self.assertFalse(job.packet.members.exclude(token_limit=0).exists())
         self.assertFalse(job.packet.members.exclude(status="queued").exists())
         first = job.packet.members.get(role=job.result["order"][0])
         allowed = specialist_coordination.memory.current(first, owner)

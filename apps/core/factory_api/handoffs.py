@@ -83,7 +83,7 @@ def acknowledge(request, work_id, *, body):
 
 
 @endpoint(method="POST", request=obj({"revision": REVISION, "reason": SOURCE_DECISION["properties"]["reason"]}),
-          response=obj({"check_id": ID}), status=202, summary="Retry an exact coordinator check within the work allowance")
+          response=obj({"check_id": ID}), status=202, summary="Request one fresh coordinator check against the same evidence")
 def retry(request, work_id, check_id, *, body):
     from apps.workflows.models import FactoryWork
 

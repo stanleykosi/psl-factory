@@ -18,6 +18,7 @@ import '@/features/workspace/lines/stationReadbacks';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 import { workItemCommands } from '@/features/workspace/workItemCommands';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
+import { InvoiceSourceReview } from '@/features/work-item/live/InvoiceSourceReview';
 import { needsPolling } from '@/features/work-item/live/model';
 import { readMark, resetReleaseMarks } from '@/features/work-item/live/releaseMark';
 
@@ -91,6 +92,26 @@ const noRetry = async (seconds = 60) => {
 };
 
 describe('invoice checks', () => {
+  it('asks for a reason before one fresh, server-offered check and never issues an invoice', async () => {
+    fetchStub.mockResolvedValueOnce(json(200, { review: null, coordinator_retry: {
+      check_id: 19, revision: 8, uncertain: true, reason: 'The original response could not be confirmed.',
+    } }));
+    const reload = vi.fn(async () => undefined);
+    render(<ToastProvider><InvoiceSourceReview id={4140} paused reload={reload} /></ToastProvider>);
+    const button = await screen.findByRole('button', { name: 'Request a fresh check' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText(/first request may have gone through/)).toBeTruthy();
+    expect(releaseButton()).toBeNull();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Checked the prior result.' } });
+    fetchStub.mockResolvedValueOnce(json(202, { check_id: 19 }));
+    fireEvent.click(button);
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    const writes = fetchStub.mock.calls.map(([r]) => r).filter(r => r.method === 'POST');
+    expect(writes).toHaveLength(1);
+    expect(new URL(writes[0].url).pathname).toBe('/api/v1/work/4140/coordination/19/retry');
+    expect(await writes[0].clone().json()).toEqual({ revision: 8, reason: 'Checked the prior result.' });
+    expect(screen.queryByRole('button', { name: 'Request a fresh check' })).toBeNull();
+  });
   it('only displays a proof request or draft stop when there is a record', () => {
     const context = { workId: 1, caseId: 'C', revision: 1, caseRevision: null };
     const stop = adapterFor('invoice-draft-stop')!;

@@ -137,6 +137,17 @@ def _step(text, for_you=False, target=None, button=None):
     return {'text': text, 'for_you': for_you, 'target': target, 'button': button}
 
 
+def invoice_check(work):
+    """Use the recorded wait reason, never assume that every wait means a human review."""
+    if work.definition != 'pmo-finance/v1' or work.status != 'waiting' or work.cancel_requested:
+        return None
+    return {
+        'Checking the source evidence.': 'checking',
+        'The source findings need a decision from the information reviewer.': 'review',
+        'A specialist report or coordinator check could not be verified. Check the current evidence before continuing.': 'paused',
+    }.get(work.finding)
+
+
 def next_step(work, row, current, panels):
     """What this reader does now, in plain words: {text, for_you, target, button}. `panels` are the work page's panel keys.
 
@@ -148,9 +159,13 @@ def next_step(work, row, current, panels):
         return _step('This work was stopped. Its history is kept below.')
     if work.status == 'followup_needed':
         return _step('This work was stopped after its result went out. Follow it up from the delivered record.')
-    if (work.definition == 'pmo-finance/v1' and work.status == 'waiting'
-            and work.finding == 'The source findings need a decision from the information reviewer.'):
+    check = invoice_check(work)
+    if check == 'review':
         return _step('Invoice preparation is paused until the billing evidence is checked.')
+    if check == 'paused':
+        return _step('An invoice check could not finish. Review the reason before continuing.')
+    if check == 'checking':
+        return _step('Chidi is checking the billing evidence. This page will update when the checks finish.')
     if row.get('readiness_changed'):
         mine = bool(row.get('can_reassess') or row.get('needs_me'))
         return _step('A record this work relied on has changed. Check the change before the work goes on.' if mine
@@ -195,6 +210,9 @@ def next_step(work, row, current, panels):
             return _step('Check Tola’s draft, then send it for review.' if mine else 'Waiting for the project’s PM to check the draft and send it for review.',
                          mine, target, 'Go to the draft' if target else None)
     mine = bool(row.get('needs_me'))
+    if (work.definition == 'pmo-finance/v1' and station.kind in (AGENT, AUTO)
+            and getattr(getattr(work, 'background_progress', None), 'status', None) in ('queued', 'running')):
+        mine = False
     if work.definition == 'pmo-finance/v1' and current == 'issue' and station.kind == PERSON:
         mine = bool(row.get('can_release_invoice'))
     if work.definition == 'engagement/v1':

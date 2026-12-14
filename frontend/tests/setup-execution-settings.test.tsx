@@ -62,7 +62,8 @@ describe('the execution settings', () => {
     render(<AppShell><SetupScopeProvider><ExecutionSettingsPageView /></SetupScopeProvider></AppShell>);
     expect(await screen.findByText('Costing and commercial submission')).toBeTruthy();
     expect(screen.getByText('Information resolver: Project manager; Publisher: Project manager')).toBeTruthy();
-    expect(screen.getAllByText('60 steps, 20,000 tokens (100 a call), evidence up to 24 h old')).toHaveLength(2);
+    expect(screen.getAllByText('60 steps, up to 100 supporting tasks, evidence up to 24 h old')).toHaveLength(2);
+    expect(screen.queryByText(/tokens/i)).toBeNull();
     expect(screen.getByText('No person needed')).toBeTruthy();
     expect(screen.getByText('Whoever the work runs as')).toBeTruthy();
     expect(screen.getByText(/1 of 3 settings are not in force yet/)).toBeTruthy();

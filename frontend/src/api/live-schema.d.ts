@@ -707,7 +707,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Retry an exact coordinator check within the work allowance */
+        /** Request one fresh coordinator check against the same evidence */
         post: operations["handoffs_retry"];
         delete?: never;
         options?: never;
@@ -13184,6 +13184,8 @@ export interface operations {
                             label: string;
                             watching: boolean;
                         };
+                        /** @enum {string} */
+                        invoice_check?: "checking" | "review" | "paused";
                         tracking_url: string | null;
                         proofs_url: string | null;
                         project?: {
@@ -13655,6 +13657,12 @@ export interface operations {
                             }[];
                             questions: string[];
                         } | null;
+                        coordinator_retry?: {
+                            check_id: number;
+                            revision: number;
+                            uncertain: boolean;
+                            reason: string;
+                        };
                     };
                 };
             };

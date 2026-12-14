@@ -19,7 +19,7 @@ const ROLES: Record<string, string> = { PM: 'Project manager', Finance: 'Finance
 export function limitsText(row: ExecutionSetting): string {
   const l = row.limits;
   if (!l) return 'Not applicable';
-  return `${l.max_steps} steps, ${l.max_tokens.toLocaleString('en-GB')} tokens (${l.tokens_per_call} a call), evidence up to ${Math.round(l.max_age_seconds / 3600)} h old`;
+  return `${l.max_steps} steps, up to ${l.max_children} supporting tasks, evidence up to ${Math.round(l.max_age_seconds / 3600)} h old`;
 }
 
 export function peopleText(row: ExecutionSetting): string {
