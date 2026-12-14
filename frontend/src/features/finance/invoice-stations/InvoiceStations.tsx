@@ -744,10 +744,7 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
                 />
               </FieldRow>
               <p className="st-foot">
-                A payment above what is still owed is refused: {PSL_TO_CONFIRM} what happens to an overpayment.{' '}
-                <Button kind="link" onClick={() => setRecording(false)}>
-                  Back to the invoice
-                </Button>
+                A payment above what is still owed is refused: {PSL_TO_CONFIRM} what happens to an overpayment.
               </p>
             </>
           ) : (
