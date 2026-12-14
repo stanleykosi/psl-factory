@@ -89,10 +89,10 @@ class FactoryProgressTests(TransactionTestCase):
         factory.run_until_wait(work.pk)
         self.client.force_login(actor)
         url = reverse('factory_detail', args=[work.pk])
-        self.assertNotContains(self.client.get(url), 'Issue and send invoice')
+        self.assertNotContains(self.client.get(url), 'Issue invoice')
         factory_approve_identified(data)
         work.refresh_from_db()
-        self.assertContains(self.client.get(url), 'Issue and send invoice')
+        self.assertContains(self.client.get(url), 'Issue invoice')
         request = {'action': 'release_invoice', 'revision': work.revision}
 
         later = timezone.now() + timedelta(days=2)
@@ -118,7 +118,7 @@ class FactoryProgressTests(TransactionTestCase):
         self.assertEqual((receipt['issue_id'], receipt['delivery_id']),
                          (InvoiceIssue.objects.get(invoice=work.invoice).pk,
                           InvoiceDelivery.objects.get(invoice=work.invoice).pk))
-        self.assertNotContains(self.client.get(url), 'Issue and send invoice')
+        self.assertNotContains(self.client.get(url), 'Issue invoice')
 
     def test_api_processing_lease_precedes_exact_invoice_review(self):
         from apps.agents.factory_catalogue import SyntheticFactoryCoordinator

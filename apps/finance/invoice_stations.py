@@ -149,13 +149,13 @@ def hold(work, row):
 
 def step_text(work, row):
     """What is happening behind Prepare now, in plain words ("Chidi is checking the milestone evidence"), or None."""
-    from apps.workflows.factory import AWAITING_INVOICE_SEND
+    from apps.workflows.factory import INVOICE_ISSUE_WAIT_STATES
     from apps.workflows.line_stations import AGENT, invoice_step
 
     step = invoice_step(work, row)
     if row.get('can_release_invoice'):
-        return 'Choose Send invoice to confirm issue to the PSL register. A client copy still needs a separate send.'
-    if step and step.key == 'issue' and getattr(work, 'finding', '') == AWAITING_INVOICE_SEND:
+        return 'Choose Issue invoice to assign a number in the PSL register. Send the client copy separately.'
+    if step and step.key == 'issue' and getattr(work, 'finding', '') in INVOICE_ISSUE_WAIT_STATES:
         return 'Waiting for a Finance Lead to confirm issue to the PSL register.'
     if step is None or step.key in ('supply', 'review'):
         return None

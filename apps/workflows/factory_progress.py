@@ -106,7 +106,7 @@ def invoice_release_ready(work, actor=None):
         if actor is None:
             return False
         if not factory.invoices.invoice_lead(actor, work.case):
-            raise PermissionDenied('Only a Finance Lead can confirm sending this invoice.')
+            raise PermissionDenied('Only a Finance Lead can confirm issue of this invoice.')
         factory.access(actor, work.case, 'factory.execute')
         factory.access(actor, work.case, 'finance.invoice.issue')
         factory.access(actor, work.case, 'finance.invoice.deliver')
@@ -123,7 +123,7 @@ def queue_invoice_release(actor, work_id, expected):
     if work.revision != expected or not invoice_release_ready(work, actor):
         raise ValidationError('The invoice is not ready to issue. Review the current sources and Finance approval.')
     if lead:
-        # The reservation, not a generic background toggle, is the explicit Send command.
+        # The reservation records an explicit instruction to issue the approved invoice.
         # Its unique operation key and exact review pin survive retries and worker restarts.
         reservation = factory.invoices.reserve(actor, work.case_id, work.invoice_id, 'issue', 'Finance',
                                               work.case.revision, factory_work_id=work.pk)

@@ -42,7 +42,7 @@ class InvoiceWalkthroughStationTests(TransactionTestCase):
         page = self.client.get(sample['decision_path'])
         self.assertContains(page, 'Approve exact packet')
         self.assertNotContains(page, 'Return for correction')
-        self.assertNotContains(page, 'Issue and send invoice')
+        self.assertNotContains(page, 'Issue invoice')
         response = self.client.post(sample['decision_path'], {
             'action': 'decide', 'task': task.pk, 'task_revision': task.revision, 'verdict': 'approve',
             'evidence': sample['proof'], 'reason': 'Reviewed the exact fictional invoice destination and current packet.',
@@ -65,7 +65,7 @@ class InvoiceWalkthroughStationTests(TransactionTestCase):
             seed.reveal_original_receipt(work.pk)
         page = self.client.get(sample['path'])
         self.assertContains(page, 'Reconcile original operation')
-        self.assertNotContains(page, 'Issue and send invoice')
+        self.assertNotContains(page, 'Issue invoice')
         url = f'/api/v1/work/{work.pk}'
         state = self.client.get(url)
         self.assertEqual(state.status_code, 200, state.content)

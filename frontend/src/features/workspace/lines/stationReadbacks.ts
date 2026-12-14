@@ -65,7 +65,7 @@ function registerReadbackPanel(key: string, title: string, itemsOf: (data: unkno
   });
 }
 
-// Earlier receipts can still reference a record from before the three invoice stations.
+// Older open work may still link to the proof and stop readbacks. Only display actual records.
 registerReadbackPanel('invoice-milestone-proof', 'Milestone completion proof', data => {
   const result = data as { proof?: { filename: string } | null; request?: { milestone: string } | null };
   return [

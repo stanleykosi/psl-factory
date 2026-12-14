@@ -20,15 +20,19 @@ class FinanceInvoicePanelTests(SimpleTestCase):
                 titles = {s.key: s.label for s in line_stations.invoice_preparation_steps(work, row)}
                 self.assertEqual(titles['evidence'], f'Check {source}')
                 self.assertEqual(titles['match'], 'Check the billing terms')
-                self.assertEqual(titles['issue'], 'Confirm sending')
+                self.assertEqual(titles['issue'], 'Confirm issue')
                 self.assertFalse(line_stations.next_step(work, {**row, 'needs_me': True}, 'prepare', set())['for_you'])
                 offered = line_stations.next_step(work, {**row, 'can_release_invoice': True}, 'prepare', set())
                 self.assertTrue(offered['for_you'])
-                self.assertIn('Send invoice', offered['text'])
+                self.assertIn('Issue invoice', offered['text'])
                 pending = {**row, 'jobs': [object()], 'invoice_sending': True}
-                self.assertNotIn('Send invoice', line_stations.next_step(work, pending, 'prepare', set())['text'])
+                self.assertNotIn('Issue invoice', line_stations.next_step(work, pending, 'prepare', set())['text'])
                 steps = {s.key: s.label for s in line_stations.invoice_preparation_steps(work, pending)}
-                self.assertNotEqual(steps['issue'], 'Confirm sending')
+                self.assertNotEqual(steps['issue'], 'Confirm issue')
+                detail = {s.key: s for s in line_stations.invoice_preparation_steps(work, row)}
+                self.assertEqual(detail['issue'].kind, line_stations.PERSON)
+                running = {s.key: s for s in line_stations.invoice_preparation_steps(work, pending)}
+                self.assertNotEqual(running['issue'].kind, line_stations.PERSON)
 
     def test_invoice_work_only_advertises_readable_applicable_panels(self):
         for request in ({'usage_id': 4}, {'preparation': 8}, {'handoff': 12}):

@@ -78,6 +78,8 @@ jobs:
           tests.test_finance_lead_guards
           tests.test_report_editions
           tests.test_finance_generation
+          tests.test_finance_report_ledger
+          tests.test_finance_invoice_panels
           tests.test_invoice_document_api
           tests.test_finance_preparation
           tests.test_finance_service_links
@@ -131,7 +133,7 @@ jobs:
               tests.test_chat_line_bid_delivery tests.test_chat_line_bid_reader tests.test_chat_line_notes
           - group: Evidence and project controls
             suites: >-
-              tests.test_chat_service_activity tests.test_chat_invoice_reminders tests.test_chat_report_ledger
+              tests.test_chat_service_activity tests.test_chat_invoice_reminders tests.test_chat_report_ledger tests.test_chat_ledger_freshness
               tests.test_chat_line_plan tests.test_chat_line_followups tests.test_chat_line_reports
               tests.test_chat_line_workbook tests.test_chat_line_chasing
     services:

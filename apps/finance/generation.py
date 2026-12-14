@@ -144,12 +144,19 @@ class Run:
                               'Supply the sales record showing which fees were earned and in which reporting unit.')
         self.layout = Layout()
         self.ledger = {}
+        self.withheld_ledger = set()
         for source,batch in self.batches.items():
             link = getattr(batch,'confirmed_source',None)
-            if link:
-                self.ledger[source] = link
-                if batch.current_reading != link.reading.fingerprint:
-                    self.need(source,'The connected books changed or could not be checked. Review the updated schedule.')
+            if not link:
+                continue
+            if batch.current_reading != link.reading.fingerprint:
+                # Retain the input ID for replacement, but its amounts, coverage and
+                # evidence must not be presented as verified against another reading.
+                self.withheld_ledger.add(source)
+                self.rows[source] = []
+                self.need(source,'The connected books changed or could not be checked. Review the updated schedule.')
+                continue
+            self.ledger[source] = link
         if self.ledger:
             self.result['ledger_sources'] = {source:dict(reading=link.reading_id,review=link.pk,
                 through=link.reading.payload['through'],fingerprint=link.reading.fingerprint)
@@ -162,6 +169,9 @@ class Run:
             for issue in problems:
                 self.need('bills',issue)
         for s,b in self.batches.items():
+            if s in self.withheld_ledger:
+                self.coverage[s] = set()
+                continue
             months = {r['date'][:7] for r in b.records} if b else set()
             self.coverage[s] = months
             if s in ('sales','costs','pay','plan','budget'):
@@ -219,7 +229,7 @@ class Run:
         if not any(self.batches.values()):
             raise ValidationError('Supply at least one input to prepare a draft.')
         for s,b in self.batches.items():
-            if not b:
+            if not b or s in self.withheld_ledger:
                 continue
             names = inputs.columns(s)
             for index,r in enumerate(b.records):

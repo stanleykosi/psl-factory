@@ -84,7 +84,7 @@ def verified(work, row):
 # --- the walk and the next step ----------------------------------------------------------------------------------------------
 
 def invoice_preparation_steps(work, row):
-    """Use the exact intake and approved sending path in both the progress bar and its instructions."""
+    """Use the precise intake and release gate behind the three public stations."""
     preparation = (row.get('preparation_selection') or getattr(work, 'request', None) or {}).get('preparation')
     replacements = {}
     if isinstance(preparation, dict):
@@ -92,13 +92,14 @@ def invoice_preparation_steps(work, row):
         source = 'accepted usage' if usage else 'the billing preparation'
         replacements['evidence'] = agent('evidence', f'Check {source}', 'Chidi', f'checking {source}')
         replacements['match'] = agent('match', 'Check the billing terms', 'Chidi', f'matching {source} to the billing terms')
+        replacements['draft'] = agent('draft','Draft the invoice','Chidi',f'drafting the invoice from {source}')
     if not row.get('jobs') and work.status in ('ready', 'waiting'):
         decisions = row.get('invoice_decisions')
         latest = decisions[0] if decisions else None
         if row.get('can_release_invoice') or (latest and latest.verdict == 'approve' and (latest.authority or {}).get('invoice_finance_lead')):
-            replacements['issue'] = Station('issue', 'Confirm sending', PERSON, 'a Finance Lead',
-                                            'Check the approved invoice, then choose Send invoice and confirm.',
-                                            'confirm sending the approved invoice')
+            replacements['issue'] = Station('issue', 'Confirm issue', PERSON, 'a Finance Lead',
+                                            'Choose Issue invoice to assign its number. Send the client copy separately.',
+                                            'confirm issue of the approved invoice')
     return tuple(replacements.get(s.key, s) for s in INVOICE_STEPS)
 
 
@@ -164,13 +165,13 @@ def next_step(work, row, current, panels, actor=None):
     if check == 'checking':
         return _step('Chidi is checking the billing evidence. This page will update when the checks finish.')
     if work.definition == 'pmo-finance/v1' and current == 'prepare' and not row.get('jobs'):
-        from .factory import AWAITING_INVOICE_SEND
+        from .factory import INVOICE_ISSUE_WAIT_STATES
         if row.get('can_release_invoice'):
-            return _step('Review the approved amount, then confirm Send invoice to issue it to the PSL register. The client copy is separate.', True)
-        if getattr(work, 'finding', '') == AWAITING_INVOICE_SEND:
+            return _step('Review the approved amount, then choose Issue invoice to assign its number. Send the client copy separately.', True)
+        if getattr(work, 'finding', '') in INVOICE_ISSUE_WAIT_STATES:
             return _step('Waiting for a Finance Lead to confirm issue to the PSL register.')
     if row.get('invoice_sending') and not row.get('review_needs_update'):
-        return _step('Chidi is checking the issue and delivery receipts. No further send is needed.')
+        return _step('Chidi is checking the invoice register. Wait for its number before sending a client copy.')
     if row.get('readiness_changed'):
         mine = bool(row.get('can_reassess') or row.get('needs_me'))
         return _step('A record this work relied on has changed. Check the change before the work goes on.' if mine

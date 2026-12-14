@@ -58,6 +58,7 @@ export function ComposerBar({ agent, inputRef, conversation, send, pathname, loa
       </div>
     );
   }
+  const prompt = conversation?.messages.length ? `Reply to ${AGENTS[agent].name}…` : PLACEHOLDER[agent];
   return (
     <div className="as__composer">
       {send.setup && (
@@ -73,7 +74,7 @@ export function ComposerBar({ agent, inputRef, conversation, send, pathname, loa
         onSend={() => void send.send()}
         canSend={send.canSend}
         busy={send.busy}
-        placeholder={documents ? 'Add a note about the files…' : PLACEHOLDER[agent]}
+        placeholder={send.images.length > 0 ? 'Add a note about the files…' : prompt}
         error={send.error}
         chips={send.sources.map((key) => ({ id: key, label: labelOf(key) }))}
         onRemoveChip={send.toggleSource}

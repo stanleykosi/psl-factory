@@ -1,0 +1,60 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { Generate } from '@/features/finance/reports/Generate';
+import { setCsrfToken } from '@/api/client';
+
+const reply=(data:unknown)=>new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
+afterEach(()=>{cleanup();vi.unstubAllGlobals();setCsrfToken(null);});
+const props={scope:'case',period:'2026-02',prior:0,submitted:false,open:vi.fn()};
+const inputs=[{source:'banks',title:'Available opening cash',prior:'0',version:0,status:'missing',gaps:[]}];
+const books={state:'ready',complete:true,pin:'latest',message:'Last month checked',amounts:[],
+  schedules:[{source:'banks',title:'Available opening cash',guidance:'Use spendable balances only.',accepted:false}],
+  rows:[{ref:'a'.repeat(24),source:'banks',category:'Bank',number:'300',name:'Operating account',months:[],
+    closing:'150.00',opening:null,unit:'',code:'',reused:false,options:[]}],
+  guidance:[{source:'plan',message:'Future receipts need a date.'}]};
+
+it('re-reads the sources when the background check completes and saves only the chosen account',async()=>{
+  setCsrfToken('test');
+  let reads=0;
+  const writes:unknown[]=[];
+  vi.stubGlobal('fetch',async(req:Request)=>{
+    if(req.url.includes('/coordinate/')) return reply({state:'waiting',revision:2,priority:['banks'],message:'Ready to check'});
+    if(req.method==='POST') {
+      writes.push([new URL(req.url).pathname,await req.json()]);
+      return reply({id:5,version:1});
+    }
+    reads++;
+    return reply({inputs,checks:[],books:reads===1 ? {state:'pending',message:'Checking records'} : books});
+  });
+  render(<Generate {...props} kind="forecast" monitor />);
+  fireEvent.click(await screen.findByRole('button',{name:/Available opening cash.*Review accounts/i}));
+  expect(screen.getByText('₦150.00')).toBeTruthy();
+  const confirm=screen.getByRole('button',{name:'Confirm available opening cash'}) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText('Use this balance'));
+  fireEvent.change(screen.getByLabelText('What did you check?'),{target:{value:'Opening statement'}});
+  fireEvent.click(screen.getByLabelText(/I have checked/));
+  expect(writes).toEqual([]);
+  fireEvent.click(confirm);
+  await waitFor(()=>expect(writes).toEqual([['/api/v1/finance/reports/case/month/2026-02/ledger/forecast',
+    {pin:'latest',prior:'0',source:'banks',confirmed:true,note:'Opening statement',
+      selection:[{ref:'a'.repeat(24),code:'',unit:''}]}]]));
+  expect(await screen.findByText(/confirmed from the books/)).toBeTruthy();
+});
+
+it('keeps a partial month read-only and never chooses an account simply because it exists',async()=>{
+  vi.stubGlobal('fetch',async()=>reply({inputs,checks:[],books:{...books,complete:false}}));
+  render(<Generate {...props} kind="forecast"/>);
+  fireEvent.click(await screen.findByRole('button',{name:/Available opening cash.*Review accounts/i}));
+  expect((screen.getByLabelText('Use this balance') as HTMLInputElement).checked).toBe(false);
+  expect(screen.queryByRole('button',{name:'Confirm available opening cash'})).toBeNull();
+  expect(screen.getByText(/Wait until the period closes/)).toBeTruthy();
+});
+
+it('keeps ordinary file intake available without a connection or grant',async()=>{
+  vi.stubGlobal('fetch',async()=>reply({inputs,checks:[]}));
+  render(<Generate {...props} kind="forecast"/>);
+  expect(await screen.findByText('File needed')).toBeTruthy();
+  expect(screen.queryByText('Connected books')).toBeNull();
+});

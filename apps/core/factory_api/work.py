@@ -486,8 +486,6 @@ def panels_for(work, row):
     root = f'/api/v1/work/{work.pk}'
     case = f'/api/v1/projects/{work.case_id}'
     keys = STATION_PANELS.get(work.definition, ())
-    if work.definition == FINANCE_INVOICE and type(work.request.get('handoff')) is not int:
-        keys = tuple(key for key in keys if key != 'invoice-milestone-proof')
     panels = [{'key': key, 'url': f'{root}/{key}'} for key in keys]
     output_key = OUTPUT_PANEL.get(work.definition)
     output = f'{root}/{output_key}' if output_key else panels[0]['url'] if panels else None
@@ -602,7 +600,7 @@ def detail(request, work_id):
     if check == 'checking':
         activity = {'label': 'Checking billing evidence', 'watching': bool(progress and progress.status in factory_progress.ACTIVE)}
     elif not check and row.get('invoice_sending') and not row.get('review_needs_update'):
-        activity = {'label': 'Confirming invoice delivery', 'watching': True}
+        activity = {'label': 'Confirming the invoice number', 'watching': True}
     release = None
     if 'release_invoice' in actions:
         from apps.finance.fixed_charge import preparation_access

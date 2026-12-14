@@ -301,7 +301,7 @@ class ServiceInvoiceJourney(TransactionTestCase):
         processing = self.client.get('/api/v1' + detail).json()
         self.assertNotIn('invoice_release',processing)
         self.assertNotIn('release_invoice',processing['actions'])
-        self.assertEqual(processing['current_activity'],dict(label='Confirming invoice delivery',watching=True))
+        self.assertEqual(processing['current_activity'],dict(label='Confirming the invoice number',watching=True))
         with tempfile.TemporaryDirectory() as directory, self.settings(
                 FACTORY_ADAPTERS={str(work.case_id): MockFactoryInvoiceAdapter(directory)}):
             for _ in range(12):

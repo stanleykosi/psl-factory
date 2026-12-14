@@ -207,7 +207,7 @@ def position(run,ytd,values):
             return sum_known(Decimal(r['amount']) for r in rows if r['code']==code) if complete else None
         p = {i:amount(code) for i,code in POSITION.items()}
         p[8] = sum_known([amount('bank'),amount('placements')])
-        p[29] = ytd[29] if basis=='closing' else Decimal(0)
+        p[29] = ytd[29] if basis=='closing' else (Decimal(0) if complete else None)
         for n,parts in ((16,range(8,15)),(23,[20,21]),(33,range(26,32)),(35,[23,33])):
             p[n] = sum_known(p[k] for k in parts)
         names = POSITION|{8:'cash_and_placements',16:'total_assets',23:'total_liabilities',29:'year_profit_after_tax',

@@ -1143,6 +1143,24 @@ describe('actionable chat', () => {
     expect(writes()).toHaveLength(0);
   });
 
+  it('offers a follow-up with Chidi until a document is selected and after it is removed', async () => {
+    const make = await useNodeUploads();
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), agent: 'chidi', messages: [{ ...first(), result: { ...report(turn(1)), upload_case_id: caseOf(5) } }],
+      });
+    };
+    thread(id(1));
+    await screen.findByRole('button', { name: 'Attach documents' });
+    expect(box().placeholder).toBe('Reply to Chidi…');
+    fireEvent.change(document.querySelector('input[data-cmp-attach]')!, { target: { files: [make('ledger.pdf', 'application/pdf')] } });
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Uploading ledger.pdf' })).toBeNull());
+    expect(box().placeholder).toBe('Add a note about the files…');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove ledger.pdf' }));
+    expect(box().placeholder).toBe('Reply to Chidi…');
+    expect(await sent(/\/messages$/)).toHaveLength(0);
+  });
+
   it('sends only document IDs from the exact server-selected case, bounded by number and size', async () => {
     const make = await useNodeUploads();
     override = (_request, url) => {
@@ -1156,6 +1174,7 @@ describe('actionable chat', () => {
     expect(screen.queryByRole('button', { name: 'Choose sources' })).toBeNull();
     choose([make('photo.png', 'image/png')]);
     expect(screen.getByText(/Choose a document in the requested format/)).toBeTruthy();
+    expect(box().placeholder).toBe('Reply to Tola…');
     expect(writes()).toHaveLength(0);
     choose([make('huge.pdf', 'application/pdf', 5 * 1024 * 1024 + 1)]);
     expect(screen.getByText(/Documents can be up to 5 MB/)).toBeTruthy();

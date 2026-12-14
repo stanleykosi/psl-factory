@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { LedgerPanel } from './LedgerPanel';
 import { Button, Checkbox, FileUpload } from '@/components';
 import { coordinate, progress, readiness, receive, generate, errorText, naira, useData, type Kind, type Source, type Preparation } from './service';
 
@@ -31,7 +32,9 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
   message:string; refresh:(message:string)=>void
 }) {
   const load = useCallback(()=>readiness(scope,period,kind),[scope,period,kind]);
-  const { data,error } = useData(load);
+  const { data,error,reload } = useData(load);
+  const seen = useRef('');
+  const [watch,setWatch] = useState(monitor);
   const [working,setWorking] = useState(false);
   const [notice,setNotice] = useState('');
   const [source,setSource] = useState<Source>();
@@ -40,7 +43,7 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
   const [job,setJob] = useState<Preparation>();
   const [retry,setRetry] = useState(0);
   useEffect(()=>{
-    if (!monitor || file || working) return;
+    if (!watch || file || working) return;
     let cancelled = false;
     let timer:ReturnType<typeof setTimeout>;
     const poll = async () => {
@@ -48,6 +51,12 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
         const result = await progress(scope,period,kind);
         if (cancelled) return;
         setJob(result);
+        const completed = result.state==='waiting' || result.state==='failed';
+        const marker = [scope,period,kind,result.revision,result.state].join('/');
+        if (completed && seen.current !== marker) {
+          seen.current=marker;
+          reload();
+        }
         if (result.edition) { open(result.edition); return; }
         if (result.state==='queued' || result.state==='running' || result.state==='waiting') {
           timer=setTimeout(()=>void poll(),result.state==='waiting' ? 15000 : 3000);
@@ -56,13 +65,16 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
     };
     void poll();
     return ()=>{cancelled=true;clearTimeout(timer);};
-  },[scope,period,kind,monitor,file,working,open,retry]);
+  },[scope,period,kind,watch,file,working,open,retry,reload]);
   if (error) return <p role="alert">{error}</p>;
   if (!data) return <p role="status">Finding records for this period…</p>;
   const ready = data.inputs.filter(item=>item.status==='received').length;
   const missing = data.inputs.filter(item=>item.status!=='received');
   const first = missing.find(item=>item.source===job?.priority[0]) ?? missing[0];
-  const automatic = monitor && !['failed','returned','idle'].includes(job?.state??'');
+  const automatic = watch && !['failed','returned','idle'].includes(job?.state??'');
+  const busy = job?.state==='running' || job?.state==='queued';
+  const accountsFor = (s:Source) => data.books?.schedules?.find(r=>r.source===s.source);
+  const suggestion = data.books?.guidance?.find(r=>r.source===first?.source)?.message;
   const issues = data.checks.filter(c=>!c.passed && !data.inputs.some(s=>s.gaps.includes(c.action)));
   const update = async () => {
     if (!file || !source || !attested || working) return;
@@ -83,9 +95,9 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
   return <div className="fr-generate">
     <div className="fr-chidi" aria-live="polite">
       <strong>Chidi · Finance</strong>
-      <p>{first ? guidance[first.source] ?? first.title : 'I have the listed records for this period.'}</p>
+      <p>{first ? suggestion ?? guidance[first.source] ?? first.title : 'I have the listed records for this period.'}</p>
       {job && <p>{job.message}</p>}
-      {first && <Button kind="secondary" disabled={working || !!file} onClick={()=>setSource(first)}>Check {first.title.toLowerCase()}</Button>}
+      {first && !accountsFor(first) && <Button kind="secondary" disabled={working || !!file} onClick={()=>setSource(first)}>Check {first.title.toLowerCase()}</Button>}
       {monitor && (!automatic || notice) && <Button kind="secondary" disabled={working || !!file}
         onClick={async()=>{setWorking(true);setNotice('');try {
           const result=await coordinate(scope,period,kind);
@@ -104,11 +116,23 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
       Only supply missing or corrected records. The Finance Lead checks and approves the figures.</p>
     {submitted && <p className="fr-notice">The current version is under review. Return it for changes before generating another draft.</p>}
     {message && <p role="status">{message}</p>}
+    {data.books && <LedgerPanel key={data.books.pin ?? data.books.state}
+      books={data.books} inputs={data.inputs} scope={scope} period={period} kind={kind}
+      disabled={working || submitted || !!file} checking={busy}
+      refresh={async()=>{
+        setWorking(true);setNotice('');
+        try {
+          const next=await coordinate(scope,period,kind,true);
+          if (next.edition) open(next.edition);
+          else {setJob(next);setWatch(true);setRetry(n=>n+1);}
+        } catch(e){setNotice(errorText(e));} finally {setWorking(false);}
+      }} saved={refresh} />}
     <div className="fr-source-grid">{data.inputs.map(s=>
       <Button type="button" kind="bare" className="fr-source" key={s.source} aria-pressed={source?.source===s.source}
         disabled={working || !!file} onClick={()=>{setSource(s); setNotice(''); setAttested(false);}}>
         <strong>{s.title}</strong>
-        <span>{s.version ? s.count+(s.count===1 ? ' record' : ' records')+' · Version '+s.version : 'File needed'}</span>
+        <span>{s.version ? s.count+(s.count===1 ? ' record' : ' records')+' · Version '+s.version
+          : accountsFor(s) ? 'Review the books or add a file' : 'File needed'}</span>
         {s.gaps.length ? <small>{s.gaps[0]}</small> : <small>Received</small>}
       </Button>)}</div>
     {source && <div className="fr-source-form">
