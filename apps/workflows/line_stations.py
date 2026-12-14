@@ -714,20 +714,35 @@ def _invoice(work, row):
     return invoice_stations.done(work, row)
 
 
-# Management accounts (finance-accounts/v1). Boards: FL3 Management accounts (14 Dec 2026). Native: factory_accounting.snapshot. The stations
-# the line's own records carry: Chidi lines up the accounts (the FL3 "Line up" and "Chidi is working" boards; the factory opens the review
-# tasks by itself), the Finance reviewer's review, and the factory's publication and receipt check. The boards' Adjustments, Notes,
-# Balance sheet, Budget and Income breakdown stations have no record on this line yet, so they are not drawn.
+# Management accounts (finance-accounts/v1). Boards: FL3 Management accounts (14 Dec 2026), eight stations. Native: factory_accounting.snapshot.
+# Line up (Chidi's mapping; Send for review records the person's choices), Adjustments, the Finance reviewer's Review, then Notes, Balance
+# sheet, Budget and Income breakdown (what a person records, apps/finance/accounts_stations), and Publish (the Finance Lead's decision, then
+# the factory's sending and receipt check). A work that was never lined up through the stations (no record) keeps the older three-step walk:
+# its Adjustments and later stations count as done once the reviews are.
 @line('finance-accounts/v1',
       agent('lineup', 'Line up', 'Chidi', 'lining up the accounts'),
+      Station('adjustments', 'Adjustments', PERSON, 'Finance', 'Check the reporting adjustments Chidi read, then save them.',
+              'save the adjustments', 'accounting', 'Go to the adjustments'),
       Station('review', 'Review', PERSON, 'the Finance reviewer', 'Review the source, settings, adjustments or output in your task.',
               'review the accounts', 'accounting', 'Go to the review'),
-      auto('verify', 'Publish', 'sending the accounts and checking its receipts'))
+      Station('notes', 'Notes', PERSON, 'Finance', 'Check Chidi’s notes, then save them for review.', 'save the notes', 'accounting', 'Go to the notes'),
+      Station('balance', 'Balance sheet', PERSON, 'Finance', 'Check the balance sheet, then save the draft.', 'save the balance sheet', 'accounting',
+              'Go to the balance sheet'),
+      Station('budget', 'Budget', PERSON, 'Finance', 'Check the budget against November, then import it.', 'import the budget', 'accounting', 'Go to the budget'),
+      Station('breakdown', 'Income breakdown', PERSON, 'Finance', 'Check the income by client, then save it.', 'save the income breakdown', 'accounting',
+              'Go to the income breakdown'),
+      Station('verify', 'Publish', PERSON, 'the Finance Lead', 'Publish the accounts. The factory then sends the PDF and checks each receipt.',
+              'publish the accounts', 'accounting', 'Go to the publish'))
 def _accounts(work, row):
-    state = row['accounting']['state']
+    accounting = row['accounting']
+    state = accounting['state']
+    saved = accounting.get('stations') or set()
     reviews = state['reviews']
     reviewed = bool(reviews) and all(r['review']['valid'] for r in reviews)
-    return {'lineup': (investigated(work) or bool(state['mapping'])) and (bool(state['tasks']) or reviewed), 'review': reviewed,
+    worked = 'lineup' in saved
+    return {'lineup': worked or reviewed, 'adjustments': 'adjustments' in saved or (not worked and reviewed), 'review': reviewed,
+            'notes': 'notes' in saved or (not worked and reviewed), 'balance': 'balance' in saved or (not worked and reviewed),
+            'budget': 'budget' in saved or (not worked and reviewed), 'breakdown': 'breakdown' in saved or (not worked and reviewed),
             'verify': bool(state['document'])}
 
 

@@ -9,7 +9,7 @@ from django.views.decorators.http import require_safe
 
 from . import bid_review, finance_readings, finance_reports, intuit, support_contract
 from . import (
-    accounting, accounting_work, accounts, agents, archive_files, assets, assistant_drafts, authority_recovery,
+    accounting, accounting_work, accounts, accounts_stations, agents, archive_files, assets, assistant_drafts, authority_recovery,
     bank_payments, bid_assignments, bid_delivery, bid_pricing, bid_requirements, bid_responses, bid_submission, business_units, changes,
     client_records, client_uat, clients, closure, commands, commercial, corrections, costing, costing_setup,
     delivery, documents, emergency, engagements, escalations,
@@ -187,6 +187,7 @@ ROUTES = (
     ('projects/<uuid:case_id>/accounting-mappings/<int:mapping_id>', accounting.mapping),
     ('work/<int:work_id>/accounting', accounting_work.detail, accounting_work.command),
     ('work/<int:work_id>/accounting/corrected-extract', accounting_work.upload_correction),
+    ('work/<int:work_id>/accounts-stations', accounts_stations.detail, accounts_stations.command),
     ('work/<int:work_id>/forecast', forecasting.detail, forecasting.command),
     ('work/<int:work_id>/forecast/disclosure', forecasting.disclosure),
     ('work/<int:work_id>/forecast/actuals/<str:month>', forecasting.month, forecasting.leave_unmatched),
