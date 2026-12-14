@@ -19,6 +19,7 @@ import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { Receipt, ReceiptProblem, StationLayout, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
+import { usePersonName } from '../who';
 import { firstTask, lineupSteps, lining, matchOf, NOT_MATCHED, NOT_YET, partsOf, stationOf, VERDICT_WORDS, type Station } from './model';
 
 import '@/features/stations/stations.css';
@@ -127,6 +128,7 @@ function LineUp({ r, phone, references }: { r: Readback; phone: boolean; referen
 }
 
 function Review({ r, commands, send, phone, note, setNote, chosen, setChosen, problem, references }: { r: Readback; commands: LineActionsProps<Readback>['commands']; send: ReturnType<typeof useWorkCommand>; phone: boolean; note: string; setNote: (v: string) => void; chosen: string; setChosen: (v: string) => void; problem: ReactNode; references: ReactNode }) {
+  const name = usePersonName();
   const w = r.work;
   const task = firstTask(r);
   const claim = task?.can_claim ? commands.find((c) => c.id === PUBLISH_IDS.claim(task.id)) : undefined;
@@ -199,7 +201,7 @@ function Review({ r, commands, send, phone, note, setNote, chosen, setChosen, pr
           action={buttons[0]}
           more={buttons.slice(1)}
           problem={problem}
-          note={decide ? 'Records you and the time. Send back returns it with your note. Nothing is posted to QuickBooks.' : 'Nothing is posted to QuickBooks.'}
+          note={decide ? `Records ${name} and the time. Send back returns it with your note. Nothing is posted to QuickBooks.` : 'Nothing is posted to QuickBooks.'}
           reference={references}
         />
       }

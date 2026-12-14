@@ -17,6 +17,7 @@ import { useViewedStation } from '@/features/stations/viewing';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { Receipt, ReceiptProblem, StationLayout, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
+import { usePersonName } from '../who';
 import { confirmHeld, decideHeld, FOUND_CHOICES, FOUND_WORDS, NOT_RECORDED, onlyEvidence, OUTCOME_WORDS, PSL_TO_CONFIRM, stationOf, working, type Station } from './model';
 
 import '@/features/stations/stations.css';
@@ -109,6 +110,7 @@ export function LedgerStations(props: LineActionsProps<Readback>) {
 type Writes = ReturnType<typeof useLedgerWrites>;
 
 function CheckStation({ r, w, found, setFound, file, setFile, phone, references, problem, duplicate }: { r: Readback; w: Writes; found: State | ''; setFound: (s: State | '') => void; file: File | null; setFile: (f: File | null) => void; phone: boolean; references: ReactNode; problem: ReactNode; duplicate: boolean }) {
+  const name = usePersonName();
   const s = r.source;
   const open = w.observe !== undefined && r.can_observe;
   const wait = working(r);
@@ -182,7 +184,7 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
           card={phone}
           action={action}
           problem={problem}
-          note={open ? 'Records you and the time. Nothing is posted or changed in QuickBooks. Recording what you saw isn’t an approval.' : 'This check was confirmed. Nothing is posted or changed in QuickBooks.'}
+          note={open ? `Records ${name} and the time. Nothing is posted or changed in QuickBooks. Recording what you saw isn’t an approval.` : 'This check was confirmed. Nothing is posted or changed in QuickBooks.'}
           back={
             open && (found !== '' || file !== null) ? (
               <Button
@@ -216,6 +218,7 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
 }
 
 function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, references, problem }: { r: Readback; w: Writes; evidence: string; setChosen: (v: string) => void; reason: string; setReason: (v: string) => void; phone: boolean; references: ReactNode; problem: ReactNode }) {
+  const name = usePersonName();
   const o = r.observation;
   const d = r.latest_decision;
   const mine = r.review_hold_code !== null;
@@ -293,7 +296,7 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
           action={buttons[0]}
           more={buttons.slice(1)}
           problem={problem}
-          note={canDecide ? 'Records you and the time. Send back returns it to the person who confirmed it, with your reason. Nothing is posted.' : 'Approve is off because you can’t review your own confirmation. Nothing is posted.'}
+          note={canDecide ? `Records ${name} and the time. Send back returns it to the person who confirmed it, with your reason. Nothing is posted.` : 'Approve is off because you can’t review your own confirmation. Nothing is posted.'}
           reference={references}
         />
       }
