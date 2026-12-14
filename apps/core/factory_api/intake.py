@@ -54,6 +54,9 @@ def invoice_start(actor, *, mode, **values):
         if values['due_date'] is not None:
             values['due_date'] = date.fromisoformat(values['due_date'])
         return factory_invoice_intake.start(actor, **values)
+    if mode == 'signing':
+        # 13 Dec 2026: the stage the signed SOW bills on signing has no milestone hand-off.
+        values['handoff_id'] = None
     return factory.start(actor, **values)
 
 
@@ -106,6 +109,7 @@ STARTS = {
     'rfp-response/v1': (factory_rfp.start, obj({'payload': RFP_PAYLOAD})),
     'finance-accounts/v1': (factory_accounting.start, obj({'source_id': ID, 'adjustment_ids': IDS})),
     'pmo-finance/v1': (invoice_start, {'oneOf': [
+        obj({'mode': {'const': 'signing'}, 'coverage_id': ID}),
         obj({'mode': {'const': 'completion'}, 'coverage_id': ID, 'handoff_id': ID}),
         obj({'mode': {'const': 'preparation'}, 'preparation_id': ID,
              'due_date': nullable({'type': 'string', 'format': 'date'}), 'invoice_id': NID}),
@@ -185,7 +189,8 @@ def derived_reference(case, line, inputs, key=None):
             existing = Invoice.objects.filter(case=case, pk=inputs['invoice_id']).values_list('reference', flat=True).first()
             if existing:
                 return existing
-        source = f"P{inputs['preparation_id']}" if inputs['mode'] == 'preparation' else f"H{inputs['handoff_id']}"
+        source = (f"P{inputs['preparation_id']}" if inputs['mode'] == 'preparation' else f"S{inputs['coverage_id']}"
+                  if inputs['mode'] == 'signing' else f"H{inputs['handoff_id']}")
         return f'{base}-INV-{source}'
     if line == 'pmo-weekly-report/v1' and inputs['inputs'].get('start_at'):
         return f"{base}-{re.sub(r'[^0-9-]', '', str(inputs['inputs']['start_at'])[:10])}".rstrip('-')

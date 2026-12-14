@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.113.0",
+    "version": "1.114.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -20251,6 +20251,24 @@
                       },
                       "intake": {
                         "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "mode": {
+                                "const": "signing"
+                              },
+                              "coverage_id": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              }
+                            },
+                            "required": [
+                              "mode",
+                              "coverage_id"
+                            ],
+                            "additionalProperties": false
+                          },
                           {
                             "type": "object",
                             "properties": {
@@ -87737,6 +87755,84 @@
                           },
                           "has_reminder_draft": {
                             "type": "boolean"
+                          },
+                          "invoice_state": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "waiting",
+                                  "ready",
+                                  "draft",
+                                  "sent",
+                                  "overdue",
+                                  "part_paid",
+                                  "paid",
+                                  "voided",
+                                  "unknown"
+                                ]
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "detail": {
+                                "type": "string"
+                              },
+                              "due_date": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "days_overdue": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "paid": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "owed": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "label",
+                              "detail",
+                              "due_date",
+                              "days_overdue",
+                              "paid",
+                              "owed"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -88936,6 +89032,157 @@
                                 },
                                 "limited": {
                                   "type": "boolean"
+                                },
+                                "billing": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "position": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 9223372036854775807
+                                      },
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "percent": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "on_signing": {
+                                        "type": "boolean"
+                                      },
+                                      "milestone": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "amount": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "currency": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "invoice_reference": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "state": {
+                                        "type": "object",
+                                        "properties": {
+                                          "code": {
+                                            "type": "string",
+                                            "enum": [
+                                              "waiting",
+                                              "ready",
+                                              "draft",
+                                              "sent",
+                                              "overdue",
+                                              "part_paid",
+                                              "paid",
+                                              "voided",
+                                              "unknown"
+                                            ]
+                                          },
+                                          "label": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          "detail": {
+                                            "type": "string"
+                                          },
+                                          "due_date": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string",
+                                                "format": "date"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "days_overdue": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "paid": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "owed": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "code",
+                                          "label",
+                                          "detail",
+                                          "due_date",
+                                          "days_overdue",
+                                          "paid",
+                                          "owed"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "required": [
+                                      "position",
+                                      "name",
+                                      "percent",
+                                      "on_signing",
+                                      "milestone",
+                                      "amount",
+                                      "currency",
+                                      "invoice_reference",
+                                      "state"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "maxItems": 12
                                 }
                               },
                               "required": [
@@ -89293,6 +89540,84 @@
                                 "api_url": {
                                   "type": "string",
                                   "minLength": 1
+                                },
+                                "state": {
+                                  "type": "object",
+                                  "properties": {
+                                    "code": {
+                                      "type": "string",
+                                      "enum": [
+                                        "waiting",
+                                        "ready",
+                                        "draft",
+                                        "sent",
+                                        "overdue",
+                                        "part_paid",
+                                        "paid",
+                                        "voided",
+                                        "unknown"
+                                      ]
+                                    },
+                                    "label": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "detail": {
+                                      "type": "string"
+                                    },
+                                    "due_date": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "format": "date"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "days_overdue": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "paid": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "owed": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "code",
+                                    "label",
+                                    "detail",
+                                    "due_date",
+                                    "days_overdue",
+                                    "paid",
+                                    "owed"
+                                  ],
+                                  "additionalProperties": false
                                 }
                               },
                               "required": [
@@ -89445,6 +89770,91 @@
                               "additionalProperties": false
                             },
                             "maxItems": 12
+                          },
+                          "state": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "waiting",
+                                      "ready",
+                                      "draft",
+                                      "sent",
+                                      "overdue",
+                                      "part_paid",
+                                      "paid",
+                                      "voided",
+                                      "unknown"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "detail": {
+                                    "type": "string"
+                                  },
+                                  "due_date": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "format": "date"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "days_overdue": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "paid": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "owed": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "label",
+                                  "detail",
+                                  "due_date",
+                                  "days_overdue",
+                                  "paid",
+                                  "owed"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [

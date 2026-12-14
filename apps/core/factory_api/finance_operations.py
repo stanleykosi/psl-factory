@@ -11,6 +11,7 @@ from apps.core.models import Case
 from apps.core.read_budget import ReadLimit
 from apps.finance import month_end, payments_overview
 
+from . import invoice_states
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 from .work import PAGE, page_number
 from .workspaces import CLOSE, DATES, MONEY, MONTH, close_payload
@@ -25,8 +26,8 @@ PAYMENT = obj({
     'status': choice(*payments_overview.LABELS), 'label': TEXT, 'records_url': TEXT,
     'record_payment_url': nullable(TEXT), 'review_payment_url': nullable(TEXT), 'reminder_url': nullable(TEXT),
     'age_days': nullable(COUNT), 'paid': MONEY, 'owed': MONEY, 'face': MONEY, 'reason': nullable(TEXT),
-    'has_reminder_draft': BOOLEAN,
-})
+    'has_reminder_draft': BOOLEAN, 'invoice_state': invoice_states.STATE,
+}, optional=('invoice_state',))
 TOTAL = obj({'currency': TEXT, 'basis': TEXT, 'owed': MONEY, 'overdue': MONEY,
              'known_owed': MONEY, 'unknown_owed_count': COUNT})
 CASH_COVERAGE = obj({'month': MONTH, 'scope': choice('workspaces_in_results'), 'workspaces_read': COUNT,
@@ -85,6 +86,7 @@ def payments(http):
         'reminder_url': row.get('reminder'), 'reason': row.get('reason'),
         'has_reminder_draft': row.get('has_draft', False),
         **{name: amount(row[name]) for name in ('paid', 'owed', 'face')},
+        'invoice_state': invoice_states.payload(row['invoice_state']),
     } for row in rows]
     return {'as_of': as_of, 'items': items, 'limited': limited, 'cursor': key,
             'received_this_month': receipt_coverage(http.user, rows, as_of),

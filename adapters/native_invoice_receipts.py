@@ -34,7 +34,7 @@ def document(db,job_id,case_id,max_bytes):
               [i['id'],case_id,i['preparation_id'],max_bytes]).fetchone()
             if (not preparation or len(preparation)!=3 or type(preparation[0]) is not int or
                 preparation[0]!=i['preparation_id'] or preparation[1]!=i['case_id'] or
-                preparation[2] not in ('usage','signed_sow','uat','completion','fixed_contract')):
+                preparation[2] not in ('usage','signed_sow','uat','completion','fixed_contract','sow_stage')):
                 raise ValidationError('Exact bounded source preparation context required for invoice delivery')
             payload=delivery_payload(SimpleNamespace(payload=i['payload'],preparation=SimpleNamespace(kind=preparation[2])))
     else:
