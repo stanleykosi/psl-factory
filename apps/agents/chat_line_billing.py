@@ -1,4 +1,4 @@
-"""Chidi's signed-SOW billing tools. Invoice numbers refer only to native issued stages.
+"""Chidi’s signed-SOW billing and reviewed usage invoice tools.
 
 Ordinary invoice preparation and factory review stay on their existing lines. These
 operations use the Finance services in process, never a model-selected URL or a
@@ -10,15 +10,16 @@ from decimal import Decimal
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
+from apps.core.factory_api.invoice_dispatch import printable
 from apps.core.models import Case
 from apps.core.presentation import workspace_name
 from apps.core.read_budget import limit_queries
 from apps.core.services import lock_case
 from apps.core.workbench import granted
 from apps.documents.contracts import digest
-from apps.finance import corrections, invoice_sends, invoice_state, signed_billing
+from apps.finance import invoice_sends, invoice_state, signed_billing
 from apps.finance.fixed_charge import preparation_access
-from apps.finance.models import InvoiceDelivery, InvoiceIssue, InvoiceNumber
+from apps.finance.models import InvoiceDelivery, InvoiceIssue, InvoiceNumber, InvoiceSend
 from apps.identity.factory_access import readable_cases
 from apps.identity.services import can, require
 
@@ -31,6 +32,8 @@ READERS = ()  # No API GET calls. current() guards the service-level reads.
 NUMBER = re.compile(r'\bpsl inv (\d{4}) (\d{4,})\b')
 BASE = ('case.read', 'finance.read')
 DELIVER = (invoice_sends.ACTION,)
+# The native payment and correction services require a signed billing stage.
+USAGE_ACTIONS = frozenset({'status', 'pdf', 'email', 'manual', 'settle'})
 REVIEW_CORRECTION = ('finance.correction.review', 'evidence.add')
 REVIEW_REPLACEMENT = ('finance.invoice.review', 'evidence.add')
 ACTIONS = {
@@ -90,7 +93,8 @@ def command(q):
     explicit_email = has('email|resend|send .* to (?:the )?client') or number and has('send')
     if explicit_email and not has('check|status|was|did|show|review|approval|reminder|summary'):
         return 'email'
-    if number or has('signed (?:sow )?invoice|invoice status|invoice balance|invoice email|invoice delivery'):
+    if (number or has('signed (?:sow )?invoice|invoice status|invoice balance|invoice email|invoice delivery')
+            or has('usage invoices?') and has('show|list|check|find|view|status|balance')):
         if not has('draft|prepare|start|create|generate|approve|issue|release'):
             return 'status'
     return ''
@@ -105,6 +109,10 @@ def plan(f, previous):
                 and first in ('show billing stages', 'show signed billing') and not f.raw.get('project')):
             f.state['case_id'] = previous['case_id']
         return
+    if re.search(r'\busage invoices?\b', first):
+        f.state['invoice_kind'] = 'usage'
+    elif re.search(r'\bsigned (?:sow )?invoices?\b', first):
+        f.state['invoice_kind'] = signed_billing.KIND
     if action == 'email' and '@' in f.text:
         f.state['entered_address'] = True
     numbers = NUMBER.findall(first)
@@ -127,15 +135,21 @@ def _require(actor, case, action):
         require(actor, case, permission)
 
 
-def _issues(conversation):
+def _kinds(action):
+    return (signed_billing.KIND, 'usage') if action in USAGE_ACTIONS else (signed_billing.KIND,)
+
+
+def _issues(conversation, action):
     return InvoiceIssue.objects.filter(
-        invoice__case__in=_projects(conversation), invoice__preparation__kind=signed_billing.KIND,
+        invoice__case__in=_projects(conversation), invoice__preparation__kind__in=_kinds(action),
         number__tenant=conversation.case.tenant, number__synthetic=conversation.case.synthetic,
     ).select_related('number', 'invoice__case', 'invoice__preparation__coverage').order_by('-pk')
 
 
-def _options(conversation, action, *, ids=None, number=None, term=None):
-    invoices = _issues(conversation)
+def _options(conversation, action, *, ids=None, number=None, term=None, kind=None):
+    invoices = _issues(conversation, action)
+    if kind:
+        invoices = invoices.filter(invoice__preparation__kind=kind)
     if ids is not None:
         invoices = invoices.filter(pk__in=ids)
     if number:
@@ -174,15 +188,15 @@ def current(conversation, state):
             return None
 
         issue = cache_read(conversation, ('billing', cid, pk), selected)
-        if not issue:
+        if not issue or issue.invoice.preparation.kind not in _kinds(action):
             return False
         for permission in ACTIONS[action][1]:
             if not cache_read(conversation, ('billing-access', cid, permission),
                               lambda name=permission: can(conversation.actor, issue.invoice.case, name)):
                 return False
-        if state.get('flow') == 'billing_receipt' and action == 'pdf':
+        if state.get('flow') == 'billing_receipt' and action == 'pdf' and not state.get('held'):
             if not cache_read(conversation, ('billing-pdf', pk, state.get('pin')),
-                              lambda: _matches_pdf(issue, state)):
+                              lambda: _matches_pdf(conversation.actor, issue, state)):
                 return False
         return issue.invoice.case
     if action == 'stages':
@@ -242,6 +256,7 @@ def _stages(f):
 
 def _select(f):
     selected = None
+    action, kind = f.state['action'], f.state.get('invoice_kind')
     if 'project' in f.raw:
         f.state['search'] = f.raw.pop('project')[:120]
         for name in ('case_id', 'issue_id', 'attachments'):
@@ -254,10 +269,11 @@ def _select(f):
             match = NUMBER.fullmatch(normal(f.text))
             if match:
                 number = 'PSL-INV-' + '-'.join(match.groups())
-        options = _options(f.conversation, f.state['action'], number=number, term=f.state.get('search'))
+        options = _options(f.conversation, action, number=number, term=f.state.get('search'), kind=kind)
         if not options or number == '':
             f.state.pop('search', None)
-            f.ask('invoice', 'I couldn’t match one signed invoice you can use for this step. '
+            eligible = 'an issued' if action in USAGE_ACTIONS else 'a signed billing stage'
+            f.ask('invoice', f'I couldn’t match {eligible} invoice you can use for this step. '
                   'Give its complete PSL-INV number or say “cancel”.', suggestions=['Cancel'])
         if number:
             selected = options[0]  # Number is unique per organisation and classification.
@@ -274,11 +290,11 @@ def _select(f):
         f.state.pop('option_invoices', None)
         f.state.update(case_id=str(selected.invoice.case_id), issue_id=selected.pk)
     case_id = f.state['case_id']
-    issue = selected or _issues(f.conversation).filter(pk=f.state['issue_id'], invoice__case_id=case_id).first()
-    if not issue:
+    issue = selected or _issues(f.conversation, action).filter(pk=f.state['issue_id'], invoice__case_id=case_id).first()
+    if not issue or kind and issue.invoice.preparation.kind != kind:
         raise PermissionDenied
     f.case = issue.invoice.case
-    _require(f.actor, f.case, f.state['action'])
+    _require(f.actor, f.case, action)
     preparation_access(f.actor, issue.invoice.preparation)
     f.title += ' · ' + issue.number.number
     f.links = [link('Project billing', f'/projects/{case_id}/money')]
@@ -287,7 +303,29 @@ def _select(f):
     return issue
 
 
-def _status(f, issue):
+def _amount_facts(invoice, info):
+    """A reviewed zero tax amount is different from a signed stage with no tax applied."""
+    values = info['amounts']
+    if values['basis'] == 'itemised':
+        return [('Net', money(invoice.currency, values['net'])), ('Tax', money(invoice.currency, values['tax']))]
+    if values['basis'] == 'not_applied':
+        return [('Tax', 'Not applied')]
+    return []
+
+
+def _actions(delivery):
+    if not delivery:
+        return []
+    status = (delivery['latest'] or {}).get('status')
+    if status == 'unknown':
+        return ['Reconcile invoice email']
+    if status == 'pending':
+        return []
+    email = ['Email this invoice'] if delivery['configured'] and delivery['address'] else []
+    return [*email, 'Record manual invoice send']
+
+
+def _status(f, issue, info):
     status = invoice_state.of_invoice(issue.invoice)
     code = status['code']
     label = 'Issued' if code == 'sent' else status['label']
@@ -295,40 +333,45 @@ def _status(f, issue):
     text = [f'{issue.number.number} · {issue.invoice.preparation.coverage.customer} · {workspace_name(f.case)}',
             status['detail']]
     metrics = [metric('Invoiced', money(currency, issue.invoice.amount))]
+    metrics.extend(metric(k, v) for k, v in _amount_facts(issue.invoice, info))
     if code == 'voided':
-        suggestions = ['Show billing stages']
         current = InvoiceNumber.objects.filter(replaces=issue.number, issue__invoice__case=f.case).first()
         if current:
             text.append(f'Current replacement · {current.number}')
-            suggestions.insert(0, f'Check invoice {current.number}')
-        elif can(f.actor, f.case, 'finance.invoice.draft'):
-            suggestions.append('Prepare replacement invoice')
-        return receipt(f, issue, '\n'.join(text), label, suggestions, metrics)
-    metrics.extend([metric('Paid', money(currency, status['paid'])), metric('Balance', money(currency, status['owed']))])
-    send = issue.sends.order_by('-pk').first()
-    suggestions = ['Download invoice PDF']
-    if send:
-        text.append(f'Latest client send · {send.get_status_display()} · {send.get_how_display()} · {say_day(send.sent_on)}')
     else:
+        metrics.extend([metric('Paid', money(currency, status['paid'])), metric('Balance', money(currency, status['owed']))])
+    delivery = info['delivery']
+    latest = delivery and delivery['latest']
+    if latest:
+        outcome = dict(InvoiceSend.STATUSES)[latest['status']]
+        how = dict(InvoiceSend.HOW)[latest['how']]
+        text.append(f'Latest client send · {outcome} · {how} · {say_day(latest["date"])}')
+        if latest['status'] == 'unknown':
+            text.append('Check the sent mailbox and reconcile the email before any retry.')
+    elif delivery:
         registered = InvoiceDelivery.objects.filter(invoice=issue.invoice, job__status='confirmed').exists()
         text.append(('The internal register has this invoice.' if registered else 'Internal delivery needs confirmation.')
                     + ' I found no recorded send to the client.')
-    if can(f.actor, f.case, invoice_sends.ACTION):
-        if send and send.status == 'unknown':
-            suggestions.append('Reconcile invoice email')
-        elif not send or send.status != 'pending':
-            suggestions.extend(['Email this invoice', 'Record manual invoice send'])
-    if status['owed'] is not None and status['owed'] > 0 and can(f.actor, f.case, 'finance.cash.record'):
+    if info['hold'] or not info['pdf']:
+        if info['hold'] and code != 'voided':
+            text.append(info['hold'])
+        return receipt(f, issue, '\n'.join(text), 'Voided' if code == 'voided' else 'On hold', metrics=metrics, held=True)
+    suggestions = ['Download invoice PDF', *_actions(delivery)]
+    if (issue.invoice.preparation.kind == signed_billing.KIND and status['owed'] is not None
+            and status['owed'] > 0 and can(f.actor, f.case, 'finance.cash.record')):
         suggestions.append('Record invoice payment')
     return receipt(f, issue, '\n'.join(text), label, suggestions, metrics)
 
 
-def _pdf_pin(issue):
-    return digest([issue.pk, invoice_sends.document(issue), invoice_sends.sent_before(issue)])
+def _pdf_pin(issue, copy):
+    return digest([issue.pk, invoice_sends.document(issue), copy])
 
 
-def _matches_pdf(issue, state):
-    return bool(state.get('pin') and not corrections.state(issue)['voided'] and state['pin'] == _pdf_pin(issue))
+def _matches_pdf(actor, issue, state):
+    if not state.get('pin') or state.get('held'):
+        return False
+    info = printable(actor, issue.invoice, issue)
+    return bool(info['pdf'] and not info['hold'] and state['pin'] == _pdf_pin(issue, invoice_sends.sent_before(issue)))
 
 
 def download(conversation, state):
@@ -343,12 +386,13 @@ def download(conversation, state):
         if not case:
             raise PermissionDenied
         _require(conversation.actor, case, 'pdf')
-        issue = _issues(conversation).filter(pk=state.get('issue_id'), invoice__case=case).first()
+        issue = _issues(conversation, 'pdf').filter(pk=state.get('issue_id'), invoice__case=case).first()
         if not issue:
             raise PermissionDenied
+        preparation_access(conversation.actor, issue.invoice.preparation)
         # Mail completion updates the existing send without changing the case revision.
         list(issue.sends.select_for_update().filter(status__in=['pending', 'unknown']).values_list('pk', flat=True))
-        if not _matches_pdf(issue, state):
+        if not _matches_pdf(conversation.actor, issue, state):
             raise PermissionDenied
         return invoice_sends.pdf(conversation.actor, case.pk, issue.pk)
 
@@ -362,29 +406,34 @@ def apply(f):
     if action == 'stages':
         return _stages(f)
     issue = _select(f)
-    if action == 'status':
-        return _status(f, issue)
-    if action == 'pdf':
-        if corrections.state(issue)['voided']:
-            return receipt(f, issue, 'That invoice was voided. Choose the current replacement.', 'Voided',
-                           ['Show billing stages'])
-        copy = invoice_sends.sent_before(issue)
-        f.links.insert(0, link('Download invoice PDF', f'/api/v1/assistant/turns/{f.key}/invoice.pdf', True))
-        actions = (['Record manual invoice send', 'Email this invoice'] if can(f.actor, f.case, invoice_sends.ACTION)
-                   else ['Check invoice status'])
-        return receipt(f, issue, f'{issue.number.number} · {money(issue.invoice.currency, issue.invoice.amount)}\n'
-                       + ('A send is on file. This PDF is marked COPY.' if copy else 'This PDF is ready to download.'),
-                       'Copy' if copy else 'Original', actions,
-                       pin=_pdf_pin(issue))
+    delivery = None
+    if action in USAGE_ACTIONS:
+        info = printable(f.actor, issue.invoice, issue)
+        delivery = info['delivery']
+        # A native hold rules out new copies and sends, but an earlier uncertain
+        # send must still be reconcilable by an authorised person.
+        if action == 'status' or (info['hold'] or not info['pdf']) and not (action == 'settle' and delivery):
+            return _status(f, issue, info)
+        facts = _amount_facts(issue.invoice, info)
+        if action == 'pdf':
+            copy = delivery['copy'] if delivery else invoice_sends.sent_before(issue)
+            f.links.insert(0, link('Download invoice PDF', f'/api/v1/assistant/turns/{f.key}/invoice.pdf', True))
+            return receipt(f, issue, f'{issue.number.number} · {money(issue.invoice.currency, issue.invoice.amount)}\n'
+                           + ('A send is on file. This PDF is marked COPY.' if copy else 'This PDF is ready to download.'),
+                           'Copy' if copy else 'Original', _actions(delivery) or ['Check invoice status'],
+                           [metric(k, v) for k, v in facts], pin=_pdf_pin(issue, copy))
+        if not delivery:
+            raise PermissionDenied
+        f.facts.extend(facts)
     from . import chat_line_billing_effects as effects
 
     try:
         if action == 'email':  # SMTP must run only after the reservation has committed.
-            return effects.email(f, issue)
+            return effects.email(f, issue, delivery)
         with transaction.atomic():
             f.case = lock_case(f.actor, f.case.pk, 'finance.read', f.case.revision)
             _require(f.actor, f.case, action)
-            return effects.apply(f, issue)
+            return effects.apply(f, issue, delivery)
     except ValidationError as exc:
         raise Unavailable('Finance couldn’t verify the current source, policy or approval for this step. '
                           'Check project billing and the last recorded result before trying again.') from exc

@@ -1,4 +1,4 @@
-"""PostgreSQL through native signed-SOW, Finance review and chat. Only external adapters are faked."""
+"""PostgreSQL through reviewed usage, signed SOW, Finance review and chat. Only external adapters are faked."""
 from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -15,14 +15,15 @@ from django.utils import timezone
 
 from apps.agents import assistant, chat_line_billing as billing, chat_lines as lines, chat_operations
 from apps.agents.upload_views import upload_file
+from apps.core.models import ClientContactRevision
 from apps.finance import cash, corrections, invoice_sends
 from apps.finance.models import (
     CashAllocation, CashAssignment, CashReceipt, CashVerification, FinancialCorrectionReview,
     InvoiceCorrection, InvoiceDelivery, InvoiceIssue, InvoiceNumber, InvoiceSend,
 )
 from apps.identity.models import Grant
-from tests import test_psl_invoice_rules as rules
-from tests.billing_helpers import policy
+from tests import test_finance_usage_start as usage, test_psl_invoice_rules as rules
+from tests.billing_helpers import evidence, policy
 from tests.helpers import admit_department, rev
 from tests.test_chat_lines import ask, conversation
 from tests.test_invoicing_flow import SignedSow
@@ -34,6 +35,8 @@ class BillingRouting(SimpleTestCase):
         for request, intent in (
                 ('What are the billing stages?', 'billing'), ('Check invoice PSL-INV-2026-0001', 'billing'),
                 ('Email this invoice', 'billing'), ('Download invoice PDF', 'billing'),
+                ('Show usage invoices', 'billing'), ('Check usage invoice PSL-INV-2026-0002', 'billing'),
+                ('Prepare a usage invoice', 'start'),
                 ('Prepare replacement invoice', 'billing'), ('Apply approved void', 'billing'),
                 ('Record invoice payment', 'billing'), ('Reconcile invoice email', 'billing'),
                 ('Prepare an invoice from a signed SOW', 'start'), ('Review my invoices', 'status'),
@@ -86,6 +89,7 @@ class SignedBillingChat(SignedSow, TransactionTestCase):
         self.assertTrue(lines.current(self.staff, stages.state))
         status = ask(self.room, f'Check invoice {self.number}')
         self.assertIn('no recorded send', status.answer)
+        self.assertIn({'label': 'Tax', 'value': 'Not applied', 'detail': ''}, status.metrics)
         self.assertNotIn(self.number, ask(self.room, 'Check invoice PSL-INV-2001-1234', status).answer)
         with transaction.atomic():
             turn = chat_operations.reserve(self.staff, uuid4(), f'Download invoice PDF {self.number}', [])
@@ -238,6 +242,7 @@ class SignedBillingChat(SignedSow, TransactionTestCase):
         self.assertEqual(CashReceipt.objects.count(), 1)
 
     def test_request_review_apply_replace_review_issue_and_verify_internal_delivery(self):
+        original = ask(self.room, f'Download invoice PDF {self.number}')
         request = ask(self.staff, f'Request invoice correction {self.number}; reason: Check the due date')
         created = self.confirm(request, 'Confirm void request', room=self.staff)
         self.assertFalse(corrections.state(self.issue)['voided'])
@@ -251,7 +256,16 @@ class SignedBillingChat(SignedSow, TransactionTestCase):
         void = ask(self.room, 'Apply approved void', reviewed)
         self.confirm(void, 'Confirm approved void')
         self.assertTrue(corrections.state(self.issue)['voided'])
-        self.assertEqual(ask(self.room, f'Download invoice PDF {self.number}').status, 'Voided')
+        for command in ('Check invoice', 'Download invoice PDF', 'Email invoice', 'Record manual invoice send'):
+            held = ask(self.room, f'{command} {self.number}')
+            self.assertEqual(held.status, 'Voided', held.answer)
+            self.assertFalse(held.suggestions)
+            self.assertFalse(any(link['download'] for link in held.links))
+            self.assertNotIn('confirmation', held.state)
+            self.assertTrue(lines.current(self.room, held.state))
+        self.assertFalse(lines.current(self.room, original.state))
+        with self.assertRaises(PermissionDenied):
+            billing.download(self.room, original.state)
         draft = ask(self.staff, f'Prepare replacement invoice {self.number}; reference: INV-SIGNING-R1')
         self.confirm(draft, 'Confirm replacement draft', room=self.staff)
         self.assertEqual(InvoiceIssue.objects.count(), 1)
@@ -270,3 +284,129 @@ class SignedBillingChat(SignedSow, TransactionTestCase):
         self.assertEqual((InvoiceNumber.objects.count(), InvoiceIssue.objects.count()), (2, 2))
         self.assertFalse(InvoiceSend.objects.exists())
         self.assertEqual(len(mail.outbox), 0)
+
+
+@override_settings(**rules.EMAIL)
+class UsageBillingChat(TransactionTestCase):
+    """Reviewed service usage, its numbered invoice and a private, synthetic email backend."""
+    source_setup = usage.ServiceInvoiceJourney.setUp
+    accept = usage.ServiceInvoiceJourney.accept
+    options = usage.ServiceInvoiceJourney.options
+    start = usage.ServiceInvoiceJourney.start
+    post = usage.ServiceInvoiceJourney.post
+    approve_and_send = usage.ServiceInvoiceJourney.approve_and_send
+    confirm = SignedBillingChat.confirm
+
+    def setUp(self):
+        self.source_setup()
+        self.lead, self.member = admit_department(self.owner, self.case, 'finance-lead', member=True)
+        batch = self.accept()
+        usage.prices(self.owner, self.case, self.coverages)
+        usage.configured(self.owner, self.case)
+        usage.configuration(self.owner, self.case)
+        self.client.force_login(self.lead)
+        self.assertIn(batch.pk, [item['id'] for item in self.options()])
+        result = self.start(batch)
+        self.assertEqual(result.status_code, 200, result.content[:300])
+        work = usage.FactoryWork.objects.get(pk=result.json()['work_id'])
+        usage.factory.run_until_wait(work.pk)
+        self.assertFalse(InvoiceIssue.objects.exists())
+        self.approve_and_send(self.lead, self.member, self.owner, work)
+        self.issue = InvoiceIssue.objects.get(invoice=work.invoice)
+        self.number = self.issue.number.number
+        self.room = conversation(self.lead, self.case, 'chidi')
+        self.proof = evidence(self.owner, self.case, 'policy_decision', 'Synthetic billing contact record')
+
+    def billing_contact(self, version):
+        return ClientContactRevision.objects.create(
+            case=self.case, purpose='billing', customer=self.issue.invoice.preparation.coverage.customer,
+            client_name='Synthetic usage client', name='Billing office', number=version, actor=self.owner,
+            email=f'billing-{version}@example.invalid', evidence=self.proof)
+
+    def test_reviewed_usage_zero_tax_contact_pin_pdf_and_manual_copy(self):
+        listing = ask(self.room, 'Show usage invoices')
+        self.assertIn(self.number, listing.answer)
+        status = ask(self.room, self.number, listing)
+        self.assertEqual(status.state.get('issue_id'), self.issue.pk, status.answer)
+        self.assertEqual({m['label']: m['value'] for m in status.metrics}, {
+            'Net': 'NGN 20.00', 'Tax': 'NGN 0.00', 'Invoiced': 'NGN 20.00',
+            'Paid': 'NGN 0.00', 'Balance': 'NGN 20.00',
+        })
+        self.assertNotIn('Record invoice payment', status.suggestions)
+        for action in ('payment', 'correction', 'replacement', 'void', 'issue'):
+            self.assertFalse(lines.current(self.room, {**status.state, 'action': action}))
+        for command in ('Record invoice payment', 'Request invoice correction', 'Prepare replacement invoice'):
+            self.assertNotIn('confirmation', ask(self.room, f'{command} {self.number}').state)
+            self.assertNotIn('confirmation', ask(self.room, command, status).state)
+        self.assertFalse(CashReceipt.objects.exists())
+        self.assertFalse(InvoiceCorrection.objects.exists())
+        pdf = ask(self.room, 'Download invoice PDF', status)
+        self.assertTrue(lines.current(self.room, pdf.state))
+        filename, data = billing.download(self.room, pdf.state)
+        self.assertEqual(filename, f'{self.number}.pdf')
+        printed = rules.text_of(data)
+        self.assertIn('₦20', printed)
+        self.assertIn('₦0', printed)
+        self.assertNotIn('Tax: not applied', printed)
+        self.assertEqual(ask(self.room, 'Email this invoice', status).status, 'Email unavailable')
+        contact = self.billing_contact(1)
+        proposal = ask(self.room, 'Email this invoice', status)
+        self.assertIn(contact.email, proposal.answer)
+        self.assertIn('Tax · NGN 0.00', proposal.answer)
+        self.assertIn('Net · NGN 20.00', proposal.answer)
+        member = conversation(self.member, self.case, 'chidi')
+        denied = ask(member, f'Email invoice {self.number}')
+        self.assertNotIn(contact.email, denied.answer)
+        self.assertNotIn('confirmation', denied.state)
+        # The contact alone changes without a change in the case revision.
+        before = rev(self.case)
+        updated = self.billing_contact(2)
+        self.assertEqual(rev(self.case), before)
+        refreshed = ask(self.room, 'Confirm invoice email', proposal)
+        self.assertIn(updated.email, refreshed.answer)
+        self.assertNotIn(contact.email, refreshed.answer)
+        self.assertFalse(InvoiceSend.objects.exists())
+        self.assertFalse(mail.outbox)
+        sent = self.confirm(refreshed, 'Confirm invoice email')
+        self.assertEqual(sent.status, 'Sent')
+        self.assertEqual(mail.outbox[0].to, [updated.email])
+        self.assertEqual(mail.outbox[0].attachments[0][0], filename)
+        self.assertFalse(lines.current(self.room, pdf.state))
+        with self.assertRaises(PermissionDenied):
+            billing.download(self.room, pdf.state)
+        copy = ask(self.room, 'Download invoice PDF', sent)
+        self.assertIn('COPY', rules.text_of(billing.download(self.room, copy.state)[1]))
+        manual = ask(self.room, 'Record manual invoice send; how: By hand; sent to: Billing office; '
+                     'sent on: today; address: skip', copy)
+        self.assertEqual(self.confirm(manual, 'Confirm manual send').status, 'Copy recorded')
+        ask(self.room, 'Confirm manual send', manual)
+        self.assertEqual((InvoiceSend.objects.count(), InvoiceIssue.objects.count(), len(mail.outbox)), (2, 1, 1))
+
+    def test_active_and_abandoned_usage_reservation_need_different_responses(self):
+        self.billing_contact(1)
+        attempt, _ = invoice_sends._reserve(self.lead, self.case.pk, self.issue.pk, dict(
+            kind='email', how='email', sent_on=timezone.localdate(), status='pending'))
+        active = ask(self.room, f'Check usage invoice {self.number}')
+        self.assertIn('Sending', active.answer)
+        self.assertNotIn('Reconcile invoice email', active.suggestions)
+        self.assertEqual(ask(self.room, 'Email this invoice', active).status, 'Sending')
+        self.assertNotIn('asking', ask(self.room, 'Reconcile invoice email', active).state)
+        InvoiceSend.objects.filter(pk=attempt.pk).update(created_at=timezone.now() - timedelta(days=1))
+        stale = ask(self.room, f'Check invoice {self.number}')
+        self.assertIn('Not known yet', stale.answer)
+        self.assertIn('Reconcile invoice email', stale.suggestions)
+        self.assertNotIn('Email this invoice', stale.suggestions)
+        for action in ('Email this invoice', 'Record manual invoice send'):
+            self.assertEqual(ask(self.room, action, stale).status, 'Check the mailbox')
+        choice = ask(self.room, 'Reconcile invoice email', stale)
+        self.assertEqual(choice.state.get('asking'), 'outcome', choice.answer)
+        note = ask(self.room, 'Sent', choice)
+        proposal = ask(self.room, 'Mailbox evidence #52 confirms receipt.', note)
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.status, 'pending')
+        self.confirm(proposal, 'Confirm email reconciliation')
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.status, 'sent')
+        self.assertEqual(ask(self.room, 'Confirm email reconciliation', proposal).status, 'No unsettled result')
+        self.assertEqual(InvoiceSend.objects.count(), 1)
+        self.assertFalse(mail.outbox)

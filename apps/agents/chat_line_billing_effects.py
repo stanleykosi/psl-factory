@@ -31,33 +31,27 @@ def _day(text):
     return day.isoformat()
 
 
-def _send_state(f, issue):
-    if corrections.state(issue)['voided']:
-        raise Unavailable('This invoice was voided. Check the replacement before sending anything.')
-    pending = issue.sends.filter(kind='email', status__in=['pending', 'unknown']).order_by('-pk').first()
-    if pending:
-        if pending.status == 'pending':
-            return receipt(f, issue, 'An email is still pending. Check the original send with Finance before '
-                           'taking another action. I won’t send a duplicate.', 'Sending', ['Check invoice status'])
+def _send_state(f, issue, delivery):
+    latest = delivery['latest']
+    if latest and latest['status'] == 'pending':
+        return receipt(f, issue, 'An email is still pending. Check the original send with Finance before '
+                       'taking another action. I won’t send a duplicate.', 'Sending', ['Check invoice status'])
+    if latest and latest['status'] == 'unknown':
         return receipt(f, issue, 'The mail server didn’t confirm the last email. Check the sent mailbox for '
                        f'{issue.number.number} before reconciling this send.', 'Check the mailbox',
                        ['Reconcile invoice email'])
     return None
 
 
-def _document(f, issue):
-    state = invoice_sends.delivery_state(issue)
-    copy = state['copy']
+def _document(f, issue, delivery):
     document = invoice_sends.document(issue)
-    f.facts.extend([('PDF', 'Copy' if copy else 'Original'), ('Billing stage', document['description']),
+    label = 'Service' if issue.invoice.preparation.kind == 'usage' else 'Billing stage'
+    f.facts.extend([('PDF', 'Copy' if delivery['copy'] else 'Original'), (label, document['description']),
                     ('Due', document['due_on'] or 'No due date recorded')])
-    latest = issue.sends.order_by('-pk').first()
-    return dict(document=document, copy=copy, dispatch=state['revision'], latest=latest.pk if latest else None,
-                status=latest.status if latest else None)
 
 
-def email(f, issue):
-    hold = _send_state(f, issue)
+def email(f, issue, delivery):
+    hold = _send_state(f, issue, delivery)
     if hold:
         return hold
     if (f.state.get('entered_address') or '@' in f.text
@@ -65,19 +59,18 @@ def email(f, issue):
         return receipt(f, issue, 'I can email only the recorded client contact. Ask to email this invoice '
                        'without entering another address, or correct the billing contact first.',
                        'Use the recorded contact', ['Email this invoice', 'Download invoice PDF'])
-    contact = invoice_sends.contact(issue)
-    if not invoice_email.configured() or not contact:
-        reason = invoice_email.NOT_SET_UP if not invoice_email.configured() else (
-            'There’s no email for the signed client contact. Check the billing contact or use the PDF.')
+    name, address = delivery['recipient'], delivery['address']
+    if not delivery['configured'] or not address:
+        reason = invoice_email.NOT_SET_UP if not delivery['configured'] else (
+            'I couldn’t find a client email for this invoice. Check the billing contact or use the PDF.')
         return receipt(f, issue, reason, 'Email unavailable', ['Download invoice PDF', 'Record manual invoice send'])
-    data = _document(f, issue)
-    name, address = contact
+    _document(f, issue, delivery)
     f.facts.append(('Client contact', f'{name} · {address}'))
     confirm(f, issue, 'Confirm invoice email',
             'I’ll email this PDF to the recorded client contact. This sends a real message.',
-            durable=True, contact=contact, **data)
+            durable=True, dispatch=delivery['revision'])
     row = invoice_sends.send_email(f.actor, f.case.pk, issue.pk, operation_key=UUID(f.key),
-                                    expected=data['dispatch'], expected_case=f.case.revision)
+                                   expected=delivery['revision'], expected_case=f.case.revision)
     if row.status == 'sent':
         description = 'a copy of' if row.copy else 'invoice'
         return receipt(f, issue, f'The mail server accepted {description} {issue.number.number} for {address}.',
@@ -90,11 +83,11 @@ def email(f, issue):
                    'Check the mailbox', ['Reconcile invoice email'], send_id=row.pk)
 
 
-def _manual(f, issue):
-    hold = _send_state(f, issue)
+def _manual(f, issue, delivery):
+    hold = _send_state(f, issue, delivery)
     if hold:
         return hold
-    data = _document(f, issue)
+    _document(f, issue, delivery)
     how = f.choose('how', 'Method', [(key, label, key) for key, label in InvoiceSend.HOW],
                    prompt='How did you send the invoice?')
     who = f.field('sent_to', 'Sent to', 'Who did you send it to?', max_len=160)
@@ -105,18 +98,22 @@ def _manual(f, issue):
     if date.fromisoformat(day) < timezone.localdate(issue.created_at):
         f.clear('sent_on')
         f.ask('sent_on', 'The delivery cannot predate the issued invoice. When did you send it?')
-    confirm(f, issue, 'Confirm manual send', 'I’ll record the delivery you already made. No email will be sent.', **data)
+    confirm(f, issue, 'Confirm manual send', 'I’ll record the delivery you already made. No email will be sent.',
+            dispatch=delivery['revision'])
     row = invoice_sends.record_sent(f.actor, f.case.pk, issue.pk, how, who, date.fromisoformat(day), where or '',
-                                    expected=data['dispatch'])
+                                    expected=delivery['revision'])
     return receipt(f, issue, f'I recorded your delivery of {issue.number.number} to {row.sent_to} '
                    f'on {say_day(row.sent_on)} · {row.get_how_display()}.',
                    'Copy recorded' if row.copy else 'Send recorded', ['Check invoice status', 'Download invoice PDF'],
                    send_id=row.pk)
 
 
-def _settle(f, issue):
-    row = issue.sends.filter(case=f.case, kind='email', status='unknown').order_by('-pk').first()
-    if not row:
+def _settle(f, issue, delivery):
+    latest = delivery['latest']
+    row = None
+    if latest and latest['status'] == 'unknown':
+        row = issue.sends.filter(pk=latest['id'], case=f.case, kind='email', status__in=['pending', 'unknown']).first()
+    if row is None or invoice_sends._status(row) != 'unknown':
         return receipt(f, issue, 'I found no email awaiting mailbox confirmation. A pending send must finish '
                        'before its outcome can be reconciled.', 'No unsettled result', ['Check invoice status'])
     f.facts.extend([('To', row.address), ('Email dated', say_day(row.sent_on)),
@@ -127,7 +124,7 @@ def _settle(f, issue):
     note = f.field('note', 'Mailbox evidence', 'What did you find in the mailbox? Include the supporting reference.',
                    max_len=300)
     confirm(f, issue, 'Confirm email reconciliation', 'I’ll record your verified outcome. This won’t send another email.',
-            send=row.pk, pdf=row.pdf_sha256, status=row.status)
+            send=row.pk, pdf=row.pdf_sha256, dispatch=delivery['revision'])
     settled = invoice_sends.settle(f.actor, f.case.pk, row.pk, result == 'sent', note, issue_id=issue.pk)
     return receipt(f, issue, f'Your mailbox check is recorded for {issue.number.number}. '
                    f'You confirmed “{settled.get_status_display()}”.', 'Reconciled', ['Check invoice status'],
@@ -208,13 +205,16 @@ def _payment(f, issue):
                    receipt_id=result['receipt'].pk)
 
 
-def apply(f, issue):
+def apply(f, issue, delivery):
     if f.state['action'] in ('manual', 'payment') and 'method' in f.raw:
         f.clear('how')
         f.raw['how'] = f.raw.pop('method')
-    handler = {'manual': _manual, 'settle': _settle, 'payment': _payment}
-    if f.state['action'] in handler:
-        return handler[f.state['action']](f, issue)
+    if f.state['action'] == 'manual':
+        return _manual(f, issue, delivery)
+    if f.state['action'] == 'settle':
+        return _settle(f, issue, delivery)
+    if f.state['action'] == 'payment':
+        return _payment(f, issue)
     from . import chat_line_billing_corrections
 
     return chat_line_billing_corrections.apply(f, issue)
