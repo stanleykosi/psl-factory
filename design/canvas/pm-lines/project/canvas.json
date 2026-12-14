@@ -93,6 +93,50 @@
   {
    "id": "a2",
    "name": "A2 · Assistant: AI-first chat"
+  },
+  {
+   "id": "t1",
+   "name": "T1 · Tola: Bid and project intake"
+  },
+  {
+   "id": "t2",
+   "name": "T2 · Tola: Costing and approvals"
+  },
+  {
+   "id": "t3",
+   "name": "T3 · Tola: Engagement"
+  },
+  {
+   "id": "t4",
+   "name": "T4 · Tola: Planning"
+  },
+  {
+   "id": "t5",
+   "name": "T5 · Tola: Issues"
+  },
+  {
+   "id": "t6",
+   "name": "T6 · Tola: Change requests"
+  },
+  {
+   "id": "t7",
+   "name": "T7 · Tola: Meeting minutes"
+  },
+  {
+   "id": "t8",
+   "name": "T8 · Tola: Escalation"
+  },
+  {
+   "id": "t9",
+   "name": "T9 · Tola: Weekly report"
+  },
+  {
+   "id": "t10",
+   "name": "T10 · Tola: Milestones and control"
+  },
+  {
+   "id": "t11",
+   "name": "T11 · Tola: Questions"
   }
  ],
  "boards": {
@@ -1651,6 +1695,958 @@
    "h": 1600,
    "page": "a2",
    "title": "A02 Assistant · Transcript: which project, upload, draft minutes · phone"
+  },
+  "T01-1-log-bid-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1701,
+   "page": "t1",
+   "title": "T01 Tola · Log a received bid · desktop",
+   "expand": "fill"
+  },
+  "T01-2-assign-manager-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1379,
+   "page": "t1",
+   "title": "T01 Tola · Assign the bid’s manager · desktop",
+   "expand": "fill"
+  },
+  "T01-3-start-costing-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1374,
+   "page": "t1",
+   "title": "T01 Tola · Confirm the bid and start Costing · desktop",
+   "expand": "fill"
+  },
+  "T01-9-cant-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 963,
+   "page": "t1",
+   "title": "T01 Tola · Can’t: someone without the role asks · desktop",
+   "expand": "fill"
+  },
+  "T01-1-log-bid-phone.dc.html": {
+   "x": 0,
+   "y": 1861,
+   "w": 390,
+   "h": 2188,
+   "page": "t1",
+   "title": "T01 Tola · Log a received bid · phone"
+  },
+  "T01-2-assign-manager-phone.dc.html": {
+   "x": 1520,
+   "y": 1861,
+   "w": 390,
+   "h": 1839,
+   "page": "t1",
+   "title": "T01 Tola · Assign the bid’s manager · phone"
+  },
+  "T01-3-start-costing-phone.dc.html": {
+   "x": 3040,
+   "y": 1861,
+   "w": 390,
+   "h": 1836,
+   "page": "t1",
+   "title": "T01 Tola · Confirm the bid and start Costing · phone"
+  },
+  "T01-9-cant-phone.dc.html": {
+   "x": 4560,
+   "y": 1861,
+   "w": 390,
+   "h": 1071,
+   "page": "t1",
+   "title": "T01 Tola · Can’t: someone without the role asks · phone"
+  },
+  "T02-1-scope-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1292,
+   "page": "t2",
+   "title": "T02 Tola · Confirm the scope · desktop",
+   "expand": "fill"
+  },
+  "T02-2-estimates-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1538,
+   "page": "t2",
+   "title": "T02 Tola · Confirm the estimates and milestones · desktop",
+   "expand": "fill"
+  },
+  "T02-3-price-split-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1673,
+   "page": "t2",
+   "title": "T02 Tola · Choose the price and billing split · desktop",
+   "expand": "fill"
+  },
+  "T02-4-approve-price-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1495,
+   "page": "t2",
+   "title": "T02 Tola · Approve the price and billing split · desktop",
+   "expand": "fill"
+  },
+  "T02-5-bid-outcome-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1615,
+   "page": "t2",
+   "title": "T02 Tola · Record the bid outcome · desktop",
+   "expand": "fill"
+  },
+  "T02-6-sow-draft-desktop.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 1445,
+   "page": "t2",
+   "title": "T02 Tola · Prepare the SOW overview · desktop",
+   "expand": "fill"
+  },
+  "T02-7-sow-review-desktop.dc.html": {
+   "x": 9120,
+   "y": 0,
+   "w": 1440,
+   "h": 1476,
+   "page": "t2",
+   "title": "T02 Tola · Review the SOW · desktop",
+   "expand": "fill"
+  },
+  "T02-8-sow-sent-desktop.dc.html": {
+   "x": 10640,
+   "y": 0,
+   "w": 1440,
+   "h": 1558,
+   "page": "t2",
+   "title": "T02 Tola · Record that the SOW was sent · desktop",
+   "expand": "fill"
+  },
+  "T02-9-sow-answer-desktop.dc.html": {
+   "x": 12160,
+   "y": 0,
+   "w": 1440,
+   "h": 1604,
+   "page": "t2",
+   "title": "T02 Tola · Record the client’s answer to the SOW · desktop",
+   "expand": "fill"
+  },
+  "T02-91-cant-desktop.dc.html": {
+   "x": 13680,
+   "y": 0,
+   "w": 1440,
+   "h": 963,
+   "page": "t2",
+   "title": "T02 Tola · Can’t: approving the price, and a hidden record · desktop",
+   "expand": "fill"
+  },
+  "T02-1-scope-phone.dc.html": {
+   "x": 0,
+   "y": 1833,
+   "w": 390,
+   "h": 1812,
+   "page": "t2",
+   "title": "T02 Tola · Confirm the scope · phone"
+  },
+  "T02-2-estimates-phone.dc.html": {
+   "x": 1520,
+   "y": 1833,
+   "w": 390,
+   "h": 2096,
+   "page": "t2",
+   "title": "T02 Tola · Confirm the estimates and milestones · phone"
+  },
+  "T02-3-price-split-phone.dc.html": {
+   "x": 3040,
+   "y": 1833,
+   "w": 390,
+   "h": 2045,
+   "page": "t2",
+   "title": "T02 Tola · Choose the price and billing split · phone"
+  },
+  "T02-4-approve-price-phone.dc.html": {
+   "x": 4560,
+   "y": 1833,
+   "w": 390,
+   "h": 2067,
+   "page": "t2",
+   "title": "T02 Tola · Approve the price and billing split · phone"
+  },
+  "T02-5-bid-outcome-phone.dc.html": {
+   "x": 6080,
+   "y": 1833,
+   "w": 390,
+   "h": 2074,
+   "page": "t2",
+   "title": "T02 Tola · Record the bid outcome · phone"
+  },
+  "T02-6-sow-draft-phone.dc.html": {
+   "x": 7600,
+   "y": 1833,
+   "w": 390,
+   "h": 1969,
+   "page": "t2",
+   "title": "T02 Tola · Prepare the SOW overview · phone"
+  },
+  "T02-7-sow-review-phone.dc.html": {
+   "x": 9120,
+   "y": 1833,
+   "w": 390,
+   "h": 2011,
+   "page": "t2",
+   "title": "T02 Tola · Review the SOW · phone"
+  },
+  "T02-8-sow-sent-phone.dc.html": {
+   "x": 10640,
+   "y": 1833,
+   "w": 390,
+   "h": 1949,
+   "page": "t2",
+   "title": "T02 Tola · Record that the SOW was sent · phone"
+  },
+  "T02-9-sow-answer-phone.dc.html": {
+   "x": 12160,
+   "y": 1833,
+   "w": 390,
+   "h": 2039,
+   "page": "t2",
+   "title": "T02 Tola · Record the client’s answer to the SOW · phone"
+  },
+  "T02-91-cant-phone.dc.html": {
+   "x": 13680,
+   "y": 1833,
+   "w": 390,
+   "h": 1127,
+   "page": "t2",
+   "title": "T02 Tola · Can’t: approving the price, and a hidden record · phone"
+  },
+  "T03-1-details-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1525,
+   "page": "t3",
+   "title": "T03 Tola · Confirm the project details · desktop",
+   "expand": "fill"
+  },
+  "T03-2-pm-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1295,
+   "page": "t3",
+   "title": "T03 Tola · Keep or change the project manager · desktop",
+   "expand": "fill"
+  },
+  "T03-3-register-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1183,
+   "page": "t3",
+   "title": "T03 Tola · Register the project · desktop",
+   "expand": "fill"
+  },
+  "T03-91-cant-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 963,
+   "page": "t3",
+   "title": "T03 Tola · Can’t: someone without the role asks · desktop",
+   "expand": "fill"
+  },
+  "T03-1-details-phone.dc.html": {
+   "x": 0,
+   "y": 1685,
+   "w": 390,
+   "h": 2047,
+   "page": "t3",
+   "title": "T03 Tola · Confirm the project details · phone"
+  },
+  "T03-2-pm-phone.dc.html": {
+   "x": 1520,
+   "y": 1685,
+   "w": 390,
+   "h": 1623,
+   "page": "t3",
+   "title": "T03 Tola · Keep or change the project manager · phone"
+  },
+  "T03-3-register-phone.dc.html": {
+   "x": 3040,
+   "y": 1685,
+   "w": 390,
+   "h": 1510,
+   "page": "t3",
+   "title": "T03 Tola · Register the project · phone"
+  },
+  "T03-91-cant-phone.dc.html": {
+   "x": 4560,
+   "y": 1685,
+   "w": 390,
+   "h": 1103,
+   "page": "t3",
+   "title": "T03 Tola · Can’t: someone without the role asks · phone"
+  },
+  "T04-1-plan-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1841,
+   "page": "t4",
+   "title": "T04 Tola · Change and confirm the plan · desktop",
+   "expand": "fill"
+  },
+  "T04-2-baseline-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1561,
+   "page": "t4",
+   "title": "T04 Tola · Record the client’s agreement · desktop",
+   "expand": "fill"
+  },
+  "T04-3-handoff-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1159,
+   "page": "t4",
+   "title": "T04 Tola · Hand the plan to delivery · desktop",
+   "expand": "fill"
+  },
+  "T04-91-cant-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 963,
+   "page": "t4",
+   "title": "T04 Tola · Can’t: someone without the role asks · desktop",
+   "expand": "fill"
+  },
+  "T04-1-plan-phone.dc.html": {
+   "x": 0,
+   "y": 2001,
+   "w": 390,
+   "h": 2458,
+   "page": "t4",
+   "title": "T04 Tola · Change and confirm the plan · phone"
+  },
+  "T04-2-baseline-phone.dc.html": {
+   "x": 1520,
+   "y": 2001,
+   "w": 390,
+   "h": 1993,
+   "page": "t4",
+   "title": "T04 Tola · Record the client’s agreement · phone"
+  },
+  "T04-3-handoff-phone.dc.html": {
+   "x": 3040,
+   "y": 2001,
+   "w": 390,
+   "h": 1545,
+   "page": "t4",
+   "title": "T04 Tola · Hand the plan to delivery · phone"
+  },
+  "T04-91-cant-phone.dc.html": {
+   "x": 4560,
+   "y": 2001,
+   "w": 390,
+   "h": 1076,
+   "page": "t4",
+   "title": "T04 Tola · Can’t: someone without the role asks · phone"
+  },
+  "T05-1-log-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1525,
+   "page": "t5",
+   "title": "T05 Tola · Log an issue from a client email · desktop",
+   "expand": "fill"
+  },
+  "T05-2-owner-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1421,
+   "page": "t5",
+   "title": "T05 Tola · The owner reports the fix · desktop",
+   "expand": "fill"
+  },
+  "T05-3-close-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1324,
+   "page": "t5",
+   "title": "T05 Tola · Close the issue · desktop",
+   "expand": "fill"
+  },
+  "T05-91-cant-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 963,
+   "page": "t5",
+   "title": "T05 Tola · Can’t: someone without the role asks · desktop",
+   "expand": "fill"
+  },
+  "T05-1-log-phone.dc.html": {
+   "x": 0,
+   "y": 1685,
+   "w": 390,
+   "h": 2154,
+   "page": "t5",
+   "title": "T05 Tola · Log an issue from a client email · phone"
+  },
+  "T05-2-owner-phone.dc.html": {
+   "x": 1520,
+   "y": 1685,
+   "w": 390,
+   "h": 1870,
+   "page": "t5",
+   "title": "T05 Tola · The owner reports the fix · phone"
+  },
+  "T05-3-close-phone.dc.html": {
+   "x": 3040,
+   "y": 1685,
+   "w": 390,
+   "h": 1699,
+   "page": "t5",
+   "title": "T05 Tola · Close the issue · phone"
+  },
+  "T05-91-cant-phone.dc.html": {
+   "x": 4560,
+   "y": 1685,
+   "w": 390,
+   "h": 1149,
+   "page": "t5",
+   "title": "T05 Tola · Can’t: someone without the role asks · phone"
+  },
+  "T06-1-log-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1583,
+   "page": "t6",
+   "title": "T06 Tola · Log a change request · desktop",
+   "expand": "fill"
+  },
+  "T06-2-impact-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1797,
+   "page": "t6",
+   "title": "T06 Tola · Confirm the teams’ impact · desktop",
+   "expand": "fill"
+  },
+  "T06-3-decide-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1322,
+   "page": "t6",
+   "title": "T06 Tola · Approve or return the change · desktop",
+   "expand": "fill"
+  },
+  "T06-4-authorise-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1352,
+   "page": "t6",
+   "title": "T06 Tola · Why a change can’t be authorised yet · desktop",
+   "expand": "fill"
+  },
+  "T06-5-notice-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1524,
+   "page": "t6",
+   "title": "T06 Tola · Review the change notice · desktop",
+   "expand": "fill"
+  },
+  "T06-6-close-desktop.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 1691,
+   "page": "t6",
+   "title": "T06 Tola · Record the work and close the change · desktop",
+   "expand": "fill"
+  },
+  "T06-91-cant-desktop.dc.html": {
+   "x": 9120,
+   "y": 0,
+   "w": 1440,
+   "h": 963,
+   "page": "t6",
+   "title": "T06 Tola · Can’t: someone without the role asks · desktop",
+   "expand": "fill"
+  },
+  "T06-1-log-phone.dc.html": {
+   "x": 0,
+   "y": 1957,
+   "w": 390,
+   "h": 2109,
+   "page": "t6",
+   "title": "T06 Tola · Log a change request · phone"
+  },
+  "T06-2-impact-phone.dc.html": {
+   "x": 1520,
+   "y": 1957,
+   "w": 390,
+   "h": 2422,
+   "page": "t6",
+   "title": "T06 Tola · Confirm the teams’ impact · phone"
+  },
+  "T06-3-decide-phone.dc.html": {
+   "x": 3040,
+   "y": 1957,
+   "w": 390,
+   "h": 1818,
+   "page": "t6",
+   "title": "T06 Tola · Approve or return the change · phone"
+  },
+  "T06-4-authorise-phone.dc.html": {
+   "x": 4560,
+   "y": 1957,
+   "w": 390,
+   "h": 1738,
+   "page": "t6",
+   "title": "T06 Tola · Why a change can’t be authorised yet · phone"
+  },
+  "T06-5-notice-phone.dc.html": {
+   "x": 6080,
+   "y": 1957,
+   "w": 390,
+   "h": 2140,
+   "page": "t6",
+   "title": "T06 Tola · Review the change notice · phone"
+  },
+  "T06-6-close-phone.dc.html": {
+   "x": 7600,
+   "y": 1957,
+   "w": 390,
+   "h": 2146,
+   "page": "t6",
+   "title": "T06 Tola · Record the work and close the change · phone"
+  },
+  "T06-91-cant-phone.dc.html": {
+   "x": 9120,
+   "y": 1957,
+   "w": 390,
+   "h": 1126,
+   "page": "t6",
+   "title": "T06 Tola · Can’t: someone without the role asks · phone"
+  },
+  "T07-1-transcript-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1487,
+   "page": "t7",
+   "title": "T07 Tola · Start minutes from a transcript · desktop",
+   "expand": "fill"
+  },
+  "T07-2-actions-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1706,
+   "page": "t7",
+   "title": "T07 Tola · Confirm decisions and actions · desktop",
+   "expand": "fill"
+  },
+  "T07-3-review-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1510,
+   "page": "t7",
+   "title": "T07 Tola · Review the minutes · desktop",
+   "expand": "fill"
+  },
+  "T07-4-sent-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1482,
+   "page": "t7",
+   "title": "T07 Tola · Record that the minutes were sent · desktop",
+   "expand": "fill"
+  },
+  "T07-91-cant-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 963,
+   "page": "t7",
+   "title": "T07 Tola · Can’t: another PM asks to record a meeting · desktop",
+   "expand": "fill"
+  },
+  "T07-1-transcript-phone.dc.html": {
+   "x": 0,
+   "y": 1866,
+   "w": 390,
+   "h": 1920,
+   "page": "t7",
+   "title": "T07 Tola · Start minutes from a transcript · phone"
+  },
+  "T07-2-actions-phone.dc.html": {
+   "x": 1520,
+   "y": 1866,
+   "w": 390,
+   "h": 2452,
+   "page": "t7",
+   "title": "T07 Tola · Confirm decisions and actions · phone"
+  },
+  "T07-3-review-phone.dc.html": {
+   "x": 3040,
+   "y": 1866,
+   "w": 390,
+   "h": 1930,
+   "page": "t7",
+   "title": "T07 Tola · Review the minutes · phone"
+  },
+  "T07-4-sent-phone.dc.html": {
+   "x": 4560,
+   "y": 1866,
+   "w": 390,
+   "h": 1840,
+   "page": "t7",
+   "title": "T07 Tola · Record that the minutes were sent · phone"
+  },
+  "T07-91-cant-phone.dc.html": {
+   "x": 6080,
+   "y": 1866,
+   "w": 390,
+   "h": 1076,
+   "page": "t7",
+   "title": "T07 Tola · Can’t: another PM asks to record a meeting · phone"
+  },
+  "T08-1-raise-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1408,
+   "page": "t8",
+   "title": "T08 Tola · Raise an escalation · desktop",
+   "expand": "fill"
+  },
+  "T08-2-decide-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1506,
+   "page": "t8",
+   "title": "T08 Tola · Decide whether to escalate · desktop",
+   "expand": "fill"
+  },
+  "T08-3-review-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1376,
+   "page": "t8",
+   "title": "T08 Tola · Review the escalation message · desktop",
+   "expand": "fill"
+  },
+  "T08-4-sent-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1281,
+   "page": "t8",
+   "title": "T08 Tola · Record that the escalation was sent · desktop",
+   "expand": "fill"
+  },
+  "T08-91-cant-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 997,
+   "page": "t8",
+   "title": "T08 Tola · Can’t: a PM asks to approve the message · desktop",
+   "expand": "fill"
+  },
+  "T08-1-raise-phone.dc.html": {
+   "x": 0,
+   "y": 1666,
+   "w": 390,
+   "h": 1943,
+   "page": "t8",
+   "title": "T08 Tola · Raise an escalation · phone"
+  },
+  "T08-2-decide-phone.dc.html": {
+   "x": 1520,
+   "y": 1666,
+   "w": 390,
+   "h": 2113,
+   "page": "t8",
+   "title": "T08 Tola · Decide whether to escalate · phone"
+  },
+  "T08-3-review-phone.dc.html": {
+   "x": 3040,
+   "y": 1666,
+   "w": 390,
+   "h": 1827,
+   "page": "t8",
+   "title": "T08 Tola · Review the escalation message · phone"
+  },
+  "T08-4-sent-phone.dc.html": {
+   "x": 4560,
+   "y": 1666,
+   "w": 390,
+   "h": 1647,
+   "page": "t8",
+   "title": "T08 Tola · Record that the escalation was sent · phone"
+  },
+  "T08-91-cant-phone.dc.html": {
+   "x": 6080,
+   "y": 1666,
+   "w": 390,
+   "h": 1215,
+   "page": "t8",
+   "title": "T08 Tola · Can’t: a PM asks to approve the message · phone"
+  },
+  "T09-1-start-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1392,
+   "page": "t9",
+   "title": "T09 Tola · Start the weekly report · desktop",
+   "expand": "fill"
+  },
+  "T09-2-update-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1525,
+   "page": "t9",
+   "title": "T09 Tola · Adjust the update · desktop",
+   "expand": "fill"
+  },
+  "T09-3-review-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1639,
+   "page": "t9",
+   "title": "T09 Tola · Review the weekly report · desktop",
+   "expand": "fill"
+  },
+  "T09-4-sent-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1224,
+   "page": "t9",
+   "title": "T09 Tola · Record that the weekly report was sent · desktop",
+   "expand": "fill"
+  },
+  "T09-91-cant-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 963,
+   "page": "t9",
+   "title": "T09 Tola · Can’t: a PM asks to approve the report · desktop",
+   "expand": "fill"
+  },
+  "T09-1-start-phone.dc.html": {
+   "x": 0,
+   "y": 1799,
+   "w": 390,
+   "h": 1820,
+   "page": "t9",
+   "title": "T09 Tola · Start the weekly report · phone"
+  },
+  "T09-2-update-phone.dc.html": {
+   "x": 1520,
+   "y": 1799,
+   "w": 390,
+   "h": 2052,
+   "page": "t9",
+   "title": "T09 Tola · Adjust the update · phone"
+  },
+  "T09-3-review-phone.dc.html": {
+   "x": 3040,
+   "y": 1799,
+   "w": 390,
+   "h": 2144,
+   "page": "t9",
+   "title": "T09 Tola · Review the weekly report · phone"
+  },
+  "T09-4-sent-phone.dc.html": {
+   "x": 4560,
+   "y": 1799,
+   "w": 390,
+   "h": 1558,
+   "page": "t9",
+   "title": "T09 Tola · Record that the weekly report was sent · phone"
+  },
+  "T09-91-cant-phone.dc.html": {
+   "x": 6080,
+   "y": 1799,
+   "w": 390,
+   "h": 1118,
+   "page": "t9",
+   "title": "T09 Tola · Can’t: a PM asks to approve the report · phone"
+  },
+  "T10-1-milestone-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1600,
+   "page": "t10",
+   "title": "T10 Tola · Complete a milestone · desktop",
+   "expand": "fill"
+  },
+  "T10-2-pause-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1216,
+   "page": "t10",
+   "title": "T10 Tola · Pause a piece of work · desktop",
+   "expand": "fill"
+  },
+  "T10-91-cant-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 963,
+   "page": "t10",
+   "title": "T10 Tola · Can’t: the PMO Lead asks to complete a milestone · desktop",
+   "expand": "fill"
+  },
+  "T10-1-milestone-phone.dc.html": {
+   "x": 0,
+   "y": 1760,
+   "w": 390,
+   "h": 2038,
+   "page": "t10",
+   "title": "T10 Tola · Complete a milestone · phone"
+  },
+  "T10-2-pause-phone.dc.html": {
+   "x": 1520,
+   "y": 1760,
+   "w": 390,
+   "h": 1624,
+   "page": "t10",
+   "title": "T10 Tola · Pause a piece of work · phone"
+  },
+  "T10-91-cant-phone.dc.html": {
+   "x": 3040,
+   "y": 1760,
+   "w": 390,
+   "h": 1118,
+   "page": "t10",
+   "title": "T10 Tola · Can’t: the PMO Lead asks to complete a milestone · phone"
+  },
+  "T11-1-waiting-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1016,
+   "page": "t11",
+   "title": "T11 Tola · What’s waiting on me, and what am I waiting on · desktop",
+   "expand": "fill"
+  },
+  "T11-2-where-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1070,
+   "page": "t11",
+   "title": "T11 Tola · Where is it, and what’s late · desktop",
+   "expand": "fill"
+  },
+  "T11-3-agreed-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 907,
+   "page": "t11",
+   "title": "T11 Tola · What did the client agree last meeting · desktop",
+   "expand": "fill"
+  },
+  "T11-4-bids-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1028,
+   "page": "t11",
+   "title": "T11 Tola · Which bids close soon, and show the bid · desktop",
+   "expand": "fill"
+  },
+  "T11-5-fails-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1297,
+   "page": "t11",
+   "title": "T11 Tola · When it goes wrong: record changed, reader down · desktop",
+   "expand": "fill"
+  },
+  "T11-1-waiting-phone.dc.html": {
+   "x": 0,
+   "y": 1457,
+   "w": 390,
+   "h": 1143,
+   "page": "t11",
+   "title": "T11 Tola · What’s waiting on me, and what am I waiting on · phone"
+  },
+  "T11-2-where-phone.dc.html": {
+   "x": 1520,
+   "y": 1457,
+   "w": 390,
+   "h": 1249,
+   "page": "t11",
+   "title": "T11 Tola · Where is it, and what’s late · phone"
+  },
+  "T11-3-agreed-phone.dc.html": {
+   "x": 3040,
+   "y": 1457,
+   "w": 390,
+   "h": 1035,
+   "page": "t11",
+   "title": "T11 Tola · What did the client agree last meeting · phone"
+  },
+  "T11-4-bids-phone.dc.html": {
+   "x": 4560,
+   "y": 1457,
+   "w": 390,
+   "h": 1111,
+   "page": "t11",
+   "title": "T11 Tola · Which bids close soon, and show the bid · phone"
+  },
+  "T11-5-fails-phone.dc.html": {
+   "x": 6080,
+   "y": 1457,
+   "w": 390,
+   "h": 1585,
+   "page": "t11",
+   "title": "T11 Tola · When it goes wrong: record changed, reader down · phone"
   }
  },
  "order": [
@@ -1836,7 +2832,119 @@
   "A02-assistant-4-confirm-phone.dc.html",
   "A02-assistant-5-done-phone.dc.html",
   "A02-assistant-6-cant-phone.dc.html",
-  "A02-assistant-7-transcript-phone.dc.html"
+  "A02-assistant-7-transcript-phone.dc.html",
+  "T01-1-log-bid-desktop.dc.html",
+  "T01-2-assign-manager-desktop.dc.html",
+  "T01-3-start-costing-desktop.dc.html",
+  "T01-9-cant-desktop.dc.html",
+  "T01-1-log-bid-phone.dc.html",
+  "T01-2-assign-manager-phone.dc.html",
+  "T01-3-start-costing-phone.dc.html",
+  "T01-9-cant-phone.dc.html",
+  "T02-1-scope-desktop.dc.html",
+  "T02-2-estimates-desktop.dc.html",
+  "T02-3-price-split-desktop.dc.html",
+  "T02-4-approve-price-desktop.dc.html",
+  "T02-5-bid-outcome-desktop.dc.html",
+  "T02-6-sow-draft-desktop.dc.html",
+  "T02-7-sow-review-desktop.dc.html",
+  "T02-8-sow-sent-desktop.dc.html",
+  "T02-9-sow-answer-desktop.dc.html",
+  "T02-91-cant-desktop.dc.html",
+  "T02-1-scope-phone.dc.html",
+  "T02-2-estimates-phone.dc.html",
+  "T02-3-price-split-phone.dc.html",
+  "T02-4-approve-price-phone.dc.html",
+  "T02-5-bid-outcome-phone.dc.html",
+  "T02-6-sow-draft-phone.dc.html",
+  "T02-7-sow-review-phone.dc.html",
+  "T02-8-sow-sent-phone.dc.html",
+  "T02-9-sow-answer-phone.dc.html",
+  "T02-91-cant-phone.dc.html",
+  "T03-1-details-desktop.dc.html",
+  "T03-2-pm-desktop.dc.html",
+  "T03-3-register-desktop.dc.html",
+  "T03-91-cant-desktop.dc.html",
+  "T03-1-details-phone.dc.html",
+  "T03-2-pm-phone.dc.html",
+  "T03-3-register-phone.dc.html",
+  "T03-91-cant-phone.dc.html",
+  "T04-1-plan-desktop.dc.html",
+  "T04-2-baseline-desktop.dc.html",
+  "T04-3-handoff-desktop.dc.html",
+  "T04-91-cant-desktop.dc.html",
+  "T04-1-plan-phone.dc.html",
+  "T04-2-baseline-phone.dc.html",
+  "T04-3-handoff-phone.dc.html",
+  "T04-91-cant-phone.dc.html",
+  "T05-1-log-desktop.dc.html",
+  "T05-2-owner-desktop.dc.html",
+  "T05-3-close-desktop.dc.html",
+  "T05-91-cant-desktop.dc.html",
+  "T05-1-log-phone.dc.html",
+  "T05-2-owner-phone.dc.html",
+  "T05-3-close-phone.dc.html",
+  "T05-91-cant-phone.dc.html",
+  "T06-1-log-desktop.dc.html",
+  "T06-2-impact-desktop.dc.html",
+  "T06-3-decide-desktop.dc.html",
+  "T06-4-authorise-desktop.dc.html",
+  "T06-5-notice-desktop.dc.html",
+  "T06-6-close-desktop.dc.html",
+  "T06-91-cant-desktop.dc.html",
+  "T06-1-log-phone.dc.html",
+  "T06-2-impact-phone.dc.html",
+  "T06-3-decide-phone.dc.html",
+  "T06-4-authorise-phone.dc.html",
+  "T06-5-notice-phone.dc.html",
+  "T06-6-close-phone.dc.html",
+  "T06-91-cant-phone.dc.html",
+  "T07-1-transcript-desktop.dc.html",
+  "T07-2-actions-desktop.dc.html",
+  "T07-3-review-desktop.dc.html",
+  "T07-4-sent-desktop.dc.html",
+  "T07-91-cant-desktop.dc.html",
+  "T07-1-transcript-phone.dc.html",
+  "T07-2-actions-phone.dc.html",
+  "T07-3-review-phone.dc.html",
+  "T07-4-sent-phone.dc.html",
+  "T07-91-cant-phone.dc.html",
+  "T08-1-raise-desktop.dc.html",
+  "T08-2-decide-desktop.dc.html",
+  "T08-3-review-desktop.dc.html",
+  "T08-4-sent-desktop.dc.html",
+  "T08-91-cant-desktop.dc.html",
+  "T08-1-raise-phone.dc.html",
+  "T08-2-decide-phone.dc.html",
+  "T08-3-review-phone.dc.html",
+  "T08-4-sent-phone.dc.html",
+  "T08-91-cant-phone.dc.html",
+  "T09-1-start-desktop.dc.html",
+  "T09-2-update-desktop.dc.html",
+  "T09-3-review-desktop.dc.html",
+  "T09-4-sent-desktop.dc.html",
+  "T09-91-cant-desktop.dc.html",
+  "T09-1-start-phone.dc.html",
+  "T09-2-update-phone.dc.html",
+  "T09-3-review-phone.dc.html",
+  "T09-4-sent-phone.dc.html",
+  "T09-91-cant-phone.dc.html",
+  "T10-1-milestone-desktop.dc.html",
+  "T10-2-pause-desktop.dc.html",
+  "T10-91-cant-desktop.dc.html",
+  "T10-1-milestone-phone.dc.html",
+  "T10-2-pause-phone.dc.html",
+  "T10-91-cant-phone.dc.html",
+  "T11-1-waiting-desktop.dc.html",
+  "T11-2-where-desktop.dc.html",
+  "T11-3-agreed-desktop.dc.html",
+  "T11-4-bids-desktop.dc.html",
+  "T11-5-fails-desktop.dc.html",
+  "T11-1-waiting-phone.dc.html",
+  "T11-2-where-phone.dc.html",
+  "T11-3-agreed-phone.dc.html",
+  "T11-4-bids-phone.dc.html",
+  "T11-5-fails-phone.dc.html"
  ],
  "notes": {},
  "designSystems": [

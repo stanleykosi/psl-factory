@@ -14,6 +14,9 @@ LINES = {
 }
 
 
+HERE_JOBS = pathlib.Path(__file__).parent
+
+
 def preview(path):
     m = re.search(r'"\$preview"\s*:\s*\{\s*"width"\s*:\s*(\d+)\s*,\s*"height"\s*:\s*(\d+)', path.read_text())
     return (int(m.group(1)), int(m.group(2))) if m else (1440, 1200)
@@ -116,6 +119,25 @@ def main():
         for f in [f for f in a02 if f.name.endswith('-phone.dc.html')]:
             w, h = preview(f)
             boards[f.name] = {'x': xs.get(f.name.split('-')[2], x), 'y': tallest + 160, 'w': w, 'h': h, 'page': 'a2', 'title': title(f)}
+            order.append(f.name)
+
+    for jf in sorted(HERE_JOBS.glob('jobs_t*.py'), key=lambda f: int(f.stem[6:])):
+        n = int(jf.stem[6:])
+        gm = re.search(r"^GROUP = '(.*?)'", jf.read_text(), re.M)
+        files = sorted(ROOT.glob(f'T{n:02d}-*.dc.html'), key=lambda f: (int(f.name.split('-')[1]), f.name))
+        if not files or not gm:
+            continue
+        pid = f't{n}'
+        pages.append({'id': pid, 'name': gm.group(1).replace('\\u00b7', '\u00b7')})
+        x, xs, tallest = 0, {}, 0
+        for f in [f for f in files if f.name.endswith('-desktop.dc.html')]:
+            w, h = preview(f)
+            boards[f.name] = {'x': x, 'y': 0, 'w': w, 'h': h, 'page': pid, 'title': title(f), 'expand': 'fill'}
+            order.append(f.name); xs[f.name.split('-')[1]] = x
+            x += w + 80; tallest = max(tallest, h)
+        for f in [f for f in files if f.name.endswith('-phone.dc.html')]:
+            w, h = preview(f)
+            boards[f.name] = {'x': xs.get(f.name.split('-')[1], x), 'y': tallest + 160, 'w': w, 'h': h, 'page': pid, 'title': title(f)}
             order.append(f.name)
 
     canvas = {
