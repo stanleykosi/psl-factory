@@ -133,6 +133,7 @@ export function PayrollStations({ readback: r, ctx, commands, reload, onAccessLo
     );
   };
   const waitingFor = (who_: string | null) => (who_ ? `Waiting for ${who_}.` : null);
+  const remind = me.can_prepare && r.waiting ? [press(send, cmd(IDS.remind), `Let ${reviewerName} know it is waiting`, null, {}, 'secondary')!] : undefined;
 
   // --- 1 Combine the files ---------------------------------------------------------------------------------------------------
   if (key === 'combine') {
@@ -181,7 +182,7 @@ export function PayrollStations({ readback: r, ctx, commands, reload, onAccessLo
       title('Chidi’s combined sheet · change anything'),
       <Tag tone={canHandOn ? 'person' : 'waiting'}>{canHandOn ? 'DRAFT' : handed ? 'WAITING FOR THE REVIEWER' : 'DRAFT'}</Tag>,
       work,
-      <Receipt title="Payroll files · updates as you change" lines={lines} action={action} problem={<Problem text={problem} />} note={canHandOn ? `Records ${me.name} and the time. Both original files are kept as received. Matching to HR’s staff list comes next.` : (waitingFor(r.waiting) ?? 'Done.')} reference={reference.links} />,
+      <Receipt title="Payroll files · updates as you change" lines={lines} action={action} more={canHandOn ? undefined : remind} problem={<Problem text={problem} />} note={canHandOn ? `Records ${me.name} and the time. Both original files are kept as received. Matching to HR’s staff list comes next.` : (waitingFor(r.waiting) ?? 'Done.')} reference={reference.links} />,
     );
   }
 
@@ -243,6 +244,7 @@ export function PayrollStations({ readback: r, ctx, commands, reload, onAccessLo
         title="Match · updates as you change"
         lines={lines}
         action={canSend ? press(send, cmd(IDS.match), 'Send the match for review', block) : undefined}
+        more={canSend ? undefined : remind}
         problem={<Problem text={problem} />}
         note={canSend ? `Records ${me.name} and the time, and that you received HR’s list. Sends an internal request only. ${reviewerName} reviews the match next.` : (sent ? `Sent for review. ${reviewerName} reviews the match next.` : 'Done.')}
         reference={reference.links}

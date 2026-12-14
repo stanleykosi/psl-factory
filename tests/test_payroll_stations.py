@@ -67,6 +67,17 @@ class PayrollStationTests(TestCase):
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
 
+    def test_the_preparer_can_remind_the_reviewer_who_then_sees_one_alert(self):
+        from apps.core import alerts
+        f = configured()
+        work, preparer, reviewer = f['work'], f['preparer'], f['reviewer']
+        self.act(f['lead'], work, {'action': 'remind'}, 403)
+        self.act(preparer, work, {'action': 'remind'})
+        rows = [r for r in alerts.items(reviewer) if r['label'] == 'Payroll costs are waiting for your review']
+        self.assertEqual(len(rows), 1)
+        self.assertNotIn('E001', json.dumps(rows, default=str))
+        self.assertEqual([r for r in alerts.items(preparer) if r['label'].startswith('Payroll costs are waiting')], [])
+
     def test_the_stations_are_the_boards_seven_in_order(self):
         stations, _ = LINES['finance-payroll/v1']
         self.assertEqual([s.key for s in stations], KEYS)

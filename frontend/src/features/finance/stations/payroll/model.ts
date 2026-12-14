@@ -10,7 +10,7 @@ export const STATION_KEYS = ['combine', 'match', 'match_review', 'totals_review'
 export type StationKey = (typeof STATION_KEYS)[number];
 export const isStation = (key: string | null): key is StationKey => STATION_KEYS.includes(key as StationKey);
 
-export const IDS = { combine: 'payroll-stations.combine', match: 'payroll-stations.match', decide: 'payroll-stations.decide', publish: 'payroll-stations.publish', buCosts: 'payroll-stations.bu', otherCosts: 'payroll-stations.other', receive: 'payroll-stations.receive' } as const;
+export const IDS = { combine: 'payroll-stations.combine', match: 'payroll-stations.match', decide: 'payroll-stations.decide', publish: 'payroll-stations.publish', buCosts: 'payroll-stations.bu', otherCosts: 'payroll-stations.other', receive: 'payroll-stations.receive', remind: 'payroll-stations.remind' } as const;
 const NO_TOKEN = 'This can’t be changed right now.';
 
 export function payrollCommands(r: Read, ctx: Pick<LineContext, 'workId' | 'caseId' | 'revision'>): CommandDescriptor[] {
@@ -21,6 +21,7 @@ export function payrollCommands(r: Read, ctx: Pick<LineContext, 'workId' | 'case
   return [
     makeCommand({ ...base, id: IDS.combine, label: 'Combine the files', action: 'hand_on', fixed: { station: 'combine' } }),
     makeCommand({ ...base, id: IDS.match, label: 'Send the match for review', action: 'hand_on', fixed: { station: 'match' } }),
+    makeCommand({ ...base, id: IDS.remind, label: 'Let the reviewer know it is waiting', action: 'remind' }),
     makeCommand({ ...base, id: IDS.decide, label: 'Decide', action: 'decide' }),
     makeCommand({ ...base, id: IDS.publish, label: 'Publish the totals', action: 'publish' }),
     makeCommand({ ...base, id: IDS.buCosts, label: 'Add to the BU report draft', action: 'save', fixed: { station: 'bu_costs' } }),

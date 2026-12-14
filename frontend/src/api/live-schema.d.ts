@@ -21809,6 +21809,11 @@ export interface operations {
                     note?: string;
                 } | {
                     /** @constant */
+                    action: "remind";
+                    expected_revision: number;
+                    case_revision: number;
+                } | {
+                    /** @constant */
                     action: "publish";
                     expected_revision: number;
                     case_revision: number;

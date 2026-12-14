@@ -28,3 +28,19 @@ def save(actor, work, station, values):
 
 def values_of(row):
     return (row.data.get('values') or {}) if row is not None else {}
+
+
+def reminders_for(actor):
+    """Alert rows for a payroll reviewer a preparer has nudged (the latest nudge per work). No payroll values, only that a review waits."""
+    from apps.documents.contracts import digest
+    rows, seen = [], set()
+    for audit in (Audit.objects.filter(action=ACTION, data__station='reminder', data__values__to=actor.pk)
+                  .select_related('case').order_by('-pk')[:20]):
+        work = audit.data.get('work')
+        if work in seen:
+            continue
+        seen.add(work)
+        rows.append({'key': digest(['finance_reminder', audit.pk]), 'label': 'Payroll costs are waiting for your review',
+                     'subject': audit.case.title, 'detail': '', 'url': f'/work/{work}', 'group': 'action', 'at': audit.created_at,
+                     'target_kind': 'work', 'api_url': f'/api/v1/work/{work}'})
+    return rows

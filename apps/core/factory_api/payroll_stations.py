@@ -339,9 +339,32 @@ def _publish(actor, work, panel, published):
 ACTIONS = {
     'hand_on': {'station': choice('combine', 'match')},
     'decide': {'verdict': choice('approve', 'return'), 'note': {**NOTE}},
+    'remind': {},
     'publish': {},
     'save': {'station': choice('bu_costs', 'other_costs'), 'values': {'type': 'object'}},
 }
+
+
+def _reviewer_id(case):
+    try:
+        for item in reference_values(active_component(AUTH, case))[0]['assignments']:
+            if 'match' in item['purposes']:
+                return item['user_id']
+    except (PermissionDenied, ValidationError, KeyError, LookupError):
+        pass
+    return None
+
+
+def _remind(actor, work):
+    """The preparer's nudge: one internal alert for the payroll reviewer (core/alerts shows it), only while a review is waiting on them."""
+    if work.cancel_requested or not _can_advance(actor, work):
+        raise PermissionDenied
+    stage = factory_payroll.report(work, actor)['stage']
+    to = _reviewer_id(work.case)
+    if stage not in ('input_review', 'combine_review', 'match_review', 'aggregate_review') or to is None:
+        raise Problem(409, 'not_here', 'Nothing is waiting for the reviewer now.')
+    row = records.save(actor, work, 'reminder', {'to': to, 'stage': stage})
+    return recorded(work, row)
 
 
 def _evidence(actor, work):
@@ -370,6 +393,8 @@ def act(request, work_id, *, body):
         return _hand_on(actor, work, body)
     if action == 'decide':
         return _decide(actor, work, body)
+    if action == 'remind':
+        return _remind(actor, work)
     if action == 'publish':
         row = factory_payroll.human_action(actor, work.pk, body['expected_revision'], body['case_revision'], 'publish', {})
         return recorded(work, row)
