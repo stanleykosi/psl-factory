@@ -92,6 +92,17 @@ def inspect_current(actor, case, period, kind):
     return cfg, tag, latest(case,period,kind)
 
 
+def current_today(read, tag):
+    today = timezone.now().astimezone(revenue.ZONE).date()
+    return bool(usable(read, tag) and read.created_at.astimezone(revenue.ZONE).date() == today)
+
+
+def needs_check(actor, case, period, kind):
+    """A waiting run may predate a grant, today's posting date or a recovery."""
+    current = inspect_current(actor, case, period, kind)
+    return bool(current and not current_today(current[2], current[1]))
+
+
 def obtain(job):
     """No DB lock over an Intuit request. A superseded worker cannot publish a reply."""
     current = inspect_current(job.actor,job.case,job.period,job.kind)
@@ -100,7 +111,7 @@ def obtain(job):
     cfg, tag, previous = current
     refresh = bool(job.findings.get('refresh_books'))
     today = timezone.now().astimezone(revenue.ZONE).date()
-    if not refresh and usable(previous,tag) and previous.created_at.astimezone(revenue.ZONE).date() == today:
+    if not refresh and current_today(previous, tag):
         return
     lane = LANES[job.kind]
     try:
@@ -186,6 +197,8 @@ def advice(read, kind):
     def amount(key):
         return str(counts[key]) if key in counts else 'unconfirmed'
     if kind in ('accounts','units'):
+        monthly = monthly_summary(data)
+        uncovered = ', '.join(row['month'] for row in monthly if row['sales'] is None)
         messages = {
             'sales': (f"I matched {counts['profit']} income and expense rows to the trial balance. "
                       "Supply the customer and product split of earned sales, including reviewed fees. "
@@ -200,6 +213,9 @@ def advice(read, kind):
             'budget': ('No budget was returned. Supply the approved monthly targets for the year.'
                        if counts.get('Budget')==0 else 'Confirm the approved monthly targets for the year.'),
         }
+        if uncovered:
+            messages['sales'] += (f" No posted sales were found for {uncovered}. "
+                                  "Check unposted fees and journal entries before closing.")
         if kind == 'units' and counts.get('classified') == 0:
             messages['sales'] += ' No journal lines this month identify a business unit. Include the approved team for each sale.'
         return messages
@@ -225,6 +241,36 @@ def advice(read, kind):
 def pin(read, layout, active, past):
     return digest(['finance-ledger-review/1',read.pk,read.fingerprint,layout.pk if layout else None,
                    {s:b.pk if b else None for s,b in active.items()},past])
+
+
+def control_summary(data):
+    """The displayed amounts stay inside the authorised company view."""
+    controls = data.get('controls',{})
+    checks = controls.get('checks',{})
+    if not checks:
+        return []
+    labels = dict(balanced='balance sheet totals',assets='assets',banks='bank balances',
+                  result='balance sheet earnings',earnings='cash flow earnings',
+                  movement='cash movements',bridge='opening to closing cash',
+                  opening='opening bank balances',closing='closing bank balances')
+    broken = [labels[k] for k,v in checks.items() if v is False]
+    unknown = [labels[k] for k,v in checks.items() if v is None]
+    messages = [f"{sum(v is True for v in checks.values())} of {len(checks)} balance sheet and cash flow checks agree."]
+    if broken:
+        messages.append("Differences to investigate before signing off: "+', '.join(broken)+'.')
+    if unknown:
+        messages.append("No comparable amount for "+', '.join(unknown)+'.')
+    amounts = controls.get('values',{})
+    def show(key):
+        v = amounts.get(key)
+        return 'unavailable' if v is None else f"₦{Decimal(v):,.2f}"
+    if 'assets' in amounts:
+        messages.append(f"Total assets {show('assets')}. Liabilities and equity {show('other_side')}.")
+    if 'opening' in amounts:
+        messages.append(f"Bank cash since 1 January: opening {show('opening')}, operations {show('operating')}, "
+                        f"investing {show('investing')}, financing {show('financing')}, closing {show('closing')}. "
+                        "Check any placements separately. This is past cash, not a forecast.")
+    return messages
 
 
 def present(actor, case, period, kind, active):
@@ -255,6 +301,11 @@ def present(actor, case, period, kind, active):
                          f"{totals['classified']} have a class or department.")
     if 'profit' in totals:
         summaries.append(f"{totals['profit']} income and expense accounts reconciled by month.")
+    summaries.extend(control_summary(data))
+    if all(k in totals for k in ('Deposit','Purchase','Transfer')):
+        summaries.append(f"{totals['Deposit']} deposits, {totals['Purchase']} purchases and "
+                         f"{totals['Transfer']} transfers recorded separately in {data['start'][:7]}. "
+                         "Journal entries are checked separately.")
     if kind in ('accounts','units') and layout:
         linked = sum(bool(r['template']) for r in items)
         changes = sum(r['comparison']=='different' for r in items)
@@ -282,7 +333,7 @@ def monthly_summary(payload):
         income = [Decimal(a['monthly'][index]) for a in rows if a['type']=='Income']
         result.append(dict(month=payload['period'][:4]+f'-{index+1:02}',
                            sales=money(-sum(income)) if income else None,
-                           profit=money(-sum(amounts)) if amounts else None))
+                           profit=money(-sum(amounts)) if amounts and income else None))
     return result
 
 
@@ -297,6 +348,12 @@ def accept(actor, case_id, period, kind, body):
     read = latest(case,period,kind)
     if not usable(read,tag):
         raise ValidationError('Refresh the accounting records first.')
+    checks = read.payload.get('controls',{}).get('checks',{})
+    applicable = ('balanced','assets','banks','opening','closing','bridge','movement') if source=='position' else (
+        ('result','earnings') if source=='costs' else ())
+    if any(checks.get(k) is False for k in applicable):
+        raise ValidationError('The accounting statements disagree. Check the totals, refresh the books '
+                              'or supply the reconciled schedule separately.')
     layout = layout_for(case,cfg)
     from .generation import active_inputs
     active = active_inputs(case,period,kind)
@@ -346,3 +403,23 @@ def check_statement(run, tx):
             run.check(month+' payroll less ledger',-pay if pay is not None else None,
                       sum(payroll) if payroll else None,
                       'Match the team totals to the staff accounts. Count each deduction only once.')
+
+
+def check_position(run, positions):
+    """Compare the approved balance classifications with the independent statement totals."""
+    source = run.ledger.get('position')
+    if not source:
+        return
+    values = source.reading.payload.get('controls',{}).get('values',{})
+    for key, number, text in [('assets',16,'total assets'),('other_side',35,'liabilities and equity')]:
+        if values.get(key) is not None:
+            run.check('Closing '+text+' less balance sheet',positions['closing'][number],Decimal(values[key]),
+                      'Check the classifications and any closing adjustments against the company balance sheet.')
+    # The reference report groups placements with cash. The provider cash
+    # statement reports bank cash only, so compare like with like.
+    for basis in ('opening','closing'):
+        if values.get(basis) is not None:
+            banks = [Decimal(r['amount']) for r in run.rows['position']
+                     if r['basis']==basis and r['code']=='bank']
+            run.check(basis.title()+' banks less cash flow',sum(banks) if banks else None,Decimal(values[basis]),
+                      'Reconcile bank accounts separately from placements and other investments.')

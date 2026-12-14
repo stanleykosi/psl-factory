@@ -129,8 +129,11 @@ def request_run(actor,case_id,period,kind,*,refresh_books=False):
             return describe(ReportPreparation(state=view['state'],edition=current,revision=current.version))
         if current.actor_id!=actor.pk and not revenue.finance_cases(actor,True).filter(pk=case.pk).exists():
             raise PermissionDenied()
-    if job and (job.state in ('running','queued') or (job.state=='waiting' and not refresh_books)):
+    if job and job.state in ('running','queued'):
         return describe(job)
+    if job and job.state == 'waiting' and not refresh_books:
+        if not report_ledger.needs_check(actor, case, period, kind):
+            return describe(job)
     if not job:
         job = ReportPreparation(actor=actor,case=case,period=period,kind=kind,revision=0)
     job.actor = actor

@@ -222,6 +222,8 @@ def position(run,ytd,values):
                 layout.set(sheet,column+str(n),signed(value,1/THOUSAND))
         run.check(basis.title()+' assets less liabilities and equity',p[16],p[35],'Check the trial balance, equity and profit for this year.')
         positions[basis] = p
+    from .report_ledger import check_position
+    check_position(run,positions)
     change = {k:sum_known([v,signed(positions['opening'][k],-1)]) for k,v in positions['closing'].items()}
     for k,v in change.items():
         layout.set(sheet,'E'+str(k),signed(v,1/THOUSAND))

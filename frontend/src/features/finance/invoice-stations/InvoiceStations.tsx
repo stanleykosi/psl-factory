@@ -280,10 +280,10 @@ function PrepareStation({ r, phone, reference, approve }: Common & { approve?: P
               : p.can_refresh
                 ? 'Chidi puts the approval request together again under the current rules, then you approve it here. Nothing is approved or sent by this.'
                 : mine
-                ? 'Approval records your name and the time. The invoice gets its number when issued. Client delivery is a separate step.'
-                : p.state === 'approved'
-                  ? p.doing || 'Approval recorded. Check the invoice status before issuing it.'
-                  : `The Finance Lead${r.finance_lead ? `, ${r.finance_lead},` : ''} approves the invoice. Its number is assigned on issue.`
+                  ? 'Approval records your name and the time. The invoice gets its number when issued. Client delivery is a separate step.'
+                  : p.state === 'approved'
+                    ? p.doing || 'Approval recorded. Check the invoice status before issuing it.'
+                    : `The Finance Lead${r.finance_lead ? `, ${r.finance_lead},` : ''} approves the invoice. Its number is assigned on issue.`
           }
           reference={reference}
         >
